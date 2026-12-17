@@ -18,6 +18,7 @@ export default function App() {
   const [section, setSection] = useState<PosSection>('hall')
   const [newOrderType, setNewOrderType] = useState<'صالة' | 'تيك أواي' | 'دليفري'>('دليفري')
   const [newOrderTableId, setNewOrderTableId] = useState('')
+  const [existingOrderId, setExistingOrderId] = useState('')
 
   useEffect(() => {
     if (!supabase) { setAuthLoading(false); return }
@@ -40,7 +41,7 @@ export default function App() {
       : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
       : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
       : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onLogout={() => void logout()} />
-      : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={(tableId) => { setNewOrderType(section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري'); setNewOrderTableId(tableId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} />
-      : <NewOrderPage initialType={newOrderType} initialTableId={newOrderTableId} onBack={() => setPage('pos')} />}
+      : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId) => { setNewOrderType(section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري'); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} />
+      : <NewOrderPage initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} />}
   </div>
 }
