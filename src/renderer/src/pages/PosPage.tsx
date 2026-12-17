@@ -108,7 +108,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
           </section>
         )}
       </main>
-      <aside className="right-rail"><div className="rail-user">م</div><b>مطعم النخيل</b><small>نظام إدارة المطاعم</small><hr/><div className="rail-link active"><LayoutGrid/> نقاط البيع</div><div className="rail-link"><ClipboardList/> إدارة الطلبات</div><div className="rail-summary"><small>إجمالي الطاولات المشغولة</small><strong>16</strong><small>من 35 طاولة</small><hr/><small>حالة الطاولات</small><p><i className="status-dot busy"/> مشغولة</p><p><i className="status-dot"/> متاحة</p></div><div className="rail-bottom">EGSOFT · POS</div></aside>
+      <aside className="right-rail">
+        <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+        <div className="rail-selected-table"><small>الطاولة المحددة</small><b>طاولة {selected.number}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
+        <button className="rail-action"><RefreshCw/> تحديث الطاولات</button>
+        <button className="rail-action"><ClipboardList/> تصفير الجرد</button>
+        <div className="rail-summary"><small>إجمالي الطاولات المفتوحة</small><strong>7,373.55 <small>ج.م</small></strong><p className="rail-subtext">18 طاولة مفتوحة من 35</p><hr/><small>حالة الطاولات</small><p><i className="status-dot busy"/> مشغولة <b>18</b></p><p><i className="status-dot reserved"/> محجوزة <b>4</b></p><p><i className="status-dot"/> فاضية <b>13</b></p><hr/><div className="rail-total"><span>الإجمالي</span><b>35</b></div></div>
+        <div className="rail-bottom">EGSOFT · POS</div>
+      </aside>
     </div>
   )
 }
