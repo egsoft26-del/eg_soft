@@ -58,7 +58,7 @@ export default function OrdersPage({ kind }: { kind: OrderKind }) {
   }), [orders, filter, search])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
   const collect = async () => {
-    if (!supabase || !selected || remaining <= 0 || busy) return
+    if (!supabase || !selected || selected.status === 'cancelled' || remaining <= 0 || busy) return
     setBusy(true); setError('')
     const result = await supabase.rpc('add_order_payment', { p_order_id: selected.id, p_amount: remaining, p_method: paymentMethod, p_notes: null })
     if (result.error) setError(result.error.message)
@@ -95,7 +95,7 @@ export default function OrdersPage({ kind }: { kind: OrderKind }) {
           <button className={paymentMethod==='card'?'selected':''} onClick={()=>setPaymentMethod('card')}><CreditCard/> بطاقة</button>
           <button className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')}><Smartphone/> محفظة</button>
         </div>
-        <button className="primary-btn collect-btn" disabled={remaining<=0 || busy} onClick={()=>void collect()}><CreditCard/> {busy ? 'جارٍ التحصيل...' : 'تحصيل المتبقي ' + money(remaining) + ' ج.م'}</button>
+        <button className="primary-btn collect-btn" disabled={selected.status==='cancelled' || remaining<=0 || busy} onClick={()=>void collect()}><CreditCard/> {busy ? 'جارٍ التحصيل...' : 'تحصيل المتبقي ' + money(remaining) + ' ج.م'}</button>
         <button className="filter-btn kind-print-btn" onClick={()=>window.print()}><Printer/> طباعة الفاتورة</button>
       </section>
     </div>}
