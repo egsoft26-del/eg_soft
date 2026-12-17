@@ -8,6 +8,7 @@ const products = [
   { name: 'مكرونة نجرسكو', price: 95, category: 'مكرونات' }, { name: 'مكرونة بشاميل', price: 110, category: 'مكرونات' },
   { name: 'مكرونة فرن', price: 100, category: 'مكرونات' }, { name: 'كريسبي تشيكن', price: 120, category: 'مكرونات' },
   { name: 'رانش', price: 130, category: 'مكرونات' }, { name: 'باربيكيو', price: 125, category: 'مكرونات' },
+  { name: 'مكرونة شيش طاووق', price: 135, category: 'مكرونات' }, { name: 'مكرونة سجق', price: 115, category: 'مكرونات' },
   { name: 'بيبسي', price: 25, category: 'مشروبات' }, { name: 'عصير مانجو', price: 45, category: 'مشروبات' },
   { name: 'كفتة مشوية', price: 95, category: 'مشويات' }, { name: 'شيش طاووق', price: 160, category: 'مشويات' }
 ]
@@ -126,7 +127,6 @@ export default function NewOrderPage({ onBack }: Props) {
           <div className="reference-section-head"><b>الأقسام</b><small>{categories.length} أقسام</small></div>
           <div className="reference-category-grid">{categories.map(item=><button key={item} className={category===item?'active':''} onClick={()=>setCategory(item)}>{item}<small>{products.filter(p=>p.category===item).length}</small></button>)}</div>
         </section>
-        <button className="primary-btn save-order-btn" onClick={()=>window.alert('سيتم تفعيل الحفظ بعد ربط قاعدة البيانات')}><Save/> حفظ الطلب</button>
       </aside>
     </div>
   </div>
