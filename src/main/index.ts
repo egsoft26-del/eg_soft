@@ -11,7 +11,6 @@ function createWindow() {
     backgroundColor: '#f5f7fb',
     title: 'EGSOFT | Restaurant POS',
     autoHideMenuBar: true,
-    maximized: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -20,7 +19,10 @@ function createWindow() {
     }
   })
 
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    win.maximize()
+    win.show()
+  })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL)
