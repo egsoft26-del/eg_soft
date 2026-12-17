@@ -55,19 +55,14 @@ export default function NewOrderPage({ onBack }: Props) {
   }
 
   return <div className="new-order-page" dir="rtl">
-    <header className="topbar new-order-topbar">
-      <button className="primary-btn new-order-top-action" onClick={onBack}><ArrowRight size={15}/> رجوع</button>
-      <nav className="new-order-nav">
-        <button className="tab">الصالة 35</button>
-        <button className="tab">التيك أواي 4</button>
-        <button className="tab active">الدليفري 2</button>
-        <button className="tab">الكل</button>
-      </nav>
-      <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
-      <div className="clock"><span>22:58</span></div>
+    <header className="topbar new-order-topbar" dir="rtl">
       <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT"/><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+      <div className="header-breadcrumb"><b>طلب جديد</b><span>/</span><small>إضافة طلب</small></div>
+      <div className="clock"><span>22:58</span><span>◷</span></div>
+      <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
+      <nav className="new-order-nav"><button className="tab">الصالة 35</button><button className="tab">التيك أواي 4</button><button className="tab active">الدليفري 2</button><button className="tab">الكل</button></nav>
+      <button className="primary-btn new-order-top-action" onClick={onBack}><Plus size={15}/> طلب جديد</button>
     </header>
-
     <div className="new-order-layout reference-order-layout">
       <aside className="keypad-panel panel">
         <h3>لوحة الأرقام</h3>
@@ -81,12 +76,13 @@ export default function NewOrderPage({ onBack }: Props) {
           <strong>{pending ? pending.price.toFixed(2) : selected.find(item => item.name === editingName)?.price.toFixed(2) || '0.00'} ج.م</strong>
         </div>
         <div className="keypad-cart">
-          <div className="keypad-cart-total"><span>قيمة الطلب</span><b>{total.toFixed(2)} ج.م</b></div>
-          {selected.map(item => <div className={editingName === item.name ? 'selected-line editing' : 'selected-line'} key={item.name}>
+          {selected.length ? selected.map(item => <div className={editingName === item.name ? 'selected-line editing' : 'selected-line'} key={item.name}>
             <span>{item.name} × {item.qty}</span>
             <div><button title="تعديل الكمية" onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={() => removeItem(item.name)}><Trash2/></button></div>
-          </div>)}
+          </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
+        <div className="keypad-value-strip"><span>{pending ? quantity + " × " + pending.price.toFixed(2) : "قيمة الطلب"}</span><b>{(pending ? Number(quantity || 0) * pending.price : total).toFixed(2)} ج.م</b></div>
+        <button className="save-order-btn reference-save-order" onClick={()=>window.alert('سيتم تفعيل الحفظ بعد ربط قاعدة البيانات')}><Save/> حفظ الطلب</button>
       </aside>
 
       <main className="product-area panel reference-product-area">
@@ -106,7 +102,7 @@ export default function NewOrderPage({ onBack }: Props) {
         </section>
 
         <section className="new-order-products">
-          <div className="reference-section-head"><b>مكونات</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
+          <div className="reference-section-head"><b>{category}</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
           <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending(p);setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{p.price.toFixed(2)} <small>ج.م</small></b></button>)}</div>
         </section>
       </main>
