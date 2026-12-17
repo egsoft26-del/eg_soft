@@ -2,17 +2,17 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string }
 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 
-export default function NewOrderPage({ onBack }: Props) {
+export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [category, setCategory] = useState('')
-  const [type, setType] = useState('دليفري')
+  const [type, setType] = useState(initialType)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<{ productId: string; name: string; price: number; qty: number }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
@@ -42,7 +42,7 @@ export default function NewOrderPage({ onBack }: Props) {
         const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
         if (halls.data?.length) {
           const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
-          if (!tableRows.error && tableRows.data) { setTables(tableRows.data as DiningTable[]); setTableId(tableRows.data[0]?.id || '') }
+          if (!tableRows.error && tableRows.data) { setTables(tableRows.data as DiningTable[]); setTableId(initialTableId || tableRows.data[0]?.id || '') }
         }
       }
       if (!cats.error && cats.data) { const loadedCategories = cats.data as Category[]; setCategories(loadedCategories); setCategory(old => old || loadedCategories[0]?.id || '') }
