@@ -567,3 +567,16 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .pos-fixed-workspace .kind-orders-list>.orders-table-wrap{flex:1;min-height:0;overflow:auto}
 .pos-fixed-workspace .kind-order-bottom{flex:1;min-height:0;overflow:hidden}
 .pos-fixed-workspace .kind-order-bottom>.panel{min-height:0;overflow-y:auto}
+
+
+/* POS lower controls: buttons only, no panel headings or inner scrolling */
+.hall-workspace-content>.bottom-grid{grid-template-columns:minmax(205px, .9fr) minmax(380px, 1.7fr) minmax(205px, .9fr);gap:10px}
+.hall-workspace-content>.bottom-grid>.panel{overflow:hidden;display:flex;flex-direction:column;padding:9px}
+.hall-workspace-content .payment-panel .action-grid,
+.hall-workspace-content .movement-panel .action-grid{flex:1;min-height:0;margin:0;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:7px}
+.hall-workspace-content .action-tile{min-height:0;height:100%;font-size:11px;padding:5px;gap:4px;white-space:normal;line-height:1.35}
+.hall-workspace-content .action-tile svg{width:20px;height:20px;flex:0 0 auto}
+.hall-workspace-content .detail-panel{justify-content:flex-start}
+.hall-workspace-content .detail-panel>.items-head{margin-top:0;flex:0 0 auto;padding-top:5px;padding-bottom:8px}
+.hall-workspace-content .detail-panel>.item-row{flex:0 0 auto;padding:7px 5px}
+.hall-workspace-content .detail-panel>.totals{margin-top:auto;padding-top:7px;gap:5px}
