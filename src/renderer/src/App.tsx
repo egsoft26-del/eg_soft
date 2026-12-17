@@ -4,7 +4,7 @@ import PosPage from './pages/PosPage'
 import NewOrderPage from './pages/NewOrderPage'
 import AdminPage from './pages/AdminPage'
 import MenuManagementPage from './pages/MenuManagementPage'
-import AuthPage from './pages/AuthPage'
+import AuthPage from './pages/AuthPage'\nimport PrinterManagementPage from './pages/PrinterManagementPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -12,7 +12,7 @@ export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu'>('admin')
+  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu' | 'printers'>('admin')
   const [section, setSection] = useState<PosSection>('hall')
 
   useEffect(() => {
@@ -32,8 +32,8 @@ export default function App() {
   if (!isSupabaseConfigured || !session) return <AuthPage />
 
   return <div className="app-shell" dir="rtl">
-    {page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
-      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onLogout={() => void logout()} />
+    {page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />\n      : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
+      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onLogout={() => void logout()} />
       : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={() => setPage('new-order')} />
       : <NewOrderPage onBack={() => setPage('pos')} />}
   </div>
