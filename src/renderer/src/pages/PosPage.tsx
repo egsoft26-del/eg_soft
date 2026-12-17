@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid,
   ReceiptText, Printer, CreditCard, Trash2, Merge, ArrowLeftRight,
@@ -12,7 +12,7 @@ import { supabase } from '../lib/supabase'
 type Props = {
   section: PosSection
   onSectionChange: (section: PosSection) => void
-  onNewOrder: (tableId?: string) => void
+  onNewOrder: (tableId?: string, existingOrderId?: string) => void
   onBackToAdmin: () => void
 }
 
@@ -30,8 +30,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [selectedTable, setSelectedTable] = useState('')
   const [diningLoading, setDiningLoading] = useState(false)
   const [diningError, setDiningError] = useState('')
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('الكل')
   const [selectedInvoice, setSelectedInvoice] = useState('')
   const [orders, setOrders] = useState<PosOrder[]>([])
   const [hallItems, setHallItems] = useState<PosOrderItem[]>([])
@@ -100,12 +98,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     void loadItems()
   }, [selectedHallOrder?.id])
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
-  const filteredOrders = useMemo(() => orders.filter(order => {
-    const sectionMatch = section === 'all' || (section === 'takeaway' ? order.type === 'تيك أواي' : section === 'delivery' ? order.type === 'دليفري' : true)
-    const filterMatch = filter === 'الكل' || order.status === filter
-    const searchMatch = !search || order.invoice.includes(search) || order.order.includes(search)
-    return sectionMatch && filterMatch && searchMatch
-  }), [section, filter, search])
+
 
   const collectHallOrder = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
@@ -312,7 +305,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="totals"><div><small>المجموع</small><b>{money(selectedHallOrder?.total || 0)}</b></div><div><small>الخصم</small><b>{money(selectedHallOrder?.discount || 0)}</b></div><div><small>المدفوع</small><b>{money(selectedHallOrder?.paid || 0)}</b></div><div className="grand-total"><small>الإجمالي</small><b>{money(selectedHallOrder?.total || 0)} ج.م</b></div></div>
               </section>
               <section className="panel movement-panel"><div className="action-grid">
-                <button className="action-tile" onClick={() => onNewOrder(selectedTable)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !selectedHallItemId || hallBusy} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
+                <button className="action-tile" onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !selectedHallItemId || hallBusy} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
                 <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void moveHallOrder()}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void mergeHallOrder()}><Merge/> دمج الطاولتين</button>
                 <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void transferHallCustomer()}><UserRound/> نقل الطلب إلى عميل</button>
               </div></section>
@@ -339,7 +332,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder()} disabled={!selectedAllOrder}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder}><Trash2/> إفراغ الطاولة</button><button onClick={()=>window.print()} disabled={!selectedAllOrder}><Printer/> طباعة الفاتورة</button></div></section>
                 <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder?.invoice || '—'}</span><span>{selectedAllOrder?.type || '—'}</span><span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className="all-item-row" key={item.id}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(allItems.reduce((n,i)=>n+i.line_total,0))}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
-                <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder?.table_id ? onNewOrder(selectedAllOrder.table_id) : window.alert('إضافة أصناف لطلب قائم غير متاحة لهذا النوع بعد')}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || !allItems.length}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllCustomer()} disabled={!selectedAllOrder}><ReceiptText/> نقل أصناف</button></div></section>
+                <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id) : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || !allItems.length}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllCustomer()} disabled={!selectedAllOrder}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>
           )
