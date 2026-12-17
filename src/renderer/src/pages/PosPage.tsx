@@ -34,6 +34,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [orders, setOrders] = useState<PosOrder[]>([])
   const [hallItems, setHallItems] = useState<PosOrderItem[]>([])
   const [allItems, setAllItems] = useState<PosOrderItem[]>([])
+  const [selectedAllItemId, setSelectedAllItemId] = useState('')
   const [selectedHallItemId, setSelectedHallItemId] = useState('')
   const [hallBusy, setHallBusy] = useState(false)
   const [hallActionError, setHallActionError] = useState('')
@@ -168,7 +169,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const subtotal = (allItems.data || []).reduce((sum,row)=>sum+Number(row.line_total),0)
     const service = Number((subtotal*.12).toFixed(2)), tax = Number((subtotal*.14).toFixed(2))
     const updateTarget = await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-targetOrder.discount).toFixed(2)),updated_at:new Date().toISOString()}).eq('id',targetOrder.id)
-    const cancelSource = await supabase.from('orders').update({status:'cancelled',table_id:null,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+    const cancelSource = await supabase.from('orders').update({status:'cancelled',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (updateTarget.error || cancelSource.error) setHallActionError(updateTarget.error?.message || cancelSource.error?.message || 'تعذر دمج الطلبين')
     else { setSelectedTable(target.id); await loadOrders() }
     setHallBusy(false)
@@ -208,8 +209,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const removeSelectedAllItem = async () => {
     if(!supabase||!selectedAllOrder||!allItems.length)return
-    const item=allItems[0]
-    if(!window.confirm('حذف أول صنف ظاهر من الفاتورة؟'))return
+    const item=allItems.find(i=>i.id===selectedAllItemId)
+    if(!item)return
+    if(!window.confirm('حذف الصنف المحدد من الفاتورة؟'))return
     const del=await supabase.from('order_items').delete().eq('id',item.id)
     if(del.error){setHallActionError(del.error.message);return}
     const rows=await supabase.from('order_items').select('line_total').eq('order_id',selectedAllOrder.id)
@@ -247,15 +249,26 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const base=await supabase.from('orders').select('discount').eq('id',targetOrder.id).single()
     const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
     await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-Number(base.data?.discount||0)).toFixed(2))}).eq('id',targetOrder.id)
-    await supabase.from('orders').update({status:'cancelled',table_id:null}).eq('id',selectedAllOrder.id)
+    await supabase.from('orders').update({status:'cancelled'}).eq('id',selectedAllOrder.id)
     await loadOrders()
   }
-  const transferSelectedAllCustomer = async () => {
+  const transferSelectedAllItems = async () => {
     if(!supabase||!selectedAllOrder)return
-    const name=window.prompt('اكتب اسم العميل الجديد')
-    if(name===null)return
-    const result=await supabase.from('orders').update({customer_name:name.trim()||null,updated_at:new Date().toISOString()}).eq('id',selectedAllOrder.id)
-    if(result.error)setHallActionError(result.error.message);else await loadOrders()
+    const invoice=window.prompt('اكتب رقم الفاتورة التي تريد نقل الأصناف إليها')
+    if(!invoice)return
+    const target=orders.find(o=>String(o.invoice)===invoice.trim() && o.id!==selectedAllOrder.id && o.status==='مفتوحة')
+    if(!target){setHallActionError('الفاتورة المستهدفة غير موجودة أو غير مفتوحة');return}
+    const moved=await supabase.from('order_items').update({order_id:target.id}).eq('order_id',selectedAllOrder.id)
+    if(moved.error){setHallActionError(moved.error.message);return}
+    for(const order of [target,selectedAllOrder]){
+      const rows=await supabase.from('order_items').select('line_total').eq('order_id',order.id)
+      const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
+      const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
+      const discount=order.id===target.id?target.discount:selectedAllOrder.discount
+      await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-discount).toFixed(2)),status:order.id===selectedAllOrder.id?'cancelled':order.status}).eq('id',order.id)
+    }
+    setSelectedAllItemId('')
+    await loadOrders()
   }
 
   const tabs: { id: PosSection; label: string }[] = [
@@ -331,8 +344,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder()} disabled={!selectedAllOrder}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder}><Trash2/> إفراغ الطاولة</button><button onClick={()=>window.print()} disabled={!selectedAllOrder}><Printer/> طباعة الفاتورة</button></div></section>
-                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder?.invoice || '—'}</span><span>{selectedAllOrder?.type || '—'}</span><span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className="all-item-row" key={item.id}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(allItems.reduce((n,i)=>n+i.line_total,0))}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
-                <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || !allItems.length}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllCustomer()} disabled={!selectedAllOrder}><ReceiptText/> نقل أصناف</button></div></section>
+                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder?.invoice || '—'}</span><span>{selectedAllOrder?.type || '—'}</span><span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(allItems.reduce((n,i)=>n+i.line_total,0))}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
+                <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || !selectedAllItemId}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllItems()} disabled={!selectedAllOrder}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>
           )
