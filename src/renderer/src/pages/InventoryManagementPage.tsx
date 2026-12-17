@@ -6,6 +6,7 @@ type InventoryItem = { id: string; restaurant_id: string; name: string; base_uni
 type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string }
 type PurchaseLineView = { id: string; quantity: number; unit_cost: number; inventory_items?: { name: string; base_unit: string } | null }
 type PurchaseOrder = { id: string; supplier_name: string; supplier_phone: string | null; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
+type InventoryUnit = { id: string; name: string; is_active: boolean }
 type Props = { onBack: () => void }
 
 const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1', unit_cost: '0' })
@@ -13,6 +14,9 @@ const money = (n: number) => Number(n || 0).toLocaleString('ar-EG', { minimumFra
 
 export default function InventoryManagementPage({ onBack }: Props) {
   const [items, setItems] = useState<InventoryItem[]>([])
+  const [units, setUnits] = useState<InventoryUnit[]>([])
+  const [newUnitOpen, setNewUnitOpen] = useState(false)
+  const [newUnitName, setNewUnitName] = useState('')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [restaurantId, setRestaurantId] = useState('')
   const [tab, setTab] = useState<'stock' | 'orders'>('stock')
@@ -40,21 +44,29 @@ export default function InventoryManagementPage({ onBack }: Props) {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
     setBusy(true)
     setError('')
-    const [restaurant, itemRows, movementRows, orderRows] = await Promise.all([
-      supabase.from('restaurants').select('id').limit(1).maybeSingle(),
-      supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').order('name'),
+    const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    if (restaurant.error || !restaurant.data?.id) {
+      setError('تعذر تحديد المطعم: ' + (restaurant.error?.message || 'لا يوجد مطعم مسجل'))
+      setBusy(false)
+      return
+    }
+    const currentRestaurantId = restaurant.data.id
+    setRestaurantId(currentRestaurantId)
+    const [itemRows, movementRows, orderRows, unitRows] = await Promise.all([
+      supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
       supabase.from('stock_movements').select('inventory_item_id,quantity_delta'),
-      supabase.from('purchase_orders').select('id,supplier_name,supplier_phone,order_date,status,notes,received_at,purchase_order_items(id,quantity,unit_cost,inventory_items(name,base_unit))').order('created_at', { ascending: false })
+      supabase.from('purchase_orders').select('id,supplier_name,supplier_phone,order_date,status,notes,received_at,purchase_order_items(id,quantity,unit_cost,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
+      supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name')
     ])
-    if (restaurant.error) setError('تعذر تحميل المطعم: ' + restaurant.error.message)
-    else if (restaurant.data?.id) setRestaurantId(restaurant.data.id)
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
     if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
     if (orderRows.error) setError('تعذر تحميل الطلبيات: ' + orderRows.error.message)
+    if (unitRows.error) setError('تعذر تحميل وحدات القياس: ' + unitRows.error.message)
     const balances = new Map<string, number>()
     ;(movementRows.data || []).forEach((m: any) => balances.set(m.inventory_item_id, (balances.get(m.inventory_item_id) || 0) + Number(m.quantity_delta)))
     setItems((itemRows.data || []).map((item: any) => ({ ...item, quantity: balances.get(item.id) || 0 })))
     setOrders((orderRows.data || []) as unknown as PurchaseOrder[])
+    setUnits((unitRows.data || []) as InventoryUnit[])
     setBusy(false)
   }
 
@@ -76,6 +88,24 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const openEditItem = (item: InventoryItem) => {
     setEditingItem(item.id); setItemName(item.name); setItemUnit(item.base_unit); setItemReorder(String(item.reorder_level)); setOpeningQuantity('0'); setItemNotes(item.notes || ''); setItemEditor(true)
   }
+  const saveNewUnit = async () => {
+    if (!supabase || !restaurantId || !newUnitName.trim()) return
+    const name = newUnitName.trim()
+    setBusy(true); setError(''); setNotice('')
+    const result = await supabase.from('inventory_units').insert({ restaurant_id: restaurantId, name }).select('id,name,is_active').single()
+    if (result.error) {
+      if (result.error.code === '23505') setError('وحدة القياس دي موجودة بالفعل.')
+      else setError('تعذر إضافة وحدة القياس: ' + result.error.message)
+    } else {
+      setUnits(current => [...current, result.data].sort((a, b) => a.name.localeCompare(b.name, 'ar')))
+      setItemUnit(result.data.name)
+      setNewUnitName('')
+      setNewUnitOpen(false)
+      setNotice('تمت إضافة وحدة القياس واختيارها')
+    }
+    setBusy(false)
+  }
+
   const saveItem = async () => {
     if (!supabase || !restaurantId || !itemName.trim() || !itemUnit.trim() || Number(itemReorder) < 0 || Number(openingQuantity) < 0) return
     setBusy(true); setError(''); setNotice('')
@@ -169,9 +199,10 @@ export default function InventoryManagementPage({ onBack }: Props) {
       <div className="inventory-panel-head"><div><h2>أصناف المخزن</h2><p>الرصيد الحالي محسوب من جميع حركات المخزن المسجلة.</p></div><div className="inventory-toolbar"><label className="inventory-search"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث عن صنف..."/></label><button className="inventory-secondary" onClick={() => setPrintMode('stock')}><Printer size={15}/> طباعة الكشف</button></div></div>
       {itemEditor && <div className="inventory-form">
         <div className="inventory-form-title"><b>{editingItem ? 'تعديل صنف مخزني' : 'إضافة صنف جديد للمخزن'}</b><button onClick={resetItemForm}><X size={16}/></button></div>
+        {newUnitOpen && <div className="inventory-new-unit"><input value={newUnitName} onChange={e => setNewUnitName(e.target.value)} placeholder="اكتب اسم وحدة القياس الجديدة" onKeyDown={e => { if (e.key === 'Enter') void saveNewUnit() }}/><button className="inventory-primary" disabled={busy || !newUnitName.trim()} onClick={() => void saveNewUnit()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الوحدة'}</button><button className="inventory-secondary" onClick={() => setNewUnitOpen(false)}>إلغاء</button></div>}
         <div className="inventory-form-grid">
           <label>اسم الصنف<input value={itemName} onChange={e => setItemName(e.target.value)} placeholder="مثال: جبنة موتزاريلا"/></label>
-          <label>وحدة القياس<input value={itemUnit} onChange={e => setItemUnit(e.target.value)} placeholder="كيلو / لتر / قطعة"/></label>
+          <label>وحدة القياس<div className="inventory-unit-select"><select value={itemUnit} onChange={e => setItemUnit(e.target.value)}><option value="">اختر وحدة القياس</option>{units.map(unit => <option key={unit.id} value={unit.name}>{unit.name}</option>)}{itemUnit && !units.some(unit => unit.name === itemUnit) && <option value={itemUnit}>{itemUnit}</option>}</select><button type="button" onClick={() => { setNewUnitOpen(value => !value); setNewUnitName('') }}><Plus size={14}/> وحدة جديدة</button></div></label>
           <label>حد التنبيه<input type="number" min="0" step="0.001" value={itemReorder} onChange={e => setItemReorder(e.target.value)}/></label>
           {!editingItem && <label>الرصيد الافتتاحي<input type="number" min="0" step="0.001" value={openingQuantity} onChange={e => setOpeningQuantity(e.target.value)}/></label>}
           <label className="wide">ملاحظات<input value={itemNotes} onChange={e => setItemNotes(e.target.value)} placeholder="اختياري"/></label>
