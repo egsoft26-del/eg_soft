@@ -77,7 +77,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   ]
 
   return (
-    <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} ${section !== 'all' ? 'pos-fixed-layout' : ''}`}>
+    <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
       <header className="topbar">
         <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="global-search"><Search size={17}/><input placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
@@ -85,7 +85,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="clock"><Clock3 size={15}/> 22:58</div>
       </header>
 
-      <main className={`workspace ${section !== 'all' ? 'pos-fixed-workspace' : ''}`}>
+      <main className="workspace pos-fixed-workspace">
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           <button className="primary-btn" onClick={onNewOrder}><Plus size={17}/> طلب جديد</button>
@@ -103,16 +103,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="bottom-grid">
               <section className="panel payment-panel">
                 <div className="action-grid">
-                  <button className="action-tile green"><CreditCard/> سداد نقدي</button>
-                  <button className="action-tile"><span>%</span> خصم على قيمة الفاتورة</button>
-                  <button className="action-tile"><Printer/> طباعة فاتورة العميل</button>
-                  <button className="action-tile"><ReceiptText/> إفراغ الطاولة</button>
-                  <button className="action-tile danger"><Trash2/> إنهاء الطلب</button>
+                  <button className="action-tile green" title="سداد نقدي" aria-label="سداد نقدي"><CreditCard/></button>
+                  <button className="action-tile" title="خصم على قيمة الفاتورة" aria-label="خصم على قيمة الفاتورة"><span>%</span></button>
+                  <button className="action-tile" title="طباعة فاتورة العميل" aria-label="طباعة فاتورة العميل"><Printer/></button>
+                  <button className="action-tile" title="إفراغ الطاولة" aria-label="إفراغ الطاولة"><ReceiptText/></button>
+                  <button className="action-tile danger" title="إنهاء الطلب" aria-label="إنهاء الطلب"><Trash2/></button>
                 </div>
               </section>
               <section className="panel detail-panel">
-                <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
-                {[['كفتة مشوية', '2', '95.00', '190.00'], ['شيش طاووق', '1', '160.00', '160.00'], ['ريش ضاني', '1', '210.00', '210.00'], ['بيبسي', '2', '25.00', '50.00']].map(row => <div className="item-row" key={row[0]}>{row.map((v, i) => <span key={i}>{v}</span>)}</div>)}
+                <div className="hall-items-scroll">
+                  <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
+                  {[['كفتة مشوية', '2', '95.00', '190.00'], ['شيش طاووق', '1', '160.00', '160.00'], ['ريش ضاني', '1', '210.00', '210.00'], ['بيبسي', '2', '25.00', '50.00']].map(row => <div className="item-row" key={row[0]}>{row.map((v, i) => <span key={i}>{v}</span>)}</div>)}
+                </div>
                 <div className="totals"><div><small>المجموع</small><b>610.00</b></div><div><small>خدمة 12%</small><b>73.20</b></div><div><small>ضريبة 14%</small><b>85.40</b></div><div className="grand-total"><small>الإجمالي</small><b>768.60 ج.م</b></div></div>
               </section>
               <section className="panel movement-panel"><div className="action-grid">
@@ -141,9 +143,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{orders.concat([{invoice:'3405',order:'1280',type:'صالة',time:'20:31',total:92,paid:92,discount:0,status:'مقفولة'},{invoice:'3404',order:'1279',type:'دليفري',time:'20:15',total:175,paid:100,discount:5,status:'مفتوحة'},{invoice:'3403',order:'1278',type:'صالة',time:'20:02',total:220,paid:220,discount:10,status:'مقفولة'},{invoice:'3402',order:'1277',type:'تيك أواي',time:'19:48',total:130,paid:130,discount:0,status:'مقفولة'}]).filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||o.invoice.includes(invoiceSearch)||o.order.includes(invoiceSearch))).map(o=><tr key={o.invoice} className={selectedInvoice===o.invoice?'selected-order-row':''} onClick={()=>setSelectedInvoice(o.invoice)}><td>2026/12/17</td><td>{o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody><tfoot><tr><td colSpan={5}>الإجمالي</td><td>2,816.10</td><td>80.10</td><td>2,111.80</td><td>704.30</td><td>12 فاتورة</td></tr></tfoot></table></div>
               </section>
               <div className="all-order-bottom">
-                <section className="panel all-payment-panel"><h3>الدفع</h3><div className="all-pay-actions"><button className="all-cash" onClick={()=>setPaymentMethod('نقدي')}>سداد نقدي</button><button onClick={()=>setPaymentMethod('فيزا')}>سداد فيزا</button><button>خصم على قيمة الفاتورة</button><button>إفراغ الطاولة</button><button>طباعة فاتورة العميل</button></div><small>طريقة السداد: {paymentMethod}</small></section>
-                <section className="panel all-items-panel"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedInvoice}</span><span>طاولة 4</span><span className="invoice-open">مفتوحة</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{[['اسكلب - سحب لونيس','80.00','2','160.00'],['قهوة تركي - double','55.00','1','55.00'],['عصير مانجو','45.00','2','90.00']].map(r=><div className="all-item-row" key={r[0]}>{r.map((v,i)=><span key={i}>{v}</span>)}</div>)}<div className="all-totals"><span>المجموع <b>305.00</b></span><span>خدمة 12% <b>36.60</b></span><span>ضريبة 14% <b>42.70</b></span><span>الإجمالي <b>384.30</b></span><span>المدفوع <b>0.00</b></span><span>الباقي <b>384.30</b></span></div></section>
-                <section className="panel all-movement-panel"><h3>الطلب والحركة</h3><div className="all-movement-actions"><button>إضافة أصناف إلى الطلب</button><button>حذف أصناف من الطلب</button><button>دمج الطاولتين</button><button>نقل الطاولة إلى طاولة أخرى</button><button>نقل أصناف من الطلب</button></div></section>
+                <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" title="سداد نقدي" aria-label="سداد نقدي" onClick={()=>setPaymentMethod('نقدي')}><CreditCard/></button><button title="سداد فيزا" aria-label="سداد فيزا" onClick={()=>setPaymentMethod('فيزا')}><CreditCard/></button><button title="خصم على قيمة الفاتورة" aria-label="خصم على قيمة الفاتورة">%</button><button title="إفراغ الطاولة" aria-label="إفراغ الطاولة"><Trash2/></button><button title="طباعة فاتورة العميل" aria-label="طباعة فاتورة العميل"><Printer/></button></div></section>
+                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedInvoice}</span><span>طاولة 4</span><span className="invoice-open">مفتوحة</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{[['اسكلب - سحب لونيس','80.00','2','160.00'],['قهوة تركي - double','55.00','1','55.00'],['عصير مانجو','45.00','2','90.00']].map(r=><div className="all-item-row" key={r[0]}>{r.map((v,i)=><span key={i}>{v}</span>)}</div>)}<div className="all-totals"><span>المجموع <b>305.00</b></span><span>خدمة 12% <b>36.60</b></span><span>ضريبة 14% <b>42.70</b></span><span>الإجمالي <b>384.30</b></span><span>المدفوع <b>0.00</b></span><span>الباقي <b>384.30</b></span></div></section>
+                <section className="panel all-movement-panel"><div className="all-movement-actions"><button title="إضافة أصناف إلى الطلب" aria-label="إضافة أصناف إلى الطلب"><Plus/></button><button title="حذف أصناف من الطلب" aria-label="حذف أصناف من الطلب"><Trash2/></button><button title="دمج الطاولتين" aria-label="دمج الطاولتين"><Merge/></button><button title="نقل الطاولة إلى طاولة أخرى" aria-label="نقل الطاولة إلى طاولة أخرى"><ArrowLeftRight/></button><button title="نقل أصناف من الطلب" aria-label="نقل أصناف من الطلب"><ReceiptText/></button></div></section>
               </div>
             </div>
           )
