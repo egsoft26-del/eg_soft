@@ -143,6 +143,10 @@ export default function DiningManagementPage() {
       <div className="printer-form-grid">
         {form === 'hall' && <label>اسم الصالة *<input value={hallName} onChange={e => setHallName(e.target.value)} placeholder="مثال: الصالة الرئيسية"/></label>}
         {form === 'area' && <label>اسم المنطقة *<input value={areaName} onChange={e => setAreaName(e.target.value)} placeholder="مثال: المنطقة A أو الدور الأول"/></label>}
+        {(form === 'table' || form === 'bulk') && <>
+          <label>الصالة *<select value={selectedHall} onChange={e => { setSelectedArea(''); void load(branchId, e.target.value, '') }}><option value="">اختر الصالة</option>{halls.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
+          <label>المنطقة (اختياري)<select value={selectedArea} onChange={e => { setSelectedArea(e.target.value); void load(branchId, selectedHall, e.target.value) }}><option value="">بدون منطقة — طاولات الصالة مباشرة</option>{areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+        </>}
         {form === 'table' && <><label>رقم الطاولة *<input type="number" min="1" value={tableNumber} onChange={e => setTableNumber(e.target.value)}/></label><label>اسم اختياري للطاولة<input value={tableName} onChange={e => setTableName(e.target.value)} placeholder="مثال: بجوار الشباك"/></label><label>عدد الكراسي<input type="number" min="1" value={tableSeats} onChange={e => setTableSeats(e.target.value)}/></label></>}
         {form === 'bulk' && <><label>عدد الطاولات المراد إنشاؤها *<input type="number" min="1" max="200" value={bulkCount} onChange={e => setBulkCount(e.target.value)}/></label><label>ابدأ الترقيم من *<input type="number" min="1" value={bulkStart} onChange={e => setBulkStart(e.target.value)}/></label><label>عدد الكراسي لكل طاولة<input type="number" min="1" value={tableSeats} onChange={e => setTableSeats(e.target.value)}/></label></>}
       </div>
