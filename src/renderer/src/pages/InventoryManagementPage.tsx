@@ -77,7 +77,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
       supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
       supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
-      supabase.from('stock_movements').select('id,inventory_item_id,quantity_delta,notes,created_at,inventory_items(name,base_unit)').eq('movement_type', 'waste').order('created_at', { ascending: false })
+      supabase.from('stock_movements').select('id,inventory_item_id,quantity_delta,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
     ])
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
     if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
