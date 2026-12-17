@@ -1,8 +1,8 @@
 import { LayoutDashboard, Store, Settings2, Users, Package, BarChart3, ShieldCheck, ChevronLeft } from 'lucide-react'
 
-type Props = { onOpenPos: () => void }
+type Props = { onOpenPos: () => void; onOpenMenu: () => void }
 
-export default function AdminPage({ onOpenPos }: Props) {
+export default function AdminPage({ onOpenPos, onOpenMenu }: Props) {
   return (
     <div className="admin-shell" dir="rtl">
       <aside className="admin-sidebar">
@@ -16,7 +16,7 @@ export default function AdminPage({ onOpenPos }: Props) {
           <LayoutDashboard size={19}/><span>الإدارة الشاملة</span><ChevronLeft size={16} className="admin-menu-arrow"/>
         </button>
         <div className="admin-menu-title admin-menu-title-spaced">إعدادات النظام</div>
-        <div className="admin-menu-static"><Package size={18}/><span>إدارة الأصناف</span></div>
+        <button className="admin-menu-static admin-menu-clickable" onClick={onOpenMenu}><Package size={18}/><span>إدارة المنيو</span><ChevronLeft size={15}/></button>
         <div className="admin-menu-static"><Users size={18}/><span>المستخدمون والصلاحيات</span></div>
         <div className="admin-menu-static"><BarChart3 size={18}/><span>التقارير</span></div>
         <div className="admin-menu-static"><Settings2 size={18}/><span>الإعدادات</span></div>
@@ -33,7 +33,7 @@ export default function AdminPage({ onOpenPos }: Props) {
         </section>
         <section className="admin-shortcuts">
           <button className="admin-shortcut primary" onClick={onOpenPos}><span className="admin-shortcut-icon"><LayoutDashboard size={23}/></span><span><b>الإدارة الشاملة</b><small>فتح شاشة نقاط البيع POS</small></span><ChevronLeft size={18}/></button>
-          <div className="admin-shortcut muted"><span className="admin-shortcut-icon"><Package size={23}/></span><span><b>إدارة الأصناف</b><small>قريباً</small></span></div>
+          <button className="admin-shortcut primary" onClick={onOpenMenu}><span className="admin-shortcut-icon"><Package size={23}/></span><span><b>إدارة المنيو</b><small>إضافة وتعديل أصناف المطعم</small></span><ChevronLeft size={18}/></button>
           <div className="admin-shortcut muted"><span className="admin-shortcut-icon"><BarChart3 size={23}/></span><span><b>التقارير</b><small>قريباً</small></span></div>
         </section>
       </main>
