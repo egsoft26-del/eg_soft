@@ -1,30 +1,40 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import PosPage from './pages/PosPage'
 import NewOrderPage from './pages/NewOrderPage'
 import AdminPage from './pages/AdminPage'
 import MenuManagementPage from './pages/MenuManagementPage'
+import AuthPage from './pages/AuthPage'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 
 export default function App() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
   const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu'>('admin')
   const [section, setSection] = useState<PosSection>('hall')
 
-  return (
-    <div className="app-shell" dir="rtl">
-      {page === 'menu' ? (
-        <MenuManagementPage onBack={() => setPage('admin')} />
-      ) : page === 'admin' ? (
-        <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} />
-      ) : page === 'pos' ? (
-        <PosPage
-          section={section}
-          onSectionChange={setSection}
-          onNewOrder={() => setPage('new-order')}
-        />
-      ) : (
-        <NewOrderPage onBack={() => setPage('pos')} />
-      )}
-    </div>
-  )
+  useEffect(() => {
+    if (!supabase) { setAuthLoading(false); return }
+    void supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthLoading(false) })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+      setAuthLoading(false)
+      if (!nextSession) setPage('admin')
+    })
+    return () => subscription.unsubscribe()
+  }, [])
+
+  const logout = async () => { if (supabase) await supabase.auth.signOut() }
+
+  if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
+  if (!isSupabaseConfigured || !session) return <AuthPage />
+
+  return <div className="app-shell" dir="rtl">
+    {page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
+      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onLogout={() => void logout()} />
+      : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={() => setPage('new-order')} />
+      : <NewOrderPage onBack={() => setPage('pos')} />}
+  </div>
 }
