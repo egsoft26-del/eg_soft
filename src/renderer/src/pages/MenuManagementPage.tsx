@@ -68,7 +68,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     if (items.error) setError('تعذر تحميل الأصناف: ' + items.error.message)
     else setProducts((items.data || []) as Product[])
     if (vars.error) setError('تعذر تحميل اختيارات الأصناف: ' + vars.error.message)
-    else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;is_active:boolean}>)
+    else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;printer_id:string|null;is_active:boolean}>)
     if (recs.error) setError('تعذر تحميل الوصفات: ' + recs.error.message)
     else setRecipes((recs.data || []) as Recipe[])
     if (printerRows.error) setError('تعذر تحميل الطابعات: ' + printerRows.error.message)
