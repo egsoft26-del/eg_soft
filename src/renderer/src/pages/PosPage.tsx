@@ -122,7 +122,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
             </section>
             <div className="bottom-grid">
               <section className="panel payment-panel">
-                <h3>الدفع <CreditCard size={16}/></h3><div className="amount-line">طاولة {selected.number} · {money(selected.amount)} ج.م</div>
+                <h3>الدفع <CreditCard size={16}/></h3><div className="amount-line">{selected.number ? 'طاولة ' + selected.number : 'لم يتم اختيار طاولة'} · {money(selected.amount)} ج.م</div>
                 <div className="action-grid">
                   <button className="action-tile green"><CreditCard/> سداد نقدي</button>
                   <button className="action-tile"><span>%</span> خصم على قيمة الفاتورة</button>
@@ -174,10 +174,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
       {section === 'hall' && (
       <aside className="right-rail">
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
-        <div className="rail-selected-table"><small>الطاولة المحددة</small><b>طاولة {selected.number}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
+        <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
         <button className="rail-action"><RefreshCw/> تحديث الطاولات</button>
         <button className="rail-action"><ClipboardList/> تصفير الجرد</button>
-        <div className="rail-summary"><small>إجمالي الطاولات المفتوحة</small><strong>7,373.55 <small>ج.م</small></strong><p className="rail-subtext">{diningTables.length} طاولة في المنطقة المحددة</p><hr/><small>حالة الطاولات</small><p><i className="status-dot busy"/> مشغولة <b>18</b></p><p><i className="status-dot reserved"/> محجوزة <b>4</b></p><p><i className="status-dot"/> فاضية <b>13</b></p><hr/><div className="rail-total"><span>عدد الطاولات</span><b>{diningTables.length}</b></div></div>
+        <div className="rail-summary"><small>إعدادات المنطقة الحالية</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">العدد المسجل في المنطقة المختارة</p><hr/><div className="rail-total"><span>الطاولات المعروضة</span><b>{diningTables.length}</b></div></div>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
       )}
