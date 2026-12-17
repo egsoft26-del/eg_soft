@@ -20,7 +20,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [newUnitName, setNewUnitName] = useState('')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [restaurantId, setRestaurantId] = useState('')
-  const [tab, setTab] = useState<'stock' | 'orders'>('stock')
+  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake'>('stock')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -182,13 +182,19 @@ export default function InventoryManagementPage({ onBack }: Props) {
   }
   const createStocktake = async () => {
     if (!supabase || !restaurantId) return
-    if (!items.some(item => item.is_active)) { setError('لا توجد أصناف نشطة لعمل الجرد.'); return }
+    if (!items.length) { setError('لا توجد أصناف مخزنية لعمل الجرد.'); return }
     const [year, month] = stocktakeMonth.split('-').map(Number)
     const periodStart = `${stocktakeMonth}-01`
-    const periodEnd = new Date(year, month, 0).toISOString().slice(0, 10)
+    const lastDay = new Date(year, month, 0).getDate()
+    const periodEnd = `${stocktakeMonth}-${String(lastDay).padStart(2, '0')}`
+    const periodEndTimestamp = new Date(year, month - 1, lastDay, 23, 59, 59, 999).toISOString()
     const duplicate = stocktakes.some(s => s.period_start === periodStart && s.period_end === periodEnd && s.status !== 'cancelled')
     if (duplicate) { setError('يوجد جرد مسجل بالفعل لهذا الشهر. افتح السجل الموجود بدلاً من إنشاء واحد جديد.'); return }
     setBusy(true); setError(''); setNotice('')
+    const movementSnapshot = await supabase.from('stock_movements').select('inventory_item_id,quantity_delta').lte('created_at', periodEndTimestamp)
+    if (movementSnapshot.error) { setError('تعذر حساب أرصدة النظام حتى نهاية الشهر: ' + movementSnapshot.error.message); setBusy(false); return }
+    const balancesAtPeriodEnd = new Map<string, number>()
+    ;(movementSnapshot.data || []).forEach((movement: any) => balancesAtPeriodEnd.set(movement.inventory_item_id, (balancesAtPeriodEnd.get(movement.inventory_item_id) || 0) + Number(movement.quantity_delta)))
     const header = await supabase.from('inventory_stocktakes').insert({
       restaurant_id: restaurantId, period_start: periodStart, period_end: periodEnd,
       notes: stocktakeNotes.trim() || null
@@ -196,9 +202,9 @@ export default function InventoryManagementPage({ onBack }: Props) {
     if (header.error || !header.data) {
       setError('تعذر إنشاء الجرد: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return
     }
-    const activeItems = items.filter(item => item.is_active)
-    const lines = await supabase.from('inventory_stocktake_items').insert(activeItems.map(item => ({
-      stocktake_id: header.data.id, inventory_item_id: item.id, expected_quantity: item.quantity
+    const countedItems = items
+    const lines = await supabase.from('inventory_stocktake_items').insert(countedItems.map(item => ({
+      stocktake_id: header.data.id, inventory_item_id: item.id, expected_quantity: balancesAtPeriodEnd.get(item.id) || 0
     })))
     if (lines.error) {
       await supabase.from('inventory_stocktakes').delete().eq('id', header.data.id)
