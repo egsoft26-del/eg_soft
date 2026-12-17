@@ -38,6 +38,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
   const [selectedTable, setSelectedTable] = useState(7)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('الكل')
+  const [selectedInvoice, setSelectedInvoice] = useState('3413')
+  const [orderTypeFilter, setOrderTypeFilter] = useState('الكل')
+  const [invoiceSearch, setInvoiceSearch] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('نقدي')
   const selected = tables.find(t => t.number === selectedTable)!
   const filteredOrders = useMemo(() => orders.filter(order => {
     const sectionMatch = section === 'all' || (section === 'takeaway' ? order.type === 'تيك أواي' : section === 'delivery' ? order.type === 'دليفري' : true)
@@ -103,10 +107,28 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
           </>
         ) : (
           section === 'delivery' ? <DeliveryPage /> : section === 'takeaway' ? <TakeawayPage /> : (
-            <section className="panel orders-panel">
-              <div className="orders-heading"><div><h2>فواتير المبيعات</h2><small>عرض جميع أنواع الطلبات</small></div></div>
-              <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['رقم الفاتورة','رقم الطلب','النوع','وقت الطلب','القيمة','المدفوع','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{orders.map(o=><tr key={o.invoice}><td>{o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.paid)}</td><td>{o.status}</td></tr>)}</tbody></table></div>
-            </section>
+            <div className="all-orders-page">
+              <section className="panel all-filter-panel">
+                <div className="all-filter-row">
+                  <label>من تاريخ<input type="date" defaultValue="2026-12-17"/></label>
+                  <label>إلى تاريخ<input type="date" defaultValue="2026-12-17"/></label>
+                  <label>نوع الطلب<select value={orderTypeFilter} onChange={e=>setOrderTypeFilter(e.target.value)}><option>الكل</option><option>صالة</option><option>دليفري</option><option>تيك أواي</option></select></label>
+                  <label>اسم المطبخ<select defaultValue="الكل"><option>الكل</option></select></label>
+                  <label className="all-search-label">بحث<input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="رقم الفاتورة أو اسم الصنف ..."/></label>
+                  <button className="primary-btn">عرض</button><button className="export-btn">تصدير</button>
+                </div>
+                <div className="all-stats"><span>عدد الفواتير <b>12</b></span><span>إجمالي القيمة المطلوبة <b>2,816.10</b></span><span>الخصم <b>80.10</b></span><span>المدفوع <b>2,111.80</b></span><span>الباقي <b>704.30</b></span></div>
+              </section>
+              <section className="panel all-invoices-panel">
+                <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
+                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{orders.concat([{invoice:'3405',order:'1280',type:'صالة',time:'20:31',total:92,paid:92,discount:0,status:'مقفولة'},{invoice:'3404',order:'1279',type:'دليفري',time:'20:15',total:175,paid:100,discount:5,status:'مفتوحة'},{invoice:'3403',order:'1278',type:'صالة',time:'20:02',total:220,paid:220,discount:10,status:'مقفولة'},{invoice:'3402',order:'1277',type:'تيك أواي',time:'19:48',total:130,paid:130,discount:0,status:'مقفولة'}]).filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||o.invoice.includes(invoiceSearch)||o.order.includes(invoiceSearch))).map(o=><tr key={o.invoice} className={selectedInvoice===o.invoice?'selected-order-row':''} onClick={()=>setSelectedInvoice(o.invoice)}><td>2026/12/17</td><td>{o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody><tfoot><tr><td colSpan={5}>الإجمالي</td><td>2,816.10</td><td>80.10</td><td>2,111.80</td><td>704.30</td><td>12 فاتورة</td></tr></tfoot></table></div>
+              </section>
+              <div className="all-order-bottom">
+                <section className="panel all-payment-panel"><h3>الدفع</h3><div className="all-pay-actions"><button className="all-cash" onClick={()=>setPaymentMethod('نقدي')}>سداد نقدي</button><button onClick={()=>setPaymentMethod('فيزا')}>سداد فيزا</button><button>خصم على قيمة الفاتورة</button><button>إفراغ الطاولة</button><button>طباعة فاتورة العميل</button></div><small>طريقة السداد: {paymentMethod}</small></section>
+                <section className="panel all-items-panel"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedInvoice}</span><span>طاولة 4</span><span className="invoice-open">مفتوحة</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{[['اسكلب - سحب لونيس','80.00','2','160.00'],['قهوة تركي - double','55.00','1','55.00'],['عصير مانجو','45.00','2','90.00']].map(r=><div className="all-item-row" key={r[0]}>{r.map((v,i)=><span key={i}>{v}</span>)}</div>)}<div className="all-totals"><span>المجموع <b>305.00</b></span><span>خدمة 12% <b>36.60</b></span><span>ضريبة 14% <b>42.70</b></span><span>الإجمالي <b>384.30</b></span><span>المدفوع <b>0.00</b></span><span>الباقي <b>384.30</b></span></div></section>
+                <section className="panel all-movement-panel"><h3>الطلب والحركة</h3><div className="all-movement-actions"><button>إضافة أصناف إلى الطلب</button><button>حذف أصناف من الطلب</button><button>دمج الطاولتين</button><button>نقل الطاولة إلى طاولة أخرى</button><button>نقل أصناف من الطلب</button></div></section>
+              </div>
+            </div>
           )
         )}
       </main>
