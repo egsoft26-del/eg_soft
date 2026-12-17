@@ -33,3 +33,5 @@
 .collect-btn:disabled{opacity:.45;cursor:not-allowed}
 .kind-print-btn{width:100%;height:38px;justify-content:center}
 @media(max-width:1250px){.kind-order-bottom{grid-template-columns:minmax(0,1fr) 260px}}
+
+.brand-logo{width:48px;height:48px;object-fit:contain;display:block;background:#fff;border-radius:8px}
