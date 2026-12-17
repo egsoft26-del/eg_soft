@@ -86,12 +86,15 @@ export default function InventoryManagementPage({ onBack }: Props) {
     if (result.error) setError('تعذر حفظ الصنف: ' + result.error.message)
     else {
       const newId = editingItem || result.data?.id
+      let movementError = ''
       if (!editingItem && Number(openingQuantity) > 0 && newId) {
         const movement = await supabase.from('stock_movements').insert({ inventory_item_id: newId, movement_type: 'adjustment', quantity_delta: Number(openingQuantity), reference_type: 'opening_balance', notes: 'رصيد افتتاحي' })
-        if (movement.error) setError('تم إنشاء الصنف لكن تعذر تسجيل الرصيد الافتتاحي: ' + movement.error.message)
+        if (movement.error) movementError = movement.error.message
       }
-      if (!error) setNotice(editingItem ? 'تم تحديث الصنف' : 'تمت إضافة الصنف للمخزن')
-      resetItemForm(); await load()
+      resetItemForm()
+      await load()
+      if (movementError) setError('تم إنشاء الصنف لكن تعذر تسجيل الرصيد الافتتاحي: ' + movementError)
+      else setNotice(editingItem ? 'تم تحديث الصنف' : 'تمت إضافة الصنف للمخزن')
     }
     setBusy(false)
   }
