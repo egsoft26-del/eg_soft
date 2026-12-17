@@ -5,7 +5,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; notes: string | null; quantity: number }
 type PurchaseLine = { inventory_item_id: string; quantity: string }
 type PurchaseLineView = { id: string; quantity: number; inventory_items?: { name: string; base_unit: string } | null }
-type PurchaseOrder = { id: string; supplier_name: string | null; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
+type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
 type Props = { onBack: () => void }
 
@@ -52,7 +52,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     const [itemRows, movementRows, orderRows, unitRows] = await Promise.all([
       supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
       supabase.from('stock_movements').select('inventory_item_id,quantity_delta'),
-      supabase.from('purchase_orders').select('id,supplier_name,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
+      supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name')
     ])
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
@@ -160,6 +160,14 @@ export default function InventoryManagementPage({ onBack }: Props) {
     }
     setBusy(false)
   }
+  const receiveOrder = async (order: PurchaseOrder) => {
+    if (!supabase || !window.confirm('تأكيد إضافة كميات هذا السجل إلى رصيد المخزن؟')) return
+    setBusy(true); setError(''); setNotice('')
+    const result = await supabase.rpc('receive_purchase_order', { p_order_id: order.id })
+    if (result.error) setError('تعذر تسجيل الوارد: ' + result.error.message)
+    else { setNotice('تمت إضافة الكميات لرصيد المخزن'); await load() }
+    setBusy(false)
+  }
   const cancelOrder = async (order: PurchaseOrder) => {
     if (!supabase || !window.confirm('إلغاء الطلبية؟')) return
     const result = await supabase.from('purchase_orders').update({ status: 'cancelled' }).eq('id', order.id).eq('status', 'draft')
@@ -227,8 +235,8 @@ export default function InventoryManagementPage({ onBack }: Props) {
       </div>}
       <div className="inventory-orders-list">
         {orders.map(order => <article className="inventory-order-card" key={order.id}>
-          <div className="inventory-order-card-head"><div><b>{order.supplier_name}</b><small>تاريخ الوارد: {order.order_date} · {order.purchase_order_items.length} أصناف</small></div><span className={'inventory-status ' + (order.status === 'received' ? 'on' : order.status === 'cancelled' ? 'off' : 'pending')}>{order.status === 'received' ? 'تم الاستلام' : order.status === 'cancelled' ? 'ملغاة' : 'مسودة'}</span></div>
-          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button></div></div>
+          <div className="inventory-order-card-head"><div><b>وارد مخزن</b><small>تاريخ الوارد: {order.order_date} · {order.purchase_order_items.length} أصناف</small></div><span className={'inventory-status ' + (order.status === 'received' ? 'on' : order.status === 'cancelled' ? 'off' : 'pending')}>{order.status === 'received' ? 'تم الاستلام' : order.status === 'cancelled' ? 'ملغاة' : 'مسودة'}</span></div>
+          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button>{order.status === 'draft' && <><button className="inventory-primary" disabled={busy} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> إضافة للمخزن</button><button className="inventory-danger" onClick={() => void cancelOrder(order)}>إلغاء</button></>}</div></div>
         </article>)}
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
       </div>
