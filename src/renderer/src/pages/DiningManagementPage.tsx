@@ -30,7 +30,7 @@ export default function DiningManagementPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  const load = async (preferredBranch?: string) => {
+  const load = async (preferredBranch?: string, preferredHall?: string, preferredArea?: string) => {
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
     setBusy(true); setError('')
     const branchResult = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at')
@@ -44,14 +44,16 @@ export default function DiningManagementPage() {
     if (hallResult.error) { setError('تعذر تحميل الصالات: ' + hallResult.error.message); setBusy(false); return }
     const hallRows = (hallResult.data || []) as Hall[]
     setHalls(hallRows)
-    const hallId = hallRows.some(h => h.id === selectedHall) ? selectedHall : hallRows[0]?.id || ''
+    const wantedHall = preferredHall ?? selectedHall
+    const hallId = hallRows.some(h => h.id === wantedHall) ? wantedHall : hallRows[0]?.id || ''
     setSelectedHall(hallId)
     if (!hallId) { setAreas([]); setTables([]); setSelectedArea(''); setBusy(false); return }
     const areaResult = await supabase.from('dining_areas').select('id,hall_id,name,sort_order,is_active').eq('hall_id', hallId).order('sort_order').order('name')
     if (areaResult.error) { setError('تعذر تحميل المناطق: ' + areaResult.error.message); setBusy(false); return }
     const areaRows = (areaResult.data || []) as Area[]
     setAreas(areaRows)
-    const areaId = areaRows.some(a => a.id === selectedArea) ? selectedArea : areaRows[0]?.id || ''
+    const wantedArea = preferredArea ?? selectedArea
+    const areaId = areaRows.some(a => a.id === wantedArea) ? wantedArea : areaRows[0]?.id || ''
     setSelectedArea(areaId)
     if (!areaId) { setTables([]); setBusy(false); return }
     const tableResult = await supabase.from('dining_tables').select('id,area_id,table_number,table_name,seats,sort_order,is_active').eq('area_id', areaId).order('sort_order').order('table_number')
@@ -148,12 +150,12 @@ export default function DiningManagementPage() {
     <div className="dining-columns">
       <section className="dining-column">
         <div className="dining-column-head"><div><Layers3 size={17}/><b>الصالات</b><small>{halls.length}</small></div><button onClick={() => { setEditingHall(null); setHallName(''); setForm('hall') }}><Plus size={15}/> إضافة</button></div>
-        {halls.map(h => <div key={h.id} className={'dining-row ' + (selectedHall === h.id ? 'selected' : '')}><button className="dining-row-main" onClick={() => { setSelectedHall(h.id); setSelectedArea(''); setForm(null); void load(branchId) }}><b>{h.name}</b><small>صالة مطعم</small></button><button title="تعديل" onClick={() => { setEditingHall(h.id); setHallName(h.name); setForm('hall') }}><Pencil size={14}/></button><button title="حذف" onClick={() => void removeRow('dining_halls', h.id, 'الصالة')}><Trash2 size={14}/></button></div>)}
+        {halls.map(h => <div key={h.id} className={'dining-row ' + (selectedHall === h.id ? 'selected' : '')}><button className="dining-row-main" onClick={() => { setSelectedHall(h.id); setSelectedArea(''); setForm(null); void load(branchId, h.id, '') }}><b>{h.name}</b><small>صالة مطعم</small></button><button title="تعديل" onClick={() => { setEditingHall(h.id); setHallName(h.name); setForm('hall') }}><Pencil size={14}/></button><button title="حذف" onClick={() => void removeRow('dining_halls', h.id, 'الصالة')}><Trash2 size={14}/></button></div>)}
         {!halls.length && <p className="dining-empty">أضف أول صالة للمطعم.</p>}
       </section>
       <section className="dining-column">
         <div className="dining-column-head"><div><LayoutGrid size={17}/><b>المناطق</b><small>{areas.length}</small></div><button disabled={!selectedHall} onClick={() => { setEditingArea(null); setAreaName(''); setForm('area') }}><Plus size={15}/> إضافة</button></div>
-        {areas.map(a => <div key={a.id} className={'dining-row ' + (selectedArea === a.id ? 'selected' : '')}><button className="dining-row-main" onClick={() => { setSelectedArea(a.id); setForm(null); void load(branchId) }}><b>{a.name}</b><small>{tables.length && selectedArea === a.id ? tables.length + ' طاولة' : 'منطقة داخل الصالة'}</small></button><button title="تعديل" onClick={() => { setEditingArea(a.id); setAreaName(a.name); setForm('area') }}><Pencil size={14}/></button><button title="حذف" onClick={() => void removeRow('dining_areas', a.id, 'المنطقة')}><Trash2 size={14}/></button></div>)}
+        {areas.map(a => <div key={a.id} className={'dining-row ' + (selectedArea === a.id ? 'selected' : '')}><button className="dining-row-main" onClick={() => { setSelectedArea(a.id); setForm(null); void load(branchId, selectedHall, a.id) }}><b>{a.name}</b><small>{tables.length && selectedArea === a.id ? tables.length + ' طاولة' : 'منطقة داخل الصالة'}</small></button><button title="تعديل" onClick={() => { setEditingArea(a.id); setAreaName(a.name); setForm('area') }}><Pencil size={14}/></button><button title="حذف" onClick={() => void removeRow('dining_areas', a.id, 'المنطقة')}><Trash2 size={14}/></button></div>)}
         {!areas.length && <p className="dining-empty">اختار صالة ثم أضف منطقة.</p>}
       </section>
       <section className="dining-column dining-tables-column">
