@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 
@@ -84,6 +84,37 @@ ipcMain.handle('egsoft:print', async (_event, html: string) => {
   } catch (error) {
     if (!printWindow.isDestroyed()) printWindow.close()
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+})
+
+ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: string) => {
+  if (typeof html !== 'string' || !html.trim()) return { ok: false, message: 'لا توجد بيانات جاهزة للتصدير.' }
+  const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Inventory').replace(/[\\/:*?"<>|]/g, '-')
+  const choice = await dialog.showSaveDialog({
+    title: 'حفظ تقرير المخزن PDF',
+    defaultPath: join(app.getPath('documents'), safeName + '.pdf'),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }]
+  })
+  if (choice.canceled || !choice.filePath) return { ok: false, canceled: true, message: 'تم إلغاء التصدير.' }
+
+  const pdfWindow = new BrowserWindow({
+    show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+  })
+  try {
+    await pdfWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+    const pdf = await pdfWindow.webContents.printToPDF({
+      printBackground: true,
+      pageSize: 'A4',
+      margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }
+    })
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(choice.filePath, pdf)
+    return { ok: true, message: 'تم حفظ ملف PDF بنجاح.', filePath: choice.filePath }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  } finally {
+    if (!pdfWindow.isDestroyed()) pdfWindow.close()
   }
 })
 
