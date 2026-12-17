@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import MenuMaterialsPage from './MenuMaterialsPage'
+import MenuRecipesPage from './MenuRecipesPage'
 import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
@@ -16,7 +18,7 @@ type Props = { onBack: () => void }
 const emptyRecipeLine = (): RecipeLine => ({ inventoryItemId: '', quantity: '', notes: '' })
 const emptyVariant = (): Variant => ({ name: '', price: '', printerId: '', recipeId: '', recipeName: '', recipeLines: [] })
 
-export default function MenuManagementPage({ onBack }: Props) {
+function MenuCatalogPage({ onBack }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
@@ -242,19 +244,11 @@ export default function MenuManagementPage({ onBack }: Props) {
         if (savedVariant.error || !savedVariant.data) { setError(savedVariant.error?.message || 'تعذر حفظ الاختيار'); setBusy(false); return }
         savedIds.push(savedVariant.data.id)
       }
-      for (let i = 0; i < formVariants.length; i++) {
-        const v = formVariants[i]; const variantId = savedIds[i]
-        if (!variantId) continue
-        try { await saveRecipeDefinition(productId, variantId, v.recipeId, v.recipeName || v.name, v.recipeLines) }
-        catch (e) { setError(e instanceof Error ? e.message : 'تعذر حفظ وصفة الاختيار'); setBusy(false); return }
-      }
     } else {
       const oldVariants = await db.from('product_variants').update({ is_active: false }).eq('product_id', productId)
       if (oldVariants.error) { setError(oldVariants.error.message); setBusy(false); return }
-      try { await saveRecipeDefinition(productId, null, productRecipeId, productRecipeName || productName, productRecipeLines) }
-      catch (e) { setError(e instanceof Error ? e.message : 'تعذر حفظ وصفة الصنف'); setBusy(false); return }
     }
-    setNotice(editing ? 'تم تعديل الصنف وربط اختياراته' : 'تمت إضافة الصنف وربط بياناته')
+    setNotice(editing ? 'تم تعديل الصنف وربط اختياراته' : 'تمت إضافة الصنف')
     resetProduct(); await load(); setBusy(false)
   }
 
@@ -270,7 +264,7 @@ export default function MenuManagementPage({ onBack }: Props) {
   return <div className="menu-admin-page menu-admin-v2" dir="rtl">
     <header className="menu-admin-header">
       <button className="menu-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>
-      <div><h1>إدارة المنيو</h1><p>نظّم البارتشنات والأقسام والأصناف والاختيارات والوصفات والطابعات</p></div>
+      <div><h1>إدارة المنيو</h1><p>نظّم البارتشنات والأقسام والأصناف والاختيارات والطابعات</p></div>
       <button className="menu-refresh" onClick={() => void load()} disabled={busy}><RefreshCw size={16}/> تحديث</button>
     </header>
     {!isSupabaseConfigured && <div className="menu-alert">قاعدة البيانات غير متصلة. تأكد من إعدادات ملف .env.</div>}
@@ -311,7 +305,7 @@ export default function MenuManagementPage({ onBack }: Props) {
         </div>
 
         {showProductForm && <section className="menu-product-editor">
-          <div className="menu-editor-heading"><div><h2>{editing ? 'تعديل الصنف' : 'إضافة صنف جديد'}</h2><p>حدد القسم ونوع الصنف، ثم أضف بياناته ووصفة الخامات إن وجدت</p></div><button onClick={resetProduct} title="إغلاق"><X size={18}/></button></div>
+          <div className="menu-editor-heading"><div><h2>{editing ? 'تعديل الصنف' : 'إضافة صنف جديد'}</h2><p>حدد القسم ونوع الصنف، ثم أضف بياناته واختياراته</p></div><button onClick={resetProduct} title="إغلاق"><X size={18}/></button></div>
           <div className="menu-editor-grid">
             <div className="menu-field"><label>القسم التابع له الصنف *</label><select value={productCategory} onChange={e => setProductCategory(e.target.value)}><option value="">اختر القسم</option>{partitionCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="menu-field"><label>اسم الصنف / اسم الجروب *</label><input value={productName} onChange={e => setProductName(e.target.value)} placeholder="مثال: مكرونة كرسبي"/></div>
@@ -340,7 +334,7 @@ export default function MenuManagementPage({ onBack }: Props) {
               {!inventoryItems.length && <small>لا توجد أصناف مخزنية نشطة. أضف الخامات أولاً من إدارة المخزن.</small>}
             </div>
           </div> : <div className="menu-variants-area">
-            <div className="menu-variants-title"><div><b>اختيارات الجروب</b><small>كل اختيار له سعر وطابعة ووصفة مستقلة</small></div><button onClick={() => setFormVariants(v => [...v, emptyVariant()])}><Plus size={14}/> إضافة اختيار</button></div>
+            <div className="menu-variants-title"><div><b>اختيارات الجروب</b><small>كل اختيار له سعر وطابعة مستقلة</small></div><button onClick={() => setFormVariants(v => [...v, emptyVariant()])}><Plus size={14}/> إضافة اختيار</button></div>
             {formVariants.map((v, i) => <div className="menu-variant-row" key={v.id || i}>
               <div className="menu-variant-number">{i + 1}</div>
               <div className="menu-field"><label>اسم الاختيار *</label><input value={v.name} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, name:e.target.value} : x))} placeholder="مثال: ريد صوص"/></div>
@@ -375,6 +369,26 @@ export default function MenuManagementPage({ onBack }: Props) {
           })}</tbody></table></div> : <div className="menu-empty">{partitions.length ? 'لا توجد أصناف هنا حتى الآن. أضف أول صنف.' : 'أضف بارتشن ثم قسم وبعدها ابدأ إضافة الأصناف.'}</div>}
         </section>
       </main>
+    </div>
+  </div>
+}
+
+
+export default function MenuManagementPage({ onBack }: Props) {
+  const [tab, setTab] = useState<'menu' | 'materials' | 'recipes'>('menu')
+  return <div className="menu-workspace" dir="rtl">
+    <header className="menu-workspace-header">
+      <button className="menu-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>
+      <div><h1>إدارة المنيو</h1><p>إدارة المنيو والخامات والوصفات في أماكن منفصلة</p></div>
+      <button className="menu-refresh" onClick={() => setTab(tab)}><RefreshCw size={16}/> تحديث العرض</button>
+    </header>
+    <nav className="inventory-tabs menu-workspace-tabs">
+      <button className={tab === 'menu' ? 'active' : ''} onClick={() => setTab('menu')}><Package size={15}/> المنيو</button>
+      <button className={tab === 'materials' ? 'active' : ''} onClick={() => setTab('materials')}><Layers3 size={15}/> الخامات</button>
+      <button className={tab === 'recipes' ? 'active' : ''} onClick={() => setTab('recipes')}><ChefHat size={15}/> الوصفات</button>
+    </nav>
+    <div className="menu-workspace-content">
+      {tab === 'menu' ? <MenuCatalogPage onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage/> : <MenuRecipesPage/>}
     </div>
   </div>
 }
