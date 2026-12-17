@@ -12,6 +12,8 @@ export default defineConfig({
     build: { rollupOptions: { input: { index: resolve(__dirname, 'src/preload/index.ts') } } }
   },
   renderer: {
+    // The renderer root is src/renderer, but the project's .env file lives at the repository root.
+    envDir: resolve(__dirname),
     resolve: { alias: { '@': resolve(__dirname, 'src/renderer/src') } },
     plugins: [react()],
     root: resolve(__dirname, 'src/renderer'),
