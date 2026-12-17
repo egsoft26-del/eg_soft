@@ -101,12 +101,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
 
 
-  const collectHallOrder = async () => {
+  const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => {
     if (!supabase || !selectedHallOrder || hallBusy) return
     const remaining = Math.max(0, selectedHallOrder.total-selectedHallOrder.paid)
     if (!remaining) return
     setHallBusy(true); setHallActionError('')
-    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:paymentMethod,p_notes:null})
+    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:method,p_notes:null})
     if (result.error) setHallActionError(result.error.message)
     else await loadOrders()
     setHallBusy(false)
@@ -182,6 +182,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (result.error) setHallActionError(result.error.message); else await loadOrders()
   }
 
+  const exportOrders = () => {
+    const rows = [['التاريخ','رقم الفاتورة','رقم الطلب','النوع','الإجمالي','المدفوع','الخصم','الحالة'], ...allFilteredOrders.map(o=>[new Date(o.created_at).toLocaleString('en-GB'),String(o.invoice),String(o.order),o.type,String(o.total),String(o.paid),String(o.discount),o.status])]
+    const csv = '\\uFEFF' + rows.map(row=>row.map(cell=>'"'+String(cell).replace(/"/g,'""')+'"').join(',')).join('\\n')
+    const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}))
+    const link = document.createElement('a'); link.href=url; link.download='egsoft-orders.csv'; link.click(); URL.revokeObjectURL(url)
+  }
   const collectSelectedOrder = async (method: 'cash'|'card'|'wallet' = paymentMethod) => {
     if (!supabase || !selectedAllOrder) return
     const remaining = Math.max(0,selectedAllOrder.total-selectedAllOrder.paid)
@@ -280,7 +286,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
       <header className="topbar">
         <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
-        <div className="global-search"><Search size={17}/><input placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
+        <div className="global-search"><Search size={17}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
         <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
         <div className="clock"><Clock3 size={15}/> 22:58</div>
       </header>
@@ -303,7 +309,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="bottom-grid">
               <section className="panel payment-panel">
                 <div className="action-grid">
-                  <button className="action-tile green" disabled={!selectedHallOrder || hallBusy} onClick={() => void collectHallOrder()}><CreditCard/> سداد نقدي</button>
+                  <button className="action-tile green" disabled={!selectedHallOrder || hallBusy} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder} onClick={() => window.print()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void cancelHallOrder()}><ReceiptText/> إفراغ الطاولة</button>
@@ -334,7 +340,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <label>نوع الطلب<select value={orderTypeFilter} onChange={e=>setOrderTypeFilter(e.target.value)}><option>الكل</option><option>صالة</option><option>دليفري</option><option>تيك أواي</option></select></label>
                   <label>اسم المطبخ<select defaultValue="الكل"><option>الكل</option></select></label>
                   <label className="all-search-label">بحث<input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="رقم الفاتورة أو اسم الصنف ..."/></label>
-                  <button className="primary-btn">عرض</button><button className="export-btn">تصدير</button>
+                  <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button><button className="export-btn" onClick={exportOrders}>تصدير</button>
                 </div>
                 <div className="all-stats"><span>عدد الفواتير <b>{allFilteredOrders.length}</b></span><span>إجمالي القيمة المطلوبة <b>{money(allFilteredOrders.reduce((n,o)=>n+o.total,0))}</b></span><span>الخصم <b>{money(allFilteredOrders.reduce((n,o)=>n+o.discount,0))}</b></span><span>المدفوع <b>{money(allFilteredOrders.reduce((n,o)=>n+o.paid,0))}</b></span><span>الباقي <b>{money(allFilteredOrders.reduce((n,o)=>n+Math.max(0,o.total-o.paid),0))}</b></span></div>
               </section>
