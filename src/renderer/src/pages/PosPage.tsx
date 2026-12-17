@@ -102,7 +102,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </section>
             <div className="bottom-grid">
               <section className="panel payment-panel">
-                <h3>الدفع <CreditCard size={16}/></h3><div className="amount-line">{selected.number ? 'طاولة ' + selected.number : 'لم يتم اختيار طاولة'} · {money(selected.amount)} ج.م</div>
                 <div className="action-grid">
                   <button className="action-tile green"><CreditCard/> سداد نقدي</button>
                   <button className="action-tile"><span>%</span> خصم على قيمة الفاتورة</button>
@@ -112,12 +111,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 </div>
               </section>
               <section className="panel detail-panel">
-                <div className="detail-heading"><div><h3>أصناف الفاتورة <span className="pill">فاتورة 3375</span></h3><small>آخر إضافة 22:44 · 4 أصناف</small></div><span className="status-pill">مفتوحة</span></div>
                 <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
                 {[['كفتة مشوية', '2', '95.00', '190.00'], ['شيش طاووق', '1', '160.00', '160.00'], ['ريش ضاني', '1', '210.00', '210.00'], ['بيبسي', '2', '25.00', '50.00']].map(row => <div className="item-row" key={row[0]}>{row.map((v, i) => <span key={i}>{v}</span>)}</div>)}
                 <div className="totals"><div><small>المجموع</small><b>610.00</b></div><div><small>خدمة 12%</small><b>73.20</b></div><div><small>ضريبة 14%</small><b>85.40</b></div><div className="grand-total"><small>الإجمالي</small><b>768.60 ج.م</b></div></div>
               </section>
-              <section className="panel movement-panel"><h3>الطلب والحركة</h3><div className="action-grid">
+              <section className="panel movement-panel"><div className="action-grid">
                 <button className="action-tile"><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile"><Trash2/> حذف أصناف من الطلب</button>
                 <button className="action-tile"><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile"><Merge/> دمج الطاولتين</button>
                 <button className="action-tile"><UserRound/> نقل الطلب إلى عميل</button>
