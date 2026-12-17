@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 type OrderKind = 'دليفري' | 'تيك أواي'
 type Order = {
   id: string; invoice_number: number; order_number: number; order_type: string; created_at: string
-  total: number; paid_amount: number; discount: number; status: string
+  total: number; paid_amount: number; discount: number; service_amount:number; tax_amount:number; status: string
   customer_name: string | null; customer_phone: string | null; customer_address: string | null
 }
 type OrderItem = { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price: number; line_total: number }
@@ -27,7 +27,7 @@ export default function OrdersPage({ kind }: { kind: OrderKind }) {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
     setLoading(true); setError('')
     const result = await supabase.from('orders')
-      .select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,status,customer_name,customer_phone,customer_address')
+      .select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address')
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
     if (result.error) setError(result.error.message)
@@ -85,7 +85,7 @@ export default function OrdersPage({ kind }: { kind: OrderKind }) {
           {items.map(item=><div className="item-row" key={item.id}><span>{item.product_name}{item.variant_name ? ' - ' + item.variant_name : ''}</span><span>{item.quantity}</span><span>{money(Number(item.unit_price))}</span><span>{money(Number(item.line_total))}</span></div>)}
           {!items.length && <div className="empty-order-items">لا توجد أصناف في الفاتورة</div>}
         </div>
-        <div className="totals"><div><small>قيمة الأصناف</small><b>{money(items.reduce((s,i)=>s+Number(i.line_total),0))}</b></div><div><small>الخصم</small><b>{money(Number(selected.discount))}</b></div><div className="grand-total"><small>إجمالي الفاتورة</small><b>{money(Number(selected.total))} ج.م</b></div></div>
+        <div className="totals"><div><small>قيمة الأصناف</small><b>{money(items.reduce((s,i)=>s+Number(i.line_total),0))}</b></div><div><small>الخصم</small><b>{money(Number(selected.discount))}</b></div><div><small>الخدمة</small><b>{money(Number(selected.service_amount))}</b></div><div><small>الضريبة</small><b>{money(Number(selected.tax_amount))}</b></div><div className="grand-total"><small>إجمالي الفاتورة</small><b>{money(Number(selected.total))} ج.م</b></div></div>
       </section>
       <section className="panel kind-payment-panel">
         <div className="kind-payment-amount"><small>إجمالي المطلوب</small><b>{money(Number(selected.total))} <small>ج.م</small></b></div>
