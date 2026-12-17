@@ -54,7 +54,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
   return (
     <div className="pos-layout">
       <header className="topbar">
-        <div className="brand"><span className="brand-mark">EG</span><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+        <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="global-search"><Search size={17}/><input placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
         <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
         <div className="clock"><Clock3 size={15}/> 22:58</div>
