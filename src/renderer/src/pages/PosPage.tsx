@@ -254,19 +254,26 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const target=diningTables.find(t=>String(t.number)===number.trim())
     const targetOrder=target&&orders.find(o=>o.table_id===target.id&&o.status==='مفتوحة')
     if(!targetOrder){setHallActionError('الطاولة لا يوجد عليها طلب مفتوح');return}
-    if(selectedAllOrder.paid>0){setHallActionError('لا يمكن نقل أصناف من فاتورة تم تحصيل مبلغ منها');return}
     const moved=await supabase.from('order_items').update({order_id:targetOrder.id}).eq('order_id',selectedAllOrder.id)
     if(moved.error){setHallActionError(moved.error.message);return}
+    const payments=await supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedAllOrder.id)
+    if(payments.error){setHallActionError(payments.error.message);return}
     const rows=await supabase.from('order_items').select('line_total').eq('order_id',targetOrder.id)
+    const paymentRows=await supabase.from('order_payments').select('amount').eq('order_id',targetOrder.id)
     const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
-    const base=await supabase.from('orders').select('discount').eq('id',targetOrder.id).single()
+    const paid=(paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
+    const discount=targetOrder.discount+selectedAllOrder.discount
     const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
-    await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-Number(base.data?.discount||0)).toFixed(2))}).eq('id',targetOrder.id)
-    await supabase.from('orders').update({status:'cancelled'}).eq('id',selectedAllOrder.id)
+    const total=Number((subtotal+service+tax-discount).toFixed(2))
+    const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,paid_amount:paid,status:paid>=total?'paid':paid>0?'confirmed':'open'}).eq('id',targetOrder.id)
+    if(update.error){setHallActionError(update.error.message);return}
+    const close=await supabase.from('orders').update({status:'cancelled',subtotal:0,service_amount:0,tax_amount:0,total:0,discount:0,paid_amount:0}).eq('id',selectedAllOrder.id)
+    if(close.error){setHallActionError(close.error.message);return}
     await loadOrders()
   }
   const transferSelectedAllItems = async () => {
     if(!supabase||!selectedAllOrder)return
+    if(selectedAllOrder.paid>0){setHallActionError('لا يمكن نقل أصناف من فاتورة تم تحصيل مبلغ منها');return}
     const invoice=window.prompt('اكتب رقم الفاتورة التي تريد نقل الأصناف إليها')
     if(!invoice)return
     const target=orders.find(o=>String(o.invoice)===invoice.trim() && o.id!==selectedAllOrder.id && o.status==='مفتوحة')
@@ -278,7 +285,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
       const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
       const discount=order.id===target.id?target.discount:selectedAllOrder.discount
-      await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-discount).toFixed(2)),status:order.id===selectedAllOrder.id?'cancelled':order.status}).eq('id',order.id)
+      const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-discount).toFixed(2)),status:order.id===selectedAllOrder.id?'cancelled':order.status}).eq('id',order.id)
+      if(update.error){setHallActionError(update.error.message);return}
     }
     setSelectedAllItemId('')
     await loadOrders()
