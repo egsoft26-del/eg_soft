@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2 } from 'lucide-react'
+import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; notes: string | null; quantity: number }
@@ -36,6 +36,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [orderLines, setOrderLines] = useState<PurchaseLine[]>([emptyLine()])
   const [printMode, setPrintMode] = useState<'stock' | 'order' | null>(null)
   const [printOrder, setPrintOrder] = useState<PurchaseOrder | null>(null)
+  const [viewOrderId, setViewOrderId] = useState<string | null>(null)
 
   const load = async () => {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
@@ -236,7 +237,14 @@ export default function InventoryManagementPage({ onBack }: Props) {
       <div className="inventory-orders-list">
         {orders.map(order => <article className="inventory-order-card" key={order.id}>
           <div className="inventory-order-card-head"><div><b>وارد مخزن</b><small>تاريخ الوارد: {order.order_date} · {order.purchase_order_items.length} أصناف</small></div><span className={'inventory-status ' + (order.status === 'received' ? 'on' : order.status === 'cancelled' ? 'off' : 'pending')}>{order.status === 'received' ? 'تم الاستلام' : order.status === 'cancelled' ? 'ملغاة' : 'مسودة'}</span></div>
-          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button>{order.status === 'draft' && <><button className="inventory-primary" disabled={busy} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> إضافة للمخزن</button><button className="inventory-danger" onClick={() => void cancelOrder(order)}>إلغاء</button></>}</div></div>
+          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => setViewOrderId(viewOrderId === order.id ? null : order.id)}><Eye size={14}/>{viewOrderId === order.id ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button>{order.status === 'draft' && <><button className="inventory-primary" disabled={busy} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> إضافة للمخزن</button><button className="inventory-danger" onClick={() => void cancelOrder(order)}>إلغاء</button></>}</div></div>
+          {viewOrderId === order.id && <div className="inventory-order-details">
+            <div className="inventory-order-details-head"><b>تفاصيل الوارد</b><span>{order.received_at ? 'تاريخ الإضافة: ' + new Date(order.received_at).toLocaleString('ar-EG') : 'لم تتم الإضافة للمخزن بعد'}</span></div>
+            <table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>
+              {order.purchase_order_items.map(line => <tr key={line.id}><td>{line.inventory_items?.name || 'صنف غير متاح'}</td><td>{Number(line.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td><td>{line.inventory_items?.base_unit || '—'}</td></tr>)}
+            </tbody></table>
+            {order.notes && <p className="inventory-order-notes">ملاحظات: {order.notes}</p>}
+          </div>}
         </article>)}
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
       </div>
