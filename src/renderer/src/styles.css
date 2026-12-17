@@ -645,3 +645,32 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .pos-fixed-workspace .all-items-panel>.all-totals>span{font-size:8px}
 .pos-fixed-workspace .all-items-panel>.all-totals>span b{font-size:9px}
 }
+
+/* Delivery/takeaway payment panel: compact controls, no scrolling */
+.pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) 300px}
+.pos-fixed-workspace .kind-payment-panel{padding:7px;gap:4px;overflow:hidden;justify-content:space-between}
+.pos-fixed-workspace .kind-payment-panel>*{flex:0 0 auto;min-width:0}
+.pos-fixed-workspace .kind-payment-amount{padding:5px 8px;min-height:38px;gap:0;border-radius:8px}
+.pos-fixed-workspace .kind-payment-amount>small{font-size:9px;line-height:1.2}
+.pos-fixed-workspace .kind-payment-amount>b{font-size:17px;line-height:1.25}
+.pos-fixed-workspace .kind-payment-amount>b small{font-size:9px}
+.pos-fixed-workspace .kind-payment-stats{gap:5px}
+.pos-fixed-workspace .kind-payment-stats>div{padding:4px 6px;gap:1px;border-radius:7px;min-height:37px}
+.pos-fixed-workspace .kind-payment-stats small{font-size:9px;line-height:1.2}
+.pos-fixed-workspace .kind-payment-stats b{font-size:10px;line-height:1.25}
+.pos-fixed-workspace .kind-payment-methods{gap:4px}
+.pos-fixed-workspace .kind-payment-methods button{min-width:0;min-height:31px;padding:4px 2px;font-size:9px;gap:3px;white-space:nowrap}
+.pos-fixed-workspace .kind-payment-methods button svg{width:13px;height:13px;flex:0 0 auto}
+.pos-fixed-workspace .collect-btn{min-height:31px;height:31px;padding:4px 6px;font-size:9px;gap:4px;white-space:nowrap}
+.pos-fixed-workspace .collect-btn svg{width:13px;height:13px}
+.pos-fixed-workspace .kind-print-btn{flex:0 0 29px;height:29px;min-height:29px;padding:4px 6px;font-size:9px;gap:4px;white-space:nowrap}
+.pos-fixed-workspace .kind-print-btn svg{width:13px;height:13px}
+@media(max-height:760px){
+  .pos-fixed-workspace .kind-payment-panel{padding:5px;gap:3px}
+  .pos-fixed-workspace .kind-payment-amount{min-height:34px;padding:3px 7px}
+  .pos-fixed-workspace .kind-payment-amount>b{font-size:15px}
+  .pos-fixed-workspace .kind-payment-stats>div{min-height:33px;padding:3px 5px}
+  .pos-fixed-workspace .kind-payment-methods button{min-height:27px;padding:2px}
+  .pos-fixed-workspace .collect-btn{height:28px;min-height:28px}
+  .pos-fixed-workspace .kind-print-btn{height:26px;min-height:26px;flex-basis:26px}
+}
