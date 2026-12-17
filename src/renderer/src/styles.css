@@ -580,3 +580,22 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .hall-workspace-content .detail-panel>.items-head{margin-top:0;flex:0 0 auto;padding-top:5px;padding-bottom:8px}
 .hall-workspace-content .detail-panel>.item-row{flex:0 0 auto;padding:7px 5px}
 .hall-workspace-content .detail-panel>.totals{margin-top:auto;padding-top:7px;gap:5px}
+
+
+/* Takeaway and delivery: keep totals/payment fixed while invoice items scroll */
+.pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) 290px;gap:10px}
+.pos-fixed-workspace .kind-detail-panel{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:9px}
+.pos-fixed-workspace .kind-detail-panel>.kind-customer{flex:0 0 auto;padding:5px 2px 8px;gap:10px}
+.pos-fixed-workspace .kind-items-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden}
+.pos-fixed-workspace .kind-items-scroll>.items-head{margin-top:0;padding-top:7px}
+.pos-fixed-workspace .kind-items-scroll>.item-row{padding:8px 5px}
+.pos-fixed-workspace .kind-detail-panel>.totals{flex:0 0 auto;margin-top:6px;padding-top:7px;background:#fff}
+.pos-fixed-workspace .kind-payment-panel{display:flex;flex-direction:column;justify-content:flex-start;gap:7px;min-height:0;overflow:hidden;padding:9px}
+.pos-fixed-workspace .kind-payment-amount{padding:8px 10px;gap:2px}
+.pos-fixed-workspace .kind-payment-amount>b{font-size:20px}
+.pos-fixed-workspace .kind-payment-stats{margin:0;gap:6px}
+.pos-fixed-workspace .kind-payment-stats>div{padding:7px}
+.pos-fixed-workspace .kind-payment-methods{margin:0;gap:5px}
+.pos-fixed-workspace .kind-payment-methods button{padding:7px 2px}
+.pos-fixed-workspace .collect-btn{margin:0;min-height:37px}
+.pos-fixed-workspace .kind-print-btn{flex:0 0 36px;height:36px}
