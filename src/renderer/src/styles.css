@@ -544,3 +544,26 @@
 .table-card{height:88px;align-items:center;justify-content:center;text-align:center;gap:5px}
 .table-number{font-size:17px;font-weight:800;color:#26364b;line-height:1.4}
 .table-hall-name{font-size:10px;color:#758397;line-height:1.4}
+
+
+/* Fixed POS workspace with independent scrolling areas */
+body:has(.pos-fixed-layout){overflow:hidden}
+.pos-fixed-layout{height:100vh;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.pos-fixed-layout>.topbar{flex:0 0 76px;position:relative}
+.pos-fixed-workspace{height:auto;min-height:0;flex:1;overflow:hidden;display:flex;flex-direction:column;padding:12px 20px 14px;gap:12px}
+.pos-fixed-workspace>.toolbar{flex:0 0 54px;margin:0}
+.hall-workspace-content{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.hall-workspace-content>.tables-panel{flex:2;min-height:0;margin:0;display:flex;flex-direction:column;overflow:hidden}
+.hall-workspace-content>.tables-panel>.section-heading{flex:0 0 auto}
+.hall-workspace-content>.tables-panel>.tables-grid{flex:1;min-height:0;overflow-y:auto;align-content:start;padding:2px 3px 8px}
+.hall-workspace-content>.tables-panel>.dining-pos-error,
+.hall-workspace-content>.tables-panel>.dining-pos-empty{flex:1;overflow:auto}
+.hall-workspace-content>.bottom-grid{flex:1;min-height:0;overflow:hidden}
+.hall-workspace-content>.bottom-grid>.panel{min-height:0;overflow-y:auto}
+.pos-fixed-workspace>.kind-page{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:12px}
+.pos-fixed-workspace .kind-orders-list{flex:2;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.pos-fixed-workspace .kind-orders-list>.orders-heading,
+.pos-fixed-workspace .kind-orders-list>.filters{flex:0 0 auto}
+.pos-fixed-workspace .kind-orders-list>.orders-table-wrap{flex:1;min-height:0;overflow:auto}
+.pos-fixed-workspace .kind-order-bottom{flex:1;min-height:0;overflow:hidden}
+.pos-fixed-workspace .kind-order-bottom>.panel{min-height:0;overflow-y:auto}
