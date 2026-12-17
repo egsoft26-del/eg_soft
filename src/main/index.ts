@@ -9,7 +9,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#f5f7fb',
-    title: 'EGSOFT | Restaurant POS',
+    title: 'مطعم الأنخيل | EG SOFT POS',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
