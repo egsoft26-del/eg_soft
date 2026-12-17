@@ -516,3 +516,26 @@
 .menu-recipe-editor>small{display:block;color:#929baa;margin-top:7px;font-size:9px}
 @media(max-width:900px){.menu-recipe-line{grid-template-columns:1fr 90px 60px 28px}.menu-recipe-line input:last-of-type{grid-column:1/4}}
 @media(max-width:600px){.menu-recipe-line{grid-template-columns:1fr 75px 55px 28px}.menu-recipe-line input:last-of-type{grid-column:1/4}}
+
+
+/* Menu workspace: separate catalog, materials and recipe tabs */
+.menu-workspace{min-height:100vh;background:#f4f6f9;padding:22px 26px 32px;color:#263244}
+.menu-workspace-header{display:flex;align-items:center;gap:18px;margin-bottom:12px}
+.menu-workspace-header>div{flex:1}
+.menu-workspace-header h1{font-size:22px;margin:0 0 4px}
+.menu-workspace-header p{font-size:11px;color:#929baa;margin:0}
+.menu-workspace-tabs{margin:0 0 14px}
+.menu-workspace-content>.menu-admin-page{padding:0;min-height:0;background:transparent}
+.menu-workspace-content>.menu-admin-page>.menu-admin-header{display:none}
+.menu-workspace-content .menu-recipe-editor{display:none!important}
+.menu-recipes-layout{display:grid;grid-template-columns:minmax(320px,430px) minmax(0,1fr);gap:14px;align-items:start}
+.menu-recipe-page-editor{min-width:0}
+.menu-recipe-page-editor .menu-editor-grid{grid-template-columns:1fr}
+.menu-recipe-lines-head{display:flex;align-items:center;justify-content:space-between;margin:12px 0 9px;font-size:11px}
+.menu-recipe-lines-head button{display:flex;align-items:center;gap:5px;background:#eaf4ff;color:#1478d4;border-radius:7px;padding:8px 10px;font-size:10px}
+.menu-recipes-search{width:min(270px,48%);height:35px;border:1px solid #e5eaf0;border-radius:8px;padding:0 10px;font-size:10px;outline:none}
+.menu-resource-card{min-height:350px}
+.menu-resource-card .menu-products-heading h2{display:flex;align-items:center;gap:8px}
+.menu-resource-actions{display:flex;align-items:center;gap:7px}
+.menu-resource-actions input{height:35px;width:min(240px,45vw);border:1px solid #e5eaf0;border-radius:8px;padding:0 10px;font-size:10px}
+@media(max-width:950px){.menu-workspace{padding:15px}.menu-recipes-layout{grid-template-columns:1fr}.menu-workspace-header{flex-wrap:wrap}.menu-resource-actions{width:100%}}
