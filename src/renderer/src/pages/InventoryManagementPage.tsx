@@ -244,7 +244,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
 
   const saveStocktake = async (stocktakeId: string, finalize: boolean) => {
     if (!supabase) return
-    if (stocktakeLines.some(line => line.actual_quantity === null || !Number.isFinite(Number(line.actual_quantity)) || Number(line.actual_quantity) < 0)) {
+    if (stocktakeLines.some(line => line.actual_quantity === null || String(line.actual_quantity).trim() === '' || !Number.isFinite(Number(line.actual_quantity)) || Number(line.actual_quantity) < 0)) {
       setError('أدخل كمية فعلية صحيحة لكل الأصناف قبل الحفظ والاعتماد.'); return
     }
     setBusy(true); setError(''); setNotice('')
