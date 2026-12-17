@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import MenuMaterialsPage from './MenuMaterialsPage'
 import MenuRecipesPage from './MenuRecipesPage'
-import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, FolderTree } from 'lucide-react'
+import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
