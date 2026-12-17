@@ -15,7 +15,7 @@ export default function MenuManagementPage({ onBack }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
-  const [dbVariants, setDbVariants] = useState<Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null}>>([])
+  const [dbVariants, setDbVariants] = useState<Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;is_active:boolean}>>([])
   const [formVariants, setFormVariants] = useState<Variant[]>([emptyVariant()])
   const [recipes, setRecipes] = useState<Recipe[]>([])
   const [restaurantId, setRestaurantId] = useState('')
@@ -63,7 +63,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     if (items.error) setError('تعذر تحميل الأصناف: ' + items.error.message)
     else setProducts((items.data || []) as Product[])
     if (vars.error) setError('تعذر تحميل اختيارات الأصناف: ' + vars.error.message)
-    else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null}>)
+    else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;is_active:boolean}>)
     if (recs.error) setError('تعذر تحميل الوصفات: ' + recs.error.message)
     else setRecipes((recs.data || []) as Recipe[])
     setBusy(false)
@@ -84,7 +84,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     p.name.toLowerCase().includes(search.toLowerCase())
   ), [products, activeCategory, partitionCategories, search])
   const categoryLabel = (id: string) => categories.find(c => c.id === id)?.name || '—'
-  const productVariants = (productId: string) => dbVariants.filter(v => v.product_id === productId)
+  const productVariants = (productId: string) => dbVariants.filter(v => v.product_id === productId && v.is_active)
 
   const resetPartition = () => { setEditingPartition(null); setPartitionName('') }
   const savePartition = async () => {
@@ -164,15 +164,25 @@ export default function MenuManagementPage({ onBack }: Props) {
     if (result.error || !result.data) { setError(result.error?.message || 'تعذر حفظ الصنف'); setBusy(false); return }
     const productId = result.data.id as string
     if (productKind === 'group') {
-      const old = await db.from('product_variants').delete().eq('product_id', productId)
-      if (old.error) { setError(old.error.message); setBusy(false); return }
-      const inserted = await db.from('product_variants').insert(formVariants.map((v, i) => ({
-        product_id: productId, name: v.name.trim(), price_override: Number(v.price), price_delta: 0,
-        printer_name: v.printer.trim() || null, sort_order: i
-      })).map((v, i) => ({ ...v, is_active: true }))).select('id')
-      if (inserted.error) { setError(inserted.error.message); setBusy(false); return }
+      const existingActive = productVariants(productId)
+      const keptIds = formVariants.map(v => v.id).filter(Boolean) as string[]
+      const removed = existingActive.filter(v => !keptIds.includes(v.id))
+      for (const oldVariant of removed) {
+        const off = await db.from('product_variants').update({ is_active: false }).eq('id', oldVariant.id)
+        if (off.error) { setError(off.error.message); setBusy(false); return }
+      }
+      const savedIds: string[] = []
       for (let i = 0; i < formVariants.length; i++) {
-        const v = formVariants[i]; const variantId = inserted.data?.[i]?.id
+        const v = formVariants[i]
+        const variantPayload = { product_id: productId, name: v.name.trim(), price_override: Number(v.price), price_delta: 0, printer_name: v.printer.trim() || null, sort_order: i, is_active: true }
+        const savedVariant = v.id
+          ? await db.from('product_variants').update(variantPayload).eq('id', v.id).select('id').single()
+          : await db.from('product_variants').insert(variantPayload).select('id').single()
+        if (savedVariant.error || !savedVariant.data) { setError(savedVariant.error?.message || 'تعذر حفظ الاختيار'); setBusy(false); return }
+        savedIds.push(savedVariant.data.id)
+      }
+      for (let i = 0; i < formVariants.length; i++) {
+        const v = formVariants[i]; const variantId = savedIds[i]
         if (!variantId) continue
         if (v.recipeId) {
           const rr = await db.from('recipes').update({ product_id: productId, variant_id: variantId }).eq('id', v.recipeId)
@@ -183,7 +193,7 @@ export default function MenuManagementPage({ onBack }: Props) {
         }
       }
     } else {
-      const oldVariants = await db.from('product_variants').delete().eq('product_id', productId)
+      const oldVariants = await db.from('product_variants').update({ is_active: false }).eq('product_id', productId)
       if (oldVariants.error) { setError(oldVariants.error.message); setBusy(false); return }
       if (productRecipeId) {
         const rr = await db.from('recipes').update({ product_id: productId, variant_id: null }).eq('id', productRecipeId)
