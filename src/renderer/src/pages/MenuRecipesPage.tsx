@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 
 type Product={id:string;name:string;category_id:string;is_active:boolean}
 type Variant={id:string;product_id:string;name:string;is_active:boolean}
-type Material={id:string;name:string;is_active:boolean}
+type Material={id:string;name:string;base_unit:string;is_active:boolean}
 type Recipe={id:string;name:string|null;product_id:string;variant_id:string|null;is_active:boolean}
 type RecipeItem={id:string;recipe_id:string;menu_ingredient_id:string;quantity:number;notes:string|null;sort_order:number}
 type Line={menu_ingredient_id:string;quantity:string;notes:string}
@@ -31,7 +31,7 @@ export default function MenuRecipesPage(){
   const [p,v,m,r,ri]=await Promise.all([
    supabase.from('products').select('id,name,category_id,is_active').order('name'),
    supabase.from('product_variants').select('id,product_id,name,is_active').eq('is_active',true).order('sort_order'),
-   supabase.from('menu_ingredients').select('id,name,is_active').eq('is_active',true).order('name'),
+   supabase.from('menu_ingredients').select('id,name,base_unit,is_active').eq('is_active',true).order('name'),
    supabase.from('recipes').select('id,name,product_id,variant_id,is_active').order('name'),
    supabase.from('recipe_items').select('id,recipe_id,menu_ingredient_id,quantity,notes,sort_order').order('sort_order')
   ])
@@ -90,7 +90,7 @@ export default function MenuRecipesPage(){
    <div className="menu-recipe-lines-head"><b>خامات الوصفة</b><button onClick={()=>setLines(x=>[...x,blank()])}><Plus size={14}/> إضافة خامة</button></div>
    {lines.map((l,i)=><div className="menu-recipe-line" key={i}>
     <select value={l.menu_ingredient_id} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,menu_ingredient_id:e.target.value}:v))}><option value="">اختر خامة من قائمة خامات المنيو</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>
-    <input type="number" min="0.0001" step="0.001" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:e.target.value}:v))} placeholder="الكمية"/>
+    <span className="menu-recipe-unit">{materials.find(m=>m.id===l.menu_ingredient_id)?.base_unit||'الوحدة'}</span><input type="number" min="0.0001" step="0.001" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:e.target.value}:v))} placeholder="الكمية"/>
     
     <input value={l.notes} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,notes:e.target.value}:v))} placeholder="ملاحظة (اختياري)"/>
     <button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))} disabled={lines.length===1}><Trash2 size={14}/></button>
