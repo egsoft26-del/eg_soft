@@ -4,3 +4,32 @@
 
 .rail-brand{display:flex;align-items:center;gap:9px;padding:3px 2px 12px;border-bottom:1px solid #edf0f4}.rail-brand b{display:block;font-size:12px}.rail-brand small{display:block;font-size:9px;color:#8992a1;margin-top:3px}.rail-selected-table{border:1px solid #9bc9f1;background:#edf6ff;border-radius:11px;padding:12px;display:flex;flex-direction:column;gap:5px}.rail-selected-table>small{font-size:9px;color:#72849a}.rail-selected-table>b{font-size:13px}.rail-selected-table>strong{font-size:19px;color:#1478d4}.rail-selected-table>strong small{font-size:10px}.rail-selected-table>span{font-size:9px;color:#258a5a}.rail-action{height:42px;border:1px solid #e7ebf0;border-radius:9px;background:#fff;color:#657184;display:flex;align-items:center;justify-content:center;gap:8px;font-size:10px}.rail-action svg{width:15px}.rail-summary{border:1px solid #e9edf3;border-radius:11px;padding:12px;width:100%;margin-top:0}.rail-summary>small{display:block;color:#8992a1;font-size:9px}.rail-summary>strong{font-size:19px;display:block;margin:7px 0 2px}.rail-summary>strong small{font-size:9px}.rail-subtext{font-size:9px;color:#8d96a5;margin:0}.rail-summary hr{width:100%;border:0;border-top:1px solid #edf0f4;margin:10px 0}.rail-summary p{font-size:10px;margin:8px 0;display:flex;align-items:center;gap:6px}.rail-summary p b{margin-right:auto}.status-dot.reserved{background:#e7a936}.rail-total{display:flex;justify-content:space-between;font-size:10px}.rail-bottom{margin-top:auto;font-size:9px;color:#9aa3b1;text-align:center;padding-top:8px}
 @media(max-width:1250px){.right-rail{width:170px}.pos-layout{padding-right:170px;padding-left:0}.workspace{padding:12px}.tables-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.bottom-grid{grid-template-columns:210px minmax(300px,1fr)}.movement-panel{grid-column:1/-1}}
+
+
+/* Dedicated delivery and takeaway order/payment layout */
+.kind-page{display:flex;flex-direction:column;gap:12px}
+.kind-orders-list{min-height:270px;padding:15px}
+.kind-orders-list .orders-table tbody tr{cursor:pointer}
+.orders-table tbody tr.selected-order-row{background:#edf6ff;box-shadow:inset -3px 0 #1478d4}
+.kind-order-bottom{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px;align-items:stretch}
+.kind-detail-panel,.kind-payment-panel{padding:14px}
+.kind-customer{display:flex;gap:18px;flex-wrap:wrap;padding:11px 2px;border-bottom:1px solid #edf0f4;color:#687386;font-size:10px}
+.kind-customer span{display:flex;align-items:center;gap:5px}
+.kind-customer svg{width:13px;height:13px;color:#8794a5}
+.kind-payment-panel h3{display:flex;align-items:center;gap:8px;font-size:13px;margin:0 0 12px}
+.kind-payment-amount{background:#edf6ff;border:1px solid #d6eaff;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px}
+.kind-payment-amount>small,.kind-payment-stats small{font-size:10px;color:#8793a3}
+.kind-payment-amount>b{font-size:23px;color:#1478d4}
+.kind-payment-amount>b small{font-size:10px}
+.kind-payment-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:11px 0}
+.kind-payment-stats>div{background:#f7f9fc;border:1px solid #edf0f4;border-radius:9px;padding:9px;display:flex;flex-direction:column;gap:4px}
+.kind-payment-stats b{font-size:12px}
+.kind-payment-stats .remaining-amount{color:#d18b20}
+.kind-payment-methods{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0}
+.kind-payment-methods button{border:1px solid #e7ebf0;background:#fff;border-radius:8px;padding:9px 3px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:10px;color:#687386}
+.kind-payment-methods button svg{width:14px;height:14px}
+.kind-payment-methods button.selected{border-color:#8dc3ef;background:#edf6ff;color:#1478d4}
+.collect-btn{width:100%;margin:3px 0 8px}
+.collect-btn:disabled{opacity:.45;cursor:not-allowed}
+.kind-print-btn{width:100%;height:38px;justify-content:center}
+@media(max-width:1250px){.kind-order-bottom{grid-template-columns:minmax(0,1fr) 260px}}
