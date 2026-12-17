@@ -177,3 +177,12 @@
  .new-order-products .product-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
  .new-order-items{height:220px}
 }
+
+.new-order-topbar{height:52px;padding:0 15px;gap:13px;border-radius:0;position:sticky;top:0;z-index:5}
+.new-order-topbar .brand{min-width:175px;justify-content:flex-start}
+.new-order-topbar .brand-logo{width:34px;height:34px}
+.new-order-nav{display:flex;align-items:center;gap:3px;background:#f5f6f8;border-radius:9px;padding:3px}
+.new-order-nav .tab{padding:7px 12px;font-size:10px;white-space:nowrap}
+.new-order-top-action{height:34px;padding:0 13px;white-space:nowrap}
+.new-order-page{padding:0 15px 14px}
+.new-order-layout.reference-order-layout{margin-top:12px;height:calc(100vh - 76px);min-height:0}
