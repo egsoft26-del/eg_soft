@@ -450,3 +450,24 @@
 .inventory-new-unit input{height:36px;flex:1;min-width:0;border:1px solid #dce6f0;border-radius:7px;padding:0 10px;font-size:10px;background:#fff}
 .inventory-new-unit .inventory-primary,.inventory-new-unit .inventory-secondary{height:36px;min-height:36px}
 @media(max-width:600px){.inventory-new-unit{flex-wrap:wrap}.inventory-new-unit input{flex-basis:100%}}
+
+
+/* Monthly inventory stocktake */
+.inventory-stocktake-create{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.inventory-stocktake-create input{height:36px;min-width:135px;border:1px solid #e1e7ee;border-radius:7px;background:#fff;padding:0 9px;font:inherit;font-size:10px;color:#263244}
+.inventory-stocktake-create input:nth-child(2){min-width:190px}
+.inventory-stocktake-editor{border:1px solid #d9e8f6;background:#f8fbff;border-radius:10px;padding:14px;margin:12px 0 18px}
+.inventory-stocktake-editor-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.inventory-stocktake-editor-head b{display:block;font-size:12px}
+.inventory-stocktake-editor-head small{display:block;color:#8a96a5;font-size:9px;margin-top:4px}
+.inventory-count-input{width:105px;height:32px;border:1px solid #dce5ee;border-radius:6px;padding:0 8px;font:inherit;font-size:10px;direction:ltr;text-align:right}
+.inventory-diff-negative{color:#c45b51;font-weight:700}
+.inventory-diff-positive{color:#26875c;font-weight:700}
+.inventory-stocktakes-list{display:flex;flex-direction:column;gap:10px}
+.inventory-stocktakes-list>h3{font-size:12px;margin:8px 0 2px}
+.inventory-order-details{border-top:1px solid #edf0f4;margin-top:12px;padding-top:10px;overflow:auto}
+.inventory-order-details-head{display:flex;justify-content:space-between;gap:10px;font-size:10px;margin-bottom:8px}
+.inventory-order-details-head span{color:#929baa}
+.inventory-order-notes{font-size:10px;color:#778396;margin:9px 0 0}
+@media(max-width:900px){.inventory-stocktake-create{width:100%}.inventory-stocktake-create input{flex:1}.inventory-stocktake-editor-head{align-items:flex-start}.inventory-order-details-head{flex-direction:column}}
+@media(max-width:600px){.inventory-stocktake-create input:nth-child(2){min-width:100%}.inventory-stocktake-create .inventory-primary{width:100%}}
