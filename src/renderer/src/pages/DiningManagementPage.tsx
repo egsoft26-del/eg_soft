@@ -5,7 +5,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 type Branch = { id: string; name: string }
 type Hall = { id: string; branch_id: string; name: string; sort_order: number; is_active: boolean }
 type Area = { id: string; hall_id: string; name: string; sort_order: number; is_active: boolean }
-type DiningTable = { id: string; area_id: string; table_number: number; table_name: string | null; seats: number; sort_order: number; is_active: boolean }
+type DiningTable = { id: string; hall_id: string; area_id: string | null; table_number: number; table_name: string | null; seats: number; sort_order: number; is_active: boolean }
 
 export default function DiningManagementPage() {
   const [branches, setBranches] = useState<Branch[]>([])
@@ -53,10 +53,11 @@ export default function DiningManagementPage() {
     const areaRows = (areaResult.data || []) as Area[]
     setAreas(areaRows)
     const wantedArea = preferredArea ?? selectedArea
-    const areaId = areaRows.some(a => a.id === wantedArea) ? wantedArea : areaRows[0]?.id || ''
+    const areaId = areaRows.some(a => a.id === wantedArea) ? wantedArea : ''
     setSelectedArea(areaId)
-    if (!areaId) { setTables([]); setBusy(false); return }
-    const tableResult = await supabase.from('dining_tables').select('id,area_id,table_number,table_name,seats,sort_order,is_active').eq('area_id', areaId).order('sort_order').order('table_number')
+    let tableQuery = supabase.from('dining_tables').select('id,hall_id,area_id,table_number,table_name,seats,sort_order,is_active').eq('hall_id', hallId)
+    tableQuery = areaId ? tableQuery.eq('area_id', areaId) : tableQuery.is('area_id', null)
+    const tableResult = await tableQuery.order('sort_order').order('table_number')
     if (tableResult.error) setError('تعذر تحميل الطاولات: ' + tableResult.error.message)
     else setTables((tableResult.data || []) as DiningTable[])
     setBusy(false)
@@ -90,25 +91,25 @@ export default function DiningManagementPage() {
   }
 
   const saveTable = async () => {
-    if (!supabase || !selectedArea) return
+    if (!supabase || !selectedHall) return
     const number = Number(tableNumber), seats = Number(tableSeats)
     if (!Number.isInteger(number) || number < 1 || !Number.isInteger(seats) || seats < 1) return setError('راجع رقم الطاولة وعدد الكراسي.')
     setBusy(true); setError('')
     const payload = { table_number: number, table_name: tableName.trim() || null, seats }
     const result = editingTable
       ? await supabase.from('dining_tables').update(payload).eq('id', editingTable)
-      : await supabase.from('dining_tables').insert({ ...payload, area_id: selectedArea, sort_order: tables.length })
+      : await supabase.from('dining_tables').insert({ ...payload, hall_id: selectedHall, area_id: selectedArea || null, sort_order: tables.length })
     if (result.error) setError('تعذر حفظ الطاولة: ' + result.error.message)
     else { setNotice(editingTable ? 'تم تعديل الطاولة.' : 'تمت إضافة الطاولة.'); setTableNumber(String(nextNumber)); setTableName(''); setEditingTable(null); setForm(null); await load(branchId) }
     setBusy(false)
   }
 
   const createBulkTables = async () => {
-    if (!supabase || !selectedArea) return
+    if (!supabase || !selectedHall) return
     const count = Number(bulkCount), start = Number(bulkStart)
     if (!Number.isInteger(count) || count < 1 || count > 200 || !Number.isInteger(start) || start < 1) return setError('أدخل عددًا من 1 إلى 200 ورقم بداية صحيح.')
     const existing = new Set(tables.map(t => t.table_number))
-    const rows = Array.from({ length: count }, (_, i) => start + i).filter(n => !existing.has(n)).map((n, i) => ({ area_id: selectedArea, table_number: n, seats: Number(tableSeats) || 4, sort_order: tables.length + i }))
+    const rows = Array.from({ length: count }, (_, i) => start + i).filter(n => !existing.has(n)).map((n, i) => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: n, seats: Number(tableSeats) || 4, sort_order: tables.length + i }))
     if (!rows.length) return setError('أرقام الطاولات دي موجودة بالفعل في المنطقة.')
     setBusy(true); setError('')
     const result = await supabase.from('dining_tables').insert(rows)
@@ -128,7 +129,7 @@ export default function DiningManagementPage() {
 
   return <div className="dining-management">
     <div className="dining-toolbar">
-      <div><h2>إدارة الصالات والطاولات</h2><p>نظّم صالات المطعم ومناطقها وحدد عدد الطاولات في كل منطقة.</p></div>
+      <div><h2>إدارة الصالات والطاولات</h2><p>أضف الطاولات مباشرة للصالة، واستخدم المناطق فقط لو محتاج تقسيم إضافي.</p></div>
       <div className="dining-toolbar-actions">
         <select value={branchId} onChange={e => { setBranchId(e.target.value); setSelectedHall(''); setSelectedArea(''); void load(e.target.value) }}><option value="">اختر الفرع</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
         <button className="printer-refresh" onClick={refresh} disabled={busy}><RefreshCw size={15}/> تحديث</button>
@@ -154,14 +155,14 @@ export default function DiningManagementPage() {
         {!halls.length && <p className="dining-empty">أضف أول صالة للمطعم.</p>}
       </section>
       <section className="dining-column">
-        <div className="dining-column-head"><div><LayoutGrid size={17}/><b>المناطق</b><small>{areas.length}</small></div><button disabled={!selectedHall} onClick={() => { setEditingArea(null); setAreaName(''); setForm('area') }}><Plus size={15}/> إضافة</button></div>
+        <div className="dining-column-head"><div><LayoutGrid size={17}/><b>المناطق (اختياري)</b><small>{areas.length}</small></div><button disabled={!selectedHall} onClick={() => { setEditingArea(null); setAreaName(''); setForm('area') }}><Plus size={15}/> إضافة</button></div>
         {areas.map(a => <div key={a.id} className={'dining-row ' + (selectedArea === a.id ? 'selected' : '')}><button className="dining-row-main" onClick={() => { setSelectedArea(a.id); setForm(null); void load(branchId, selectedHall, a.id) }}><b>{a.name}</b><small>{tables.length && selectedArea === a.id ? tables.length + ' طاولة' : 'منطقة داخل الصالة'}</small></button><button title="تعديل" onClick={() => { setEditingArea(a.id); setAreaName(a.name); setForm('area') }}><Pencil size={14}/></button><button title="حذف" onClick={() => void removeRow('dining_areas', a.id, 'المنطقة')}><Trash2 size={14}/></button></div>)}
-        {!areas.length && <p className="dining-empty">اختار صالة ثم أضف منطقة.</p>}
+        {!areas.length && <p className="dining-empty">المناطق اختيارية؛ تقدر تضيف طاولات للصالة مباشرة.</p>}
       </section>
       <section className="dining-column dining-tables-column">
-        <div className="dining-column-head"><div><Armchair size={17}/><b>الطاولات</b><small>{tables.length}</small></div><div><button disabled={!selectedArea} onClick={() => { setTableNumber(String(nextNumber)); setTableName(''); setEditingTable(null); setForm('table') }}><Plus size={15}/> طاولة</button><button disabled={!selectedArea} onClick={() => { setBulkStart(String(nextNumber)); setBulkCount('10'); setForm('bulk') }}>إنشاء عدد</button></div></div>
+        <div className="dining-column-head"><div><Armchair size={17}/><b>الطاولات</b><small>{tables.length}</small></div><div><button disabled={!selectedHall} onClick={() => { setTableNumber(String(nextNumber)); setTableName(''); setEditingTable(null); setForm('table') }}><Plus size={15}/> طاولة</button><button disabled={!selectedHall} onClick={() => { setBulkStart(String(nextNumber)); setBulkCount('10'); setForm('bulk') }}>إنشاء عدد</button></div></div>
         <div className="dining-table-grid">{tables.map(t => <article key={t.id} className="dining-table-card"><div><b>{t.table_name || 'طاولة ' + t.table_number}</b><small>{t.seats} كراسي</small></div><div><button title="تعديل" onClick={() => { setEditingTable(t.id); setTableNumber(String(t.table_number)); setTableName(t.table_name || ''); setTableSeats(String(t.seats)); setForm('table') }}><Pencil size={13}/></button><button title="حذف" onClick={() => void removeRow('dining_tables', t.id, 'الطاولة')}><Trash2 size={13}/></button></div></article>)}</div>
-        {!tables.length && <p className="dining-empty">اختار منطقة ثم أضف الطاولات أو أنشئ مجموعة دفعة واحدة.</p>}
+        {!tables.length && <p className="dining-empty">اختار صالة، ويمكنك إضافة الطاولات مباشرة أو بعد اختيار منطقة.</p>}
       </section>
     </div>
   </div>
