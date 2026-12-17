@@ -2,7 +2,7 @@
   "name": "egsoft",
   "version": "0.1.0",
   "private": true,
-  "description": "مطعم الأنخيل | EG SOFT Restaurant POS",
+  "description": "مطعم النخيل | EG SOFT Restaurant POS",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -26,5 +26,5 @@
     "typescript": "^5.9.3",
     "vite": "^7.2.2"
   },
-  "productName": "مطعم الأنخيل"
+  "productName": "مطعم النخيل"
 }
