@@ -14,6 +14,7 @@ type Props = {
   onSectionChange: (section: PosSection) => void
   onNewOrder: (tableId?: string, existingOrderId?: string, orderType?: 'صالة'|'تيك أواي'|'دليفري') => void
   onBackToAdmin: () => void
+  onOpenInventory: () => void
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
@@ -25,7 +26,7 @@ type PosOrderItem = { id:string; product_name:string; quantity:number; unit_pric
 
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin }: Props) {
+export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory }: Props) {
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
   const [selectedTable, setSelectedTable] = useState('')
   const [diningLoading, setDiningLoading] = useState(false)
@@ -388,7 +389,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void loadDining()} disabled={diningLoading}><RefreshCw/> تحديث الطاولات</button>
-        <button className="rail-action"><ClipboardList/> تصفير الجرد</button>
+        <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/><div className="rail-total"><span>الطاولات المعروضة</span><b>{diningTables.length}</b></div></div>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
