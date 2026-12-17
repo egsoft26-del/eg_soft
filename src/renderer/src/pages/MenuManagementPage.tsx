@@ -15,7 +15,8 @@ export default function MenuManagementPage({ onBack }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
-  const [variants, setVariants] = useState<Variant[]>([])
+  const [dbVariants, setDbVariants] = useState<Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null}>>([])
+  const [formVariants, setFormVariants] = useState<Variant[]>([emptyVariant()])
   const [recipes, setRecipes] = useState<Recipe[]>([])
   const [restaurantId, setRestaurantId] = useState('')
   const [activePartition, setActivePartition] = useState('')
@@ -62,7 +63,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     if (items.error) setError('تعذر تحميل الأصناف: ' + items.error.message)
     else setProducts((items.data || []) as Product[])
     if (vars.error) setError('تعذر تحميل اختيارات الأصناف: ' + vars.error.message)
-    else setVariants((vars.data || []) as Variant[] as never)
+    else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null}>)
     if (recs.error) setError('تعذر تحميل الوصفات: ' + recs.error.message)
     else setRecipes((recs.data || []) as Recipe[])
     setBusy(false)
@@ -83,7 +84,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     p.name.toLowerCase().includes(search.toLowerCase())
   ), [products, activeCategory, partitionCategories, search])
   const categoryLabel = (id: string) => categories.find(c => c.id === id)?.name || '—'
-  const productVariants = (productId: string) => (variants as unknown as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null}>).filter(v => v.product_id === productId)
+  const productVariants = (productId: string) => dbVariants.filter(v => v.product_id === productId)
 
   const resetPartition = () => { setEditingPartition(null); setPartitionName('') }
   const savePartition = async () => {
@@ -132,7 +133,7 @@ export default function MenuManagementPage({ onBack }: Props) {
   const resetProduct = () => {
     setEditing(null); setProductName(''); setProductPrice(''); setProductCategory(activeCategory === 'all' ? partitionCategories[0]?.id || '' : activeCategory)
     setProductDescription(''); setProductSku(''); setProductPrinter(''); setProductRecipeId(''); setProductRecipeName('')
-    setProductKind('single'); setVariants([emptyVariant()]); setShowProductForm(false)
+    setProductKind('single'); setFormVariants([emptyVariant()]); setShowProductForm(false)
   }
   const openNewProduct = () => { resetProduct(); setShowProductForm(true) }
   const startEditProduct = (p: Product) => {
@@ -142,7 +143,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     setProductDescription(p.description || ''); setProductSku(p.sku || ''); setProductPrinter(p.printer_name || '')
     setProductRecipeId(directRecipe?.id || ''); setProductRecipeName('')
     setProductKind(pv.length ? 'group' : 'single')
-    setVariants(pv.length ? pv.map(v => {
+    setFormVariants(pv.length ? pv.map(v => {
       const rec = recipes.find(r => r.variant_id === v.id)
       return { id: v.id, name: v.name, price: String(v.price_override ?? (Number(p.base_price) + Number(v.price_delta))), printer: v.printer_name || '', recipeId: rec?.id || '', recipeName: '' }
     }) : [emptyVariant()])
@@ -152,7 +153,7 @@ export default function MenuManagementPage({ onBack }: Props) {
   const saveProduct = async () => {
     const db = supabase
     if (!db || !productName.trim() || !productCategory || productPrice === '' || Number(productPrice) < 0) return
-    if (productKind === 'group' && (!variants.length || variants.some(v => !v.name.trim() || v.price === '' || Number(v.price) < 0))) {
+    if (productKind === 'group' && (!formVariants.length || formVariants.some(v => !v.name.trim() || v.price === '' || Number(v.price) < 0))) {
       setError('اكتب اسم وسعر كل اختيار داخل الجروب.'); return
     }
     setBusy(true); setError(''); setNotice('')
@@ -165,13 +166,13 @@ export default function MenuManagementPage({ onBack }: Props) {
     if (productKind === 'group') {
       const old = await db.from('product_variants').delete().eq('product_id', productId)
       if (old.error) { setError(old.error.message); setBusy(false); return }
-      const inserted = await db.from('product_variants').insert(variants.map((v, i) => ({
+      const inserted = await db.from('product_variants').insert(formVariants.map((v, i) => ({
         product_id: productId, name: v.name.trim(), price_override: Number(v.price), price_delta: 0,
         printer_name: v.printer.trim() || null, sort_order: i
       })).map((v, i) => ({ ...v, is_active: true }))).select('id')
       if (inserted.error) { setError(inserted.error.message); setBusy(false); return }
-      for (let i = 0; i < variants.length; i++) {
-        const v = variants[i]; const variantId = inserted.data?.[i]?.id
+      for (let i = 0; i < formVariants.length; i++) {
+        const v = formVariants[i]; const variantId = inserted.data?.[i]?.id
         if (!variantId) continue
         if (v.recipeId) {
           const rr = await db.from('recipes').update({ product_id: productId, variant_id: variantId }).eq('id', v.recipeId)
@@ -264,14 +265,14 @@ export default function MenuManagementPage({ onBack }: Props) {
             <div className="menu-field"><label><Printer size={13}/> الطابعة المسؤولة</label><input value={productPrinter} onChange={e => setProductPrinter(e.target.value)} placeholder="مثال: طابعة المطبخ"/></div>
             <div className="menu-field"><label><ChefHat size={13}/> الوصفة</label><select value={productRecipeId} onChange={e => { setProductRecipeId(e.target.value); setProductRecipeName('') }}><option value="">بدون وصفة / إنشاء وصفة جديدة بالاسم</option>{recipes.filter(r => !r.variant_id || r.product_id === editing).map(r => <option key={r.id} value={r.id}>{r.name || 'وصفة بدون اسم'}</option>)}</select><input value={productRecipeName} onChange={e => { setProductRecipeName(e.target.value); setProductRecipeId('') }} placeholder="أو اكتب اسم وصفة جديدة"/></div>
           </div> : <div className="menu-variants-area">
-            <div className="menu-variants-title"><div><b>اختيارات الجروب</b><small>كل اختيار له سعر وطابعة ووصفة مستقلة</small></div><button onClick={() => setVariants(v => [...v, emptyVariant()])}><Plus size={14}/> إضافة اختيار</button></div>
-            {variants.map((v, i) => <div className="menu-variant-row" key={v.id || i}>
+            <div className="menu-variants-title"><div><b>اختيارات الجروب</b><small>كل اختيار له سعر وطابعة ووصفة مستقلة</small></div><button onClick={() => setFormVariants(v => [...v, emptyVariant()])}><Plus size={14}/> إضافة اختيار</button></div>
+            {formVariants.map((v, i) => <div className="menu-variant-row" key={v.id || i}>
               <div className="menu-variant-number">{i + 1}</div>
-              <div className="menu-field"><label>اسم الاختيار *</label><input value={v.name} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, name:e.target.value} : x))} placeholder="مثال: ريد صوص"/></div>
+              <div className="menu-field"><label>اسم الاختيار *</label><input value={v.name} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, name:e.target.value} : x))} placeholder="مثال: ريد صوص"/></div>
               <div className="menu-field"><label>السعر النهائي *</label><input type="number" min="0" step="0.01" value={v.price} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, price:e.target.value} : x))} placeholder="السعر بالجنيه"/></div>
               <div className="menu-field"><label>الطابعة</label><input value={v.printer} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, printer:e.target.value} : x))} placeholder="طابعة المطبخ"/></div>
               <div className="menu-field"><label>الوصفة</label><select value={v.recipeId} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, recipeId:e.target.value, recipeName:''} : x))}><option value="">بدون وصفة / وصفة جديدة</option>{recipes.filter(r => !r.variant_id || r.product_id === editing).map(r => <option key={r.id} value={r.id}>{r.name || 'وصفة بدون اسم'}</option>)}</select><input value={v.recipeName} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, recipeName:e.target.value, recipeId:''} : x))} placeholder="اسم وصفة جديدة"/></div>
-              <button className="menu-remove-variant" onClick={() => setVariants(rows => rows.filter((_, n) => n !== i))} disabled={variants.length === 1} title="حذف الاختيار"><Trash2 size={15}/></button>
+              <button className="menu-remove-variant" onClick={() => setVariants(rows => rows.filter((_, n) => n !== i))} disabled={formVariants.length === 1} title="حذف الاختيار"><Trash2 size={15}/></button>
             </div>)}
           </div>}
           <div className="menu-field"><label>وصف الصنف</label><textarea value={productDescription} onChange={e => setProductDescription(e.target.value)} placeholder="وصف مختصر يظهر في المنيو"/></div>
