@@ -16,7 +16,7 @@ type Props = {
   onBackToAdmin: () => void
 }
 
-type DiningTableCard = { id: string; number: number; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
+type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
 
 
 const orders = [
@@ -34,10 +34,6 @@ const money = (value: number) => value.toLocaleString('en-US', { minimumFraction
 
 export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin }: Props) {
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
-  const [diningHalls, setDiningHalls] = useState<{id:string;name:string}[]>([])
-  const [diningAreas, setDiningAreas] = useState<{id:string;name:string}[]>([])
-  const [selectedHall, setSelectedHall] = useState('')
-  const [selectedArea, setSelectedArea] = useState('')
   const [selectedTable, setSelectedTable] = useState('')
   const [diningLoading, setDiningLoading] = useState(false)
   const [diningError, setDiningError] = useState('')
@@ -47,7 +43,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [orderTypeFilter, setOrderTypeFilter] = useState('الكل')
   const [invoiceSearch, setInvoiceSearch] = useState('')
   const [paymentMethod, setPaymentMethod] = useState('نقدي')
-  const loadDining = async (hallId?: string, areaId?: string) => {
+  const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
@@ -55,30 +51,19 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const hallsResult = await supabase.from('dining_halls').select('id,name').eq('branch_id', branch.data.id).eq('is_active', true).order('sort_order').order('name')
     if (hallsResult.error) { setDiningError(hallsResult.error.message); setDiningLoading(false); return }
     const halls = hallsResult.data || []
-    setDiningHalls(halls)
-    const hall = halls.find(h => h.id === (hallId || selectedHall)) || halls[0]
-    setSelectedHall(hall?.id || '')
-    if (!hall) { setDiningAreas([]); setDiningTables([]); setSelectedArea(''); setSelectedTable(''); setDiningLoading(false); return }
-    const areasResult = await supabase.from('dining_areas').select('id,name').eq('hall_id', hall.id).eq('is_active', true).order('sort_order').order('name')
-    if (areasResult.error) { setDiningError(areasResult.error.message); setDiningLoading(false); return }
-    const areas = areasResult.data || []
-    setDiningAreas(areas)
-    const wantedArea = areaId !== undefined ? areaId : selectedArea
-    const area = areas.find(a => a.id === wantedArea)
-    setSelectedArea(area?.id || '')
-    let tablesQuery = supabase.from('dining_tables').select('id,table_number,table_name,seats').eq('hall_id', hall.id).eq('is_active', true)
-    tablesQuery = area ? tablesQuery.eq('area_id', area.id) : tablesQuery.is('area_id', null)
-    const tablesResult = await tablesQuery.order('sort_order').order('table_number')
+    if (!halls.length) { setDiningTables([]); setSelectedTable(''); setDiningLoading(false); return }
+    const hallNames = new Map(halls.map(h => [h.id, h.name]))
+    const tablesResult = await supabase.from('dining_tables').select('id,hall_id,table_number,table_name,seats').in('hall_id', halls.map(h => h.id)).eq('is_active', true).order('sort_order').order('table_number')
     if (tablesResult.error) setDiningError(tablesResult.error.message)
     else {
-      const rows = (tablesResult.data || []).map(t => ({ id:t.id, number:t.table_number, name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 }))
+      const rows = (tablesResult.data || []).map(t => ({ id:t.id, number:t.table_number, hallName:hallNames.get(t.hall_id) || '', name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 }))
       setDiningTables(rows)
       setSelectedTable(rows.some(t => t.id === selectedTable) ? selectedTable : rows[0]?.id || '')
     }
     setDiningLoading(false)
   }
   useEffect(() => { void loadDining() }, [])
-  const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, name:null, seats:0, occupied:false, amount:0, guests:0 }
+  const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
   const filteredOrders = useMemo(() => orders.filter(order => {
     const sectionMatch = section === 'all' || (section === 'takeaway' ? order.type === 'تيك أواي' : section === 'delivery' ? order.type === 'دليفري' : true)
     const filterMatch = filter === 'الكل' || order.status === filter
@@ -109,18 +94,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         {section === 'hall' ? (
           <>
             <section className="tables-panel panel">
-              <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2><p>اختار الصالة، والمنطقة اختيارية</p></div><span className="muted">{diningTables.length} طاولة</span></div>
-              <div className="dining-pos-selectors">
-                <label>الصالة<select value={selectedHall} onChange={e => { setSelectedHall(e.target.value); setSelectedArea(''); void loadDining(e.target.value, '') }}><option value="">اختر الصالة</option>{diningHalls.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
-                <label>المنطقة<select value={selectedArea} onChange={e => { setSelectedArea(e.target.value); void loadDining(selectedHall, e.target.value) }}><option value="">طاولات الصالة مباشرة</option>{diningAreas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-                <button className="printer-refresh" onClick={() => void loadDining(selectedHall, selectedArea)} disabled={diningLoading}><RefreshCw size={14}/> تحديث الطاولات</button>
-              </div>
+              <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => <button key={table.id} onClick={() => setSelectedTable(table.id)} className={`table-card ${selectedTable === table.id ? 'selected' : ''} available`}>
-                <div className="table-top"><b>{table.name || 'طاولة ' + table.number}</b><span className="status-dot"/></div>
-                <div className="table-guests">{table.seats} كراسي · متاحة</div>
-                <strong>{money(table.amount)} <small>ج.م</small></strong>
-                <span className="table-time">اضغط لفتح الطاولة</span>
+                <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
               </button>)}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
             </section>
             <div className="bottom-grid">
@@ -179,9 +156,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
-        <button className="rail-action"><RefreshCw/> تحديث الطاولات</button>
+        <button className="rail-action" onClick={() => void loadDining()} disabled={diningLoading}><RefreshCw/> تحديث الطاولات</button>
         <button className="rail-action"><ClipboardList/> تصفير الجرد</button>
-        <div className="rail-summary"><small>إعدادات المنطقة الحالية</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">العدد المسجل في المنطقة المختارة</p><hr/><div className="rail-total"><span>الطاولات المعروضة</span><b>{diningTables.length}</b></div></div>
+        <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/><div className="rail-total"><span>الطاولات المعروضة</span><b>{diningTables.length}</b></div></div>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
       )}
