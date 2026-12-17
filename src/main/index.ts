@@ -1,5 +1,56 @@
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import net from 'node:net'
 import { join } from 'node:path'
+
+type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
+
+ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
+  if (!args || typeof args.ipAddress !== 'string' || net.isIP(args.ipAddress) === 0) {
+    return { ok: false, message: 'عنوان IP غير صحيح. اكتب عنوان IP للطابعة مثل 192.168.1.150.' }
+  }
+  if (!Number.isInteger(args.port) || args.port < 1 || args.port > 65535) {
+    return { ok: false, message: 'رقم المنفذ غير صحيح.' }
+  }
+  if (args.paperWidth !== 58 && args.paperWidth !== 80) {
+    return { ok: false, message: 'عرض الورق غير مدعوم.' }
+  }
+
+  return await new Promise<{ ok: boolean; message: string }>((resolve) => {
+    const socket = new net.Socket()
+    let settled = false
+    const finish = (result: { ok: boolean; message: string }) => {
+      if (settled) return
+      settled = true
+      socket.destroy()
+      resolve(result)
+    }
+    socket.setTimeout(5000)
+    socket.once('timeout', () => finish({ ok: false, message: 'انتهت مهلة الاتصال. تأكد أن الطابعة شغالة وعلى نفس الشبكة وأن المنفذ صحيح.' }))
+    socket.once('error', (error: NodeJS.ErrnoException) => {
+      const message = error.code === 'ECONNREFUSED'
+        ? 'الطابعة رفضت الاتصال. راجع عنوان IP والمنفذ وتأكد من تفعيل Network Printing.'
+        : error.code === 'EHOSTUNREACH' || error.code === 'ENETUNREACH'
+          ? 'الطابعة غير ظاهرة على الشبكة. راجع كابل الشبكة وعنوان IP.'
+          : 'فشل الاتصال بالطابعة: ' + (error.code || error.message)
+      finish({ ok: false, message })
+    })
+    socket.connect(args.port, args.ipAddress, () => {
+      const width = args.paperWidth === 58 ? 32 : 48
+      const line = '-'.repeat(width)
+      const payload = Buffer.concat([
+        Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01]),
+        Buffer.from('EG SOFT\\n', 'ascii'),
+        Buffer.from([0x1b, 0x45, 0x00]),
+        Buffer.from('NETWORK PRINTER TEST\\n', 'ascii'),
+        Buffer.from(line + '\\n', 'ascii'),
+        Buffer.from('Connection: OK\\nPaper: ' + args.paperWidth + 'mm\\n', 'ascii'),
+        Buffer.from(line + '\\n\\n\\n', 'ascii'),
+        Buffer.from([0x1d, 0x56, 0x00])
+      ])
+      socket.end(payload, () => finish({ ok: true, message: 'تم إرسال ورقة الاختبار.' }))
+    })
+  })
+})
 
 function createWindow() {
   const win = new BrowserWindow({
