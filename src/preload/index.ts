@@ -15,6 +15,7 @@ export type EgsoftBridge = {
   platform: NodeJS.Platform
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
+  printDocument: () => Promise<PrintResult>
 }
 
 declare global {
