@@ -1,35 +1,43 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2 } from 'lucide-react'
+import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
 
-const categories = ['مكرونات', 'مشروبات', 'مشويات', 'طلبات', 'كريب', 'مأكولات', 'حلويات', 'تسالي', 'سلطات']
-const products = [
-  { name: 'مكرونة نجرسكو', price: 95, category: 'مكرونات' }, { name: 'مكرونة بشاميل', price: 110, category: 'مكرونات' },
-  { name: 'مكرونة فرن', price: 100, category: 'مكرونات' }, { name: 'كريسبي تشيكن', price: 120, category: 'مكرونات' },
-  { name: 'رانش', price: 130, category: 'مكرونات' }, { name: 'باربيكيو', price: 125, category: 'مكرونات' },
-  { name: 'مكرونة شيش طاووق', price: 135, category: 'مكرونات' }, { name: 'مكرونة سجق', price: 115, category: 'مكرونات' },
-  { name: 'بيبسي', price: 25, category: 'مشروبات' }, { name: 'عصير مانجو', price: 45, category: 'مشروبات' },
-  { name: 'كفتة مشوية', price: 95, category: 'مشويات' }, { name: 'شيش طاووق', price: 160, category: 'مشويات' }
-]
+type Category = { id: string; name: string; is_active: boolean; sort_order: number }
+type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
 
 export default function NewOrderPage({ onBack }: Props) {
-  const [category, setCategory] = useState('مكرونات')
+  const [categories, setCategories] = useState<Category[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [category, setCategory] = useState('')
   const [type, setType] = useState('دليفري')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<{ name: string; price: number; qty: number }[]>([])
-  const [pending, setPending] = useState<typeof products[number] | null>(null)
+  const [pending, setPending] = useState<{ name: string; price: number; category: string } | null>(null)
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [editingName, setEditingName] = useState<string | null>(null)
-  const shown = products.filter(p => p.category === category && p.name.includes(query))
+  useEffect(() => {
+    const loadMenu = async () => {
+      if (!supabase) return
+      const [cats, items] = await Promise.all([
+        supabase.from('menu_categories').select('id,name,is_active,sort_order').eq('is_active', true).order('sort_order'),
+        supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order').eq('is_active', true).order('sort_order')
+      ])
+      if (!cats.error && cats.data) { setCategories(cats.data as Category[]); setCategory(old => old || cats.data[0]?.id || '') }
+      if (!items.error && items.data) setProducts(items.data as Product[])
+    }
+    void loadMenu()
+  }, [])
+  const shown = products.filter(p => p.category_id === category && p.name.includes(query))
   const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
-  const add = (p: typeof products[number]) => setSelected(old => {
+  const add = (p: { name: string; price: number }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
     const found = old.find(item => item.name === p.name)
-    return found ? old.map(item => item.name === p.name ? { ...item, qty: item.qty + amount } : item) : [...old, { ...p, qty: amount }]
+    return found ? old.map(item => item.name === p.name ? { ...item, qty: item.qty + amount } : item) : [...old, { name: p.name, price: Number(p.price), qty: amount }]
   })
 
   const confirmAdd = () => {
@@ -103,8 +111,8 @@ export default function NewOrderPage({ onBack }: Props) {
         </section>
 
         <section className="new-order-products">
-          <div className="reference-section-head"><b>{category}</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending(p);setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{p.price.toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="reference-section-head"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
+          <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending({ name: p.name, price: Number(p.base_price), category: category });setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
         </section>
       </main>
 
@@ -125,7 +133,7 @@ export default function NewOrderPage({ onBack }: Props) {
         </section>
         <section className="reference-side-section reference-categories">
           <div className="reference-section-head"><b>الأقسام</b><small>{categories.length} أقسام</small></div>
-          <div className="reference-category-grid">{categories.map(item=><button key={item} className={category===item?'active':''} onClick={()=>setCategory(item)}>{item}<small>{products.filter(p=>p.category===item).length}</small></button>)}</div>
+          <div className="reference-category-grid">{categories.map(item=><button key={item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}<small>{products.filter(p=>p.category_id===item.id).length}</small></button>)}</div>
         </section>
       </aside>
     </div>
