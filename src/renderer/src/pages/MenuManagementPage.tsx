@@ -37,6 +37,8 @@ export default function MenuManagementPage({ onBack }: Props) {
   const [editing, setEditing] = useState<string | null>(null)
   const [editingPartition, setEditingPartition] = useState<string | null>(null)
   const [editingCategory, setEditingCategory] = useState<string | null>(null)
+  const [partitionEditorOpen, setPartitionEditorOpen] = useState(false)
+  const [categoryEditorOpen, setCategoryEditorOpen] = useState(false)
   const [showProductForm, setShowProductForm] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -86,7 +88,8 @@ export default function MenuManagementPage({ onBack }: Props) {
   const categoryLabel = (id: string) => categories.find(c => c.id === id)?.name || '—'
   const productVariants = (productId: string) => dbVariants.filter(v => v.product_id === productId && v.is_active)
 
-  const resetPartition = () => { setEditingPartition(null); setPartitionName('') }
+  const resetPartition = () => { setEditingPartition(null); setPartitionName(''); setPartitionEditorOpen(false) }
+  const openNewPartition = () => { setEditingPartition(null); setPartitionName(''); setPartitionEditorOpen(true) }
   const savePartition = async () => {
     const db = supabase
     if (!db || !restaurantId || !partitionName.trim()) return
@@ -99,7 +102,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     else { setNotice(editingPartition ? 'تم تعديل البارتشن' : 'تمت إضافة البارتشن'); resetPartition(); await load() }
     setBusy(false)
   }
-  const editPartition = (p: Partition) => { setEditingPartition(p.id); setPartitionName(p.name) }
+  const editPartition = (p: Partition) => { setEditingPartition(p.id); setPartitionName(p.name); setPartitionEditorOpen(true) }
   const deletePartition = async (p: Partition) => {
     const db = supabase
     if (!db || !window.confirm('حذف البارتشن «' + p.name + '»؟ يجب نقل أو حذف الأقسام التابعة له أولاً.')) return
@@ -108,7 +111,8 @@ export default function MenuManagementPage({ onBack }: Props) {
     else { setNotice('تم حذف البارتشن'); if (activePartition === p.id) setActivePartition(''); await load() }
   }
 
-  const resetCategory = () => { setEditingCategory(null); setCategoryName(''); setCategoryPartition(activePartition) }
+  const resetCategory = () => { setEditingCategory(null); setCategoryName(''); setCategoryPartition(activePartition); setCategoryEditorOpen(false) }
+  const openNewCategory = () => { setEditingCategory(null); setCategoryName(''); setCategoryPartition(activePartition); setCategoryEditorOpen(true) }
   const saveCategory = async () => {
     const db = supabase
     if (!db || !restaurantId || !categoryName.trim() || !categoryPartition) return
@@ -121,7 +125,7 @@ export default function MenuManagementPage({ onBack }: Props) {
     else { setNotice(editingCategory ? 'تم تعديل القسم' : 'تمت إضافة القسم'); resetCategory(); await load() }
     setBusy(false)
   }
-  const editCategory = (c: Category) => { setEditingCategory(c.id); setCategoryName(c.name); setCategoryPartition(c.partition_id) }
+  const editCategory = (c: Category) => { setEditingCategory(c.id); setCategoryName(c.name); setCategoryPartition(c.partition_id); setCategoryEditorOpen(true) }
   const deleteCategory = async (c: Category) => {
     const db = supabase
     if (!db || !window.confirm('حذف القسم «' + c.name + '»؟ لا يمكن حذفه إذا كان يحتوي على أصناف.')) return
@@ -229,22 +233,22 @@ export default function MenuManagementPage({ onBack }: Props) {
       <aside className="menu-structure">
         <div className="menu-structure-title"><FolderTree size={17}/><b>هيكل المنيو</b></div>
         <div className="menu-side-section">
-          <div className="menu-side-heading"><span>البارتشنات</span><button onClick={resetPartition} title="بارتشن جديد"><Plus size={15}/></button></div>
+          <div className="menu-side-heading"><span>البارتشنات</span><button onClick={openNewPartition} title="بارتشن جديد"><Plus size={15}/></button></div>
           {partitions.map(p => <div key={p.id} className={'menu-side-item ' + (activePartition === p.id ? 'selected' : '')}>
             <button className="menu-side-select" onClick={() => { setActivePartition(p.id); setActiveCategory('all') }}><Layers3 size={15}/><span>{p.name}</span></button>
             <button title="تعديل" onClick={() => editPartition(p)}><Pencil size={13}/></button><button title="حذف" onClick={() => void deletePartition(p)}><Trash2 size={13}/></button>
           </div>)}
-          {editingPartition !== null || partitionName ? <div className="menu-inline-editor"><input value={partitionName} onChange={e => setPartitionName(e.target.value)} placeholder="اسم البارتشن"/><div><button onClick={() => void savePartition()} disabled={busy || !partitionName.trim()}>حفظ</button><button onClick={resetPartition}><X size={14}/></button></div></div> : null}
+          {partitionEditorOpen ? <div className="menu-inline-editor"><input value={partitionName} onChange={e => setPartitionName(e.target.value)} placeholder="اسم البارتشن"/><div><button onClick={() => void savePartition()} disabled={busy || !partitionName.trim()}>حفظ</button><button onClick={resetPartition}><X size={14}/></button></div></div> : null}
           <div className="menu-side-empty">{partitions.length ? '' : 'ابدأ بإضافة أول بارتشن'}</div>
         </div>
         <div className="menu-side-section">
-          <div className="menu-side-heading"><span>الأقسام داخل البارتشن</span><button onClick={() => { resetCategory(); setCategoryPartition(activePartition) }} disabled={!activePartition} title="قسم جديد"><Plus size={15}/></button></div>
+          <div className="menu-side-heading"><span>الأقسام داخل البارتشن</span><button onClick={openNewCategory} disabled={!activePartition} title="قسم جديد"><Plus size={15}/></button></div>
           <button className={'menu-side-category ' + (activeCategory === 'all' ? 'selected' : '')} onClick={() => setActiveCategory('all')}>كل أقسام البارتشن</button>
           {partitionCategories.map(c => <div key={c.id} className={'menu-side-item ' + (activeCategory === c.id ? 'selected' : '')}>
             <button className="menu-side-select" onClick={() => setActiveCategory(c.id)}><Tags size={14}/><span>{c.name}</span></button>
             <button title="تعديل" onClick={() => editCategory(c)}><Pencil size={13}/></button><button title="حذف" onClick={() => void deleteCategory(c)}><Trash2 size={13}/></button>
           </div>)}
-          {editingCategory !== null || categoryName ? <div className="menu-inline-editor">
+          {categoryEditorOpen ? <div className="menu-inline-editor">
             <input value={categoryName} onChange={e => setCategoryName(e.target.value)} placeholder="اسم القسم"/>
             <select value={categoryPartition} onChange={e => setCategoryPartition(e.target.value)}><option value="">اختر البارتشن</option>{partitions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
             <div><button onClick={() => void saveCategory()} disabled={busy || !categoryName.trim() || !categoryPartition}>حفظ القسم</button><button onClick={resetCategory}><X size={14}/></button></div>
@@ -280,8 +284,8 @@ export default function MenuManagementPage({ onBack }: Props) {
               <div className="menu-variant-number">{i + 1}</div>
               <div className="menu-field"><label>اسم الاختيار *</label><input value={v.name} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, name:e.target.value} : x))} placeholder="مثال: ريد صوص"/></div>
               <div className="menu-field"><label>السعر النهائي *</label><input type="number" min="0" step="0.01" value={v.price} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, price:e.target.value} : x))} placeholder="السعر بالجنيه"/></div>
-              <div className="menu-field"><label>الطابعة</label><input value={v.printer} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, printer:e.target.value} : x))} placeholder="طابعة المطبخ"/></div>
-              <div className="menu-field"><label>الوصفة</label><select value={v.recipeId} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, recipeId:e.target.value, recipeName:''} : x))}><option value="">بدون وصفة / وصفة جديدة</option>{recipes.filter(r => !r.variant_id || r.product_id === editing).map(r => <option key={r.id} value={r.id}>{r.name || 'وصفة بدون اسم'}</option>)}</select><input value={v.recipeName} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, recipeName:e.target.value, recipeId:''} : x))} placeholder="اسم وصفة جديدة"/></div>
+              <div className="menu-field"><label>الطابعة</label><input value={v.printer} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, printer:e.target.value} : x))} placeholder="طابعة المطبخ"/></div>
+              <div className="menu-field"><label>الوصفة</label><select value={v.recipeId} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, recipeId:e.target.value, recipeName:''} : x))}><option value="">بدون وصفة / وصفة جديدة</option>{recipes.filter(r => r.product_id === editing).map(r => <option key={r.id} value={r.id}>{r.name || 'وصفة بدون اسم'}</option>)}</select><input value={v.recipeName} onChange={e => setVariants(rows => rows.map((x, n) => n === i ? {...x, recipeName:e.target.value, recipeId:''} : x))} placeholder="اسم وصفة جديدة"/></div>
               <button className="menu-remove-variant" onClick={() => setVariants(rows => rows.filter((_, n) => n !== i))} disabled={formVariants.length === 1} title="حذف الاختيار"><Trash2 size={15}/></button>
             </div>)}
           </div>}
