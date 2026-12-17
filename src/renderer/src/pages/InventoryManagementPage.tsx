@@ -7,6 +7,8 @@ type PurchaseLine = { inventory_item_id: string; quantity: string }
 type PurchaseLineView = { id: string; quantity: number; inventory_items?: { name: string; base_unit: string } | null }
 type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
+type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
+type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
 type Props = { onBack: () => void }
 
 const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1' })
@@ -37,6 +39,12 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [printMode, setPrintMode] = useState<'stock' | 'order' | null>(null)
   const [printOrder, setPrintOrder] = useState<PurchaseOrder | null>(null)
   const [viewOrderId, setViewOrderId] = useState<string | null>(null)
+  const [stocktakes, setStocktakes] = useState<Stocktake[]>([])
+  const [stocktakeMonth, setStocktakeMonth] = useState(new Date().toISOString().slice(0, 7))
+  const [stocktakeNotes, setStocktakeNotes] = useState('')
+  const [activeStocktakeId, setActiveStocktakeId] = useState<string | null>(null)
+  const [stocktakeLines, setStocktakeLines] = useState<StocktakeLine[]>([])
+  const [viewStocktakeId, setViewStocktakeId] = useState<string | null>(null)
 
   const load = async () => {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
@@ -50,21 +58,24 @@ export default function InventoryManagementPage({ onBack }: Props) {
     }
     const currentRestaurantId = restaurant.data.id
     setRestaurantId(currentRestaurantId)
-    const [itemRows, movementRows, orderRows, unitRows] = await Promise.all([
+    const [itemRows, movementRows, orderRows, unitRows, stocktakeRows] = await Promise.all([
       supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
       supabase.from('stock_movements').select('inventory_item_id,quantity_delta'),
       supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
-      supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name')
+      supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
+      supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false })
     ])
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
     if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
     if (orderRows.error) setError('تعذر تحميل الطلبيات: ' + orderRows.error.message)
     if (unitRows.error) setError('تعذر تحميل وحدات القياس: ' + unitRows.error.message)
+    if (stocktakeRows.error) setError('تعذر تحميل سجلات الجرد: ' + stocktakeRows.error.message)
     const balances = new Map<string, number>()
     ;(movementRows.data || []).forEach((m: any) => balances.set(m.inventory_item_id, (balances.get(m.inventory_item_id) || 0) + Number(m.quantity_delta)))
     setItems((itemRows.data || []).map((item: any) => ({ ...item, quantity: balances.get(item.id) || 0 })))
     setOrders((orderRows.data || []) as unknown as PurchaseOrder[])
     setUnits((unitRows.data || []) as InventoryUnit[])
+    setStocktakes((stocktakeRows.data || []) as unknown as Stocktake[])
     setBusy(false)
   }
 
@@ -169,6 +180,93 @@ export default function InventoryManagementPage({ onBack }: Props) {
     else { setNotice('تمت إضافة الكميات لرصيد المخزن'); await load() }
     setBusy(false)
   }
+  const createStocktake = async () => {
+    if (!supabase || !restaurantId) return
+    if (!items.some(item => item.is_active)) { setError('لا توجد أصناف نشطة لعمل الجرد.'); return }
+    const [year, month] = stocktakeMonth.split('-').map(Number)
+    const periodStart = `${stocktakeMonth}-01`
+    const periodEnd = new Date(year, month, 0).toISOString().slice(0, 10)
+    const duplicate = stocktakes.some(s => s.period_start === periodStart && s.period_end === periodEnd && s.status !== 'cancelled')
+    if (duplicate) { setError('يوجد جرد مسجل بالفعل لهذا الشهر. افتح السجل الموجود بدلاً من إنشاء واحد جديد.'); return }
+    setBusy(true); setError(''); setNotice('')
+    const header = await supabase.from('inventory_stocktakes').insert({
+      restaurant_id: restaurantId, period_start: periodStart, period_end: periodEnd,
+      notes: stocktakeNotes.trim() || null
+    }).select('id').single()
+    if (header.error || !header.data) {
+      setError('تعذر إنشاء الجرد: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return
+    }
+    const activeItems = items.filter(item => item.is_active)
+    const lines = await supabase.from('inventory_stocktake_items').insert(activeItems.map(item => ({
+      stocktake_id: header.data.id, inventory_item_id: item.id, expected_quantity: item.quantity
+    })))
+    if (lines.error) {
+      await supabase.from('inventory_stocktakes').delete().eq('id', header.data.id)
+      setError('تعذر تجهيز أصناف الجرد: ' + lines.error.message)
+    } else {
+      setActiveStocktakeId(header.data.id)
+      setStocktakeNotes('')
+      setNotice('تم إنشاء الجرد. أدخل الكمية الفعلية لكل صنف ثم احفظ واعتمد.')
+      await load()
+      const refreshed = await supabase.from('inventory_stocktake_items')
+        .select('id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit)')
+        .eq('stocktake_id', header.data.id).order('created_at')
+      if (refreshed.error) setError('تم إنشاء الجرد لكن تعذر تحميل تفاصيله: ' + refreshed.error.message)
+      else setStocktakeLines((refreshed.data || []) as unknown as StocktakeLine[])
+    }
+    setBusy(false)
+  }
+
+  const openStocktake = async (stocktake: Stocktake) => {
+    if (!supabase) return
+    setViewStocktakeId(stocktake.id)
+    if (stocktake.status !== 'draft') return
+    setBusy(true); setError('')
+    const result = await supabase.from('inventory_stocktake_items')
+      .select('id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit)')
+      .eq('stocktake_id', stocktake.id).order('created_at')
+    if (result.error) setError('تعذر تحميل تفاصيل الجرد: ' + result.error.message)
+    else { setActiveStocktakeId(stocktake.id); setStocktakeLines((result.data || []) as unknown as StocktakeLine[]) }
+    setBusy(false)
+  }
+
+  const updateStocktakeActual = (lineId: string, value: string) => {
+    setStocktakeLines(rows => rows.map(line => line.id === lineId
+      ? { ...line, actual_quantity: value.trim() === '' ? null : Number(value) }
+      : line))
+  }
+
+  const saveStocktake = async (stocktakeId: string, finalize: boolean) => {
+    if (!supabase) return
+    if (stocktakeLines.some(line => line.actual_quantity === null || !Number.isFinite(Number(line.actual_quantity)) || Number(line.actual_quantity) < 0)) {
+      setError('أدخل كمية فعلية صحيحة لكل الأصناف قبل الحفظ والاعتماد.'); return
+    }
+    setBusy(true); setError(''); setNotice('')
+    const updates = await Promise.all(stocktakeLines.map(line =>
+      supabase.from('inventory_stocktake_items').update({ actual_quantity: line.actual_quantity }).eq('id', line.id)
+    ))
+    const failed = updates.find(result => result.error)
+    if (failed?.error) { setError('تعذر حفظ كميات الجرد: ' + failed.error.message); setBusy(false); return }
+    if (finalize) {
+      const result = await supabase.rpc('finalize_inventory_stocktake', { p_stocktake_id: stocktakeId })
+      if (result.error) { setError('تعذر اعتماد الجرد: ' + result.error.message); setBusy(false); return }
+      setNotice('تم اعتماد الجرد وتسجيل فروق الكميات في حركات المخزن.')
+      setActiveStocktakeId(null); setStocktakeLines([])
+      await load()
+    } else {
+      setNotice('تم حفظ كميات الجرد كمسودة. يمكنك إكماله واعتماده لاحقًا.')
+      await load()
+    }
+    setBusy(false)
+  }
+
+  const cancelStocktake = async (stocktake: Stocktake) => {
+    if (!supabase || !window.confirm('إلغاء مسودة الجرد؟')) return
+    const result = await supabase.from('inventory_stocktakes').update({ status: 'cancelled' }).eq('id', stocktake.id).eq('status', 'draft')
+    if (result.error) setError('تعذر إلغاء الجرد: ' + result.error.message)
+    else { setActiveStocktakeId(null); setStocktakeLines([]); setNotice('تم إلغاء مسودة الجرد'); await load() }
+  }
+
   const cancelOrder = async (order: PurchaseOrder) => {
     if (!supabase || !window.confirm('إلغاء الطلبية؟')) return
     const result = await supabase.from('purchase_orders').update({ status: 'cancelled' }).eq('id', order.id).eq('status', 'draft')
@@ -198,6 +296,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     <nav className="inventory-tabs inventory-no-print">
       <button className={tab === 'stock' ? 'active' : ''} onClick={() => setTab('stock')}><Package size={16}/> أصناف المخزن</button>
       <button className={tab === 'orders' ? 'active' : ''} onClick={() => setTab('orders')}><ClipboardList size={16}/> الطلبيات</button>
+      <button className={tab === 'stocktake' ? 'active' : ''} onClick={() => { setTab('stocktake'); setActiveStocktakeId(null); setStocktakeLines([]) }}><ClipboardList size={16}/> الجرد الشهري</button>
     </nav>
 
     {tab === 'stock' ? <section className="inventory-panel inventory-no-print">
@@ -218,7 +317,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         {filteredItems.map(item => <tr key={item.id}><td><b>{item.name}</b>{item.notes && <small>{item.notes}</small>}</td><td><strong className={item.quantity <= Number(item.reorder_level) ? 'low' : ''}>{item.quantity.toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong></td><td>{item.base_unit}</td><td>{Number(item.reorder_level).toLocaleString('en-US')}</td><td><span className={'inventory-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشط' : 'متوقف'}</span></td><td><button title="تعديل" onClick={() => openEditItem(item)}><Pencil size={15}/></button><button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleItem(item)}><Power size={15}/></button></td></tr>)}
         {!filteredItems.length && <tr><td colSpan={6} className="inventory-empty">{busy ? 'جارٍ تحميل المخزن...' : 'لا توجد أصناف مخزنية. ابدأ بإضافة أول صنف.'}</td></tr>}
       </tbody></table></div>
-    </section> : <section className="inventory-panel inventory-no-print">
+    </section> : tab === 'orders' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>طلبيات التوريد</h2><p>سجل الأصناف والكميات التي وصلت بالفعل، وتُضاف مباشرة إلى رصيد المخزن.</p></div><button className="inventory-primary" onClick={() => { resetOrder(); setOrderEditor(true) }}><Plus size={16}/> إضافة طلبية</button></div>
       {orderEditor && <div className="inventory-form">
         <div className="inventory-form-title"><b>طلبية توريد جديدة</b><button onClick={resetOrder}><X size={16}/></button></div>
@@ -247,6 +346,50 @@ export default function InventoryManagementPage({ onBack }: Props) {
           </div>}
         </article>)}
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
+      </div>
+    </section> : <section className="inventory-panel inventory-no-print">
+      <div className="inventory-panel-head">
+        <div><h2>الجرد والتسوية الشهرية</h2><p>قارن رصيد النظام بالكمية الموجودة فعليًا، واعتمد الفروق لتحديث المخزون.</p></div>
+        <div className="inventory-stocktake-create">
+          <input type="month" value={stocktakeMonth} onChange={e => setStocktakeMonth(e.target.value)} />
+          <input value={stocktakeNotes} onChange={e => setStocktakeNotes(e.target.value)} placeholder="ملاحظات الجرد (اختياري)" />
+          <button className="inventory-primary" disabled={busy || !stocktakeMonth} onClick={() => void createStocktake()}><Plus size={15}/> إنشاء جرد الشهر</button>
+        </div>
+      </div>
+      {activeStocktakeId && <div className="inventory-stocktake-editor">
+        <div className="inventory-stocktake-editor-head"><div><b>إدخال الجرد الفعلي</b><small>رصيد النظام محفوظ وقت إنشاء الجرد. اكتب الموجود فعليًا لكل خامة.</small></div><button className="inventory-secondary" onClick={() => { setActiveStocktakeId(null); setStocktakeLines([]) }}>إغلاق</button></div>
+        <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>الخامة</th><th>رصيد النظام</th><th>الجرد الفعلي</th><th>الفرق</th><th>الوحدة</th></tr></thead><tbody>
+          {stocktakeLines.map(line => <tr key={line.id}>
+            <td><b>{line.inventory_items?.name || 'صنف غير متاح'}</b></td>
+            <td>{Number(line.expected_quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
+            <td><input className="inventory-count-input" type="number" min="0" step="0.001" value={line.actual_quantity ?? ''} onChange={e => updateStocktakeActual(line.id, e.target.value)} /></td>
+            <td className={line.actual_quantity === null ? '' : Number(line.actual_quantity) - Number(line.expected_quantity) < 0 ? 'inventory-diff-negative' : 'inventory-diff-positive'}>{line.actual_quantity === null ? '—' : (Number(line.actual_quantity) - Number(line.expected_quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
+            <td>{line.inventory_items?.base_unit || '—'}</td>
+          </tr>)}
+          {!stocktakeLines.length && <tr><td colSpan={5} className="inventory-empty">لا توجد أصناف في هذا الجرد.</td></tr>}
+        </tbody></table></div>
+        <div className="inventory-form-actions">
+          <button className="inventory-secondary" disabled={busy} onClick={() => void saveStocktake(activeStocktakeId, false)}>حفظ كمسودة</button>
+          <button className="inventory-primary" disabled={busy || !stocktakeLines.length} onClick={() => { if (window.confirm('اعتماد الجرد؟ سيتم تسجيل فروق الكميات كتسويات وتحديث أرصدة المخزن.')) void saveStocktake(activeStocktakeId, true) }}>{busy ? 'جارٍ الحفظ...' : 'اعتماد الجرد والتسوية'}</button>
+        </div>
+      </div>}
+      <div className="inventory-stocktakes-list">
+        <h3>سجل عمليات الجرد</h3>
+        {stocktakes.map(stocktake => <article className="inventory-order-card" key={stocktake.id}>
+          <div className="inventory-order-card-head"><div><b>جرد من {stocktake.period_start} إلى {stocktake.period_end}</b><small>{stocktake.inventory_stocktake_items.length} أصناف · {stocktake.posted_at ? 'اعتمد في ' + new Date(stocktake.posted_at).toLocaleString('ar-EG') : 'لم يعتمد بعد'}</small></div><span className={'inventory-status ' + (stocktake.status === 'posted' ? 'on' : stocktake.status === 'cancelled' ? 'off' : 'pending')}>{stocktake.status === 'posted' ? 'معتمد' : stocktake.status === 'cancelled' ? 'ملغي' : 'مسودة'}</span></div>
+          <div className="inventory-order-card-foot"><b>{stocktake.inventory_stocktake_items.filter(line => line.actual_quantity !== null).length} / {stocktake.inventory_stocktake_items.length} تم جردها</b><div>
+            {stocktake.status === 'draft' && <button className="inventory-primary" disabled={busy} onClick={() => void openStocktake(stocktake)}><Eye size={14}/> استكمال الجرد</button>}
+            <button className="inventory-secondary" onClick={() => setViewStocktakeId(viewStocktakeId === stocktake.id ? null : stocktake.id)}><Eye size={14}/>{viewStocktakeId === stocktake.id ? 'إخفاء' : 'عرض التفاصيل'}</button>
+            {stocktake.status === 'draft' && <button className="inventory-danger" onClick={() => void cancelStocktake(stocktake)}>إلغاء المسودة</button>}
+          </div></div>
+          {viewStocktakeId === stocktake.id && <div className="inventory-order-details">
+            <table className="inventory-table"><thead><tr><th>الخامة</th><th>رصيد النظام</th><th>الفعلي</th><th>الفرق</th><th>الوحدة</th></tr></thead><tbody>
+              {stocktake.inventory_stocktake_items.map(line => <tr key={line.id}><td>{line.inventory_items?.name || '—'}</td><td>{Number(line.expected_quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td><td>{line.actual_quantity === null ? '—' : Number(line.actual_quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td><td>{line.difference_quantity === null ? '—' : Number(line.difference_quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td><td>{line.inventory_items?.base_unit || '—'}</td></tr>)}
+            </tbody></table>
+            {stocktake.notes && <p className="inventory-order-notes">ملاحظات: {stocktake.notes}</p>}
+          </div>}
+        </article>)}
+        {!stocktakes.length && <div className="inventory-empty">لا توجد عمليات جرد مسجلة. اختر الشهر واضغط «إنشاء جرد الشهر».</div>}
       </div>
     </section>}
 
