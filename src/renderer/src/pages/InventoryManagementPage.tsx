@@ -7,6 +7,7 @@ type PurchaseLine = { inventory_item_id: string; quantity: string }
 type PurchaseLineView = { id: string; quantity: number; inventory_items?: { name: string; base_unit: string } | null }
 type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
+type WasteRecord = { id: string; inventory_item_id: string; quantity_delta: number; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
 type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | string | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
 type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
 type Props = { onBack: () => void }
@@ -20,7 +21,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [newUnitName, setNewUnitName] = useState('')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [restaurantId, setRestaurantId] = useState('')
-  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake'>('stock')
+  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste'>('stock')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -45,6 +46,12 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [activeStocktakeId, setActiveStocktakeId] = useState<string | null>(null)
   const [stocktakeLines, setStocktakeLines] = useState<StocktakeLine[]>([])
   const [viewStocktakeId, setViewStocktakeId] = useState<string | null>(null)
+  const [wasteRecords, setWasteRecords] = useState<WasteRecord[]>([])
+  const [wasteItemId, setWasteItemId] = useState('')
+  const [wasteQuantity, setWasteQuantity] = useState('')
+  const [wasteReason, setWasteReason] = useState('')
+  const [wasteNotes, setWasteNotes] = useState('')
+  const [wasteDate, setWasteDate] = useState(new Date().toISOString().slice(0, 10))
 
   const load = async () => {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
@@ -58,24 +65,27 @@ export default function InventoryManagementPage({ onBack }: Props) {
     }
     const currentRestaurantId = restaurant.data.id
     setRestaurantId(currentRestaurantId)
-    const [itemRows, movementRows, orderRows, unitRows, stocktakeRows] = await Promise.all([
+    const [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows] = await Promise.all([
       supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
       supabase.from('stock_movements').select('inventory_item_id,quantity_delta'),
       supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
-      supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false })
+      supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
+      supabase.from('stock_movements').select('id,inventory_item_id,quantity_delta,notes,created_at,inventory_items(name,base_unit)').eq('movement_type', 'waste').order('created_at', { ascending: false })
     ])
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
     if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
     if (orderRows.error) setError('تعذر تحميل الطلبيات: ' + orderRows.error.message)
     if (unitRows.error) setError('تعذر تحميل وحدات القياس: ' + unitRows.error.message)
     if (stocktakeRows.error) setError('تعذر تحميل سجلات الجرد: ' + stocktakeRows.error.message)
+    if (wasteRows.error) setError('تعذر تحميل سجل الهالك: ' + wasteRows.error.message)
     const balances = new Map<string, number>()
     ;(movementRows.data || []).forEach((m: any) => balances.set(m.inventory_item_id, (balances.get(m.inventory_item_id) || 0) + Number(m.quantity_delta)))
     setItems((itemRows.data || []).map((item: any) => ({ ...item, quantity: balances.get(item.id) || 0 })))
     setOrders((orderRows.data || []) as unknown as PurchaseOrder[])
     setUnits((unitRows.data || []) as InventoryUnit[])
     setStocktakes((stocktakeRows.data || []) as unknown as Stocktake[])
+    setWasteRecords((wasteRows.data || []) as unknown as WasteRecord[])
     setBusy(false)
   }
 
@@ -273,6 +283,33 @@ export default function InventoryManagementPage({ onBack }: Props) {
     else { setActiveStocktakeId(null); setStocktakeLines([]); setNotice('تم إلغاء مسودة الجرد'); await load() }
   }
 
+  const saveWaste = async () => {
+    if (!supabase || !wasteItemId || !wasteReason.trim() || !wasteDate || !Number.isFinite(Number(wasteQuantity)) || Number(wasteQuantity) <= 0) {
+      setError('حدد الصنف والكمية وسبب الهالك بشكل صحيح.'); return
+    }
+    const selectedItem = items.find(item => item.id === wasteItemId)
+    if (!selectedItem) { setError('الصنف المحدد غير موجود.'); return }
+    if (Number(wasteQuantity) > selectedItem.quantity) {
+      setError(`كمية الهالك أكبر من الرصيد الحالي للصنف (${selectedItem.quantity} ${selectedItem.base_unit}).`); return
+    }
+    if (!window.confirm(`تأكيد تسجيل هالك ${wasteQuantity} ${selectedItem.base_unit} من ${selectedItem.name}؟ سيتم خصم الكمية من المخزون.`)) return
+    setBusy(true); setError(''); setNotice('')
+    const result = await supabase.rpc('record_inventory_waste', {
+      p_inventory_item_id: wasteItemId,
+      p_quantity: Number(wasteQuantity),
+      p_reason: wasteReason.trim(),
+      p_notes: wasteNotes.trim() || null,
+      p_waste_date: wasteDate
+    })
+    if (result.error) setError('تعذر تسجيل الهالك: ' + result.error.message)
+    else {
+      setNotice('تم تسجيل الهالك وخصم الكمية من رصيد المخزون.')
+      setWasteItemId(''); setWasteQuantity(''); setWasteReason(''); setWasteNotes('')
+      await load()
+    }
+    setBusy(false)
+  }
+
   const cancelOrder = async (order: PurchaseOrder) => {
     if (!supabase || !window.confirm('إلغاء الطلبية؟')) return
     const result = await supabase.from('purchase_orders').update({ status: 'cancelled' }).eq('id', order.id).eq('status', 'draft')
@@ -303,6 +340,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
       <button className={tab === 'stock' ? 'active' : ''} onClick={() => setTab('stock')}><Package size={16}/> أصناف المخزن</button>
       <button className={tab === 'orders' ? 'active' : ''} onClick={() => setTab('orders')}><ClipboardList size={16}/> الطلبيات</button>
       <button className={tab === 'stocktake' ? 'active' : ''} onClick={() => { setTab('stocktake'); setActiveStocktakeId(null); setStocktakeLines([]) }}><ClipboardList size={16}/> الجرد الشهري</button>
+      <button className={tab === 'waste' ? 'active' : ''} onClick={() => setTab('waste')}><Trash2 size={16}/> الهالك</button>
     </nav>
 
     {tab === 'stock' ? <section className="inventory-panel inventory-no-print">
@@ -353,6 +391,23 @@ export default function InventoryManagementPage({ onBack }: Props) {
         </article>)}
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
       </div>
+    </section> : tab === 'waste' ? <section className="inventory-panel inventory-no-print">
+      <div className="inventory-panel-head"><div><h2>تسجيل الهالك</h2><p>سجل الخامات التالفة أو المنتهية، وسيتم خصمها من رصيد المخزن تلقائيًا.</p></div></div>
+      <div className="inventory-form">
+        <div className="inventory-form-grid">
+          <label>الصنف المخزني<select value={wasteItemId} onChange={e => setWasteItemId(e.target.value)}><option value="">اختر الصنف</option>{items.filter(item => item.is_active).map(item => <option key={item.id} value={item.id}>{item.name} — الرصيد: {item.quantity} {item.base_unit}</option>)}</select></label>
+          <label>كمية الهالك<input type="number" min="0.001" step="0.001" value={wasteQuantity} onChange={e => setWasteQuantity(e.target.value)} placeholder="اكتب الكمية"/></label>
+          <label>سبب الهالك<select value={wasteReason} onChange={e => setWasteReason(e.target.value)}><option value="">اختر السبب</option><option value="تالف">تالف</option><option value="منتهي الصلاحية">منتهي الصلاحية</option><option value="فساد أو سوء تخزين">فساد أو سوء تخزين</option><option value="انسكاب أو كسر">انسكاب أو كسر</option><option value="خطأ أثناء التحضير">خطأ أثناء التحضير</option><option value="أخرى">أخرى</option></select></label>
+          <label>تاريخ الهالك<input type="date" value={wasteDate} onChange={e => setWasteDate(e.target.value)}/></label>
+          <label className="wide">ملاحظات إضافية<input value={wasteNotes} onChange={e => setWasteNotes(e.target.value)} placeholder="تفاصيل اختيارية عن سبب الهالك"/></label>
+        </div>
+        <div className="inventory-form-actions"><button className="inventory-primary" disabled={busy} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button></div>
+      </div>
+      <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>كل العمليات المسجلة وتفاصيل الكميات المخصومة.</p></div></div>
+      <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية المهدرة</th><th>سبب الهالك</th></tr></thead><tbody>
+        {wasteRecords.map(record => <tr key={record.id}><td>{new Date(record.created_at).toLocaleDateString('ar-EG')}</td><td><b>{record.inventory_items?.name || 'صنف غير متاح'}</b></td><td>{Math.abs(Number(record.quantity_delta)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {record.inventory_items?.base_unit || ''}</td><td>{record.notes || '—'}</td></tr>)}
+        {!wasteRecords.length && <tr><td colSpan={4} className="inventory-empty">لا توجد عمليات هالك مسجلة حتى الآن.</td></tr>}
+      </tbody></table></div>
     </section> : <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head">
         <div><h2>الجرد والتسوية الشهرية</h2><p>قارن رصيد النظام بالكمية الموجودة فعليًا، واعتمد الفروق لتحديث المخزون.</p></div>
