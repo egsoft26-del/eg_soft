@@ -55,11 +55,17 @@ export default function NewOrderPage({ onBack }: Props) {
   }
 
   return <div className="new-order-page" dir="rtl">
-    <header className="new-order-header">
-      <button className="back-btn" onClick={onBack}><ArrowRight/> رجوع</button>
-      <div className="brand"><span className="brand-mark">EG</span><b>مطعم النخيل</b></div>
-      <div className="order-kind">{['صالة','تيك أواي','دليفري'].map(t => <button key={t} className={type === t ? 'active' : ''} onClick={() => setType(t)}>{t}</button>)}</div>
-      <span className="draft-label">طلب جديد · مسودة</span>
+    <header className="topbar new-order-topbar">
+      <button className="primary-btn new-order-top-action" onClick={onBack}><ArrowRight size={15}/> رجوع</button>
+      <nav className="new-order-nav">
+        <button className="tab">الصالة 35</button>
+        <button className="tab">التيك أواي 4</button>
+        <button className="tab active">الدليفري 2</button>
+        <button className="tab">الكل</button>
+      </nav>
+      <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
+      <div className="clock"><span>22:58</span></div>
+      <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT"/><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
     </header>
 
     <div className="new-order-layout reference-order-layout">
