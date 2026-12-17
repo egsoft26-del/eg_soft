@@ -7,7 +7,7 @@ type PurchaseLine = { inventory_item_id: string; quantity: string }
 type PurchaseLineView = { id: string; quantity: number; inventory_items?: { name: string; base_unit: string } | null }
 type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
-type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
+type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | string | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
 type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
 type Props = { onBack: () => void }
 
@@ -238,7 +238,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
 
   const updateStocktakeActual = (lineId: string, value: string) => {
     setStocktakeLines(rows => rows.map(line => line.id === lineId
-      ? { ...line, actual_quantity: value.trim() === '' ? null : Number(value) }
+      ? { ...line, actual_quantity: value }
       : line))
   }
 
@@ -249,7 +249,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     }
     setBusy(true); setError(''); setNotice('')
     const updates = await Promise.all(stocktakeLines.map(line =>
-      supabase.from('inventory_stocktake_items').update({ actual_quantity: line.actual_quantity }).eq('id', line.id)
+      supabase.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
     ))
     const failed = updates.find(result => result.error)
     if (failed?.error) { setError('تعذر حفظ كميات الجرد: ' + failed.error.message); setBusy(false); return }
@@ -368,7 +368,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
           {stocktakeLines.map(line => <tr key={line.id}>
             <td><b>{line.inventory_items?.name || 'صنف غير متاح'}</b></td>
             <td>{Number(line.expected_quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
-            <td><input className="inventory-count-input" type="number" min="0" step="0.001" value={line.actual_quantity ?? ''} onChange={e => updateStocktakeActual(line.id, e.target.value)} /></td>
+            <td><input className="inventory-count-input" type="text" inputMode="decimal" value={line.actual_quantity ?? ''} onChange={e => updateStocktakeActual(line.id, e.target.value)} /></td>
             <td className={line.actual_quantity === null ? '' : Number(line.actual_quantity) - Number(line.expected_quantity) < 0 ? 'inventory-diff-negative' : 'inventory-diff-positive'}>{line.actual_quantity === null ? '—' : (Number(line.actual_quantity) - Number(line.expected_quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
             <td>{line.inventory_items?.base_unit || '—'}</td>
           </tr>)}
