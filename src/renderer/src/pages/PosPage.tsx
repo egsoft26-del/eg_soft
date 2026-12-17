@@ -77,7 +77,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   ]
 
   return (
-    <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''}`}>
+    <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} ${section !== 'all' ? 'pos-fixed-layout' : ''}`}>
       <header className="topbar">
         <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="global-search"><Search size={17}/><input placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
@@ -85,14 +85,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="clock"><Clock3 size={15}/> 22:58</div>
       </header>
 
-      <main className="workspace">
+      <main className={`workspace ${section !== 'all' ? 'pos-fixed-workspace' : ''}`}>
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           <button className="primary-btn" onClick={onNewOrder}><Plus size={17}/> طلب جديد</button>
         </div>
 
         {section === 'hall' ? (
-          <>
+          <div className="hall-workspace-content">
             <section className="tables-panel panel">
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
@@ -123,7 +123,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <button className="action-tile"><UserRound/> نقل الطلب إلى عميل</button>
               </div></section>
             </div>
-          </>
+          </div>
         ) : (
           section === 'delivery' ? <DeliveryPage /> : section === 'takeaway' ? <TakeawayPage /> : (
             <div className="all-orders-page">
