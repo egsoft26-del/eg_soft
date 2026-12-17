@@ -184,7 +184,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
 
   const exportOrders = () => {
     const rows = [['التاريخ','رقم الفاتورة','رقم الطلب','النوع','الإجمالي','المدفوع','الخصم','الحالة'], ...allFilteredOrders.map(o=>[new Date(o.created_at).toLocaleString('en-GB'),String(o.invoice),String(o.order),o.type,String(o.total),String(o.paid),String(o.discount),o.status])]
-    const csv = '\\uFEFF' + rows.map(row=>row.map(cell=>'"'+String(cell).replace(/"/g,'""')+'"').join(',')).join('\\n')
+    const csv = '\uFEFF' + rows.map(row=>row.map(cell=>'"'+String(cell).replace(/"/g,'""')+'"').join(',')).join('\n')
     const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}))
     const link = document.createElement('a'); link.href=url; link.download='egsoft-orders.csv'; link.click(); URL.revokeObjectURL(url)
   }
