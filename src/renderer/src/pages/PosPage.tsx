@@ -5,6 +5,8 @@ import {
   UserRound, ChevronDown, Filter, CalendarDays
 } from 'lucide-react'
 import type { PosSection } from '../App'
+import DeliveryPage from './DeliveryPage'
+import TakeawayPage from './TakeawayPage'
 
 type Props = {
   section: PosSection
@@ -100,12 +102,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
             </div>
           </>
         ) : (
-          <section className="panel orders-panel">
-            <div className="orders-heading"><div><h2>فواتير {section === 'all' ? 'المبيعات' : section === 'takeaway' ? 'التيك أواي' : 'الدليفري'}</h2><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div><div className="order-stats"><span>عدد الفواتير <b>{filteredOrders.length}</b></span><span>الإجمالي <b>{money(filteredOrders.reduce((s, o) => s + o.total, 0))}</b></span></div></div>
-            <div className="filters"><div className="search-box"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="رقم الفاتورة أو اسم الصنف..."/></div><select value={filter} onChange={e => setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select><button className="filter-btn"><CalendarDays/> التاريخ</button><button className="filter-btn"><Filter/> تصفية</button></div>
-            <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','وقت الطلب','القيمة المطلوبة','الخصم','المدفوع','الباقي','الحالة'].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{filteredOrders.map(o => <tr key={o.invoice}><td>2026/12/17</td><td>{o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0, o.total - o.paid))}</td><td><span className={o.status === 'مفتوحة' ? 'status-pill' : 'status-pill closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
-            <div className="table-footer"><span>إجمالي النتائج</span><b>{filteredOrders.length} فاتورة</b></div>
-          </section>
+          section === 'delivery' ? <DeliveryPage /> : section === 'takeaway' ? <TakeawayPage /> : (
+            <section className="panel orders-panel">
+              <div className="orders-heading"><div><h2>فواتير المبيعات</h2><small>عرض جميع أنواع الطلبات</small></div></div>
+              <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['رقم الفاتورة','رقم الطلب','النوع','وقت الطلب','القيمة','المدفوع','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{orders.map(o=><tr key={o.invoice}><td>{o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.paid)}</td><td>{o.status}</td></tr>)}</tbody></table></div>
+            </section>
+          )
         )}
       </main>
       <aside className="right-rail">
