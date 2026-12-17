@@ -1,11 +1,11 @@
 import { app, BrowserWindow, ipcMain } from 'electron'
-import net from 'node:net'
+import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
 ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
-  if (!args || typeof args.ipAddress !== 'string' || net.isIP(args.ipAddress) === 0) {
+  if (!args || typeof args.ipAddress !== 'string' || isIP(args.ipAddress) === 0) {
     return { ok: false, message: 'عنوان IP غير صحيح. اكتب عنوان IP للطابعة مثل 192.168.1.150.' }
   }
   if (!Number.isInteger(args.port) || args.port < 1 || args.port > 65535) {
@@ -16,7 +16,7 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
   }
 
   return await new Promise<{ ok: boolean; message: string }>((resolve) => {
-    const socket = new net.Socket()
+    const socket = new Socket()
     let settled = false
     const finish = (result: { ok: boolean; message: string }) => {
       if (settled) return
