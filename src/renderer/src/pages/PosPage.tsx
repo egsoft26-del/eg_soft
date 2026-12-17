@@ -62,10 +62,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
     if (areasResult.error) { setDiningError(areasResult.error.message); setDiningLoading(false); return }
     const areas = areasResult.data || []
     setDiningAreas(areas)
-    const area = areas.find(a => a.id === (areaId || selectedArea)) || areas[0]
+    const wantedArea = areaId !== undefined ? areaId : selectedArea
+    const area = areas.find(a => a.id === wantedArea)
     setSelectedArea(area?.id || '')
-    if (!area) { setDiningTables([]); setSelectedTable(''); setDiningLoading(false); return }
-    const tablesResult = await supabase.from('dining_tables').select('id,table_number,table_name,seats').eq('area_id', area.id).eq('is_active', true).order('sort_order').order('table_number')
+    let tablesQuery = supabase.from('dining_tables').select('id,table_number,table_name,seats').eq('hall_id', hall.id).eq('is_active', true)
+    tablesQuery = area ? tablesQuery.eq('area_id', area.id) : tablesQuery.is('area_id', null)
+    const tablesResult = await tablesQuery.order('sort_order').order('table_number')
     if (tablesResult.error) setDiningError(tablesResult.error.message)
     else {
       const rows = (tablesResult.data || []).map(t => ({ id:t.id, number:t.table_number, name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 }))
@@ -106,10 +108,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
         {section === 'hall' ? (
           <>
             <section className="tables-panel panel">
-              <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2><p>اختار الصالة والمنطقة لعرض الطاولات المسجلة</p></div><span className="muted">{diningTables.length} طاولة</span></div>
+              <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2><p>اختار الصالة، والمنطقة اختيارية</p></div><span className="muted">{diningTables.length} طاولة</span></div>
               <div className="dining-pos-selectors">
                 <label>الصالة<select value={selectedHall} onChange={e => { setSelectedHall(e.target.value); setSelectedArea(''); void loadDining(e.target.value, '') }}><option value="">اختر الصالة</option>{diningHalls.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
-                <label>المنطقة<select value={selectedArea} onChange={e => { setSelectedArea(e.target.value); void loadDining(selectedHall, e.target.value) }}><option value="">اختر المنطقة</option>{diningAreas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+                <label>المنطقة<select value={selectedArea} onChange={e => { setSelectedArea(e.target.value); void loadDining(selectedHall, e.target.value) }}><option value="">طاولات الصالة مباشرة</option>{diningAreas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
                 <button className="printer-refresh" onClick={() => void loadDining(selectedHall, selectedArea)} disabled={diningLoading}><RefreshCw size={14}/> تحديث الطاولات</button>
               </div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
@@ -118,7 +120,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
                 <div className="table-guests">{table.seats} كراسي · متاحة</div>
                 <strong>{money(table.amount)} <small>ج.م</small></strong>
                 <span className="table-time">اضغط لفتح الطاولة</span>
-              </button>)}</div> : <p className="dining-pos-empty">لا توجد طاولات في المنطقة المحددة. أضف الصالات والمناطق والطاولات من إدارة الطابعات والطاولات.</p>}
+              </button>)}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
             </section>
             <div className="bottom-grid">
               <section className="panel payment-panel">
