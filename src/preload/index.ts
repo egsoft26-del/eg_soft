@@ -8,14 +8,14 @@ contextBridge.exposeInMainWorld('egsoft', {
   platform: process.platform,
   appName: 'EGSOFT',
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
-  printDocument: (): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print')
+  printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html)
 })
 
 export type EgsoftBridge = {
   platform: NodeJS.Platform
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
-  printDocument: () => Promise<PrintResult>
+  printDocument: (html: string) => Promise<PrintResult>
 }
 
 declare global {
