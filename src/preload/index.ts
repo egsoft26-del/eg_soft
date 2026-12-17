@@ -1,11 +1,22 @@
-import { contextBridge } from 'electron'
+import { contextBridge, ipcRenderer } from 'electron'
+
+type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
+type PrinterTestResult = { ok: boolean; message: string }
 
 contextBridge.exposeInMainWorld('egsoft', {
   platform: process.platform,
-  appName: 'EGSOFT'
+  appName: 'EGSOFT',
+  testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args)
 })
 
 export type EgsoftBridge = {
   platform: NodeJS.Platform
   appName: string
+  testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
+}
+
+declare global {
+  interface Window {
+    egsoft: EgsoftBridge
+  }
 }
