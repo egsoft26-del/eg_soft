@@ -25,11 +25,11 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
   const load = async () => {
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
     setBusy(true); setError('')
-    const [rest, printers] = await Promise.all([
-      supabase.from('restaurants').select('id').limit(1).maybeSingle(),
-      supabase.from('printers').select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes').order('name')
-    ])
-    if (rest.error) setError(rest.error.message); else if (rest.data?.id) setRestaurantId(rest.data.id)
+    const rest = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    if (rest.error) setError(rest.error.message)
+    if (!rest.data?.id) { setError('لم يتم العثور على المطعم في قاعدة البيانات.'); setBusy(false); return }
+    setRestaurantId(rest.data.id)
+    const printers = await supabase.from('printers').select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes').eq('restaurant_id', rest.data.id).order('name')
     if (printers.error) setError('تعذر تحميل الطابعات: ' + printers.error.message)
     else setRows((printers.data || []) as PrinterRow[])
     setBusy(false)
@@ -93,7 +93,7 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
         <label>اسم الطابعة *<input value={draft.name} onChange={e=>update('name',e.target.value)} placeholder="مثال: طابعة الكاشير الرئيسية"/></label>
         <label>استخدام الطابعة<select value={draft.printer_type} onChange={e=>update('printer_type',e.target.value)}>{Object.entries(typeLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label>عنوان IP للطابعة *<input dir="ltr" value={draft.ip_address} onChange={e=>update('ip_address',e.target.value)} placeholder="192.168.1.150"/></label>
-        <label>Port / المنفذ *<input dir="ltr" type="number" min="1" max="65535" value={draft.port} onChange={e=>update('port',e.target.value)}/><small>سيبه 9100 لو إعداد الطابعة ما بيقولش غير كده.</small></label>
+        <label>Port / منفذ RAW *<input dir="ltr" type="number" min="1" max="65535" value={draft.port} onChange={e=>update('port',e.target.value)}/><small>الافتراضي 9100 لطباعة ESC/POS المباشرة؛ تأكد من دليل موديل الطابعة.</small></label>
         <label>عرض الورق<select value={draft.paper_width} onChange={e=>update('paper_width',e.target.value)}><option value="80">80 مم (عريض)</option><option value="58">58 مم (صغير)</option></select></label>
         <label>عدد النسخ<input type="number" min="1" max="5" value={draft.copies} onChange={e=>update('copies',e.target.value)}/></label>
         <label className="printer-notes">ملاحظات (اختياري)<input value={draft.notes} onChange={e=>update('notes',e.target.value)} placeholder="مكان الطابعة أو اسم القسم"/></label>
