@@ -12,7 +12,7 @@ import { supabase } from '../lib/supabase'
 type Props = {
   section: PosSection
   onSectionChange: (section: PosSection) => void
-  onNewOrder: (tableId?: string, existingOrderId?: string) => void
+  onNewOrder: (tableId?: string, existingOrderId?: string, orderType?: 'صالة'|'تيك أواي'|'دليفري') => void
   onBackToAdmin: () => void
 }
 
@@ -62,14 +62,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const loadOrders = async () => {
     if (!supabase) return
     const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,status,table_id,customer_name').order('created_at',{ascending:false}).limit(500)
-    if (!result.error) setOrders((result.data || []).map((o:any) => ({
+    if (!result.error) { const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
       table_id:o.table_id,customer_name:o.customer_name
-    } as PosOrder)))
+    } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : '')) }
   }
   useEffect(() => { void loadDining(); void loadOrders() }, [])
   useEffect(() => {
@@ -332,7 +332,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder()} disabled={!selectedAllOrder}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder}><Trash2/> إفراغ الطاولة</button><button onClick={()=>window.print()} disabled={!selectedAllOrder}><Printer/> طباعة الفاتورة</button></div></section>
                 <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder?.invoice || '—'}</span><span>{selectedAllOrder?.type || '—'}</span><span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className="all-item-row" key={item.id}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(allItems.reduce((n,i)=>n+i.line_total,0))}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
-                <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id) : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || !allItems.length}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllCustomer()} disabled={!selectedAllOrder}><ReceiptText/> نقل أصناف</button></div></section>
+                <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || !allItems.length}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllCustomer()} disabled={!selectedAllOrder}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>
           )
