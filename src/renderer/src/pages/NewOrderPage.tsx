@@ -27,7 +27,7 @@ export default function NewOrderPage({ onBack }: Props) {
         supabase.from('menu_categories').select('id,name,is_active,sort_order').eq('is_active', true).order('sort_order'),
         supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order').eq('is_active', true).order('sort_order')
       ])
-      if (!cats.error && cats.data) { setCategories(cats.data as Category[]); setCategory(old => old || cats.data[0]?.id || '') }
+      if (!cats.error && cats.data) { const loadedCategories = cats.data as Category[]; setCategories(loadedCategories); setCategory(old => old || loadedCategories[0]?.id || '') }
       if (!items.error && items.data) setProducts(items.data as Product[])
     }
     void loadMenu()
