@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string }
+type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string }
 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 
-export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '' }: Props) {
+export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [category, setCategory] = useState('')
@@ -92,25 +92,49 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const tax = Number((subtotal * 0.14).toFixed(2))
     const grandTotal = Number((subtotal + service + tax).toFixed(2))
     const orderType = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
-    const created = await supabase.from('orders').insert({
-      restaurant_id: restaurantId, branch_id: branchId, order_type: orderType,
-      table_id: type === 'صالة' ? tableId : null,
-      customer_name: customer.trim() || null, customer_phone: phone.trim() || null,
-      customer_address: type === 'دليفري' ? address.trim() : null,
-      subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open'
-    }).select('id').single()
-    if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
+    let orderId = existingOrderId
+    if (!orderId) {
+      const created = await supabase.from('orders').insert({
+        restaurant_id: restaurantId, branch_id: branchId, order_type: orderType,
+        table_id: type === 'صالة' ? tableId : null,
+        customer_name: customer.trim() || null, customer_phone: phone.trim() || null,
+        customer_address: type === 'دليفري' ? address.trim() : null,
+        subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open'
+      }).select('id').single()
+      if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
+      orderId = created.data.id
+    } else {
+      const existing = await supabase.from('orders').select('id,status').eq('id',orderId).single()
+      if (existing.error || !existing.data || existing.data.status === 'paid' || existing.data.status === 'cancelled') {
+        setSaveError(existing.error?.message || 'الطلب غير متاح لإضافة أصناف'); setSaving(false); return
+      }
+    }
     const lines = selected.map(item => ({
-      order_id: created.data.id, product_id: item.productId, product_name: item.name,
+      order_id: orderId, product_id: item.productId, product_name: item.name,
       quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2))
     }))
     const savedLines = await supabase.from('order_items').insert(lines)
     if (savedLines.error) {
-      await supabase.from('orders').delete().eq('id', created.data.id)
+      if (!existingOrderId) await supabase.from('orders').delete().eq('id', orderId)
       setSaveError('تعذر حفظ أصناف الطلب: ' + savedLines.error.message)
       setSaving(false); return
     }
-    window.alert('تم حفظ الطلب بنجاح')
+    const allLines = await supabase.from('order_items').select('line_total').eq('order_id',orderId)
+    if (allLines.error) { setSaveError(allLines.error.message); setSaving(false); return }
+    const updatedSubtotal = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.line_total),0).toFixed(2))
+    const existingTotals = existingOrderId ? await supabase.from('orders').select('discount,paid_amount').eq('id',orderId).single() : null
+    const discount = Number(existingTotals?.data?.discount || 0)
+    const updatedService = Number((updatedSubtotal*.12).toFixed(2))
+    const updatedTax = Number((updatedSubtotal*.14).toFixed(2))
+    const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax-discount).toFixed(2))
+    if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
+      setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل'); setSaving(false); return
+    }
+    const updated = await supabase.from('orders').update({
+      subtotal:updatedSubtotal,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,updated_at:new Date().toISOString()
+    }).eq('id',orderId)
+    if (updated.error) { setSaveError(updated.error.message); setSaving(false); return }
+    window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
     onBack()
   }
 
