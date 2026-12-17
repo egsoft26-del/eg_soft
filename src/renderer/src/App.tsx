@@ -6,6 +6,7 @@ import AdminPage from './pages/AdminPage'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
 import PrinterManagementPage from './pages/PrinterManagementPage'
+import InventoryManagementPage from './pages/InventoryManagementPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -13,7 +14,7 @@ export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu' | 'printers'>('admin')
+  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory'>('admin')
   const [section, setSection] = useState<PosSection>('hall')
 
   useEffect(() => {
@@ -33,9 +34,10 @@ export default function App() {
   if (!isSupabaseConfigured || !session) return <AuthPage />
 
   return <div className="app-shell" dir="rtl">
-    {page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
+    {page === 'inventory' ? <InventoryManagementPage onBack={() => setPage('admin')} />
+      : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
       : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
-      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onLogout={() => void logout()} />
+      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onLogout={() => void logout()} />
       : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={() => setPage('new-order')} />
       : <NewOrderPage onBack={() => setPage('pos')} />}
   </div>
