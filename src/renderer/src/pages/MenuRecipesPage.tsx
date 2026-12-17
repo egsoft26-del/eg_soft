@@ -81,7 +81,7 @@ export default function MenuRecipesPage(){
  const visible=recipes.filter(r=>label(r).toLowerCase().includes(search.toLowerCase())||(r.name||'').toLowerCase().includes(search.toLowerCase()))
  return <section className="menu-recipes-layout" dir="rtl">
   <section className="menu-product-editor menu-recipe-page-editor">
-   <div className="menu-editor-heading"><div><h2>{editing?'تعديل وصفة':'إضافة وصفة جديدة'}</h2><p>اربط منتجاً من المنيو بخاماته وكمياتها بوحدة القياس الأساسية.</p></div>{editing&&<button onClick={reset} title="إلغاء التعديل"><X size={17}/></button>}</div>
+   <div className="menu-editor-heading"><div><h2>{editing?'تعديل وصفة':'إضافة وصفة جديدة'}</h2><p>اربط منتجاً من المنيو بأسماء الخامات المرجعية وكمياتها.</p></div>{editing&&<button onClick={reset} title="إلغاء التعديل"><X size={17}/></button>}</div>
    <div className="menu-editor-grid">
     <div className="menu-field"><label>المنتج من المنيو *</label><select value={productId} onChange={e=>{setProductId(e.target.value);setVariantId('')}}><option value="">اختر المنتج</option>{products.filter(p=>p.is_active).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
     {availableVariants.length>0&&<div className="menu-field"><label>اختيار المنتج (اختياري)</label><select value={variantId} onChange={e=>setVariantId(e.target.value)}><option value="">وصفة المنتج الأساسية</option>{availableVariants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></div>}
@@ -89,9 +89,9 @@ export default function MenuRecipesPage(){
    </div>
    <div className="menu-recipe-lines-head"><b>خامات الوصفة</b><button onClick={()=>setLines(x=>[...x,blank()])}><Plus size={14}/> إضافة خامة</button></div>
    {lines.map((l,i)=><div className="menu-recipe-line" key={i}>
-    <select value={l.menu_ingredient_id} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,menu_ingredient_id:e.target.value}:v))}><option value="">اختر خامة من قائمة خامات المنيو</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name} — {''}</option>)}</select>
+    <select value={l.menu_ingredient_id} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,menu_ingredient_id:e.target.value}:v))}><option value="">اختر خامة من قائمة خامات المنيو</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>
     <input type="number" min="0.0001" step="0.001" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:e.target.value}:v))} placeholder="الكمية"/>
-    <small>{materials.find(m=>m.id===l.menu_ingredient_id)?'':'اختر خامة'}</small>
+    
     <input value={l.notes} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,notes:e.target.value}:v))} placeholder="ملاحظة (اختياري)"/>
     <button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))} disabled={lines.length===1}><Trash2 size={14}/></button>
    </div>)}
@@ -102,7 +102,7 @@ export default function MenuRecipesPage(){
    <div className="menu-products-heading"><div><h2><ChefHat size={17}/> الوصفات المسجلة</h2><small>{visible.length} وصفة</small></div><input className="menu-recipes-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث باسم المنتج أو الوصفة..."/></div>
    {error&&<div className="menu-alert">{error}</div>}{notice&&<div className="menu-notice">{notice}</div>}
    {busy&&!recipes.length?<div className="menu-empty">جاري التحميل...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>المنتج</th><th>اسم الوصفة</th><th>الخامات والكميات</th><th>إجراءات</th></tr></thead><tbody>
-    {visible.map(r=><tr key={r.id}><td><b>{label(r)}</b></td><td>{r.name||'—'}</td><td>{recipeItems.filter(x=>x.recipe_id===r.id).map(x=>{const m=materials.find(y=>y.id===x.menu_ingredient_id);return (m?.name||'خامة')+' '+Number(x.quantity).toLocaleString('en-US')+' '+(m?.base_unit||'')}).join('، ')||'لا توجد خامات'}</td><td className="menu-row-actions"><button title="تعديل" onClick={()=>startEdit(r)}><Pencil size={15}/></button><button title="حذف" onClick={()=>void remove(r)}><Trash2 size={15}/></button></td></tr>)}
+    {visible.map(r=><tr key={r.id}><td><b>{label(r)}</b></td><td>{r.name||'—'}</td><td>{recipeItems.filter(x=>x.recipe_id===r.id).map(x=>{const m=materials.find(y=>y.id===x.menu_ingredient_id);return (m?.name||'خامة')+' '+Number(x.quantity).toLocaleString('en-US')+' '}).join('، ')||'لا توجد خامات'}</td><td className="menu-row-actions"><button title="تعديل" onClick={()=>startEdit(r)}><Pencil size={15}/></button><button title="حذف" onClick={()=>void remove(r)}><Trash2 size={15}/></button></td></tr>)}
    </tbody></table></div>:<div className="menu-empty">لا توجد وصفات حتى الآن. أضف أول وصفة من النموذج.</div>}
   </section>
  </section>
