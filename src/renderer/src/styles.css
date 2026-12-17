@@ -254,3 +254,62 @@
 .auth-footnote{font-size:9px;color:#a0a9b6;text-align:center;margin-top:4px}
 .auth-loading{min-height:100vh;display:grid;place-items:center;background:#f4f6f9;color:#7b8798;font-size:12px}
 .admin-logout{height:32px;padding:0 10px;border:1px solid #e8edf3;border-radius:7px;background:#fff;color:#758195;display:flex;align-items:center;gap:6px;font-size:10px;margin-right:10px}
+
+
+/* Menu management v2: partitions, categories and product groups */
+.menu-admin-v2{padding:20px 22px 32px}
+.menu-v2-layout{display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;align-items:start}
+.menu-structure{background:#fff;border:1px solid #e7edf3;border-radius:13px;padding:14px;position:sticky;top:14px;max-height:calc(100vh - 28px);overflow:auto}
+.menu-structure-title{display:flex;align-items:center;gap:9px;padding:4px 3px 14px;border-bottom:1px solid #edf0f4;font-size:13px}
+.menu-structure-title svg{color:#1478d4}
+.menu-side-section{padding:13px 0;border-bottom:1px solid #edf0f4}
+.menu-side-heading{display:flex;align-items:center;justify-content:space-between;color:#8993a2;font-size:10px;font-weight:700;margin-bottom:8px}
+.menu-side-heading button,.menu-editor-heading>button{width:27px;height:27px;border-radius:7px;background:#edf5ff;color:#1478d4;display:grid;place-items:center}
+.menu-side-heading button:disabled{opacity:.4;cursor:not-allowed}
+.menu-side-item{display:flex;align-items:center;gap:4px;padding:4px;border-radius:8px;margin:3px 0}
+.menu-side-item.selected{background:#edf5ff;color:#1478d4}
+.menu-side-item>button:not(.menu-side-select){width:25px;height:25px;background:transparent;color:#8792a2;display:grid;place-items:center;border-radius:6px}
+.menu-side-item>button:hover{background:#e5f0fc}
+.menu-side-select{display:flex;align-items:center;gap:8px;flex:1;min-width:0;background:transparent;color:inherit;text-align:right;padding:6px 4px;font-size:11px}
+.menu-side-select span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu-side-category{width:100%;text-align:right;background:transparent;color:#687588;border-radius:7px;padding:8px 9px;font-size:10px}
+.menu-side-category.selected{background:#edf5ff;color:#1478d4;font-weight:700}
+.menu-inline-editor{background:#f7f9fc;border:1px solid #e8edf3;border-radius:9px;padding:9px;margin-top:8px;display:flex;flex-direction:column;gap:7px}
+.menu-inline-editor input,.menu-inline-editor select{height:34px;border:1px solid #e3e9f0;border-radius:7px;background:#fff;padding:0 9px;font:inherit;font-size:10px;min-width:0}
+.menu-inline-editor>div{display:flex;gap:6px}
+.menu-inline-editor>div button:first-child{flex:1;background:#1478d4;color:#fff;border-radius:7px;padding:7px;font-size:10px}
+.menu-inline-editor>div button:last-child{width:30px;background:#edf0f4;color:#778396;border-radius:7px;display:grid;place-items:center}
+.menu-side-empty{font-size:10px;color:#a0a9b6;text-align:center;padding:9px 2px}
+.menu-v2-main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.menu-v2-toolbar{background:#fff;border:1px solid #e7edf3;border-radius:12px;padding:15px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.menu-v2-toolbar small{font-size:9px;color:#929baa}
+.menu-v2-toolbar h2{font-size:17px;margin:2px 0}
+.menu-v2-toolbar p{font-size:10px;color:#929baa;margin:0}
+.menu-add-product{flex:0 0 auto;padding:0 17px}
+.menu-product-editor{background:#fff;border:1px solid #dce8f4;border-radius:13px;padding:18px;box-shadow:0 5px 18px #2438580b}
+.menu-editor-heading{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:15px}
+.menu-editor-heading h2{font-size:15px;margin:0 0 4px}
+.menu-editor-heading p{font-size:10px;color:#929baa;margin:0}
+.menu-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 13px}
+.menu-kind-switch{display:flex;gap:7px;padding:5px;background:#f4f7fa;border-radius:9px;width:max-content;margin:5px 0 15px}
+.menu-kind-switch button{display:flex;align-items:center;gap:7px;background:transparent;color:#758194;border-radius:7px;padding:9px 13px;font-size:10px}
+.menu-kind-switch button.active{background:#1478d4;color:#fff;box-shadow:0 2px 7px #1478d42b}
+.menu-variants-area{border:1px solid #e8edf3;border-radius:10px;padding:12px;margin:8px 0 14px;background:#fbfcfe}
+.menu-variants-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.menu-variants-title b{display:block;font-size:11px}
+.menu-variants-title small{display:block;color:#929baa;font-size:9px;margin-top:3px}
+.menu-variants-title>button{display:flex;align-items:center;gap:6px;background:#eaf4ff;color:#1478d4;border-radius:7px;padding:8px 10px;font-size:10px}
+.menu-variant-row{display:grid;grid-template-columns:28px minmax(110px,1.1fr) minmax(95px,.7fr) minmax(110px,.8fr) minmax(145px,1fr) 28px;gap:8px;align-items:start;padding:10px 0;border-top:1px solid #edf0f4}
+.menu-variant-number{width:25px;height:25px;background:#edf5ff;color:#1478d4;border-radius:7px;display:grid;place-items:center;font-size:10px;font-weight:700;margin-top:24px}
+.menu-variant-row .menu-field{margin:0;min-width:0}
+.menu-variant-row .menu-field label{display:flex;align-items:center;gap:4px;font-size:9px}
+.menu-variant-row .menu-field input,.menu-variant-row .menu-field select{font-size:10px;padding:8px 7px;min-width:0}
+.menu-remove-variant{width:27px;height:27px;background:#fff0ef;color:#c65b55;border-radius:7px;display:grid;place-items:center;margin-top:24px}
+.menu-remove-variant:disabled{opacity:.35;cursor:not-allowed}
+.menu-v2-products{min-height:390px}
+.menu-group-chip,.menu-single-chip{display:inline-flex;padding:5px 8px;border-radius:20px;font-size:9px;white-space:nowrap}
+.menu-group-chip{background:#f0ebff;color:#7655bd}
+.menu-single-chip{background:#edf6ef;color:#3d9562}
+.menu-v2-products .menu-products-table th,.menu-v2-products .menu-products-table td{white-space:nowrap}
+@media(max-width:1150px){.menu-v2-layout{grid-template-columns:230px minmax(0,1fr)}.menu-variant-row{grid-template-columns:25px repeat(2,minmax(90px,1fr));}.menu-variant-row .menu-field:nth-of-type(n+3){grid-column:span 1}.menu-remove-variant{margin-top:23px}}
+@media(max-width:850px){.menu-v2-layout{grid-template-columns:1fr}.menu-structure{position:static;max-height:none}.menu-editor-grid{grid-template-columns:1fr}.menu-variant-row{grid-template-columns:25px 1fr 1fr}.menu-variant-row .menu-field:nth-of-type(4),.menu-variant-row .menu-field:nth-of-type(5){grid-column:span 1}.menu-admin-v2{padding:12px}}
