@@ -49,6 +49,8 @@ export default function MenuRecipesPage(){
  }
  const save=async()=>{
   if(!supabase||!productId){setError('اختار المنتج من المنيو أولاً.');return}
+  const duplicate=recipes.find(r=>r.id!==editing&&r.product_id===productId&&r.variant_id===(variantId||null))
+  if(duplicate){setError('فيه وصفة مسجلة بالفعل للمنتج أو الاختيار ده. افتحها وعدلها بدل ما تعمل وصفة مكررة.');return}
   const valid=lines.filter(x=>x.inventory_item_id&&x.quantity.trim())
   if(!valid.length||valid.length!==lines.length||valid.some(x=>!Number.isFinite(Number(x.quantity))||Number(x.quantity)<=0)){setError('اختار خامة واكتب كمية صحيحة أكبر من صفر لكل سطر.');return}
   const seen=new Set<string>();for(const l of valid){if(seen.has(l.inventory_item_id)){setError('الخامة مكررة؛ اجمع كميتها في سطر واحد.');return}seen.add(l.inventory_item_id)}
