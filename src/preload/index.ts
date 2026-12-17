@@ -3,12 +3,14 @@ import { contextBridge, ipcRenderer } from 'electron'
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 type PrinterTestResult = { ok: boolean; message: string }
 type PrintResult = { ok: boolean; message: string }
+type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
 
 contextBridge.exposeInMainWorld('egsoft', {
   platform: process.platform,
   appName: 'EGSOFT',
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
-  printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html)
+  printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
+  exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName)
 })
 
 export type EgsoftBridge = {
@@ -16,6 +18,7 @@ export type EgsoftBridge = {
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printDocument: (html: string) => Promise<PrintResult>
+  exportPdf: (html: string, fileName: string) => Promise<PdfResult>
 }
 
 declare global {
