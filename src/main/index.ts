@@ -52,14 +52,39 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
   })
 })
 
-ipcMain.handle('egsoft:print', async (event) => {
-  return await new Promise<{ ok: boolean; message: string }>((resolve) => {
-    event.sender.print({ silent: false, printBackground: true }, (success, failureReason) => {
-      resolve(success
-        ? { ok: true, message: 'تم إرسال مستند الطباعة.' }
-        : { ok: false, message: failureReason || 'تم إلغاء الطباعة أو تعذر تنفيذها.' })
-    })
+ipcMain.handle('egsoft:print', async (_event, html: string) => {
+  if (typeof html !== 'string' || !html.trim()) {
+    return { ok: false, message: 'لا توجد بيانات جاهزة للطباعة.' }
+  }
+
+  const printWindow = new BrowserWindow({
+    width: 1000,
+    height: 800,
+    show: true,
+    title: 'طباعة مستند المخزن - EG SOFT',
+    backgroundColor: '#ffffff',
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
   })
+
+  try {
+    await printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+    return await new Promise<{ ok: boolean; message: string }>((resolve) => {
+      printWindow.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
+        if (!printWindow.isDestroyed()) printWindow.close()
+        resolve(success
+          ? { ok: true, message: 'تم إرسال مستند الطباعة.' }
+          : { ok: false, message: failureReason === 'Print job canceled' ? 'تم إلغاء الطباعة.' : (failureReason || 'تعذر تنفيذ الطباعة.') })
+      })
+    })
+  } catch (error) {
+    if (!printWindow.isDestroyed()) printWindow.close()
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
 })
 
 function createWindow() {
