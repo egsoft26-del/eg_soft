@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Plus, Pencil, Trash2, Printer, Wifi, RefreshCw, Power, X, TestTube2, CheckCircle2, AlertCircle } from 'lucide-react'
+import { ArrowRight, Plus, Pencil, Trash2, Printer, Wifi, RefreshCw, Power, X, TestTube2, CheckCircle2, AlertCircle, Armchair } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
+import DiningManagementPage from './DiningManagementPage'
 
 type PrinterType = 'cashier' | 'kitchen' | 'bar' | 'delivery' | 'other'
 type PrinterRow = {
@@ -13,6 +14,7 @@ const blank = (): Draft => ({ name: '', printer_type: 'cashier', ip_address: '',
 const typeLabels: Record<PrinterType,string> = { cashier: 'كاشير / فواتير', kitchen: 'المطبخ', bar: 'البار / المشروبات', delivery: 'الدليفري', other: 'أخرى' }
 
 export default function PrinterManagementPage({ onBack }: { onBack: () => void }) {
+  const [activeTab, setActiveTab] = useState<'printers' | 'dining'>('printers')
   const [rows,setRows] = useState<PrinterRow[]>([])
   const [restaurantId,setRestaurantId] = useState('')
   const [draft,setDraft] = useState<Draft>(blank())
@@ -76,9 +78,14 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
   return <div className="printer-page" dir="rtl">
     <header className="printer-header">
       <button className="printer-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>
-      <div><h1>إدارة الطابعات</h1><p>إضافة طابعات الكاشير والمطبخ المتصلة بالشبكة واختبار الاتصال بها</p></div>
+      <div><h1>إدارة الطابعات والطاولات</h1><p>إعداد طابعات المطعم وتنظيم الصالات والمناطق والطاولات</p></div>
       <button className="printer-refresh" onClick={()=>void load()} disabled={busy}><RefreshCw size={16}/> تحديث</button>
     </header>
+    <div className="printer-section-tabs">
+      <button className={activeTab === 'printers' ? 'active' : ''} onClick={() => setActiveTab('printers')}><Printer size={16}/> إدارة الطابعات</button>
+      <button className={activeTab === 'dining' ? 'active' : ''} onClick={() => setActiveTab('dining')}><Armchair size={16}/> إدارة الصالات والطاولات</button>
+    </div>
+    {activeTab === 'dining' ? <DiningManagementPage /> : <>
     {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة. تأكد من ملف .env.</div>}
     {error && <div className="printer-alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="printer-notice"><CheckCircle2 size={16}/>{notice}</div>}
@@ -106,5 +113,6 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
       <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={testing===p.id}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button title="تعديل" onClick={()=>edit(p)}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)}><Trash2 size={15}/></button></div>
     </article>)}</div> : <div className="printer-empty"><Printer size={35}/><b>لسه مفيش طابعات متسجلة</b><p>اضغط «إضافة طابعة» وسجل عنوان IP الموجود على نفس شبكة الكمبيوتر.</p></div>}
     <div className="printer-footnote">ملحوظة: اختبار الطباعة بيرسل ورقة تجريبية نصية للطابعة. لازم الطابعة تكون داعمة للطباعة الشبكية المباشرة ESC/POS على المنفذ المحدد؛ بعض الموديلات بتحتاج إعداد مختلف.</div>
+    </>}
   </div>
 }
