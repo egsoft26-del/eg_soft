@@ -11,7 +11,7 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
       <button className="admin-menu-item active" onClick={onOpenPos}><LayoutDashboard size={19}/><span>الإدارة الشاملة</span><ChevronLeft size={16} className="admin-menu-arrow"/></button>
       <div className="admin-menu-title admin-menu-title-spaced">إعدادات النظام</div>
       <button className="admin-menu-static admin-menu-clickable" onClick={onOpenMenu}><Package size={18}/><span>إدارة المنيو</span><ChevronLeft size={15}/></button>
-      <button className="admin-menu-static admin-menu-clickable" onClick={onOpenPrinters}><Printer size={18}/><span>إدارة الطابعات</span><ChevronLeft size={15}/></button>
+      <button className="admin-menu-static admin-menu-clickable" onClick={onOpenPrinters}><Printer size={18}/><span>إدارة الطابعات والطاولات</span><ChevronLeft size={15}/></button>
       <button className="admin-menu-static admin-menu-clickable" onClick={onOpenInventory}><Warehouse size={18}/><span>إدارة المخزن</span><ChevronLeft size={15}/></button>
       <div className="admin-menu-static"><Users size={18}/><span>المستخدمون والصلاحيات</span></div>
       <div className="admin-menu-static"><BarChart3 size={18}/><span>التقارير</span></div>
@@ -24,7 +24,7 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
       <section className="admin-shortcuts">
         <button className="admin-shortcut primary" onClick={onOpenPos}><span className="admin-shortcut-icon"><LayoutDashboard size={23}/></span><span><b>الإدارة الشاملة</b><small>فتح شاشة نقاط البيع POS</small></span><ChevronLeft size={18}/></button>
         <button className="admin-shortcut primary" onClick={onOpenMenu}><span className="admin-shortcut-icon"><Package size={23}/></span><span><b>إدارة المنيو</b><small>إضافة وتعديل أصناف المطعم</small></span><ChevronLeft size={18}/></button>
-        <button className="admin-shortcut primary" onClick={onOpenPrinters}><span className="admin-shortcut-icon"><Printer size={23}/></span><span><b>إدارة الطابعات</b><small>إضافة وربط طابعات الشبكة</small></span><ChevronLeft size={18}/></button>
+        <button className="admin-shortcut primary" onClick={onOpenPrinters}><span className="admin-shortcut-icon"><Printer size={23}/></span><span><b>إدارة الطابعات والطاولات</b><small>الطابعات والصالات والمناطق والطاولات</small></span><ChevronLeft size={18}/></button>
         <button className="admin-shortcut primary" onClick={onOpenInventory}><span className="admin-shortcut-icon"><Warehouse size={23}/></span><span><b>إدارة المخزن</b><small>أرصدة الخامات والطلبيات والطباعة</small></span><ChevronLeft size={18}/></button>
         <div className="admin-shortcut muted"><span className="admin-shortcut-icon"><BarChart3 size={23}/></span><span><b>التقارير</b><small>قريباً</small></span></div>
       </section>
