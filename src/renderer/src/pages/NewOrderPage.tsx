@@ -7,14 +7,17 @@ type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
 type DiningTable = { id: string; table_number: number; table_name: string | null }
+type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
+  const [variants, setVariants] = useState<Variant[]>([])
+  const [pendingVariantId, setPendingVariantId] = useState('')
   const [category, setCategory] = useState('')
   const [type, setType] = useState(initialType)
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<{ productId: string; name: string; price: number; qty: number }[]>([])
+  const [selected, setSelected] = useState<{ productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
   const [restaurantId, setRestaurantId] = useState('')
   const [branchId, setBranchId] = useState('')
@@ -30,11 +33,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   useEffect(() => {
     const loadMenu = async () => {
       if (!supabase) return
-      const [rest, cats, items, branch] = await Promise.all([
+      const [rest, cats, items, branch, variantRows] = await Promise.all([
         supabase.from('restaurants').select('id').limit(1).maybeSingle(),
         supabase.from('menu_categories').select('id,name,is_active,sort_order').eq('is_active', true).order('sort_order'),
         supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order').eq('is_active', true).order('sort_order'),
-        supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
+        supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle(),
+        supabase.from('product_variants').select('id,product_id,name,price_delta,price_override,is_active').eq('is_active',true).order('sort_order')
       ])
       if (rest.data?.id) setRestaurantId(rest.data.id)
       if (branch.data?.id) {
@@ -47,15 +51,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       }
       if (!cats.error && cats.data) { const loadedCategories = cats.data as Category[]; setCategories(loadedCategories); setCategory(old => old || loadedCategories[0]?.id || '') }
       if (!items.error && items.data) setProducts(items.data as Product[])
+      if (!variantRows.error && variantRows.data) setVariants(variantRows.data as Variant[])
     }
     void loadMenu()
   }, [])
   const shown = products.filter(p => p.category_id === category && p.name.includes(query))
   const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
-  const add = (p: { id: string; name: string; price: number }) => setSelected(old => {
+  const pendingVariants = pending ? variants.filter(v=>v.product_id===pending.id) : []
+  const pendingSelectedVariant = pendingVariants.find(v=>v.id===pendingVariantId)
+  const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
-    const found = old.find(item => item.productId === p.id)
-    return found ? old.map(item => item.productId === p.id ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, name: p.name, price: Number(p.price), qty: amount }]
+    const found = old.find(item => item.productId === p.id && item.variantId === p.variantId)
+    return found ? old.map(item => item.productId === p.id && item.variantId === p.variantId ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount }]
   })
 
   const confirmAdd = () => {
@@ -67,7 +74,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       setQuantity('1')
       return
     }
-    if (pending) { add(pending); setPending(null); setQuantity('1') }
+    if (pending) { const variant=variants.find(v=>v.id===pendingVariantId && v.product_id===pending.id); const price=variant ? Number(variant.price_override ?? (Number(pending.price)+Number(variant.price_delta))) : pending.price; add({...pending,price,variantId:variant?.id,variantName:variant?.name}); setPending(null); setPendingVariantId(''); setQuantity('1') }
   }
 
   const editItem = (item: { name: string; qty: number }) => {
@@ -110,7 +117,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       }
     }
     const lines = selected.map(item => ({
-      order_id: orderId, product_id: item.productId, product_name: item.name,
+      order_id: orderId, product_id: item.productId, variant_id:item.variantId || null, product_name: item.name, variant_name:item.variantName || null,
       quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2))
     }))
     const savedLines = await supabase.from('order_items').insert(lines)
@@ -153,11 +160,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="quantity-display"><small>الكمية المدخلة</small><b>{quantity}</b></div>
         <div className="keypad">{['9','8','7','6','5','4','3','2','1','مسح','0','⌫'].map(k => <button key={k} onClick={() => setQuantity(k === 'مسح' ? '0' : k === '⌫' ? quantity.slice(0, -1) || '0' : quantity === '0' ? k : quantity + k)}>{k}</button>)}</div>
         <div className="quick-qty">{['1+','2+','5+','10+'].map(k => <button key={k} onClick={() => setQuantity(String(Number(quantity) + Number(k[0])))}>{k}</button>)}</div>
-        <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={editingName ? !selected.some(item => item.name === editingName) : !pending}>{editingName ? <><Save/> تعديل الكمية</> : <><Plus/> إضافة إلى الطلب</>}</button>
+        <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={editingName ? !selected.some(item => item.name === editingName) : !pending || (pendingVariants.length>0 && !pendingVariantId)}>{editingName ? <><Save/> تعديل الكمية</> : <><Plus/> إضافة إلى الطلب</>}</button>
         <div className="selected-product">
           <small>الصنف المحدد</small>
           {editingName ? <p>{editingName}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
-          <strong>{pending ? pending.price.toFixed(2) : selected.find(item => item.name === editingName)?.price.toFixed(2) || '0.00'} ج.م</strong>
+          <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : selected.find(item => item.name === editingName)?.price.toFixed(2) || '0.00'} ج.م</strong>
         </div>
         <div className="keypad-cart">
           {selected.length ? selected.map(item => <div className={editingName === item.name ? 'selected-line editing' : 'selected-line'} key={item.name}>
@@ -176,7 +183,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <table className="new-order-items-table">
               <thead><tr><th>م</th><th>اسم الصنف</th><th>السعر</th><th>الكمية</th><th>القيمة</th><th>إجراء</th></tr></thead>
               <tbody>{selected.map((item,index) => <tr key={item.name} className={editingName === item.name ? 'editing-row' : ''}>
-                <td>{index+1}</td><td>{item.name}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
+                <td>{index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
                 <td><button title="تعديل الكمية" onClick={()=>editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={()=>removeItem(item.name)}><Trash2/></button></td>
               </tr>)}</tbody>
             </table>
@@ -187,7 +194,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
         <section className="new-order-products">
           <div className="reference-section-head"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending({ id: p.id, name: p.name, price: Number(p.base_price), category: category });setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending({ id: p.id, name: p.name, price: Number(p.base_price), category: category });setPendingVariantId('');setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
         </section>
       </main>
 
