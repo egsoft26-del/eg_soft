@@ -1,22 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import MenuMaterialsPage from './MenuMaterialsPage'
 import MenuRecipesPage from './MenuRecipesPage'
-import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree } from 'lucide-react'
+import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, FolderTree } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
 type Category = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; partition_id: string }
 type Product = { id: string; category_id: string; name: string; description: string | null; sku: string | null; base_price: number; image_url: string | null; is_active: boolean; sort_order: number; printer_name: string | null; printer_id: string | null }
-type RecipeLine = { inventoryItemId: string; quantity: string; notes: string }
-type RecipeItem = { id: string; recipe_id: string; inventory_item_id: string; quantity: number; notes: string | null }
-type InventoryOption = { id: string; name: string; base_unit: string; is_active: boolean }
-type Variant = { id?: string; name: string; price: string; printerId: string; recipeId: string; recipeName: string; recipeLines: RecipeLine[] }
+type Variant = { id?: string; name: string; price: string; printerId: string }
 type PrinterOption = { id: string; name: string; printer_type: string; is_active: boolean }
-type Recipe = { id: string; name: string | null; product_id: string; variant_id: string | null; is_active: boolean }
 type Props = { onBack: () => void }
 
-const emptyRecipeLine = (): RecipeLine => ({ inventoryItemId: '', quantity: '', notes: '' })
-const emptyVariant = (): Variant => ({ name: '', price: '', printerId: '', recipeId: '', recipeName: '', recipeLines: [] })
+const emptyVariant = (): Variant => ({ name: '', price: '', printerId: '' })
 
 function MenuCatalogPage({ onBack }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
@@ -24,10 +19,6 @@ function MenuCatalogPage({ onBack }: Props) {
   const [products, setProducts] = useState<Product[]>([])
   const [dbVariants, setDbVariants] = useState<Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;printer_id:string|null;is_active:boolean}>>([])
   const [formVariants, setFormVariants] = useState<Variant[]>([emptyVariant()])
-  const [recipes, setRecipes] = useState<Recipe[]>([])
-  const [recipeItems, setRecipeItems] = useState<RecipeItem[]>([])
-  const [inventoryItems, setInventoryItems] = useState<InventoryOption[]>([])
-  const [productRecipeLines, setProductRecipeLines] = useState<RecipeLine[]>([])
   const [printers, setPrinters] = useState<PrinterOption[]>([])
   const [restaurantId, setRestaurantId] = useState('')
   const [activePartition, setActivePartition] = useState('')
@@ -42,8 +33,6 @@ function MenuCatalogPage({ onBack }: Props) {
   const [productDescription, setProductDescription] = useState('')
   const [productSku, setProductSku] = useState('')
   const [productPrinterId, setProductPrinterId] = useState('')
-  const [productRecipeId, setProductRecipeId] = useState('')
-  const [productRecipeName, setProductRecipeName] = useState('')
   const [productKind, setProductKind] = useState<'single' | 'group'>('single')
   const [editing, setEditing] = useState<string | null>(null)
   const [editingPartition, setEditingPartition] = useState<string | null>(null)
@@ -59,15 +48,12 @@ function MenuCatalogPage({ onBack }: Props) {
     const db = supabase
     if (!db) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
     setBusy(true); setError('')
-    const [rest, parts, cats, items, vars, recs, recipeLineRows, inventoryRows, printerRows] = await Promise.all([
+    const [rest, parts, cats, items, vars, printerRows] = await Promise.all([
       db.from('restaurants').select('id').limit(1).maybeSingle(),
       db.from('menu_partitions').select('id,restaurant_id,name,description,sort_order,is_active').order('sort_order').order('name'),
       db.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
       db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name,printer_id').order('sort_order').order('name'),
       db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,printer_id,is_active,sort_order').order('sort_order'),
-      db.from('recipes').select('id,name,product_id,variant_id,is_active').eq('is_active', true).order('name'),
-      db.from('recipe_items').select('id,recipe_id,inventory_item_id,quantity,notes').order('sort_order'),
-      db.from('inventory_items').select('id,name,base_unit,is_active').eq('is_active', true).order('name'),
       db.from('printers').select('id,name,printer_type,is_active').order('name')
     ])
     if (rest.error) setError('تعذر تحميل بيانات المطعم: ' + rest.error.message)
@@ -80,12 +66,6 @@ function MenuCatalogPage({ onBack }: Props) {
     else setProducts((items.data || []) as Product[])
     if (vars.error) setError('تعذر تحميل اختيارات الأصناف: ' + vars.error.message)
     else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;printer_id:string|null;is_active:boolean}>)
-    if (recs.error) setError('تعذر تحميل الوصفات: ' + recs.error.message)
-    else setRecipes((recs.data || []) as Recipe[])
-    if (recipeLineRows.error) setError('تعذر تحميل مكونات الوصفات: ' + recipeLineRows.error.message)
-    else setRecipeItems((recipeLineRows.data || []) as RecipeItem[])
-    if (inventoryRows.error) setError('تعذر تحميل أصناف المخزن: ' + inventoryRows.error.message)
-    else setInventoryItems((inventoryRows.data || []) as InventoryOption[])
     if (printerRows.error) setError('تعذر تحميل الطابعات: ' + printerRows.error.message)
     else setPrinters((printerRows.data || []) as PrinterOption[])
     setBusy(false)
@@ -156,62 +136,21 @@ function MenuCatalogPage({ onBack }: Props) {
 
   const resetProduct = () => {
     setEditing(null); setProductName(''); setProductPrice(''); setProductCategory(activeCategory === 'all' ? partitionCategories[0]?.id || '' : activeCategory)
-    setProductDescription(''); setProductSku(''); setProductPrinterId(''); setProductRecipeId(''); setProductRecipeName('')
-    setProductKind('single'); setFormVariants([emptyVariant()]); setProductRecipeLines([]); setShowProductForm(false)
+    setProductDescription(''); setProductSku(''); setProductPrinterId('')
+    setProductKind('single'); setFormVariants([emptyVariant()]); setShowProductForm(false)
   }
   const openNewProduct = () => { resetProduct(); setShowProductForm(true) }
   const startEditProduct = (p: Product) => {
     const pv = productVariants(p.id)
-    const directRecipe = recipes.find(r => r.product_id === p.id && !r.variant_id)
     setEditing(p.id); setProductName(p.name); setProductPrice(String(p.base_price)); setProductCategory(p.category_id)
     setProductDescription(p.description || ''); setProductSku(p.sku || ''); setProductPrinterId(p.printer_id || '')
-    setProductRecipeId(directRecipe?.id || ''); setProductRecipeName('')
-    setProductRecipeLines(directRecipe ? recipeItems.filter(x => x.recipe_id === directRecipe.id).map(x => ({ inventoryItemId: x.inventory_item_id, quantity: String(x.quantity), notes: x.notes || '' })) : [])
     setProductKind(pv.length ? 'group' : 'single')
     setFormVariants(pv.length ? pv.map(v => {
-      const rec = recipes.find(r => r.variant_id === v.id)
-      return { id: v.id, name: v.name, price: String(v.price_override ?? (Number(p.base_price) + Number(v.price_delta))), printerId: v.printer_id || '', recipeId: rec?.id || '', recipeName: '', recipeLines: rec ? recipeItems.filter(x => x.recipe_id === rec.id).map(x => ({ inventoryItemId: x.inventory_item_id, quantity: String(x.quantity), notes: x.notes || '' })) : [] }
+      return { id: v.id, name: v.name, price: String(v.price_override ?? (Number(p.base_price) + Number(v.price_delta))), printerId: v.printer_id || '' }
     }) : [emptyVariant()])
     setShowProductForm(true)
   }
 
-  const saveRecipeDefinition = async (productId: string, variantId: string | null, existingRecipeId: string, recipeName: string, lines: RecipeLine[]) => {
-    const db = supabase
-    if (!db) throw new Error('قاعدة البيانات غير متصلة.')
-    const validLines = lines.filter(line => line.inventoryItemId && line.quantity.trim() !== '')
-    if (validLines.some(line => !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0)) throw new Error('كمية كل خامة في الوصفة لازم تكون أكبر من صفر.')
-    if (lines.some(line => !line.inventoryItemId || line.quantity.trim() === '')) throw new Error('اختار خامة واكتب كميتها في كل سطر وصفة.')
-    if (!validLines.length) {
-      if (existingRecipeId) {
-        const removed = await db.from('recipes').delete().eq('id', existingRecipeId)
-        if (removed.error) throw new Error('تعذر حذف الوصفة القديمة: ' + removed.error.message)
-      }
-      return
-    }
-    const name = recipeName.trim() || 'وصفة ' + (variantId ? 'اختيار' : 'الصنف')
-    let recipeId = existingRecipeId
-    if (recipeId) {
-      const updated = await db.from('recipes').update({ product_id: productId, variant_id: variantId, name, is_active: true }).eq('id', recipeId)
-      if (updated.error) throw new Error('تعذر تحديث الوصفة: ' + updated.error.message)
-    } else {
-      const inserted = await db.from('recipes').insert({ product_id: productId, variant_id: variantId, name }).select('id').single()
-      if (inserted.error || !inserted.data) throw new Error('تعذر إنشاء الوصفة: ' + (inserted.error?.message || ''))
-      recipeId = inserted.data.id
-    }
-    const removedLines = await db.from('recipe_items').delete().eq('recipe_id', recipeId)
-    if (removedLines.error) throw new Error('تعذر تحديث مكونات الوصفة: ' + removedLines.error.message)
-    const combined = new Map<string, { quantity: number; notes: string[] }>()
-    for (const line of validLines) {
-      const current = combined.get(line.inventoryItemId) || { quantity: 0, notes: [] }
-      current.quantity += Number(line.quantity)
-      if (line.notes.trim()) current.notes.push(line.notes.trim())
-      combined.set(line.inventoryItemId, current)
-    }
-    const insertedLines = await db.from('recipe_items').insert(Array.from(combined.entries()).map(([inventoryItemId, value], index) => ({
-      recipe_id: recipeId, inventory_item_id: inventoryItemId, quantity: value.quantity, notes: value.notes.join(' / ') || null, sort_order: index
-    })))
-    if (insertedLines.error) throw new Error('تعذر حفظ مكونات الوصفة: ' + insertedLines.error.message)
-  }
 
   const saveProduct = async () => {
     const db = supabase
@@ -318,21 +257,7 @@ function MenuCatalogPage({ onBack }: Props) {
           </div>
           {productKind === 'single' ? <div className="menu-editor-grid">
             <div className="menu-field"><label><Printer size={13}/> الطابعة المسؤولة</label><select value={productPrinterId} onChange={e => setProductPrinterId(e.target.value)}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{printers.length===0 && <small>أضف الطابعات أولاً من إدارة الطابعات.</small>}</div>
-            <div className="menu-field menu-recipe-editor">
-              <label><ChefHat size={13}/> مكونات الوصفة <small>الكميات بوحدة القياس الأساسية لكل خامة</small></label>
-              <input value={productRecipeName} onChange={e => setProductRecipeName(e.target.value)} placeholder="اسم الوصفة (اختياري)"/>
-              {productRecipeLines.map((line, index) => <div className="menu-recipe-line" key={index}>
-                <select value={line.inventoryItemId} onChange={e => setProductRecipeLines(rows => rows.map((x, i) => i === index ? {...x, inventoryItemId:e.target.value} : x))}>
-                  <option value="">اختر خامة من المخزن</option>{inventoryItems.map(item => <option key={item.id} value={item.id}>{item.name} — الوحدة: {item.base_unit}</option>)}
-                </select>
-                <input type="number" min="0.0001" step="0.001" value={line.quantity} onChange={e => setProductRecipeLines(rows => rows.map((x, i) => i === index ? {...x, quantity:e.target.value} : x))} placeholder="الكمية"/>
-                <small>{inventoryItems.find(item => item.id === line.inventoryItemId)?.base_unit || 'وحدة القياس'}</small>
-                <input value={line.notes} onChange={e => setProductRecipeLines(rows => rows.map((x, i) => i === index ? {...x, notes:e.target.value} : x))} placeholder="ملاحظة (اختياري)"/>
-                <button type="button" onClick={() => setProductRecipeLines(rows => rows.filter((_, i) => i !== index))}><Trash2 size={14}/></button>
-              </div>)}
-              <button type="button" onClick={() => setProductRecipeLines(rows => [...rows, emptyRecipeLine()])}><Plus size={14}/> إضافة خامة للوصفة</button>
-              {!inventoryItems.length && <small>لا توجد أصناف مخزنية نشطة. أضف الخامات أولاً من إدارة المخزن.</small>}
-            </div>
+
           </div> : <div className="menu-variants-area">
             <div className="menu-variants-title"><div><b>اختيارات الجروب</b><small>كل اختيار له سعر وطابعة مستقلة</small></div><button onClick={() => setFormVariants(v => [...v, emptyVariant()])}><Plus size={14}/> إضافة اختيار</button></div>
             {formVariants.map((v, i) => <div className="menu-variant-row" key={v.id || i}>
@@ -340,20 +265,7 @@ function MenuCatalogPage({ onBack }: Props) {
               <div className="menu-field"><label>اسم الاختيار *</label><input value={v.name} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, name:e.target.value} : x))} placeholder="مثال: ريد صوص"/></div>
               <div className="menu-field"><label>السعر النهائي *</label><input type="number" min="0" step="0.01" value={v.price} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, price:e.target.value} : x))} placeholder="السعر بالجنيه"/></div>
               <div className="menu-field"><label>الطابعة</label><select value={v.printerId} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, printerId:e.target.value} : x))}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
-              <div className="menu-field menu-recipe-editor">
-                <label>مكونات وصفة الاختيار <small>الكميات بوحدة القياس الأساسية</small></label>
-                {v.recipeLines.map((line, lineIndex) => <div className="menu-recipe-line" key={lineIndex}>
-                  <select value={line.inventoryItemId} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeLines:x.recipeLines.map((item, j) => j === lineIndex ? {...item, inventoryItemId:e.target.value} : item)} : x))}>
-                    <option value="">اختر خامة من المخزن</option>{inventoryItems.map(item => <option key={item.id} value={item.id}>{item.name} — {item.base_unit}</option>)}
-                  </select>
-                  <input type="number" min="0.0001" step="0.001" value={line.quantity} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeLines:x.recipeLines.map((item, j) => j === lineIndex ? {...item, quantity:e.target.value} : item)} : x))} placeholder="الكمية"/>
-                  <small>{inventoryItems.find(item => item.id === line.inventoryItemId)?.base_unit || 'الوحدة'}</small>
-                  <input value={line.notes} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeLines:x.recipeLines.map((item, j) => j === lineIndex ? {...item, notes:e.target.value} : item)} : x))} placeholder="ملاحظة"/>
-                  <button type="button" onClick={() => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeLines:x.recipeLines.filter((_, j) => j !== lineIndex)} : x))}><Trash2 size={14}/></button>
-                </div>)}
-                <button type="button" onClick={() => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeName:x.name, recipeLines:[...x.recipeLines, emptyRecipeLine()]} : x))}><Plus size={14}/> إضافة خامة للوصفة</button>
-              </div>
-              <button className="menu-remove-variant" onClick={() => setFormVariants(rows => rows.filter((_, n) => n !== i))} disabled={formVariants.length === 1} title="حذف الاختيار"><Trash2 size={15}/></button>
+
             </div>)}
           </div>}
           <div className="menu-field"><label>وصف الصنف</label><textarea value={productDescription} onChange={e => setProductDescription(e.target.value)} placeholder="وصف مختصر يظهر في المنيو"/></div>
