@@ -13,6 +13,7 @@ type Props = {
   section: PosSection
   onSectionChange: (section: PosSection) => void
   onNewOrder: () => void
+  onBackToAdmin: () => void
 }
 
 type DiningTableCard = { id: string; number: number; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
@@ -31,7 +32,7 @@ const orders = [
 
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export default function PosPage({ section, onSectionChange, onNewOrder }: Props) {
+export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin }: Props) {
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
   const [diningHalls, setDiningHalls] = useState<{id:string;name:string}[]>([])
   const [diningAreas, setDiningAreas] = useState<{id:string;name:string}[]>([])
@@ -177,6 +178,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
       <aside className="right-rail">
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
+        <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action"><RefreshCw/> تحديث الطاولات</button>
         <button className="rail-action"><ClipboardList/> تصفير الجرد</button>
         <div className="rail-summary"><small>إعدادات المنطقة الحالية</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">العدد المسجل في المنطقة المختارة</p><hr/><div className="rail-total"><span>الطاولات المعروضة</span><b>{diningTables.length}</b></div></div>
