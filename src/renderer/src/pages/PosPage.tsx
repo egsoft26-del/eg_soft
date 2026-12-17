@@ -117,9 +117,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (raw === null) return
     const discount = Number(raw)
     if (!Number.isFinite(discount) || discount < 0 || discount > selectedHallOrder.total) { setHallActionError('قيمة الخصم غير صحيحة'); return }
-    const current = await supabase.from('orders').select('subtotal,service_amount,tax_amount').eq('id',selectedHallOrder.id).single()
+    const current = await supabase.from('orders').select('subtotal,service_amount,tax_amount,paid_amount').eq('id',selectedHallOrder.id).single()
     if (current.error) { setHallActionError(current.error.message); return }
     const total = Number((Number(current.data.subtotal)+Number(current.data.service_amount)+Number(current.data.tax_amount)-discount).toFixed(2))
+    if (total < Number(current.data.paid_amount)) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
     const result = await supabase.from('orders').update({discount,total,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (result.error) setHallActionError(result.error.message); else await loadOrders()
   }
@@ -139,8 +140,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (refreshed.error) { setHallActionError(refreshed.error.message); setHallBusy(false); return }
     const subtotal = (refreshed.data || []).reduce((sum,row)=>sum+Number(row.line_total),0)
     const service = Number((subtotal*.12).toFixed(2)), tax = Number((subtotal*.14).toFixed(2))
-    const total = Number((subtotal+service+tax-selectedHallOrder.discount).toFixed(2))
-    const update = await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+    const gross = Number((subtotal+service+tax).toFixed(2))
+    if (gross < selectedHallOrder.paid) { setHallActionError('لا يمكن حذف الصنف لأن المبلغ المدفوع أكبر من إجمالي الطلب الجديد'); setHallBusy(false); return }
+    const discount = Math.min(selectedHallOrder.discount,gross-selectedHallOrder.paid)
+    const total = Number((gross-discount).toFixed(2))
+    const update = await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status:subtotal===0?'cancelled':undefined,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (update.error) setHallActionError(update.error.message); else { setSelectedHallItemId(''); await loadOrders() }
     setHallBusy(false)
   }
@@ -231,8 +235,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const base=await supabase.from('orders').select('service_amount,tax_amount,discount').eq('id',selectedAllOrder.id).single()
     if(!base.error){
       const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
-      const total=Number((subtotal+service+tax-Number(base.data.discount)).toFixed(2))
-      const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total,updated_at:new Date().toISOString()}).eq('id',selectedAllOrder.id)
+      const gross=Number((subtotal+service+tax).toFixed(2))
+      if(gross<selectedAllOrder.paid){setHallActionError('لا يمكن حذف الصنف لأن المبلغ المدفوع أكبر من الإجمالي الجديد');return}
+      const discount=Math.min(Number(base.data.discount),gross-selectedAllOrder.paid)
+      const total=Number((gross-discount).toFixed(2))
+      const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status:subtotal===0?'cancelled':undefined,updated_at:new Date().toISOString()}).eq('id',selectedAllOrder.id)
       if(update.error)setHallActionError(update.error.message)
     }
     await loadOrders()
