@@ -100,7 +100,28 @@ export default function InventoryManagementPage({ onBack }: Props) {
   useEffect(() => { void load() }, [])
   useEffect(() => {
     if (printMode) {
-      const timer = window.setTimeout(() => { void window.egsoft.printDocument().then(result => { if (!result.ok) setError('تعذر تنفيذ الطباعة: ' + result.message); setPrintMode(null); setPrintOrder(null); setPrintStocktake(null) }).catch(error => { setError('تعذر فتح نافذة الطباعة: ' + (error instanceof Error ? error.message : String(error))); setPrintMode(null); setPrintOrder(null); setPrintStocktake(null) }) }, 250)
+      const timer = window.setTimeout(() => {
+        const printArea = document.querySelector('.inventory-print-area')
+        const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>EG SOFT - إدارة المخزن</title><style>
+          @page{size:auto;margin:12mm}
+          *{box-sizing:border-box}
+          body{font-family:Tahoma,Arial,sans-serif;color:#111;background:#fff;margin:0;padding:18px}
+          h1{text-align:center;font-size:20px;margin:0 0 8px}
+          h2{text-align:center;font-size:16px;margin:16px 0}
+          p{text-align:center;font-size:11px;margin:6px 0}
+          table{width:100%;border-collapse:collapse;font-size:11px;margin-top:14px}
+          th,td{border:1px solid #999;padding:8px;text-align:right}
+          th{background:#f1f1f1;font-weight:bold}
+          tr{break-inside:avoid}
+        </style></head><body>${printArea?.innerHTML || ''}</body></html>`
+        void window.egsoft.printDocument(html).then(result => {
+          if (!result.ok && result.message !== 'تم إلغاء الطباعة.') setError('تعذر تنفيذ الطباعة: ' + result.message)
+          setPrintMode(null); setPrintOrder(null); setPrintStocktake(null)
+        }).catch(error => {
+          setError('تعذر فتح نافذة الطباعة: ' + (error instanceof Error ? error.message : String(error)))
+          setPrintMode(null); setPrintOrder(null); setPrintStocktake(null)
+        })
+      }, 250)
       return () => window.clearTimeout(timer)
     }
   }, [printMode])
