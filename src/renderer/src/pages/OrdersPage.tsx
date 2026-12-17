@@ -33,14 +33,14 @@ export default function OrdersPage({ kind }: { kind: OrderKind }) {
     </section>
     {selected && <div className="kind-order-bottom">
       <section className="panel kind-detail-panel">
-        <div className="detail-heading"><div><h3>تفاصيل الأوردر <span className="pill">فاتورة {selected.invoice}</span></h3><small>رقم الطلب {selected.order} · {selected.time}</small></div><span className={selected.status==='مفتوحة'?'status-pill':'status-pill closed'}>{selected.status}</span></div>
         <div className="kind-customer"><span><UserRound/> {selected.customer}</span><span><Phone/> {selected.phone}</span><span><MapPin/> {selected.address}</span></div>
-        <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
-        {sampleItems.map(item=><div className="item-row" key={item.name}><span>{item.name}</span><span>{item.qty}</span><span>{money(item.price)}</span><span>{money(item.qty*item.price)}</span></div>)}
+        <div className="kind-items-scroll">
+          <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
+          {sampleItems.map(item=><div className="item-row" key={item.name}><span>{item.name}</span><span>{item.qty}</span><span>{money(item.price)}</span><span>{money(item.qty*item.price)}</span></div>)}
+        </div>
         <div className="totals"><div><small>قيمة الأصناف</small><b>{money(sampleItems.reduce((s,i)=>s+i.qty*i.price,0))}</b></div><div><small>الخصم</small><b>{money(selected.discount)}</b></div><div className="grand-total"><small>إجمالي الفاتورة</small><b>{money(selected.total)} ج.م</b></div></div>
       </section>
       <section className="panel kind-payment-panel">
-        <h3><CreditCard/> السداد والتحصيل</h3>
         <div className="kind-payment-amount"><small>إجمالي المطلوب</small><b>{money(selected.total)} <small>ج.م</small></b></div>
         <div className="kind-payment-stats"><div><small>المدفوع</small><b>{money(selected.paid)} ج.م</b></div><div><small>المتبقي</small><b className="remaining-amount">{money(remaining)} ج.م</b></div></div>
         <div className="kind-payment-methods"><button className="selected"><Banknote/> نقدي</button><button><CreditCard/> بطاقة</button><button><Smartphone/> محفظة</button></div>
