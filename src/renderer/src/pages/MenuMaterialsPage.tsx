@@ -1,42 +1,59 @@
 import { useEffect, useState } from 'react'
-import { Package, RefreshCw } from 'lucide-react'
+import { Plus, Pencil, Trash2, RefreshCw, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Material = { id:string; name:string; base_unit:string; is_active:boolean; reorder_level:number; notes:string|null }
-type Movement = { inventory_item_id:string; quantity_delta:number }
-
+type Material = { id: string; name: string; is_active: boolean }
 export default function MenuMaterialsPage() {
   const [items,setItems]=useState<Material[]>([])
-  const [balances,setBalances]=useState<Record<string,number>>({})
   const [search,setSearch]=useState('')
+  const [name,setName]=useState('')
+  const [editing,setEditing]=useState<string|null>(null)
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState('')
+  const [notice,setNotice]=useState('')
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة.');return}
     setBusy(true);setError('')
-    const [i,m]=await Promise.all([
-      supabase.from('inventory_items').select('id,name,base_unit,is_active,reorder_level,notes').order('name'),
-      supabase.from('stock_movements').select('inventory_item_id,quantity_delta')
-    ])
-    if(i.error)setError('تعذر تحميل الخامات: '+i.error.message)
-    else setItems((i.data||[]) as Material[])
-    if(m.error)setError('تعذر تحميل أرصدة الخامات: '+m.error.message)
-    else {
-      const next:Record<string,number>={}
-      ;((m.data||[]) as Movement[]).forEach(x=>{next[x.inventory_item_id]=(next[x.inventory_item_id]||0)+Number(x.quantity_delta)})
-      setBalances(next)
-    }
+    const r=await supabase.from('menu_ingredients').select('id,name,is_active').order('name')
+    if(r.error)setError('تعذر تحميل خامات المنيو: '+r.error.message)
+    else setItems((r.data||[]) as Material[])
     setBusy(false)
   }
   useEffect(()=>{void load()},[])
+  const reset=()=>{setEditing(null);setName('')}
+  const save=async()=>{
+    if(!supabase||!name.trim())return
+    setBusy(true);setError('');setNotice('')
+    const result=editing
+      ? await supabase.from('menu_ingredients').update({name:name.trim()}).eq('id',editing)
+      : await supabase.from('menu_ingredients').insert({name:name.trim(),restaurant_id:(await supabase.from('restaurants').select('id').limit(1).single()).data?.id})
+    if(result.error)setError(result.error.code==='23505'?'اسم الخامة موجود بالفعل.':result.error.message)
+    else{setNotice(editing?'تم تعديل اسم الخامة':'تمت إضافة الخامة');reset();await load()}
+    setBusy(false)
+  }
+  const toggle=async(item:Material)=>{
+    if(!supabase)return
+    const r=await supabase.from('menu_ingredients').update({is_active:!item.is_active}).eq('id',item.id)
+    if(r.error)setError(r.error.message);else await load()
+  }
+  const remove=async(item:Material)=>{
+    if(!supabase||!window.confirm('حذف خامة المنيو «'+item.name+'»؟'))return
+    const r=await supabase.from('menu_ingredients').delete().eq('id',item.id)
+    if(r.error)setError('لا يمكن حذف الخامة لأنها مستخدمة في وصفة، أو حدث خطأ: '+r.error.message)
+    else{setNotice('تم حذف الخامة');await load()}
+  }
   const visible=items.filter(x=>x.name.toLowerCase().includes(search.toLowerCase()))
   return <section className="menu-admin-card menu-resource-card" dir="rtl">
-    <div className="menu-products-heading"><div><h2><Package size={17}/> الخامات المستخدمة</h2><small>قائمة بكل خامات المخزن ووحدات قياسها وأرصدتها الحالية</small></div>
+    <div className="menu-products-heading"><div><h2>خامات المنيو</h2><small>أسماء مرجعية للاختيار داخل الوصفات فقط، بدون أرصدة أو وحدات أو حسابات مخزون.</small></div>
       <div className="menu-resource-actions"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن خامة..."/><button className="menu-refresh" onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/> تحديث</button></div>
     </div>
-    {error&&<div className="menu-alert">{error}</div>}
-    {busy&&!items.length?<div className="menu-empty">جاري تحميل الخامات...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>الخامة</th><th>وحدة القياس الأساسية</th><th>الرصيد الحالي</th><th>حد التنبيه</th><th>الحالة</th></tr></thead><tbody>
-      {visible.map(x=><tr key={x.id}><td><b>{x.name}</b>{x.notes&&<small>{x.notes}</small>}</td><td>{x.base_unit}</td><td>{(balances[x.id]||0).toLocaleString('en-US',{maximumFractionDigits:3})}</td><td>{Number(x.reorder_level).toLocaleString('en-US')}</td><td><span className={'menu-status '+(x.is_active?'on':'off')}>{x.is_active?'نشطة':'متوقفة'}</span></td></tr>)}
-    </tbody></table></div>:<div className="menu-empty">لا توجد خامات مطابقة. أضف الخامات من إدارة المخزن أولاً.</div>}
+    <div className="menu-inline-editor">
+      <input value={name} onChange={e=>setName(e.target.value)} placeholder="اسم الخامة، مثال: موتزاريلا"/>
+      <div><button onClick={()=>void save()} disabled={busy||!name.trim()}>{editing?'حفظ التعديل':'إضافة خامة'}</button>{editing&&<button onClick={reset}><X size={14}/></button>}</div>
+    </div>
+    {error&&<div className="menu-alert">{error}</div>}{notice&&<div className="menu-notice">{notice}</div>}
+    {busy&&!items.length?<div className="menu-empty">جاري تحميل الخامات...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>اسم الخامة المرجعية</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
+      {visible.map(x=><tr key={x.id}><td><b>{x.name}</b></td><td><span className={'menu-status '+(x.is_active?'on':'off')}>{x.is_active?'نشطة':'متوقفة'}</span></td><td className="menu-row-actions"><button title="تعديل الاسم" onClick={()=>{setEditing(x.id);setName(x.name)}}><Pencil size={15}/></button><button title={x.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(x)}>{x.is_active?'إيقاف':'تفعيل'}</button><button title="حذف" onClick={()=>void remove(x)}><Trash2 size={15}/></button></td></tr>)}
+    </tbody></table></div>:<div className="menu-empty">لا توجد خامات مرجعية. أضف أسماء الخامات التي تستخدمها في المنيو.</div>}
   </section>
 }
