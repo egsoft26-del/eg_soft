@@ -38,7 +38,7 @@ export default function App() {
       : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
       : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
       : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onLogout={() => void logout()} />
-      : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={() => setPage('new-order')} />
+      : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={() => setPage('new-order')} onBackToAdmin={() => setPage('admin')} />
       : <NewOrderPage onBack={() => setPage('pos')} />}
   </div>
 }
