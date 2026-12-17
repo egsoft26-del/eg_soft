@@ -24,9 +24,13 @@ export default function MenuMaterialsPage() {
   const save=async()=>{
     if(!supabase||!name.trim())return
     setBusy(true);setError('');setNotice('')
-    const result=editing
-      ? await supabase.from('menu_ingredients').update({name:name.trim()}).eq('id',editing)
-      : await supabase.from('menu_ingredients').insert({name:name.trim(),restaurant_id:(await supabase.from('restaurants').select('id').limit(1).single()).data?.id})
+    let result
+    if(editing) result=await supabase.from('menu_ingredients').update({name:name.trim()}).eq('id',editing)
+    else {
+      const restaurant=await supabase.from('restaurants').select('id').limit(1).single()
+      if(restaurant.error||!restaurant.data?.id){setError('تعذر تحديد المطعم الحالي.');setBusy(false);return}
+      result=await supabase.from('menu_ingredients').insert({name:name.trim(),restaurant_id:restaurant.data.id})
+    }
     if(result.error)setError(result.error.code==='23505'?'اسم الخامة موجود بالفعل.':result.error.message)
     else{setNotice(editing?'تم تعديل اسم الخامة':'تمت إضافة الخامة');reset();await load()}
     setBusy(false)
