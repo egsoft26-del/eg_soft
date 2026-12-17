@@ -6,6 +6,7 @@ type Props = { onBack: () => void }
 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
+type DiningTable = { id: string; table_number: number; table_name: string | null }
 
 export default function NewOrderPage({ onBack }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -13,8 +14,14 @@ export default function NewOrderPage({ onBack }: Props) {
   const [category, setCategory] = useState('')
   const [type, setType] = useState('دليفري')
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<{ name: string; price: number; qty: number }[]>([])
-  const [pending, setPending] = useState<{ name: string; price: number; category: string } | null>(null)
+  const [selected, setSelected] = useState<{ productId: string; name: string; price: number; qty: number }[]>([])
+  const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
+  const [restaurantId, setRestaurantId] = useState('')
+  const [branchId, setBranchId] = useState('')
+  const [tables, setTables] = useState<DiningTable[]>([])
+  const [tableId, setTableId] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
@@ -23,10 +30,21 @@ export default function NewOrderPage({ onBack }: Props) {
   useEffect(() => {
     const loadMenu = async () => {
       if (!supabase) return
-      const [cats, items] = await Promise.all([
+      const [rest, cats, items, branch] = await Promise.all([
+        supabase.from('restaurants').select('id').limit(1).maybeSingle(),
         supabase.from('menu_categories').select('id,name,is_active,sort_order').eq('is_active', true).order('sort_order'),
-        supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order').eq('is_active', true).order('sort_order')
+        supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order').eq('is_active', true).order('sort_order'),
+        supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
       ])
+      if (rest.data?.id) setRestaurantId(rest.data.id)
+      if (branch.data?.id) {
+        setBranchId(branch.data.id)
+        const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
+        if (halls.data?.length) {
+          const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
+          if (!tableRows.error && tableRows.data) { setTables(tableRows.data as DiningTable[]); setTableId(tableRows.data[0]?.id || '') }
+        }
+      }
       if (!cats.error && cats.data) { const loadedCategories = cats.data as Category[]; setCategories(loadedCategories); setCategory(old => old || loadedCategories[0]?.id || '') }
       if (!items.error && items.data) setProducts(items.data as Product[])
     }
@@ -34,10 +52,10 @@ export default function NewOrderPage({ onBack }: Props) {
   }, [])
   const shown = products.filter(p => p.category_id === category && p.name.includes(query))
   const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
-  const add = (p: { name: string; price: number }) => setSelected(old => {
+  const add = (p: { id: string; name: string; price: number }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
-    const found = old.find(item => item.name === p.name)
-    return found ? old.map(item => item.name === p.name ? { ...item, qty: item.qty + amount } : item) : [...old, { name: p.name, price: Number(p.price), qty: amount }]
+    const found = old.find(item => item.productId === p.id)
+    return found ? old.map(item => item.productId === p.id ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, name: p.name, price: Number(p.price), qty: amount }]
   })
 
   const confirmAdd = () => {
@@ -61,6 +79,39 @@ export default function NewOrderPage({ onBack }: Props) {
   const removeItem = (name: string) => {
     setSelected(old => old.filter(item => item.name !== name))
     if (editingName === name) { setEditingName(null); setQuantity('1') }
+  }
+
+  const saveOrder = async () => {
+    if (!supabase || !restaurantId || !branchId || !selected.length || saving) return
+    if (type === 'صالة' && !tableId) { setSaveError('اختار الطاولة الأول.'); return }
+    if (type === 'دليفري' && (!customer.trim() || !phone.trim() || !address.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف والعنوان.'); return }
+    if (type === 'تيك أواي' && (!customer.trim() || !phone.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف.'); return }
+    setSaving(true); setSaveError('')
+    const subtotal = Number(total.toFixed(2))
+    const service = Number((subtotal * 0.12).toFixed(2))
+    const tax = Number((subtotal * 0.14).toFixed(2))
+    const grandTotal = Number((subtotal + service + tax).toFixed(2))
+    const orderType = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
+    const created = await supabase.from('orders').insert({
+      restaurant_id: restaurantId, branch_id: branchId, order_type: orderType,
+      table_id: type === 'صالة' ? tableId : null,
+      customer_name: customer.trim() || null, customer_phone: phone.trim() || null,
+      customer_address: type === 'دليفري' ? address.trim() : null,
+      subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open'
+    }).select('id').single()
+    if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
+    const lines = selected.map(item => ({
+      order_id: created.data.id, product_id: item.productId, product_name: item.name,
+      quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2))
+    }))
+    const savedLines = await supabase.from('order_items').insert(lines)
+    if (savedLines.error) {
+      await supabase.from('orders').delete().eq('id', created.data.id)
+      setSaveError('تعذر حفظ أصناف الطلب: ' + savedLines.error.message)
+      setSaving(false); return
+    }
+    window.alert('تم حفظ الطلب بنجاح')
+    onBack()
   }
 
   return <div className="new-order-page" dir="rtl">
@@ -91,7 +142,7 @@ export default function NewOrderPage({ onBack }: Props) {
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>{pending ? quantity + " × " + pending.price.toFixed(2) : "قيمة الطلب"}</span><b>{(pending ? Number(quantity || 0) * pending.price : total).toFixed(2)} ج.م</b></div>
-        <button className="save-order-btn reference-save-order" onClick={()=>window.alert('سيتم تفعيل الحفظ بعد ربط قاعدة البيانات')}><Save/> حفظ الطلب</button>
+        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
       <main className="product-area panel reference-product-area">
@@ -112,7 +163,7 @@ export default function NewOrderPage({ onBack }: Props) {
 
         <section className="new-order-products">
           <div className="reference-section-head"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending({ name: p.name, price: Number(p.base_price), category: category });setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending({ id: p.id, name: p.name, price: Number(p.base_price), category: category });setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
         </section>
       </main>
 
@@ -129,7 +180,7 @@ export default function NewOrderPage({ onBack }: Props) {
             <label><Phone/> رقم الهاتف<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="رقم الهاتف"/></label>
             {type==='دليفري' && <label><MapPin/> العنوان<input value={address} onChange={e=>setAddress(e.target.value)} placeholder="عنوان التوصيل"/></label>}
           </>}
-          {type==='صالة' && <div className="table-placeholder">اختر الطاولة من شاشة الصالة</div>}
+          {type==='صالة' && <label>الطاولة<select value={tableId} onChange={e=>setTableId(e.target.value)}><option value="">اختر الطاولة</option>{tables.map(t=><option key={t.id} value={t.id}>طاولة {t.table_number}{t.table_name ? ' - ' + t.table_name : ''}</option>)}</select></label>}
         </section>
         <section className="reference-side-section reference-categories">
           <div className="reference-section-head"><b>الأقسام</b><small>{categories.length} أقسام</small></div>
