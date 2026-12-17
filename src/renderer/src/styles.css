@@ -599,3 +599,24 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .pos-fixed-workspace .kind-payment-methods button{padding:7px 2px}
 .pos-fixed-workspace .collect-btn{margin:0;min-height:37px}
 .pos-fixed-workspace .kind-print-btn{flex:0 0 36px;height:36px}
+
+/* Unified fixed-height POS layout: scroll only the active order list and item list */
+.pos-fixed-workspace>.all-orders-page{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+.pos-fixed-workspace .all-filter-panel{flex:0 0 auto}
+.pos-fixed-workspace .all-invoices-panel{flex:2;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.pos-fixed-workspace .all-invoices-panel>.all-invoices-title{flex:0 0 auto}
+.pos-fixed-workspace .all-invoices-panel>.orders-table-wrap{flex:1;min-height:0;overflow:auto}
+.pos-fixed-workspace .all-order-bottom{flex:1;min-height:0;overflow:hidden;display:grid;grid-template-columns:minmax(150px,.9fr) minmax(0,1.7fr) minmax(150px,.9fr);gap:10px}
+.pos-fixed-workspace .all-order-bottom>.panel{min-height:0;overflow:hidden;padding:8px;display:flex;flex-direction:column}
+.pos-fixed-workspace .all-payment-panel .all-pay-actions,.pos-fixed-workspace .all-movement-panel .all-movement-actions{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:6px;margin:0}
+.pos-fixed-workspace .all-pay-actions button,.pos-fixed-workspace .all-movement-actions button{min-width:0;min-height:0;height:100%;padding:4px;display:grid;place-items:center;font-size:0}
+.pos-fixed-workspace .all-pay-actions button svg,.pos-fixed-workspace .all-movement-actions button svg{width:19px;height:19px}
+.pos-fixed-workspace .all-items-panel{display:flex;flex-direction:column}
+.pos-fixed-workspace .all-items-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.pos-fixed-workspace .all-items-panel>.all-totals{flex:0 0 auto;margin-top:5px}
+.pos-fixed-workspace .all-movement-panel h3,.pos-fixed-workspace .all-payment-panel h3{display:none}
+.pos-fixed-workspace .hall-workspace-content .detail-panel{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.pos-fixed-workspace .hall-items-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.pos-fixed-workspace .hall-items-scroll>.items-head{margin-top:0;padding-top:5px}
+.pos-fixed-workspace .hall-workspace-content .detail-panel>.totals{flex:0 0 auto;margin-top:6px}
+@media(max-height:760px){.pos-fixed-workspace{padding-top:8px;padding-bottom:8px;gap:8px}.pos-fixed-workspace>.toolbar{flex-basis:46px}}
