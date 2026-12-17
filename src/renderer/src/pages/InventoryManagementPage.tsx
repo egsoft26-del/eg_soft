@@ -22,7 +22,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [newUnitName, setNewUnitName] = useState('')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [restaurantId, setRestaurantId] = useState('')
-  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste' | 'movements'>('stock')
+  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste' | 'movements' | 'shortages'>('stock')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -38,8 +38,9 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [orderDate, setOrderDate] = useState(new Date().toISOString().slice(0, 10))
   const [orderNotes, setOrderNotes] = useState('')
   const [orderLines, setOrderLines] = useState<PurchaseLine[]>([emptyLine()])
-  const [printMode, setPrintMode] = useState<'stock' | 'order' | null>(null)
+  const [printMode, setPrintMode] = useState<'stock' | 'order' | 'shortages' | 'movements' | 'waste' | 'stocktake' | null>(null)
   const [printOrder, setPrintOrder] = useState<PurchaseOrder | null>(null)
+  const [printStocktake, setPrintStocktake] = useState<Stocktake | null>(null)
   const [viewOrderId, setViewOrderId] = useState<string | null>(null)
   const [stocktakes, setStocktakes] = useState<Stocktake[]>([])
   const [stocktakeMonth, setStocktakeMonth] = useState(new Date().toISOString().slice(0, 7))
@@ -99,7 +100,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   useEffect(() => { void load() }, [])
   useEffect(() => {
     if (printMode) {
-      const timer = window.setTimeout(() => { window.print(); setPrintMode(null); setPrintOrder(null) }, 150)
+      const timer = window.setTimeout(() => { window.print(); setPrintMode(null); setPrintOrder(null); setPrintStocktake(null) }, 150)
       return () => window.clearTimeout(timer)
     }
   }, [printMode])
@@ -374,7 +375,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         {!filteredItems.length && <tr><td colSpan={6} className="inventory-empty">{busy ? 'جارٍ تحميل المخزن...' : 'لا توجد أصناف مخزنية. ابدأ بإضافة أول صنف.'}</td></tr>}
       </tbody></table></div>
     </section> : tab === 'shortages' ? <section className="inventory-panel inventory-no-print">
-      <div className="inventory-panel-head"><div><h2>نواقص المخزن</h2><p>الأصناف التي وصلت إلى حد التنبيه أو أقل، مرتبة من الأقل رصيدًا.</p></div><span className="inventory-status pending">{shortageItems.length} صنف يحتاج متابعة</span></div>
+      <div className="inventory-panel-head"><div><h2>نواقص المخزن</h2><p>الأصناف التي وصلت إلى حد التنبيه أو أقل، مرتبة من الأقل رصيدًا.</p></div><div className="inventory-toolbar"><span className="inventory-status pending">{shortageItems.length} صنف يحتاج متابعة</span><button className="inventory-secondary" onClick={() => setPrintMode('shortages')}><Printer size={15}/> طباعة النواقص</button></div></div>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد الحالي</th><th>حد التنبيه</th><th>الكمية للوصول لحد التنبيه</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>
         {shortageItems.map(item => <tr key={item.id}><td><b>{item.name}</b></td><td><strong className="low">{Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</strong></td><td>{Number(item.reorder_level).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td>{Math.max(0, Number(item.reorder_level) - Number(item.quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td><span className={'inventory-status ' + (item.quantity <= 0 ? 'off' : 'pending')}>{item.quantity <= 0 ? 'نفد من المخزن' : 'وصل لحد التنبيه'}</span></td><td><button className="inventory-secondary" onClick={() => { setTab('orders'); resetOrder(); setOrderEditor(true); setOrderLines([{ inventory_item_id: item.id, quantity: '1' }]) }}><Plus size={14}/> تسجيل وارد</button></td></tr>)}
         {!shortageItems.length && <tr><td colSpan={6} className="inventory-empty">ممتاز! لا توجد نواقص حاليًا حسب حدود التنبيه المحددة.</td></tr>}
@@ -410,7 +411,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
       </div>
     </section> : tab === 'movements' ? <section className="inventory-panel inventory-no-print">
-      <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>سجل كل الكميات الواردة والمنصرفة والتسويات المسجلة على المخزون.</p></div><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div>
+      <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>سجل كل الكميات الواردة والمنصرفة والتسويات المسجلة على المخزون.</p></div><div className="inventory-toolbar"><button className="inventory-secondary" onClick={() => setPrintMode('movements')}><Printer size={15}/> طباعة الحركات</button><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div></div>
       <div className="inventory-form"><div className="inventory-form-grid">
         <label>الصنف<select value={movementItemFilter} onChange={e => setMovementItemFilter(e.target.value)}><option value="">كل الأصناف</option>{items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>نوع الحركة<select value={movementTypeFilter} onChange={e => setMovementTypeFilter(e.target.value)}><option value="all">كل الحركات</option><option value="purchase">وارد مخزن</option><option value="waste">هالك</option><option value="adjustment">تسوية / رصيد افتتاحي</option><option value="consumption">صرف للاستخدام</option></select></label>
@@ -434,7 +435,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         </div>
         <div className="inventory-form-actions"><button className="inventory-primary" disabled={busy} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button></div>
       </div>
-      <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>كل العمليات المسجلة وتفاصيل الكميات المخصومة.</p></div></div>
+      <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>كل العمليات المسجلة وتفاصيل الكميات المخصومة.</p></div><button className="inventory-secondary" onClick={() => setPrintMode('waste')}><Printer size={15}/> طباعة سجل الهالك</button></div>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية المهدرة</th><th>سبب الهالك</th></tr></thead><tbody>
         {wasteRecords.map(record => <tr key={record.id}><td>{new Date(record.created_at).toLocaleDateString('ar-EG')}</td><td><b>{record.inventory_items?.name || 'صنف غير متاح'}</b></td><td>{Math.abs(Number(record.quantity_delta)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {record.inventory_items?.base_unit || ''}</td><td>{record.notes || '—'}</td></tr>)}
         {!wasteRecords.length && <tr><td colSpan={4} className="inventory-empty">لا توجد عمليات هالك مسجلة حتى الآن.</td></tr>}
@@ -471,7 +472,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
           <div className="inventory-order-card-head"><div><b>جرد من {stocktake.period_start} إلى {stocktake.period_end}</b><small>{stocktake.inventory_stocktake_items.length} أصناف · {stocktake.posted_at ? 'اعتمد في ' + new Date(stocktake.posted_at).toLocaleString('ar-EG') : 'لم يعتمد بعد'}</small></div><span className={'inventory-status ' + (stocktake.status === 'posted' ? 'on' : stocktake.status === 'cancelled' ? 'off' : 'pending')}>{stocktake.status === 'posted' ? 'معتمد' : stocktake.status === 'cancelled' ? 'ملغي' : 'مسودة'}</span></div>
           <div className="inventory-order-card-foot"><b>{stocktake.inventory_stocktake_items.filter(line => line.actual_quantity !== null).length} / {stocktake.inventory_stocktake_items.length} تم جردها</b><div>
             {stocktake.status === 'draft' && <button className="inventory-primary" disabled={busy} onClick={() => void openStocktake(stocktake)}><Eye size={14}/> استكمال الجرد</button>}
-            <button className="inventory-secondary" onClick={() => setViewStocktakeId(viewStocktakeId === stocktake.id ? null : stocktake.id)}><Eye size={14}/>{viewStocktakeId === stocktake.id ? 'إخفاء' : 'عرض التفاصيل'}</button>
+            <button className="inventory-secondary" onClick={() => setViewStocktakeId(viewStocktakeId === stocktake.id ? null : stocktake.id)}><Eye size={14}/>{viewStocktakeId === stocktake.id ? 'إخفاء' : 'عرض التفاصيل'}</button><button className="inventory-secondary" onClick={() => { setPrintStocktake(stocktake); setPrintMode('stocktake') }}><Printer size={14}/> طباعة الجرد</button>
             {stocktake.status === 'draft' && <button className="inventory-danger" onClick={() => void cancelStocktake(stocktake)}>إلغاء المسودة</button>}
           </div></div>
           {viewStocktakeId === stocktake.id && <div className="inventory-order-details">
@@ -486,8 +487,13 @@ export default function InventoryManagementPage({ onBack }: Props) {
     </section>}
 
     <div className="inventory-print-area">
-      {printMode === 'stock' && <><h1>كشف أصناف المخزن</h1><p>EG SOFT · {new Date().toLocaleDateString('ar-EG')}</p><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد</th><th>الوحدة</th><th>حد التنبيه</th></tr></thead><tbody>{items.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.quantity}</td><td>{i.base_unit}</td><td>{i.reorder_level}</td></tr>)}</tbody></table></>}
-      {printMode === 'order' && printOrder && <><h1>سجل وارد مخزن</h1><p>EG SOFT</p><p>التاريخ: {printOrder.order_date}</p><table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>{printOrder.purchase_order_items.map(l => <tr key={l.id}><td>{l.inventory_items?.name || '—'}</td><td>{l.quantity}</td><td>{l.inventory_items?.base_unit || '—'}</td></tr>)}</tbody></table>{printOrder.notes && <p>ملاحظات: {printOrder.notes}</p>}</>}
+      {printMode && <div className="inventory-print-meta"><h1>EG SOFT - إدارة المخزن</h1><p>تاريخ ووقت الطباعة: {new Date().toLocaleString('ar-EG')}</p></div>}
+      {printMode === 'stock' && <><h2>كشف أصناف المخزن</h2><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد</th><th>الوحدة</th><th>حد التنبيه</th></tr></thead><tbody>{items.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.quantity}</td><td>{i.base_unit}</td><td>{i.reorder_level}</td></tr>)}</tbody></table></>}
+      {printMode === 'order' && printOrder && <><h2>سجل وارد مخزن</h2><p>تاريخ الوارد: {printOrder.order_date}</p><p>حالة السجل: {printOrder.status === 'received' ? 'تم الاستلام' : printOrder.status === 'draft' ? 'مسودة' : 'ملغي'}</p><table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>{printOrder.purchase_order_items.map(l => <tr key={l.id}><td>{l.inventory_items?.name || '—'}</td><td>{l.quantity}</td><td>{l.inventory_items?.base_unit || '—'}</td></tr>)}</tbody></table>{printOrder.notes && <p>ملاحظات: {printOrder.notes}</p>}</>}
+      {printMode === 'shortages' && <><h2>كشف نواقص المخزن</h2><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد الحالي</th><th>حد التنبيه</th><th>الكمية المطلوبة للوصول للحد</th><th>الوحدة</th></tr></thead><tbody>{shortageItems.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.quantity}</td><td>{i.reorder_level}</td><td>{Math.max(0, Number(i.reorder_level) - Number(i.quantity))}</td><td>{i.base_unit}</td></tr>)}</tbody></table>{!shortageItems.length && <p>لا توجد نواقص حاليًا.</p>}</>}
+      {printMode === 'movements' && <><h2>كشف حركة المخزن</h2><p>الفترة: {movementFrom || 'من البداية'} - {movementTo || 'حتى الآن'}</p><p>نوع الحركة: {movementTypeFilter === 'all' ? 'كل الحركات' : movementLabel(movementTypeFilter)}</p><p>الصنف: {items.find(i => i.id === movementItemFilter)?.name || 'كل الأصناف'}</p><table className="inventory-table"><thead><tr><th>التاريخ والوقت</th><th>الصنف</th><th>نوع الحركة</th><th>وارد</th><th>منصرف</th><th>ملاحظات</th></tr></thead><tbody>{filteredMovements.map(m => <tr key={m.id}><td>{new Date(m.created_at).toLocaleString('ar-EG')}</td><td>{m.inventory_items?.name || '—'}</td><td>{movementLabel(m.movement_type)}</td><td>{Number(m.quantity_delta) > 0 ? Number(m.quantity_delta) + ' ' + (m.inventory_items?.base_unit || '') : '—'}</td><td>{Number(m.quantity_delta) < 0 ? Math.abs(Number(m.quantity_delta)) + ' ' + (m.inventory_items?.base_unit || '') : '—'}</td><td>{m.notes || '—'}</td></tr>)}</tbody></table></>}
+      {printMode === 'waste' && <><h2>كشف سجل الهالك</h2><table className="inventory-table"><thead><tr><th>التاريخ والوقت</th><th>الصنف</th><th>الكمية</th><th>السبب / الملاحظات</th></tr></thead><tbody>{wasteRecords.map(r => <tr key={r.id}><td>{new Date(r.created_at).toLocaleString('ar-EG')}</td><td>{r.inventory_items?.name || '—'}</td><td>{Math.abs(Number(r.quantity_delta))} {r.inventory_items?.base_unit || ''}</td><td>{r.notes || '—'}</td></tr>)}</tbody></table>{!wasteRecords.length && <p>لا توجد عمليات هالك مسجلة.</p>}</>}
+      {printMode === 'stocktake' && printStocktake && <><h2>كشف الجرد والتسوية الشهرية</h2><p>الفترة: {printStocktake.period_start} إلى {printStocktake.period_end}</p><p>الحالة: {printStocktake.status === 'posted' ? 'معتمد' : printStocktake.status === 'cancelled' ? 'ملغي' : 'مسودة'}</p><table className="inventory-table"><thead><tr><th>الخامة</th><th>رصيد النظام</th><th>الجرد الفعلي</th><th>الفرق</th><th>الوحدة</th></tr></thead><tbody>{printStocktake.inventory_stocktake_items.map(line => <tr key={line.id}><td>{line.inventory_items?.name || '—'}</td><td>{line.expected_quantity}</td><td>{line.actual_quantity === null ? '—' : line.actual_quantity}</td><td>{line.difference_quantity === null ? '—' : line.difference_quantity}</td><td>{line.inventory_items?.base_unit || '—'}</td></tr>)}</tbody></table>{printStocktake.notes && <p>ملاحظات: {printStocktake.notes}</p>}</>}
     </div>
   </div>
 }
