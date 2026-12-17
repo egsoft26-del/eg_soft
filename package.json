@@ -2,7 +2,7 @@
   "name": "egsoft",
   "version": "0.1.0",
   "private": true,
-  "description": "EGSOFT Restaurant Management Desktop POS",
+  "description": "مطعم الأنخيل | EG SOFT Restaurant POS",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -25,5 +25,6 @@
     "electron-vite": "^5.0.0",
     "typescript": "^5.9.3",
     "vite": "^7.2.2"
-  }
+  },
+  "productName": "مطعم الأنخيل"
 }
