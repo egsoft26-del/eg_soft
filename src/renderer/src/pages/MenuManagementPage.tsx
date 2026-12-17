@@ -198,8 +198,15 @@ export default function MenuManagementPage({ onBack }: Props) {
     }
     const removedLines = await db.from('recipe_items').delete().eq('recipe_id', recipeId)
     if (removedLines.error) throw new Error('تعذر تحديث مكونات الوصفة: ' + removedLines.error.message)
-    const insertedLines = await db.from('recipe_items').insert(validLines.map((line, index) => ({
-      recipe_id: recipeId, inventory_item_id: line.inventoryItemId, quantity: Number(line.quantity), notes: line.notes.trim() || null, sort_order: index
+    const combined = new Map<string, { quantity: number; notes: string[] }>()
+    for (const line of validLines) {
+      const current = combined.get(line.inventoryItemId) || { quantity: 0, notes: [] }
+      current.quantity += Number(line.quantity)
+      if (line.notes.trim()) current.notes.push(line.notes.trim())
+      combined.set(line.inventoryItemId, current)
+    }
+    const insertedLines = await db.from('recipe_items').insert(Array.from(combined.entries()).map(([inventoryItemId, value], index) => ({
+      recipe_id: recipeId, inventory_item_id: inventoryItemId, quantity: value.quantity, notes: value.notes.join(' / ') || null, sort_order: index
     })))
     if (insertedLines.error) throw new Error('تعذر حفظ مكونات الوصفة: ' + insertedLines.error.message)
   }
@@ -304,7 +311,7 @@ export default function MenuManagementPage({ onBack }: Props) {
         </div>
 
         {showProductForm && <section className="menu-product-editor">
-          <div className="menu-editor-heading"><div><h2>{editing ? 'تعديل الصنف' : 'إضافة صنف جديد'}</h2><p>حدد القسم ونوع الصنف، ثم أضف بياناته</p></div><button onClick={resetProduct} title="إغلاق"><X size={18}/></button></div>
+          <div className="menu-editor-heading"><div><h2>{editing ? 'تعديل الصنف' : 'إضافة صنف جديد'}</h2><p>حدد القسم ونوع الصنف، ثم أضف بياناته ووصفة الخامات إن وجدت</p></div><button onClick={resetProduct} title="إغلاق"><X size={18}/></button></div>
           <div className="menu-editor-grid">
             <div className="menu-field"><label>القسم التابع له الصنف *</label><select value={productCategory} onChange={e => setProductCategory(e.target.value)}><option value="">اختر القسم</option>{partitionCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="menu-field"><label>اسم الصنف / اسم الجروب *</label><input value={productName} onChange={e => setProductName(e.target.value)} placeholder="مثال: مكرونة كرسبي"/></div>
@@ -318,7 +325,7 @@ export default function MenuManagementPage({ onBack }: Props) {
           {productKind === 'single' ? <div className="menu-editor-grid">
             <div className="menu-field"><label><Printer size={13}/> الطابعة المسؤولة</label><select value={productPrinterId} onChange={e => setProductPrinterId(e.target.value)}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{printers.length===0 && <small>أضف الطابعات أولاً من إدارة الطابعات.</small>}</div>
             <div className="menu-field menu-recipe-editor">
-              <label><ChefHat size={13}/> مكونات الوصفة</label>
+              <label><ChefHat size={13}/> مكونات الوصفة <small>الكميات بوحدة القياس الأساسية لكل خامة</small></label>
               <input value={productRecipeName} onChange={e => setProductRecipeName(e.target.value)} placeholder="اسم الوصفة (اختياري)"/>
               {productRecipeLines.map((line, index) => <div className="menu-recipe-line" key={index}>
                 <select value={line.inventoryItemId} onChange={e => setProductRecipeLines(rows => rows.map((x, i) => i === index ? {...x, inventoryItemId:e.target.value} : x))}>
@@ -340,7 +347,7 @@ export default function MenuManagementPage({ onBack }: Props) {
               <div className="menu-field"><label>السعر النهائي *</label><input type="number" min="0" step="0.01" value={v.price} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, price:e.target.value} : x))} placeholder="السعر بالجنيه"/></div>
               <div className="menu-field"><label>الطابعة</label><select value={v.printerId} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, printerId:e.target.value} : x))}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
               <div className="menu-field menu-recipe-editor">
-                <label>مكونات وصفة الاختيار</label>
+                <label>مكونات وصفة الاختيار <small>الكميات بوحدة القياس الأساسية</small></label>
                 {v.recipeLines.map((line, lineIndex) => <div className="menu-recipe-line" key={lineIndex}>
                   <select value={line.inventoryItemId} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeLines:x.recipeLines.map((item, j) => j === lineIndex ? {...item, inventoryItemId:e.target.value} : item)} : x))}>
                     <option value="">اختر خامة من المخزن</option>{inventoryItems.map(item => <option key={item.id} value={item.id}>{item.name} — {item.base_unit}</option>)}
