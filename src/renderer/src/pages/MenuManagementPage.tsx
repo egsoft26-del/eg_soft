@@ -156,12 +156,12 @@ export default function MenuManagementPage({ onBack }: Props) {
 
   const saveProduct = async () => {
     const db = supabase
-    if (!db || !productName.trim() || !productCategory || productPrice === '' || Number(productPrice) < 0) return
+    if (!db || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)) return
     if (productKind === 'group' && (!formVariants.length || formVariants.some(v => !v.name.trim() || v.price === '' || Number(v.price) < 0))) {
       setError('اكتب اسم وسعر كل اختيار داخل الجروب.'); return
     }
     setBusy(true); setError(''); setNotice('')
-    const payload = { name: productName.trim(), base_price: Number(productPrice), category_id: productCategory, description: productDescription.trim() || null, sku: productSku.trim() || null, printer_name: productPrinter.trim() || null }
+    const payload = { name: productName.trim(), base_price: productKind === 'single' ? Number(productPrice) : Number(productPrice || 0), category_id: productCategory, description: productDescription.trim() || null, sku: productSku.trim() || null, printer_name: productPrinter.trim() || null }
     const result = editing
       ? await db.from('products').update(payload).eq('id', editing).select('id').single()
       : await db.from('products').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
@@ -269,7 +269,7 @@ export default function MenuManagementPage({ onBack }: Props) {
             <div className="menu-field"><label>القسم التابع له الصنف *</label><select value={productCategory} onChange={e => setProductCategory(e.target.value)}><option value="">اختر القسم</option>{partitionCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="menu-field"><label>اسم الصنف / اسم الجروب *</label><input value={productName} onChange={e => setProductName(e.target.value)} placeholder="مثال: مكرونة كرسبي"/></div>
             <div className="menu-field"><label>كود الصنف</label><input value={productSku} onChange={e => setProductSku(e.target.value)} placeholder="SKU (اختياري)"/></div>
-            <div className="menu-field"><label>السعر الأساسي (ج.م) *</label><input type="number" min="0" step="0.01" value={productPrice} onChange={e => setProductPrice(e.target.value)} placeholder="0.00"/></div>
+            {productKind === 'single' && <div className="menu-field"><label>السعر (ج.م) *</label><input type="number" min="0" step="0.01" value={productPrice} onChange={e => setProductPrice(e.target.value)} placeholder="0.00"/></div>}
           </div>
           <div className="menu-kind-switch">
             <button className={productKind === 'single' ? 'active' : ''} onClick={() => setProductKind('single')}><Package size={16}/> صنف عادي</button>
@@ -290,7 +290,7 @@ export default function MenuManagementPage({ onBack }: Props) {
             </div>)}
           </div>}
           <div className="menu-field"><label>وصف الصنف</label><textarea value={productDescription} onChange={e => setProductDescription(e.target.value)} placeholder="وصف مختصر يظهر في المنيو"/></div>
-          <div className="menu-form-actions"><button className="menu-cancel" onClick={resetProduct}>إلغاء</button><button className="menu-save" onClick={() => void saveProduct()} disabled={busy || !productName.trim() || !productCategory || productPrice === '' || Number(productPrice) < 0}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديلات' : 'حفظ الصنف'}</button></div>
+          <div className="menu-form-actions"><button className="menu-cancel" onClick={resetProduct}>إلغاء</button><button className="menu-save" onClick={() => void saveProduct()} disabled={busy || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديلات' : 'حفظ الصنف'}</button></div>
         </section>}
 
         <section className="menu-admin-card menu-v2-products">
