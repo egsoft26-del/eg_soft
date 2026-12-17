@@ -84,8 +84,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const saveOrder = async () => {
     if (!supabase || !restaurantId || !branchId || !selected.length || saving) return
     if (type === 'صالة' && !tableId) { setSaveError('اختار الطاولة الأول.'); return }
-    if (type === 'دليفري' && (!customer.trim() || !phone.trim() || !address.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف والعنوان.'); return }
-    if (type === 'تيك أواي' && (!customer.trim() || !phone.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف.'); return }
+    if (!existingOrderId && type === 'دليفري' && (!customer.trim() || !phone.trim() || !address.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف والعنوان.'); return }
+    if (!existingOrderId && type === 'تيك أواي' && (!customer.trim() || !phone.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف.'); return }
     setSaving(true); setSaveError('')
     const subtotal = Number(total.toFixed(2))
     const service = Number((subtotal * 0.12).toFixed(2))
