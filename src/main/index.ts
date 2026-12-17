@@ -52,6 +52,16 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
   })
 })
 
+ipcMain.handle('egsoft:print', async (event) => {
+  return await new Promise<{ ok: boolean; message: string }>((resolve) => {
+    event.sender.print({ silent: false, printBackground: true }, (success, failureReason) => {
+      resolve(success
+        ? { ok: true, message: 'تم إرسال مستند الطباعة.' }
+        : { ok: false, message: failureReason || 'تم إلغاء الطباعة أو تعذر تنفيذها.' })
+    })
+  })
+})
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1600,
