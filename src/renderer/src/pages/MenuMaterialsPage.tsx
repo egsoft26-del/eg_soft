@@ -3,9 +3,12 @@ import { Plus, Pencil, Trash2, RefreshCw, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Material = { id: string; name: string; base_unit: string; is_active: boolean }
+type InventoryName = { name: string }
 const units=['كيلو','جرام','لتر','مل','قطعة','عبوة','كرتونة','علبة','زجاجة','كيس','ربطة','صندوق']
+
 export default function MenuMaterialsPage() {
   const [items,setItems]=useState<Material[]>([])
+  const [inventoryNames,setInventoryNames]=useState<string[]>([])
   const [search,setSearch]=useState('')
   const [name,setName]=useState('')
   const [unit,setUnit]=useState('جرام')
@@ -17,9 +20,20 @@ export default function MenuMaterialsPage() {
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة.');return}
     setBusy(true);setError('')
-    const r=await supabase.from('menu_ingredients').select('id,name,base_unit,is_active').order('name')
-    if(r.error)setError('تعذر تحميل خامات المنيو: '+r.error.message)
-    else setItems((r.data||[]) as Material[])
+    const restaurant=await supabase.from('restaurants').select('id').limit(1).single()
+    if(restaurant.error||!restaurant.data?.id){
+      setError('تعذر تحديد المطعم الحالي.')
+      setBusy(false)
+      return
+    }
+    const [materialsResult,inventoryResult]=await Promise.all([
+      supabase.from('menu_ingredients').select('id,name,base_unit,is_active').eq('restaurant_id',restaurant.data.id).order('name'),
+      supabase.from('inventory_items').select('name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name')
+    ])
+    if(materialsResult.error)setError('تعذر تحميل خامات المنيو: '+materialsResult.error.message)
+    else setItems((materialsResult.data||[]) as Material[])
+    if(inventoryResult.error)setError('تعذر تحميل اقتراحات خامات المخزن: '+inventoryResult.error.message)
+    else setInventoryNames([...new Set(((inventoryResult.data||[]) as InventoryName[]).map(x=>x.name).filter(Boolean))])
     setBusy(false)
   }
   useEffect(()=>{void load()},[])
@@ -57,12 +71,16 @@ export default function MenuMaterialsPage() {
     else{setNotice('تم حذف الخامة');await load()}
   }
   const visible=items.filter(x=>x.name.toLowerCase().includes(search.toLowerCase()))
+  const suggestions=inventoryNames.filter(x=>x.toLowerCase().includes(name.trim().toLowerCase()))
   return <section className="menu-admin-card menu-resource-card" dir="rtl">
-    <div className="menu-products-heading"><div><h2>خامات المنيو</h2><small>أسماء ووحدات مرجعية لاختيارها في الوصفات فقط، بدون أرصدة أو حسابات مخزون.</small></div>
+    <div className="menu-products-heading"><div><h2>خامات المنيو</h2><small>أسماء ووحدات مرجعية للوصفات فقط، بدون أرصدة أو حسابات مخزون. يمكنك اختيار اسم من المخزن أو كتابة اسم جديد.</small></div>
       <div className="menu-resource-actions"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن خامة..."/><button className="menu-refresh" onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/> تحديث</button></div>
     </div>
     <div className="menu-inline-editor menu-material-editor">
-      <input value={name} onChange={e=>setName(e.target.value)} placeholder="اسم الخامة، مثال: موتزاريلا"/>
+      <input list="inventory-material-name-suggestions" value={name} onChange={e=>setName(e.target.value)} placeholder="اكتب اسم الخامة أو اختار من خامات المخزن، مثال: موتزاريلا"/>
+      <datalist id="inventory-material-name-suggestions">
+        {suggestions.map(x=><option key={x} value={x}/>)}
+      </datalist>
       <select value={unit} onChange={e=>setUnit(e.target.value)}><option value="">اختر وحدة القياس</option>{units.map(x=><option key={x} value={x}>{x}</option>)}<option value="custom">وحدة جديدة...</option></select>
       {unit==='custom'&&<input value={customUnit} onChange={e=>setCustomUnit(e.target.value)} placeholder="اكتب وحدة القياس الجديدة"/>}
       <div><button onClick={()=>void save()} disabled={busy||!name.trim()||(unit==='custom'&&!customUnit.trim())}>{editing?'حفظ التعديل':'إضافة خامة'}</button>{editing&&<button onClick={reset} title="إلغاء"><X size={14}/></button>}</div>
