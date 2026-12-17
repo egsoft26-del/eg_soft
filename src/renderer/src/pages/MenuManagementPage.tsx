@@ -5,11 +5,11 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
 type Category = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; partition_id: string }
 type Product = { id: string; category_id: string; name: string; description: string | null; sku: string | null; base_price: number; image_url: string | null; is_active: boolean; sort_order: number; printer_name: string | null }
-type Variant = { id?: string; name: string; price: string; printer: string; recipeId: string; recipeName: string }
+type Variant = { id?: string; name: string; price: string; printerId: string; recipeId: string; recipeName: string }\ntype PrinterOption = { id: string; name: string; printer_type: string; is_active: boolean }
 type Recipe = { id: string; name: string | null; product_id: string; variant_id: string | null; is_active: boolean }
 type Props = { onBack: () => void }
 
-const emptyVariant = (): Variant => ({ name: '', price: '', printer: '', recipeId: '', recipeName: '' })
+const emptyVariant = (): Variant => ({ name: '', price: '', printerId: '', recipeId: '', recipeName: '' })
 
 export default function MenuManagementPage({ onBack }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
@@ -17,7 +17,7 @@ export default function MenuManagementPage({ onBack }: Props) {
   const [products, setProducts] = useState<Product[]>([])
   const [dbVariants, setDbVariants] = useState<Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;is_active:boolean}>>([])
   const [formVariants, setFormVariants] = useState<Variant[]>([emptyVariant()])
-  const [recipes, setRecipes] = useState<Recipe[]>([])
+  const [recipes, setRecipes] = useState<Recipe[]>([])\n  const [printers, setPrinters] = useState<PrinterOption[]>([])
   const [restaurantId, setRestaurantId] = useState('')
   const [activePartition, setActivePartition] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
@@ -30,7 +30,7 @@ export default function MenuManagementPage({ onBack }: Props) {
   const [productCategory, setProductCategory] = useState('')
   const [productDescription, setProductDescription] = useState('')
   const [productSku, setProductSku] = useState('')
-  const [productPrinter, setProductPrinter] = useState('')
+  const [productPrinterId, setProductPrinterId] = useState('')
   const [productRecipeId, setProductRecipeId] = useState('')
   const [productRecipeName, setProductRecipeName] = useState('')
   const [productKind, setProductKind] = useState<'single' | 'group'>('single')
@@ -48,13 +48,13 @@ export default function MenuManagementPage({ onBack }: Props) {
     const db = supabase
     if (!db) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
     setBusy(true); setError('')
-    const [rest, parts, cats, items, vars, recs] = await Promise.all([
+    const [rest, parts, cats, items, vars, recs, printerRows] = await Promise.all([
       db.from('restaurants').select('id').limit(1).maybeSingle(),
       db.from('menu_partitions').select('id,restaurant_id,name,description,sort_order,is_active').order('sort_order').order('name'),
       db.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
-      db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name').order('sort_order').order('name'),
-      db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,is_active,sort_order').order('sort_order'),
-      db.from('recipes').select('id,name,product_id,variant_id,is_active').eq('is_active', true).order('name')
+      db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name,printer_id').order('sort_order').order('name'),
+      db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,printer_id,is_active,sort_order').order('sort_order'),
+      db.from('recipes').select('id,name,product_id,variant_id,is_active').eq('is_active', true).order('name'),\n      db.from('printers').select('id,name,printer_type,is_active').order('name')
     ])
     if (rest.error) setError('تعذر تحميل بيانات المطعم: ' + rest.error.message)
     else if (rest.data?.id) setRestaurantId(rest.data.id)
@@ -136,7 +136,7 @@ export default function MenuManagementPage({ onBack }: Props) {
 
   const resetProduct = () => {
     setEditing(null); setProductName(''); setProductPrice(''); setProductCategory(activeCategory === 'all' ? partitionCategories[0]?.id || '' : activeCategory)
-    setProductDescription(''); setProductSku(''); setProductPrinter(''); setProductRecipeId(''); setProductRecipeName('')
+    setProductDescription(''); setProductSku(''); setProductPrinterId(''); setProductRecipeId(''); setProductRecipeName('')
     setProductKind('single'); setFormVariants([emptyVariant()]); setShowProductForm(false)
   }
   const openNewProduct = () => { resetProduct(); setShowProductForm(true) }
@@ -144,12 +144,12 @@ export default function MenuManagementPage({ onBack }: Props) {
     const pv = productVariants(p.id)
     const directRecipe = recipes.find(r => r.product_id === p.id && !r.variant_id)
     setEditing(p.id); setProductName(p.name); setProductPrice(String(p.base_price)); setProductCategory(p.category_id)
-    setProductDescription(p.description || ''); setProductSku(p.sku || ''); setProductPrinter(p.printer_name || '')
+    setProductDescription(p.description || ''); setProductSku(p.sku || ''); setProductPrinterId(p.printer_id || '')
     setProductRecipeId(directRecipe?.id || ''); setProductRecipeName('')
     setProductKind(pv.length ? 'group' : 'single')
     setFormVariants(pv.length ? pv.map(v => {
       const rec = recipes.find(r => r.variant_id === v.id)
-      return { id: v.id, name: v.name, price: String(v.price_override ?? (Number(p.base_price) + Number(v.price_delta))), printer: v.printer_name || '', recipeId: rec?.id || '', recipeName: '' }
+      return { id: v.id, name: v.name, price: String(v.price_override ?? (Number(p.base_price) + Number(v.price_delta))), printerId: v.printer_id || '', recipeId: rec?.id || '', recipeName: '' }
     }) : [emptyVariant()])
     setShowProductForm(true)
   }
@@ -161,7 +161,7 @@ export default function MenuManagementPage({ onBack }: Props) {
       setError('اكتب اسم وسعر كل اختيار داخل الجروب.'); return
     }
     setBusy(true); setError(''); setNotice('')
-    const payload = { name: productName.trim(), base_price: productKind === 'single' ? Number(productPrice) : Number(productPrice || 0), category_id: productCategory, description: productDescription.trim() || null, sku: productSku.trim() || null, printer_name: productPrinter.trim() || null }
+    const payload = { name: productName.trim(), base_price: productKind === 'single' ? Number(productPrice) : Number(productPrice || 0), category_id: productCategory, description: productDescription.trim() || null, sku: productSku.trim() || null, printer_id: productPrinterId || null, printer_name: null }
     const result = editing
       ? await db.from('products').update(payload).eq('id', editing).select('id').single()
       : await db.from('products').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
@@ -178,7 +178,7 @@ export default function MenuManagementPage({ onBack }: Props) {
       const savedIds: string[] = []
       for (let i = 0; i < formVariants.length; i++) {
         const v = formVariants[i]
-        const variantPayload = { product_id: productId, name: v.name.trim(), price_override: Number(v.price), price_delta: 0, printer_name: v.printer.trim() || null, sort_order: i, is_active: true }
+        const variantPayload = { product_id: productId, name: v.name.trim(), price_override: Number(v.price), price_delta: 0, printer_id: v.printerId || null, printer_name: null, sort_order: i, is_active: true }
         const savedVariant = v.id
           ? await db.from('product_variants').update(variantPayload).eq('id', v.id).select('id').single()
           : await db.from('product_variants').insert(variantPayload).select('id').single()
@@ -276,7 +276,7 @@ export default function MenuManagementPage({ onBack }: Props) {
             <button className={productKind === 'group' ? 'active' : ''} onClick={() => setProductKind('group')}><Layers3 size={16}/> جروب له اختيارات</button>
           </div>
           {productKind === 'single' ? <div className="menu-editor-grid">
-            <div className="menu-field"><label><Printer size={13}/> الطابعة المسؤولة</label><input value={productPrinter} onChange={e => setProductPrinter(e.target.value)} placeholder="مثال: طابعة المطبخ"/></div>
+            <div className="menu-field"><label><Printer size={13}/> الطابعة المسؤولة</label><select value={productPrinterId} onChange={e => setProductPrinterId(e.target.value)}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{printers.length===0 && <small>أضف الطابعات أولاً من إدارة الطابعات.</small>}</div>
             <div className="menu-field"><label><ChefHat size={13}/> الوصفة</label><select value={productRecipeId} onChange={e => { setProductRecipeId(e.target.value); setProductRecipeName('') }}><option value="">بدون وصفة / إنشاء وصفة جديدة بالاسم</option>{recipes.filter(r => r.product_id === editing).map(r => <option key={r.id} value={r.id}>{r.name || 'وصفة بدون اسم'}</option>)}</select><input value={productRecipeName} onChange={e => { setProductRecipeName(e.target.value); setProductRecipeId('') }} placeholder="أو اكتب اسم وصفة جديدة"/></div>
           </div> : <div className="menu-variants-area">
             <div className="menu-variants-title"><div><b>اختيارات الجروب</b><small>كل اختيار له سعر وطابعة ووصفة مستقلة</small></div><button onClick={() => setFormVariants(v => [...v, emptyVariant()])}><Plus size={14}/> إضافة اختيار</button></div>
@@ -284,7 +284,7 @@ export default function MenuManagementPage({ onBack }: Props) {
               <div className="menu-variant-number">{i + 1}</div>
               <div className="menu-field"><label>اسم الاختيار *</label><input value={v.name} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, name:e.target.value} : x))} placeholder="مثال: ريد صوص"/></div>
               <div className="menu-field"><label>السعر النهائي *</label><input type="number" min="0" step="0.01" value={v.price} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, price:e.target.value} : x))} placeholder="السعر بالجنيه"/></div>
-              <div className="menu-field"><label>الطابعة</label><input value={v.printer} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, printer:e.target.value} : x))} placeholder="طابعة المطبخ"/></div>
+              <div className="menu-field"><label>الطابعة</label><select value={v.printerId} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, printerId:e.target.value} : x))}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
               <div className="menu-field"><label>الوصفة</label><select value={v.recipeId} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeId:e.target.value, recipeName:''} : x))}><option value="">بدون وصفة / وصفة جديدة</option>{recipes.filter(r => r.product_id === editing).map(r => <option key={r.id} value={r.id}>{r.name || 'وصفة بدون اسم'}</option>)}</select><input value={v.recipeName} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, recipeName:e.target.value, recipeId:''} : x))} placeholder="اسم وصفة جديدة"/></div>
               <button className="menu-remove-variant" onClick={() => setFormVariants(rows => rows.filter((_, n) => n !== i))} disabled={formVariants.length === 1} title="حذف الاختيار"><Trash2 size={15}/></button>
             </div>)}
@@ -298,7 +298,7 @@ export default function MenuManagementPage({ onBack }: Props) {
           <div className="menu-filter-tabs"><button className={activeCategory === 'all' ? 'active' : ''} onClick={() => setActiveCategory('all')}>الكل</button>{partitionCategories.map(c => <button key={c.id} className={activeCategory === c.id ? 'active' : ''} onClick={() => setActiveCategory(c.id)}>{c.name}</button>)}</div>
           {busy && !products.length ? <div className="menu-empty">جاري تحميل المنيو...</div> : visibleProducts.length ? <div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>الصنف / الجروب</th><th>القسم</th><th>النوع والاختيارات</th><th>السعر</th><th>الطابعة</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>{visibleProducts.map(p => {
             const pv = productVariants(p.id)
-            return <tr key={p.id}><td><b>{p.name}</b>{p.sku && <small>{p.sku}</small>}</td><td>{categoryLabel(p.category_id)}</td><td>{pv.length ? <span className="menu-group-chip">{pv.length} اختيارات</span> : <span className="menu-single-chip">صنف عادي</span>}</td><td>{pv.length ? 'حسب الاختيار' : Number(p.base_price).toFixed(2) + ' ج.م'}</td><td>{p.printer_name || (pv.length ? 'حسب الاختيار' : '—')}</td><td><span className={p.is_active ? 'menu-status on' : 'menu-status off'}>{p.is_active ? 'متاح' : 'متوقف'}</span></td><td className="menu-row-actions"><button title="تعديل" onClick={() => startEditProduct(p)}><Pencil size={15}/></button><button title={p.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleProduct(p)}><Power size={15}/></button><button title="حذف" onClick={() => void deleteProduct(p)}><Trash2 size={15}/></button></td></tr>
+            return <tr key={p.id}><td><b>{p.name}</b>{p.sku && <small>{p.sku}</small>}</td><td>{categoryLabel(p.category_id)}</td><td>{pv.length ? <span className="menu-group-chip">{pv.length} اختيارات</span> : <span className="menu-single-chip">صنف عادي</span>}</td><td>{pv.length ? 'حسب الاختيار' : Number(p.base_price).toFixed(2) + ' ج.م'}</td><td>{pv.length ? 'حسب الاختيار' : (printers.find(pr => pr.id === p.printer_id)?.name || '—')}</td><td><span className={p.is_active ? 'menu-status on' : 'menu-status off'}>{p.is_active ? 'متاح' : 'متوقف'}</span></td><td className="menu-row-actions"><button title="تعديل" onClick={() => startEditProduct(p)}><Pencil size={15}/></button><button title={p.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleProduct(p)}><Power size={15}/></button><button title="حذف" onClick={() => void deleteProduct(p)}><Trash2 size={15}/></button></td></tr>
           })}</tbody></table></div> : <div className="menu-empty">{partitions.length ? 'لا توجد أصناف هنا حتى الآن. أضف أول صنف.' : 'أضف بارتشن ثم قسم وبعدها ابدأ إضافة الأصناف.'}</div>}
         </section>
       </main>
