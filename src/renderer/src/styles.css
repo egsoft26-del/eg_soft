@@ -539,3 +539,8 @@
 .menu-resource-actions{display:flex;align-items:center;gap:7px}
 .menu-resource-actions input{height:35px;width:min(240px,45vw);border:1px solid #e5eaf0;border-radius:8px;padding:0 10px;font-size:10px}
 @media(max-width:950px){.menu-workspace{padding:15px}.menu-recipes-layout{grid-template-columns:1fr}.menu-workspace-header{flex-wrap:wrap}.menu-resource-actions{width:100%}}
+
+/* POS table tiles: show only table number and hall */
+.table-card{height:88px;align-items:center;justify-content:center;text-align:center;gap:5px}
+.table-number{font-size:17px;font-weight:800;color:#26364b;line-height:1.4}
+.table-hall-name{font-size:10px;color:#758397;line-height:1.4}
