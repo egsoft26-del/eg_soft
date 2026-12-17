@@ -56,7 +56,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
   ]
 
   return (
-    <div className="pos-layout">
+    <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''}`}>
       <header className="topbar">
         <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="global-search"><Search size={17}/><input placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
@@ -132,6 +132,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
           )
         )}
       </main>
+      {section === 'hall' && (
       <aside className="right-rail">
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>طاولة {selected.number}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
@@ -140,6 +141,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder }: Props)
         <div className="rail-summary"><small>إجمالي الطاولات المفتوحة</small><strong>7,373.55 <small>ج.م</small></strong><p className="rail-subtext">18 طاولة مفتوحة من 35</p><hr/><small>حالة الطاولات</small><p><i className="status-dot busy"/> مشغولة <b>18</b></p><p><i className="status-dot reserved"/> محجوزة <b>4</b></p><p><i className="status-dot"/> فاضية <b>13</b></p><hr/><div className="rail-total"><span>الإجمالي</span><b>35</b></div></div>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
+      )}
     </div>
   )
 }
