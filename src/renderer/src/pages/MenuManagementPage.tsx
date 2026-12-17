@@ -4,8 +4,9 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
 type Category = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; partition_id: string }
-type Product = { id: string; category_id: string; name: string; description: string | null; sku: string | null; base_price: number; image_url: string | null; is_active: boolean; sort_order: number; printer_name: string | null }
-type Variant = { id?: string; name: string; price: string; printerId: string; recipeId: string; recipeName: string }\ntype PrinterOption = { id: string; name: string; printer_type: string; is_active: boolean }
+type Product = { id: string; category_id: string; name: string; description: string | null; sku: string | null; base_price: number; image_url: string | null; is_active: boolean; sort_order: number; printer_name: string | null; printer_id: string | null }
+type Variant = { id?: string; name: string; price: string; printerId: string; recipeId: string; recipeName: string }
+type PrinterOption = { id: string; name: string; printer_type: string; is_active: boolean }
 type Recipe = { id: string; name: string | null; product_id: string; variant_id: string | null; is_active: boolean }
 type Props = { onBack: () => void }
 
@@ -15,9 +16,10 @@ export default function MenuManagementPage({ onBack }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
-  const [dbVariants, setDbVariants] = useState<Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;is_active:boolean}>>([])
+  const [dbVariants, setDbVariants] = useState<Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;printer_id:string|null;is_active:boolean}>>([])
   const [formVariants, setFormVariants] = useState<Variant[]>([emptyVariant()])
-  const [recipes, setRecipes] = useState<Recipe[]>([])\n  const [printers, setPrinters] = useState<PrinterOption[]>([])
+  const [recipes, setRecipes] = useState<Recipe[]>([])
+  const [printers, setPrinters] = useState<PrinterOption[]>([])
   const [restaurantId, setRestaurantId] = useState('')
   const [activePartition, setActivePartition] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
@@ -54,7 +56,8 @@ export default function MenuManagementPage({ onBack }: Props) {
       db.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
       db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name,printer_id').order('sort_order').order('name'),
       db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,printer_id,is_active,sort_order').order('sort_order'),
-      db.from('recipes').select('id,name,product_id,variant_id,is_active').eq('is_active', true).order('name'),\n      db.from('printers').select('id,name,printer_type,is_active').order('name')
+      db.from('recipes').select('id,name,product_id,variant_id,is_active').eq('is_active', true).order('name'),
+      db.from('printers').select('id,name,printer_type,is_active').order('name')
     ])
     if (rest.error) setError('تعذر تحميل بيانات المطعم: ' + rest.error.message)
     else if (rest.data?.id) setRestaurantId(rest.data.id)
@@ -68,6 +71,8 @@ export default function MenuManagementPage({ onBack }: Props) {
     else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;is_active:boolean}>)
     if (recs.error) setError('تعذر تحميل الوصفات: ' + recs.error.message)
     else setRecipes((recs.data || []) as Recipe[])
+    if (printerRows.error) setError('تعذر تحميل الطابعات: ' + printerRows.error.message)
+    else setPrinters((printerRows.data || []) as PrinterOption[])
     setBusy(false)
   }
 
