@@ -106,6 +106,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
 
   const filteredItems = useMemo(() => items.filter(i => i.name.toLowerCase().includes(search.toLowerCase())), [items, search])
   const lowStockCount = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).length
+  const shortageItems = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar'))
   const filteredMovements = movements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo))
   const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type
 
@@ -348,6 +349,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     <nav className="inventory-tabs inventory-no-print">
       <button className={tab === 'stock' ? 'active' : ''} onClick={() => setTab('stock')}><Package size={16}/> أصناف المخزن</button>
       <button className={tab === 'orders' ? 'active' : ''} onClick={() => setTab('orders')}><ClipboardList size={16}/> الطلبيات</button>
+      <button className={tab === 'shortages' ? 'active' : ''} onClick={() => setTab('shortages')}><Package size={16}/> النواقص ({shortageItems.length})</button>
       <button className={tab === 'stocktake' ? 'active' : ''} onClick={() => { setTab('stocktake'); setActiveStocktakeId(null); setStocktakeLines([]) }}><ClipboardList size={16}/> الجرد الشهري</button>
       <button className={tab === 'waste' ? 'active' : ''} onClick={() => setTab('waste')}><Trash2 size={16}/> الهالك</button>
       <button className={tab === 'movements' ? 'active' : ''} onClick={() => setTab('movements')}><RefreshCw size={16}/> حركة المخزن</button>
@@ -370,6 +372,12 @@ export default function InventoryManagementPage({ onBack }: Props) {
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>اسم الصنف</th><th>الرصيد الحالي</th><th>الوحدة</th><th>حد التنبيه</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
         {filteredItems.map(item => <tr key={item.id}><td><b>{item.name}</b>{item.notes && <small>{item.notes}</small>}</td><td><strong className={item.quantity <= Number(item.reorder_level) ? 'low' : ''}>{item.quantity.toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong></td><td>{item.base_unit}</td><td>{Number(item.reorder_level).toLocaleString('en-US')}</td><td><span className={'inventory-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشط' : 'متوقف'}</span></td><td><button title="تعديل" onClick={() => openEditItem(item)}><Pencil size={15}/></button><button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleItem(item)}><Power size={15}/></button></td></tr>)}
         {!filteredItems.length && <tr><td colSpan={6} className="inventory-empty">{busy ? 'جارٍ تحميل المخزن...' : 'لا توجد أصناف مخزنية. ابدأ بإضافة أول صنف.'}</td></tr>}
+      </tbody></table></div>
+    </section> : tab === 'shortages' ? <section className="inventory-panel inventory-no-print">
+      <div className="inventory-panel-head"><div><h2>نواقص المخزن</h2><p>الأصناف التي وصلت إلى حد التنبيه أو أقل، مرتبة من الأقل رصيدًا.</p></div><span className="inventory-status pending">{shortageItems.length} صنف يحتاج متابعة</span></div>
+      <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد الحالي</th><th>حد التنبيه</th><th>الكمية للوصول لحد التنبيه</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>
+        {shortageItems.map(item => <tr key={item.id}><td><b>{item.name}</b></td><td><strong className="low">{Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</strong></td><td>{Number(item.reorder_level).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td>{Math.max(0, Number(item.reorder_level) - Number(item.quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td><span className={'inventory-status ' + (item.quantity <= 0 ? 'off' : 'pending')}>{item.quantity <= 0 ? 'نفد من المخزن' : 'وصل لحد التنبيه'}</span></td><td><button className="inventory-secondary" onClick={() => { setTab('orders'); resetOrder(); setOrderEditor(true); setOrderLines([{ inventory_item_id: item.id, quantity: '1' }]) }}><Plus size={14}/> تسجيل وارد</button></td></tr>)}
+        {!shortageItems.length && <tr><td colSpan={6} className="inventory-empty">ممتاز! لا توجد نواقص حاليًا حسب حدود التنبيه المحددة.</td></tr>}
       </tbody></table></div>
     </section> : tab === 'orders' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>طلبيات التوريد</h2><p>سجل الأصناف والكميات التي وصلت بالفعل، وتُضاف مباشرة إلى رصيد المخزن.</p></div><button className="inventory-primary" onClick={() => { resetOrder(); setOrderEditor(true) }}><Plus size={16}/> إضافة طلبية</button></div>
