@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChefHat, Plus, Pencil, Trash2, RefreshCw, X } from 'lucide-react'
+import { ChefHat, Plus, Pencil, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Product={id:string;name:string;category_id:string;is_active:boolean}
 type Variant={id:string;product_id:string;name:string;is_active:boolean}
 type Material={id:string;name:string;base_unit:string;is_active:boolean}
 type Recipe={id:string;name:string|null;product_id:string;variant_id:string|null;is_active:boolean}
-type RecipeItem={id:string;recipe_id:string;menu_ingredient_id:string;quantity:number;notes:string|null;sort_order:number}
-type Line={menu_ingredient_id:string;quantity:string;notes:string}
-const blank=():Line=>({menu_ingredient_id:'',quantity:'',notes:''})
+type RecipeItem={id:string;recipe_id:string;menu_ingredient_id:string;quantity:number;unit:string;notes:string|null;sort_order:number}
+type Line={menu_ingredient_id:string;quantity:string;unit:string;notes:string}
+const units=['كيلو','جرام','لتر','مل','قطعة','عبوة','كرتونة','علبة','زجاجة','كيس','ربطة','صندوق']
+const blank=():Line=>({menu_ingredient_id:'',quantity:'',unit:'جرام',notes:''})
 
 export default function MenuRecipesPage(){
  const [products,setProducts]=useState<Product[]>([])
@@ -33,7 +34,7 @@ export default function MenuRecipesPage(){
    supabase.from('product_variants').select('id,product_id,name,is_active').eq('is_active',true).order('sort_order'),
    supabase.from('menu_ingredients').select('id,name,base_unit,is_active').eq('is_active',true).order('name'),
    supabase.from('recipes').select('id,name,product_id,variant_id,is_active').order('name'),
-   supabase.from('recipe_items').select('id,recipe_id,menu_ingredient_id,quantity,notes,sort_order').order('sort_order')
+   supabase.from('recipe_items').select('id,recipe_id,menu_ingredient_id,quantity,unit,notes,sort_order').order('sort_order')
   ])
   for(const x of [p,v,m,r,ri])if(x.error){setError('تعذر تحميل بيانات الوصفات: '+x.error.message);setBusy(false);return}
   setProducts((p.data||[]) as Product[]);setVariants((v.data||[]) as Variant[]);setMaterials((m.data||[]) as Material[])
@@ -45,14 +46,14 @@ export default function MenuRecipesPage(){
  const reset=()=>{setEditing(null);setProductId('');setVariantId('');setRecipeName('');setLines([blank()])}
  const startEdit=(r:Recipe)=>{
   setEditing(r.id);setProductId(r.product_id);setVariantId(r.variant_id||'');setRecipeName(r.name||'')
-  setLines(recipeItems.filter(x=>x.recipe_id===r.id).map(x=>({menu_ingredient_id:x.menu_ingredient_id,quantity:String(x.quantity),notes:x.notes||''})))
+  setLines(recipeItems.filter(x=>x.recipe_id===r.id).map(x=>({menu_ingredient_id:x.menu_ingredient_id,quantity:String(x.quantity),unit:x.unit||materials.find(m=>m.id===x.menu_ingredient_id)?.base_unit||'جرام',notes:x.notes||''})))
  }
  const save=async()=>{
   if(!supabase||!productId){setError('اختار المنتج من المنيو أولاً.');return}
   const duplicate=recipes.find(r=>r.id!==editing&&r.product_id===productId&&r.variant_id===(variantId||null))
   if(duplicate){setError('فيه وصفة مسجلة بالفعل للمنتج أو الاختيار ده. افتحها وعدلها بدل ما تعمل وصفة مكررة.');return}
   const valid=lines.filter(x=>x.menu_ingredient_id&&x.quantity.trim())
-  if(!valid.length||valid.length!==lines.length||valid.some(x=>!Number.isFinite(Number(x.quantity))||Number(x.quantity)<=0)){setError('اختار خامة واكتب كمية صحيحة أكبر من صفر لكل سطر.');return}
+  if(!valid.length||valid.length!==lines.length||valid.some(x=>!Number.isFinite(Number(x.quantity))||Number(x.quantity)<=0||!x.unit.trim())){setError('اختار خامة ووحدة قياس واكتب كمية صحيحة أكبر من صفر لكل سطر.');return}
   const seen=new Set<string>();for(const l of valid){if(seen.has(l.menu_ingredient_id)){setError('الخامة مكررة؛ اجمع كميتها في سطر واحد.');return}seen.add(l.menu_ingredient_id)}
   setBusy(true);setError('');setNotice('')
   const payload={product_id:productId,variant_id:variantId||null,name:recipeName.trim()||('وصفة '+(products.find(p=>p.id===productId)?.name||'')),is_active:true}
@@ -67,7 +68,7 @@ export default function MenuRecipesPage(){
    if(ins.error||!ins.data){setError('تعذر إنشاء الوصفة: '+(ins.error?.message||''));setBusy(false);return}
    id=ins.data.id
   }
-  const insLines=await supabase.from('recipe_items').insert(valid.map((l,i)=>({recipe_id:id,menu_ingredient_id:l.menu_ingredient_id,quantity:Number(l.quantity),notes:l.notes.trim()||null,sort_order:i})))
+  const insLines=await supabase.from('recipe_items').insert(valid.map((l,i)=>({recipe_id:id,menu_ingredient_id:l.menu_ingredient_id,quantity:Number(l.quantity),unit:l.unit,notes:l.notes.trim()||null,sort_order:i})))
   if(insLines.error){setError('تم حفظ بيانات الوصفة لكن تعذر حفظ الخامات: '+insLines.error.message);setBusy(false);return}
   setNotice(editing?'تم تحديث الوصفة':'تمت إضافة الوصفة');reset();await load();setBusy(false)
  }
@@ -81,7 +82,7 @@ export default function MenuRecipesPage(){
  const visible=recipes.filter(r=>label(r).toLowerCase().includes(search.toLowerCase())||(r.name||'').toLowerCase().includes(search.toLowerCase()))
  return <section className="menu-recipes-layout" dir="rtl">
   <section className="menu-product-editor menu-recipe-page-editor">
-   <div className="menu-editor-heading"><div><h2>{editing?'تعديل وصفة':'إضافة وصفة جديدة'}</h2><p>اربط منتجاً من المنيو بأسماء الخامات المرجعية وكمياتها.</p></div>{editing&&<button onClick={reset} title="إلغاء التعديل"><X size={17}/></button>}</div>
+   <div className="menu-editor-heading"><div><h2>{editing?'تعديل وصفة':'إضافة وصفة جديدة'}</h2><p>حدد وحدة الاستخدام في الوصفة بشكل مستقل عن وحدة شراء أو تخزين الخامة.</p></div>{editing&&<button onClick={reset} title="إلغاء التعديل"><X size={17}/></button>}</div>
    <div className="menu-editor-grid">
     <div className="menu-field"><label>المنتج من المنيو *</label><select value={productId} onChange={e=>{setProductId(e.target.value);setVariantId('')}}><option value="">اختر المنتج</option>{products.filter(p=>p.is_active).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
     {availableVariants.length>0&&<div className="menu-field"><label>اختيار المنتج (اختياري)</label><select value={variantId} onChange={e=>setVariantId(e.target.value)}><option value="">وصفة المنتج الأساسية</option>{availableVariants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></div>}
@@ -89,9 +90,9 @@ export default function MenuRecipesPage(){
    </div>
    <div className="menu-recipe-lines-head"><b>خامات الوصفة</b><button onClick={()=>setLines(x=>[...x,blank()])}><Plus size={14}/> إضافة خامة</button></div>
    {lines.map((l,i)=><div className="menu-recipe-line" key={i}>
-    <select value={l.menu_ingredient_id} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,menu_ingredient_id:e.target.value}:v))}><option value="">اختر خامة من قائمة خامات المنيو</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>
-    <span className="menu-recipe-unit">{materials.find(m=>m.id===l.menu_ingredient_id)?.base_unit||'الوحدة'}</span><input type="number" min="0.0001" step="0.001" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:e.target.value}:v))} placeholder="الكمية"/>
-    
+    <select value={l.menu_ingredient_id} onChange={e=>{const material=materials.find(m=>m.id===e.target.value);setLines(x=>x.map((v,n)=>n===i?{...v,menu_ingredient_id:e.target.value,unit:material?.base_unit||v.unit}:v))}}><option value="">اختر خامة من قائمة خامات المنيو</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>
+    <select aria-label="وحدة استخدام الخامة في الوصفة" value={l.unit} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,unit:e.target.value}:v))}>{units.map(u=><option key={u} value={u}>{u}</option>)}</select>
+    <input type="number" min="0.0001" step="0.001" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:e.target.value}:v))} placeholder="الكمية"/>
     <input value={l.notes} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,notes:e.target.value}:v))} placeholder="ملاحظة (اختياري)"/>
     <button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))} disabled={lines.length===1}><Trash2 size={14}/></button>
    </div>)}
@@ -102,7 +103,7 @@ export default function MenuRecipesPage(){
    <div className="menu-products-heading"><div><h2><ChefHat size={17}/> الوصفات المسجلة</h2><small>{visible.length} وصفة</small></div><input className="menu-recipes-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث باسم المنتج أو الوصفة..."/></div>
    {error&&<div className="menu-alert">{error}</div>}{notice&&<div className="menu-notice">{notice}</div>}
    {busy&&!recipes.length?<div className="menu-empty">جاري التحميل...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>المنتج</th><th>اسم الوصفة</th><th>الخامات والكميات</th><th>إجراءات</th></tr></thead><tbody>
-    {visible.map(r=><tr key={r.id}><td><b>{label(r)}</b></td><td>{r.name||'—'}</td><td>{recipeItems.filter(x=>x.recipe_id===r.id).map(x=>{const m=materials.find(y=>y.id===x.menu_ingredient_id);return (m?.name||'خامة')+' '+Number(x.quantity).toLocaleString('en-US')}).join('، ')||'لا توجد خامات'}</td><td className="menu-row-actions"><button title="تعديل" onClick={()=>startEdit(r)}><Pencil size={15}/></button><button title="حذف" onClick={()=>void remove(r)}><Trash2 size={15}/></button></td></tr>)}
+    {visible.map(r=><tr key={r.id}><td><b>{label(r)}</b></td><td>{r.name||'—'}</td><td>{recipeItems.filter(x=>x.recipe_id===r.id).map(x=>{const m=materials.find(y=>y.id===x.menu_ingredient_id);return (m?.name||'خامة')+' '+Number(x.quantity).toLocaleString('en-US')+' '+(x.unit||m?.base_unit||'')}).join('، ')||'لا توجد خامات'}</td><td className="menu-row-actions"><button title="تعديل" onClick={()=>startEdit(r)}><Pencil size={15}/></button><button title="حذف" onClick={()=>void remove(r)}><Trash2 size={15}/></button></td></tr>)}
    </tbody></table></div>:<div className="menu-empty">لا توجد وصفات حتى الآن. أضف أول وصفة من النموذج.</div>}
   </section>
  </section>
