@@ -376,11 +376,12 @@ function MenuCatalogPage({ onBack }: Props) {
 
 export default function MenuManagementPage({ onBack }: Props) {
   const [tab, setTab] = useState<'menu' | 'materials' | 'recipes'>('menu')
+  const [reloadKey, setReloadKey] = useState(0)
   return <div className="menu-workspace" dir="rtl">
     <header className="menu-workspace-header">
       <button className="menu-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>
       <div><h1>إدارة المنيو</h1><p>إدارة المنيو والخامات والوصفات في أماكن منفصلة</p></div>
-      <button className="menu-refresh" onClick={() => setTab(tab)}><RefreshCw size={16}/> تحديث العرض</button>
+      <button className="menu-refresh" onClick={() => setReloadKey(x => x + 1)}><RefreshCw size={16}/> تحديث العرض</button>
     </header>
     <nav className="inventory-tabs menu-workspace-tabs">
       <button className={tab === 'menu' ? 'active' : ''} onClick={() => setTab('menu')}><Package size={15}/> المنيو</button>
@@ -388,7 +389,7 @@ export default function MenuManagementPage({ onBack }: Props) {
       <button className={tab === 'recipes' ? 'active' : ''} onClick={() => setTab('recipes')}><ChefHat size={15}/> الوصفات</button>
     </nav>
     <div className="menu-workspace-content">
-      {tab === 'menu' ? <MenuCatalogPage onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage/> : <MenuRecipesPage/>}
+      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey}/> : <MenuRecipesPage key={reloadKey}/>}
     </div>
   </div>
 }
