@@ -294,7 +294,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       <main className="workspace pos-fixed-workspace">
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
-          <button className="primary-btn" onClick={() => onNewOrder(section === 'hall' ? selectedTable : undefined)}><Plus size={17}/> طلب جديد</button>
+          <button className="primary-btn" onClick={() => onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined)}><Plus size={17}/> طلب جديد</button>
         </div>
 
         {section === 'hall' ? (
