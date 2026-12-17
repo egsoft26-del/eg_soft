@@ -313,3 +313,59 @@
 .menu-v2-products .menu-products-table th,.menu-v2-products .menu-products-table td{white-space:nowrap}
 @media(max-width:1150px){.menu-v2-layout{grid-template-columns:230px minmax(0,1fr)}.menu-variant-row{grid-template-columns:25px repeat(2,minmax(90px,1fr));}.menu-variant-row .menu-field:nth-of-type(n+3){grid-column:span 1}.menu-remove-variant{margin-top:23px}}
 @media(max-width:850px){.menu-v2-layout{grid-template-columns:1fr}.menu-structure{position:static;max-height:none}.menu-editor-grid{grid-template-columns:1fr}.menu-variant-row{grid-template-columns:25px 1fr 1fr}.menu-variant-row .menu-field:nth-of-type(4),.menu-variant-row .menu-field:nth-of-type(5){grid-column:span 1}.menu-admin-v2{padding:12px}}
+
+
+/* Network printer management */
+.printer-page{padding:22px 26px 35px;max-width:1500px;margin:auto;color:#243247}
+.printer-header{display:flex;align-items:center;gap:18px;margin-bottom:20px}
+.printer-header>div{flex:1}
+.printer-header h1{font-size:22px;margin:0 0 5px}
+.printer-header p{font-size:11px;color:#8994a4;margin:0}
+.printer-back,.printer-refresh{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid #e4eaf0;color:#5e6c7f;border-radius:8px;padding:9px 12px;font-size:10px}
+.printer-refresh:disabled{opacity:.5}
+.printer-guide{display:flex;align-items:flex-start;gap:14px;background:#eef6ff;border:1px solid #d9eaff;border-radius:12px;padding:16px;margin-bottom:18px}
+.printer-guide-icon{width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:10px;background:#fff;color:#1478d4}
+.printer-guide b{font-size:12px}
+.printer-guide p{font-size:10px;line-height:1.9;color:#64758a;margin:5px 0 0}
+.printer-toolbar{display:flex;align-items:center;justify-content:space-between;margin:18px 0 12px}
+.printer-toolbar h2{font-size:15px;margin:0 0 4px}
+.printer-toolbar small{font-size:10px;color:#929baa}
+.printer-add,.printer-save{display:flex;align-items:center;gap:7px;background:#1478d4;color:#fff;border-radius:8px;padding:10px 15px;font-size:10px}
+.printer-form{background:#fff;border:1px solid #e3eaf1;border-radius:12px;padding:18px;margin-bottom:16px}
+.printer-form-title{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:15px}
+.printer-form-title h2{font-size:14px;margin:0 0 4px}
+.printer-form-title p{font-size:10px;color:#929baa;margin:0}
+.printer-form-title>button{background:#f1f4f7;color:#748195;border-radius:7px;width:29px;height:29px;display:grid;place-items:center}
+.printer-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.printer-form-grid label{display:flex;flex-direction:column;gap:6px;font-size:10px;font-weight:650;color:#526176}
+.printer-form-grid input,.printer-form-grid select{height:39px;min-width:0;border:1px solid #e1e7ee;border-radius:8px;background:#fff;padding:0 11px;font:inherit;font-size:11px;color:#27364a;outline:none}
+.printer-form-grid input:focus,.printer-form-grid select:focus{border-color:#80b8ed;box-shadow:0 0 0 3px #1478d414}
+.printer-form-grid label small{font-size:9px;color:#98a2b0;font-weight:400}
+.printer-notes{grid-column:1/-1}
+.printer-form-actions{display:flex;justify-content:flex-start;gap:8px;margin-top:16px}
+.printer-cancel{background:#f0f3f6;color:#647286;border-radius:8px;padding:10px 16px;font-size:10px}
+.printer-save:disabled{opacity:.55}
+.printer-list{display:flex;flex-direction:column;gap:10px}
+.printer-card{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid #e7edf3;border-radius:11px;padding:14px 16px}
+.printer-card-icon{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:10px;background:#eff6ff;color:#1478d4}
+.printer-card-main{flex:1;min-width:0}
+.printer-card-name{display:flex;align-items:center;gap:9px}
+.printer-card-name b{font-size:12px}
+.printer-status{font-size:9px;padding:4px 8px;border-radius:20px}
+.printer-status.on{background:#eaf7ef;color:#3c9860}
+.printer-status.off{background:#fff1ee;color:#c66b5c}
+.printer-card-main p{font-size:10px;color:#8792a2;margin:5px 0}
+.printer-endpoint{display:flex;align-items:center;justify-content:flex-end;gap:5px;width:max-content;color:#536d89;font:11px ui-monospace,monospace;background:#f4f7fa;border-radius:6px;padding:5px 8px}
+.printer-card-main>small{display:block;color:#98a2b0;font-size:9px;margin-top:5px}
+.printer-card-actions{display:flex;align-items:center;gap:6px}
+.printer-card-actions button{display:flex;align-items:center;justify-content:center;gap:5px;width:30px;height:30px;background:#f3f6f9;color:#6d7a8b;border-radius:7px}
+.printer-card-actions .printer-test{width:auto;padding:0 10px;background:#eaf4ff;color:#1478d4;font-size:9px}
+.printer-card-actions button:disabled{opacity:.5}
+.printer-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;background:#fff;border:1px dashed #dce4ec;border-radius:12px;padding:45px 15px;color:#a0aab7}
+.printer-empty b{font-size:12px;color:#66758a}
+.printer-empty p{font-size:10px;margin:0}
+.printer-footnote{font-size:10px;color:#8a96a5;line-height:1.8;margin-top:15px}
+.printer-alert,.printer-notice{display:flex;align-items:center;gap:8px;padding:10px 13px;border-radius:8px;font-size:10px;margin:10px 0}
+.printer-alert{background:#fff1ef;color:#b74f47}
+.printer-notice{background:#edf8f0;color:#348457}
+@media(max-width:760px){.printer-page{padding:13px}.printer-header{flex-wrap:wrap}.printer-header>div{order:-1;flex-basis:100%}.printer-form-grid{grid-template-columns:1fr}.printer-notes{grid-column:auto}.printer-card{align-items:flex-start;flex-wrap:wrap}.printer-card-actions{width:100%;justify-content:flex-end}.printer-guide{padding:12px}}
