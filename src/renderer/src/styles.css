@@ -471,3 +471,28 @@
 .inventory-order-notes{font-size:10px;color:#778396;margin:9px 0 0}
 @media(max-width:900px){.inventory-stocktake-create{width:100%}.inventory-stocktake-create input{flex:1}.inventory-stocktake-editor-head{align-items:flex-start}.inventory-order-details-head{flex-direction:column}}
 @media(max-width:600px){.inventory-stocktake-create input:nth-child(2){min-width:100%}.inventory-stocktake-create .inventory-primary{width:100%}}
+
+
+.printer-section-tabs{display:flex;gap:8px;margin:0 0 18px;border-bottom:1px solid #e5ebf1;padding-bottom:10px}
+.printer-section-tabs button{display:flex;align-items:center;gap:8px;padding:10px 15px;border:1px solid #e3eaf1;border-radius:9px;background:#fff;color:#647286;font-size:11px}
+.printer-section-tabs button.active{background:#eaf4ff;border-color:#9bc9f2;color:#126fbe;font-weight:700}
+.dining-management{padding:2px 0 25px;color:#243247}
+.dining-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px 0 16px}
+.dining-toolbar h2{font-size:15px;margin:0 0 4px}.dining-toolbar p{font-size:10px;color:#8994a4;margin:0}
+.dining-toolbar-actions{display:flex;gap:8px;align-items:center}.dining-toolbar-actions select{height:36px;min-width:170px;border:1px solid #e1e7ee;border-radius:8px;background:#fff;padding:0 10px;color:#526176;font-size:10px}
+.dining-columns{display:grid;grid-template-columns:minmax(180px,.8fr) minmax(180px,.8fr) minmax(280px,1.5fr);gap:12px;align-items:start}
+.dining-column{background:#fff;border:1px solid #e5ebf1;border-radius:11px;padding:12px;min-height:260px}
+.dining-column-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:11px;border-bottom:1px solid #edf0f4;margin-bottom:9px}
+.dining-column-head>div{display:flex;align-items:center;gap:7px;color:#53677e}.dining-column-head b{font-size:12px;color:#28384d}
+.dining-column-head small{font-size:9px;color:#929baa;background:#f2f5f8;border-radius:20px;padding:3px 7px}
+.dining-column-head button{display:flex;align-items:center;gap:5px;background:#edf6ff;color:#1478d4;border-radius:7px;padding:7px 9px;font-size:9px}.dining-column-head button:disabled{opacity:.4;cursor:not-allowed}.dining-column-head>div:last-child{gap:5px}
+.dining-row{display:flex;align-items:center;gap:5px;padding:6px;border:1px solid transparent;border-radius:8px;margin-bottom:5px}.dining-row.selected{background:#eef6ff;border-color:#d4e9fc}
+.dining-row-main{display:flex;flex:1;min-width:0;flex-direction:column;align-items:flex-start;text-align:right;gap:3px;background:transparent;padding:4px}.dining-row-main b{font-size:11px;color:#34445a}.dining-row-main small{font-size:9px;color:#929baa}
+.dining-row>button:not(.dining-row-main),.dining-table-card button{display:grid;place-items:center;width:27px;height:27px;border-radius:6px;background:#f4f6f8;color:#718096}.dining-row>button:last-child,.dining-table-card button:last-child{color:#c66b5c}
+.dining-empty{font-size:10px;line-height:1.8;color:#98a2b0;text-align:center;padding:22px 8px}
+.dining-table-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:8px}
+.dining-table-card{display:flex;align-items:center;justify-content:space-between;gap:6px;border:1px solid #e8edf2;background:#fbfcfd;border-radius:8px;padding:9px}
+.dining-table-card>div:first-child{display:flex;flex-direction:column;gap:4px;min-width:0}.dining-table-card b{font-size:10px;color:#34445a}.dining-table-card small{font-size:9px;color:#929baa}
+.dining-table-card>div:last-child{display:flex;gap:3px}.dining-table-card button{width:23px;height:23px}
+@media(max-width:900px){.dining-columns{grid-template-columns:1fr 1fr}.dining-tables-column{grid-column:1/-1}}
+@media(max-width:600px){.dining-columns{grid-template-columns:1fr}.dining-tables-column{grid-column:auto}.dining-toolbar{align-items:flex-start;flex-direction:column}.dining-toolbar-actions{width:100%}.dining-toolbar-actions select{flex:1}}
