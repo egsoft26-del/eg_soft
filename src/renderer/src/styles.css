@@ -35,3 +35,51 @@
 @media(max-width:1250px){.kind-order-bottom{grid-template-columns:minmax(0,1fr) 260px}}
 
 .brand-logo{width:48px;height:48px;object-fit:contain;display:block;background:#fff;border-radius:8px}
+
+
+/* All invoices screen - reference layout */
+.all-orders-page{display:flex;flex-direction:column;gap:12px;min-width:0}
+.all-filter-panel{padding:12px 14px}
+.all-filter-row{display:flex;align-items:end;gap:8px;flex-wrap:nowrap}
+.all-filter-row label{display:flex;flex-direction:column;gap:4px;color:#8b94a2;font-size:10px;min-width:105px}
+.all-filter-row input,.all-filter-row select{height:35px;border:1px solid #e8ecf1;border-radius:8px;padding:0 9px;background:#fff;color:#465164;font-size:11px;min-width:0}
+.all-filter-row .all-search-label{flex:1;min-width:160px}
+.all-filter-row .primary-btn{height:35px;padding:0 17px}
+.export-btn{height:35px;border:1px solid #e8ecf1;background:#fff;border-radius:8px;padding:0 13px;color:#687386;font-size:11px}
+.all-stats{display:flex;align-items:center;justify-content:flex-start;gap:9px;flex-wrap:wrap;margin-top:11px}
+.all-stats span{font-size:10px;color:#788394;background:#f6f8fa;border-radius:7px;padding:6px 9px}
+.all-stats b{font-size:11px;color:#2482ca;margin-right:5px}
+.all-stats span:nth-child(3) b{color:#bd8b36}.all-stats span:nth-child(4) b{color:#29915e}.all-stats span:nth-child(5) b{color:#c96b6b}
+.all-invoices-panel{overflow:hidden}
+.all-invoices-title{height:39px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #edf0f4}
+.all-invoices-title b{font-size:13px}.all-invoices-title small{font-size:9px;color:#929baa}
+.all-invoices-table{font-size:10px;table-layout:auto}
+.all-invoices-table th{padding:9px 7px;white-space:normal;line-height:1.35;background:#fff}
+.all-invoices-table td{padding:7px 6px;height:29px}
+.all-invoices-table tbody tr{cursor:pointer}
+.all-invoices-table tbody tr:nth-child(odd){background:#fcfdff}
+.all-invoices-table tbody tr.selected-order-row{background:#eaf4ff;box-shadow:inset -3px 0 #1478d4}
+.all-invoices-table tfoot td{background:#fafbfc;font-weight:800;border-top:1px solid #e8ecf1;padding:9px 7px}
+.invoice-open,.invoice-closed{display:inline-block;border-radius:20px;padding:3px 8px;font-size:9px;background:#fff5df;color:#ad812b}
+.invoice-closed{background:#eaf7ef;color:#278a58}
+.all-order-bottom{display:grid;grid-template-columns:235px minmax(420px,1fr) 235px;gap:12px;min-height:215px}
+.all-payment-panel,.all-items-panel,.all-movement-panel{padding:12px;min-width:0}
+.all-payment-panel h3,.all-movement-panel h3{font-size:12px;margin:0 0 9px}
+.all-pay-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.all-pay-actions button,.all-movement-actions button{min-height:52px;border:1px solid #e9edf2;background:#fff;border-radius:9px;padding:7px;color:#687386;font-size:9px}
+.all-pay-actions button.all-cash{background:#29bd68;color:#fff;border-color:#29bd68}
+.all-payment-panel>small{display:block;margin-top:9px;color:#929baa;font-size:9px}
+.all-lower-heading{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:9px;border-bottom:1px solid #edf0f4;font-size:10px}
+.all-lower-heading b{font-size:12px;margin-left:auto}
+.all-lower-heading>span:not(.invoice-open){background:#f4f6f9;border-radius:6px;padding:4px 7px;color:#7b8594;font-size:9px}
+.all-item-head,.all-item-row{display:grid;grid-template-columns:2fr .7fr .7fr .8fr;gap:8px;padding:9px 5px;border-bottom:1px solid #f0f2f5;font-size:10px}
+.all-item-head{color:#929baa}
+.all-item-row span:not(:first-child),.all-item-head span:not(:first-child){text-align:center}
+.all-totals{display:grid;grid-template-columns:repeat(3,1fr);gap:5px 10px;margin-top:8px}
+.all-totals span{display:flex;justify-content:space-between;gap:4px;font-size:9px;color:#929baa}
+.all-totals b{font-size:10px;color:#4e596a}
+.all-totals span:nth-child(4) b{color:#1478d4;font-size:12px}
+.all-totals span:last-child b{color:#c96b6b}
+.all-movement-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.all-movement-actions button{min-height:54px}
+@media(max-width:1250px){.all-filter-row{flex-wrap:wrap}.all-order-bottom{grid-template-columns:190px minmax(340px,1fr)}.all-movement-panel{grid-column:1/-1}.all-invoices-table{min-width:900px}}
