@@ -100,7 +100,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   useEffect(() => { void load() }, [])
   useEffect(() => {
     if (printMode) {
-      const timer = window.setTimeout(() => { window.print(); setPrintMode(null); setPrintOrder(null); setPrintStocktake(null) }, 150)
+      const timer = window.setTimeout(() => { void window.egsoft.printDocument().then(result => { if (!result.ok) setError('تعذر تنفيذ الطباعة: ' + result.message); setPrintMode(null); setPrintOrder(null); setPrintStocktake(null) }).catch(error => { setError('تعذر فتح نافذة الطباعة: ' + (error instanceof Error ? error.message : String(error))); setPrintMode(null); setPrintOrder(null); setPrintStocktake(null) }) }, 250)
       return () => window.clearTimeout(timer)
     }
   }, [printMode])
