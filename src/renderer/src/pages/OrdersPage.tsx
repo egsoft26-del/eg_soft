@@ -1,50 +1,101 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Search, CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin } from 'lucide-react'
+import { supabase } from '../lib/supabase'
 
 type OrderKind = 'دليفري' | 'تيك أواي'
-type Order = { invoice: string; order: string; type: OrderKind; time: string; total: number; paid: number; discount: number; status: string; customer: string; phone: string; address: string }
-const sampleOrders: Order[] = [
-  { invoice: '3413', order: '1288', type: 'دليفري', time: '22:41', total: 384.3, paid: 0, discount: 15.7, status: 'مفتوحة', customer: 'أحمد محمد', phone: '01000000000', address: 'شارع الجيش - كفر الشيخ' },
-  { invoice: '3412', order: '1287', type: 'تيك أواي', time: '22:26', total: 268, paid: 100, discount: 12, status: 'مفتوحة', customer: 'محمد علي', phone: '01100000000', address: 'استلام من الفرع' },
-  { invoice: '3407', order: '1282', type: 'دليفري', time: '21:02', total: 78.4, paid: 78.4, discount: 0, status: 'مقفولة', customer: 'محمود حسن', phone: '01200000000', address: 'القنطرة - كفر الشيخ' },
-  { invoice: '3406', order: '1281', type: 'تيك أواي', time: '20:48', total: 415.6, paid: 415.6, discount: 14.4, status: 'مقفولة', customer: 'سارة أحمد', phone: '01500000000', address: 'استلام من الفرع' }
-]
-const money = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const sampleItems = [{name:'كفتة مشوية',qty:2,price:95},{name:'شيش طاووق',qty:1,price:160},{name:'بيبسي',qty:2,price:25}]
+type Order = {
+  id: string; invoice_number: number; order_number: number; order_type: string; created_at: string
+  total: number; paid_amount: number; discount: number; status: string
+  customer_name: string | null; customer_phone: string | null; customer_address: string | null
+}
+type OrderItem = { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price: number; line_total: number }
+const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
 
 export default function OrdersPage({ kind }: { kind: OrderKind }) {
-  const [orders, setOrders] = useState(sampleOrders.filter(o => o.type === kind))
-  const [selectedId, setSelectedId] = useState(orders[0]?.invoice ?? '')
+  const [orders, setOrders] = useState<Order[]>([])
+  const [items, setItems] = useState<OrderItem[]>([])
+  const [selectedId, setSelectedId] = useState('')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('الكل')
-  const selected = orders.find(o => o.invoice === selectedId) ?? orders[0]
-  const filtered = useMemo(() => orders.filter(o => (filter === 'الكل' || o.status === filter) && (!search || o.invoice.includes(search) || o.order.includes(search) || o.customer.includes(search))), [orders, filter, search])
-  const remaining = selected ? Math.max(0, selected.total - selected.paid) : 0
-  const collect = () => {
-    if (!selected || remaining <= 0) return
-    setOrders(old => old.map(o => o.invoice === selected.invoice ? { ...o, paid: o.total, status: 'مقفولة' } : o))
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet'>('cash')
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const loadOrders = async () => {
+    if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
+    setLoading(true); setError('')
+    const result = await supabase.from('orders')
+      .select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,status,customer_name,customer_phone,customer_address')
+      .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
+      .order('created_at', { ascending: false })
+    if (result.error) setError(result.error.message)
+    else {
+      const rows = (result.data || []) as Order[]
+      setOrders(rows)
+      setSelectedId(old => rows.some(o => o.id === old) ? old : rows[0]?.id || '')
+    }
+    setLoading(false)
+  }
+  useEffect(() => { void loadOrders() }, [kind])
+
+  const selected = orders.find(o => o.id === selectedId)
+  useEffect(() => {
+    const loadItems = async () => {
+      if (!supabase || !selectedId) { setItems([]); return }
+      const result = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total').eq('order_id', selectedId).order('created_at')
+      if (result.error) setError(result.error.message)
+      else setItems((result.data || []) as OrderItem[])
+    }
+    void loadItems()
+  }, [selectedId])
+
+  const filtered = useMemo(() => orders.filter(o => {
+    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
+    const term = search.trim()
+    return status && (!term || String(o.invoice_number).includes(term) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
+  }), [orders, filter, search])
+  const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
+  const collect = async () => {
+    if (!supabase || !selected || remaining <= 0 || busy) return
+    setBusy(true); setError('')
+    const result = await supabase.rpc('add_order_payment', { p_order_id: selected.id, p_amount: remaining, p_method: paymentMethod, p_notes: null })
+    if (result.error) setError(result.error.message)
+    else await loadOrders()
+    setBusy(false)
   }
 
   return <section className="kind-page">
     <section className="panel orders-panel kind-orders-list">
-      <div className="orders-heading"><div><h2>فواتير {kind}</h2><small>اختر الفاتورة لعرض تفاصيل الأوردر والسداد بالأسفل</small></div><div className="order-stats"><span>عدد الفواتير <b>{filtered.length}</b></span><span>إجمالي الفواتير <b>{money(filtered.reduce((s,o)=>s+o.total,0))} ج.م</b></span></div></div>
+      <div className="orders-heading"><div><h2>فواتير {kind}</h2><small>اختر الفاتورة لعرض تفاصيل الأوردر والسداد بالأسفل</small></div><div className="order-stats"><span>عدد الفواتير <b>{filtered.length}</b></span><span>إجمالي الفواتير <b>{money(filtered.reduce((s,o)=>s+Number(o.total),0))} ج.م</b></span></div></div>
       <div className="filters"><div className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="رقم الفاتورة أو الطلب أو العميل..."/></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div>
-      <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{filtered.map(o=><tr key={o.invoice} onClick={()=>setSelectedId(o.invoice)} className={selected?.invoice===o.invoice?'selected-order-row':''}><td>2026/12/17</td><td>{o.invoice}</td><td>{o.order}</td><td>{o.time}</td><td>{o.customer}</td><td>{money(o.total)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'status-pill':'status-pill closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
+      {error && <p className="form-error">{error}</p>}
+      <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+        {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
+          <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status)}</span></td>
+        </tr>)}
+      </tbody></table>{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
     {selected && <div className="kind-order-bottom">
       <section className="panel kind-detail-panel">
-        <div className="kind-customer"><span><UserRound/> {selected.customer}</span><span><Phone/> {selected.phone}</span><span><MapPin/> {selected.address}</span></div>
+        <div className="kind-customer"><span><UserRound/> {selected.customer_name || 'عميل نقدي'}</span><span><Phone/> {selected.customer_phone || '—'}</span><span><MapPin/> {selected.customer_address || 'استلام من الفرع'}</span></div>
         <div className="kind-items-scroll">
           <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
-          {sampleItems.map(item=><div className="item-row" key={item.name}><span>{item.name}</span><span>{item.qty}</span><span>{money(item.price)}</span><span>{money(item.qty*item.price)}</span></div>)}
+          {items.map(item=><div className="item-row" key={item.id}><span>{item.product_name}{item.variant_name ? ' - ' + item.variant_name : ''}</span><span>{item.quantity}</span><span>{money(Number(item.unit_price))}</span><span>{money(Number(item.line_total))}</span></div>)}
+          {!items.length && <div className="empty-order-items">لا توجد أصناف في الفاتورة</div>}
         </div>
-        <div className="totals"><div><small>قيمة الأصناف</small><b>{money(sampleItems.reduce((s,i)=>s+i.qty*i.price,0))}</b></div><div><small>الخصم</small><b>{money(selected.discount)}</b></div><div className="grand-total"><small>إجمالي الفاتورة</small><b>{money(selected.total)} ج.م</b></div></div>
+        <div className="totals"><div><small>قيمة الأصناف</small><b>{money(items.reduce((s,i)=>s+Number(i.line_total),0))}</b></div><div><small>الخصم</small><b>{money(Number(selected.discount))}</b></div><div className="grand-total"><small>إجمالي الفاتورة</small><b>{money(Number(selected.total))} ج.م</b></div></div>
       </section>
       <section className="panel kind-payment-panel">
-        <div className="kind-payment-amount"><small>إجمالي المطلوب</small><b>{money(selected.total)} <small>ج.م</small></b></div>
-        <div className="kind-payment-stats"><div><small>المدفوع</small><b>{money(selected.paid)} ج.م</b></div><div><small>المتبقي</small><b className="remaining-amount">{money(remaining)} ج.م</b></div></div>
-        <div className="kind-payment-methods"><button className="selected"><Banknote/> نقدي</button><button><CreditCard/> بطاقة</button><button><Smartphone/> محفظة</button></div>
-        <button className="primary-btn collect-btn" disabled={remaining<=0} onClick={collect}><CreditCard/> تحصيل المتبقي {money(remaining)} ج.م</button>
+        <div className="kind-payment-amount"><small>إجمالي المطلوب</small><b>{money(Number(selected.total))} <small>ج.م</small></b></div>
+        <div className="kind-payment-stats"><div><small>المدفوع</small><b>{money(Number(selected.paid_amount))} ج.م</b></div><div><small>المتبقي</small><b className="remaining-amount">{money(remaining)} ج.م</b></div></div>
+        <div className="kind-payment-methods">
+          <button className={paymentMethod==='cash'?'selected':''} onClick={()=>setPaymentMethod('cash')}><Banknote/> نقدي</button>
+          <button className={paymentMethod==='card'?'selected':''} onClick={()=>setPaymentMethod('card')}><CreditCard/> بطاقة</button>
+          <button className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')}><Smartphone/> محفظة</button>
+        </div>
+        <button className="primary-btn collect-btn" disabled={remaining<=0 || busy} onClick={()=>void collect()}><CreditCard/> {busy ? 'جارٍ التحصيل...' : 'تحصيل المتبقي ' + money(remaining) + ' ج.م'}</button>
         <button className="filter-btn kind-print-btn" onClick={()=>window.print()}><Printer/> طباعة الفاتورة</button>
       </section>
     </div>}
