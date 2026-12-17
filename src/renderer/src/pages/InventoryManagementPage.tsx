@@ -8,6 +8,7 @@ type PurchaseLineView = { id: string; quantity: number; inventory_items?: { name
 type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
 type WasteRecord = { id: string; inventory_item_id: string; quantity_delta: number; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
+type StockMovement = { id: string; inventory_item_id: string; movement_type: string; quantity_delta: number; reference_type: string | null; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
 type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | string | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
 type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
 type Props = { onBack: () => void }
@@ -21,7 +22,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [newUnitName, setNewUnitName] = useState('')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [restaurantId, setRestaurantId] = useState('')
-  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste'>('stock')
+  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste' | 'movements'>('stock')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -52,6 +53,11 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [wasteReason, setWasteReason] = useState('')
   const [wasteNotes, setWasteNotes] = useState('')
   const [wasteDate, setWasteDate] = useState(new Date().toISOString().slice(0, 10))
+  const [movements, setMovements] = useState<StockMovement[]>([])
+  const [movementItemFilter, setMovementItemFilter] = useState('')
+  const [movementTypeFilter, setMovementTypeFilter] = useState('all')
+  const [movementFrom, setMovementFrom] = useState('')
+  const [movementTo, setMovementTo] = useState('')
 
   const load = async () => {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
@@ -67,7 +73,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     setRestaurantId(currentRestaurantId)
     const [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows] = await Promise.all([
       supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
-      supabase.from('stock_movements').select('inventory_item_id,quantity_delta'),
+      supabase.from('stock_movements').select('id,inventory_item_id,movement_type,quantity_delta,reference_type,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
       supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
@@ -86,6 +92,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     setUnits((unitRows.data || []) as InventoryUnit[])
     setStocktakes((stocktakeRows.data || []) as unknown as Stocktake[])
     setWasteRecords((wasteRows.data || []) as unknown as WasteRecord[])
+    setMovements((movementRows.data || []) as unknown as StockMovement[])
     setBusy(false)
   }
 
@@ -99,6 +106,8 @@ export default function InventoryManagementPage({ onBack }: Props) {
 
   const filteredItems = useMemo(() => items.filter(i => i.name.toLowerCase().includes(search.toLowerCase())), [items, search])
   const lowStockCount = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).length
+  const filteredMovements = movements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo))
+  const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type
 
   const resetItemForm = () => {
     setItemEditor(false); setEditingItem(null); setItemName(''); setItemUnit('كيلو'); setItemReorder('0'); setOpeningQuantity('0'); setItemNotes('')
@@ -341,6 +350,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
       <button className={tab === 'orders' ? 'active' : ''} onClick={() => setTab('orders')}><ClipboardList size={16}/> الطلبيات</button>
       <button className={tab === 'stocktake' ? 'active' : ''} onClick={() => { setTab('stocktake'); setActiveStocktakeId(null); setStocktakeLines([]) }}><ClipboardList size={16}/> الجرد الشهري</button>
       <button className={tab === 'waste' ? 'active' : ''} onClick={() => setTab('waste')}><Trash2 size={16}/> الهالك</button>
+      <button className={tab === 'movements' ? 'active' : ''} onClick={() => setTab('movements')}><RefreshCw size={16}/> حركة المخزن</button>
     </nav>
 
     {tab === 'stock' ? <section className="inventory-panel inventory-no-print">
@@ -391,6 +401,19 @@ export default function InventoryManagementPage({ onBack }: Props) {
         </article>)}
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
       </div>
+    </section> : tab === 'movements' ? <section className="inventory-panel inventory-no-print">
+      <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>سجل كل الكميات الواردة والمنصرفة والتسويات المسجلة على المخزون.</p></div><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div>
+      <div className="inventory-form"><div className="inventory-form-grid">
+        <label>الصنف<select value={movementItemFilter} onChange={e => setMovementItemFilter(e.target.value)}><option value="">كل الأصناف</option>{items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <label>نوع الحركة<select value={movementTypeFilter} onChange={e => setMovementTypeFilter(e.target.value)}><option value="all">كل الحركات</option><option value="purchase">وارد مخزن</option><option value="waste">هالك</option><option value="adjustment">تسوية / رصيد افتتاحي</option><option value="consumption">صرف للاستخدام</option></select></label>
+        <label>من تاريخ<input type="date" value={movementFrom} onChange={e => setMovementFrom(e.target.value)}/></label>
+        <label>إلى تاريخ<input type="date" value={movementTo} onChange={e => setMovementTo(e.target.value)}/></label>
+      </div></div>
+      <div className="inventory-panel-head"><div><h3>سجل الحركات ({filteredMovements.length})</h3></div></div>
+      <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>التاريخ والوقت</th><th>الصنف</th><th>نوع الحركة</th><th>وارد</th><th>منصرف</th><th>ملاحظات</th></tr></thead><tbody>
+        {filteredMovements.map(movement => <tr key={movement.id}><td>{new Date(movement.created_at).toLocaleString('ar-EG')}</td><td><b>{movement.inventory_items?.name || 'صنف غير متاح'}</b></td><td>{movementLabel(movement.movement_type)}</td><td className="inventory-diff-positive">{Number(movement.quantity_delta) > 0 ? Number(movement.quantity_delta).toLocaleString('en-US', { maximumFractionDigits: 3 }) + ' ' + (movement.inventory_items?.base_unit || '') : '—'}</td><td className="inventory-diff-negative">{Number(movement.quantity_delta) < 0 ? Math.abs(Number(movement.quantity_delta)).toLocaleString('en-US', { maximumFractionDigits: 3 }) + ' ' + (movement.inventory_items?.base_unit || '') : '—'}</td><td>{movement.notes || (movement.reference_type === 'purchase_order' ? 'طلبية وارد' : movement.reference_type === 'stocktake' ? 'تسوية جرد' : '—')}</td></tr>)}
+        {!filteredMovements.length && <tr><td colSpan={6} className="inventory-empty">لا توجد حركات مطابقة للفلاتر المحددة.</td></tr>}
+      </tbody></table></div>
     </section> : tab === 'waste' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>تسجيل الهالك</h2><p>سجل الخامات التالفة أو المنتهية، وسيتم خصمها من رصيد المخزن تلقائيًا.</p></div></div>
       <div className="inventory-form">
