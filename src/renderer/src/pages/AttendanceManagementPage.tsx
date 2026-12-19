@@ -24,7 +24,6 @@ export default function AttendanceManagementPage({onBack}:Props){
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
   const [message,setMessage]=useState('')
-  const [lastAction,setLastAction]=useState<'check_in'|'check_out'|''>('')
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
     setLoading(true)
@@ -44,9 +43,8 @@ export default function AttendanceManagementPage({onBack}:Props){
     if(result.error)setError(result.error.message)
     else{
       const data=result.data as {action:'check_in'|'check_out';employee_name:string;actual_minutes:number;late_minutes:number;overtime_minutes:number;shortage_minutes:number}
-      setLastAction(data.action)
       setMessage(data.action==='check_in'
-        ? 'تم تسجيل حضور '+data.employee_name+' الساعة '+time(new Date().toISOString())
+        ? 'تم تسجيل حضور '+data.employee_name+' الساعة '+time(data.check_in_at)
         : 'تم تسجيل انصراف '+data.employee_name+' — ساعات العمل '+duration(data.actual_minutes)+' — إضافي '+duration(data.overtime_minutes)+' — عجز '+duration(data.shortage_minutes))
       setPin('')
       await load()
