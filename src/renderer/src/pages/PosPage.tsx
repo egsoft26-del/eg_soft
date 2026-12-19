@@ -20,7 +20,7 @@ type Props = {
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
 
 
-type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; service_amount:number; tax_amount:number; status:string; table_id:string|null; customer_name:string|null }
+type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; service_amount:number; tax_amount:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number }
 
 
@@ -70,14 +70,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const loadOrders = async () => {
     if (!supabase) return
-    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,service_amount,tax_amount,total,paid_amount,discount,status,table_id,customer_name').order('created_at',{ascending:false}).limit(500)
+    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,service_amount,tax_amount,total,paid_amount,discount,status,table_id,customer_name,printed_at').order('created_at',{ascending:false}).limit(500)
     if (!result.error) { const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,subtotal:Number(o.subtotal),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
-      table_id:o.table_id,customer_name:o.customer_name
+      table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : '')) }
   }
   useEffect(() => { void loadDining(); void loadOrders() }, [])
@@ -243,6 +243,41 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     else { setSelectedTable(target.id); await loadOrders() }
     setHallBusy(false)
   }
+  const printHallReceipt = async () => {
+    if (!supabase || !selectedHallOrder || hallBusy) return
+    setHallBusy(true); setHallActionError('')
+    const restaurant = await supabase.from('restaurants').select('id,name').limit(1).maybeSingle()
+    if (restaurant.error || !restaurant.data?.id) { setHallActionError(restaurant.error?.message || 'بيانات المطعم غير متاحة'); setHallBusy(false); return }
+    const printer = await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurant.data.id).eq('printer_type','cashier').eq('is_active',true).order('created_at').limit(1).maybeSingle()
+    if (printer.error || !printer.data) { setHallActionError(printer.error?.message || 'لا توجد طابعة كاشير مفعلة. أضف طابعة من إدارة الطابعات أولاً.'); setHallBusy(false); return }
+    const now = new Date()
+    const paperWidth = Number(printer.data.paper_width) === 58 ? 384 : 576
+    const rows = hallItems.map(item => '<tr><td>'+escapeReceipt(item.product_name)+'</td><td>'+item.quantity+'</td><td>'+money(item.unit_price)+'</td><td>'+money(item.line_total)+'</td></tr>').join('')
+    const receiptHtml = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
+      @page{size:${printer.data.paper_width}mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${paperWidth}px;background:#fff;color:#000;font-family:Arial,Tahoma,sans-serif}
+      body{padding:18px 14px;font-size:18px}.center{text-align:center}.brand{font-size:28px;font-weight:bold;margin-bottom:5px}.muted{font-size:14px;margin:4px 0}.line{border-top:1px dashed #000;margin:12px 0}
+      .meta{display:flex;justify-content:space-between;gap:8px;font-size:15px;margin:6px 0}table{width:100%;border-collapse:collapse;font-size:15px}th,td{text-align:right;padding:7px 2px;border-bottom:1px dotted #777}th{font-weight:bold}
+      .total{font-size:22px;font-weight:bold;margin-top:10px}.thanks{font-size:18px;font-weight:bold;margin-top:18px}
+      </style></head><body><div class="center"><div class="brand">${escapeReceipt(restaurant.data.name || 'مطعم النخيل')}</div><div>فاتورة عميل</div></div><div class="line"></div>
+      <div class="meta"><span>رقم الفاتورة</span><b>${selectedHallOrder.invoice}</b></div><div class="meta"><span>رقم الأوردر</span><b>${selectedHallOrder.order}</b></div>
+      <div class="meta"><span>رقم الطاولة</span><b>طاولة ${selected.number}</b></div><div class="meta"><span>تاريخ الطلب</span><b>${new Date(selectedHallOrder.created_at).toLocaleDateString('ar-EG')}</b></div>
+      <div class="meta"><span>وقت الطلب</span><b>${new Date(selectedHallOrder.created_at).toLocaleTimeString('ar-EG')}</b></div><div class="line"></div>
+      <table><thead><tr><th>الصنف</th><th>ك</th><th>السعر</th><th>القيمة</th></tr></thead><tbody>${rows}</tbody></table><div class="line"></div>
+      <div class="meta"><span>المجموع</span><b>${money(selectedHallOrder.subtotal)} ج.م</b></div><div class="meta"><span>الخدمة</span><b>${money(selectedHallOrder.service_amount)} ج.م</b></div>
+      <div class="meta"><span>الضريبة</span><b>${money(selectedHallOrder.tax_amount)} ج.م</b></div><div class="meta"><span>الخصم</span><b>${money(selectedHallOrder.discount)} ج.م</b></div>
+      <div class="total">الإجمالي: ${money(selectedHallOrder.total)} ج.م</div><div class="line"></div>
+      <div class="center muted">تاريخ الطباعة: ${now.toLocaleDateString('ar-EG')} - ${now.toLocaleTimeString('ar-EG')}</div>
+      <div class="center thanks">شكراً لزيارتكم ❤️</div></body></html>`
+    const result = await window.egsoft.printReceipt({html:receiptHtml,ipAddress:printer.data.ip_address,port:printer.data.port,paperWidth:Number(printer.data.paper_width),copies:Number(printer.data.copies)})
+    if (!result.ok) setHallActionError(result.message)
+    else {
+      const marked = await supabase.from('orders').update({printed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+      if (marked.error) setHallActionError('تم إرسال الفاتورة للطابعة لكن تعذر تسجيل وقت الطباعة: '+marked.error.message)
+      else await loadOrders()
+    }
+    setHallBusy(false)
+  }
+  const escapeReceipt = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char] || char))
   const transferHallCustomer = async () => {
     if (!supabase || !selectedHallOrder) return
     const name = window.prompt('اكتب اسم العميل')
@@ -385,12 +420,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
-                const hasOpenOrder = orders.some(order => order.table_id === table.id && order.status === 'مفتوحة')
+                const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
+                const hasOpenOrder = !!tableOrder
+                const isPrinted = !!tableOrder?.printed_at
                 return <button key={table.id} onClick={() => {
                   setSelectedTable(table.id)
                   const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
                   if (!openOrder) onNewOrder(table.id, undefined, 'صالة')
-                }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasOpenOrder ? 'occupied' : 'available'}`} style={hasOpenOrder ? { backgroundColor: selectedTable === table.id ? '#d7eaff' : '#e6f2ff', borderColor: selectedTable === table.id ? '#1478d4' : '#65a9e8', color: '#126fbe' } : undefined}>
+                }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasOpenOrder ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasOpenOrder ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
               </button>
               })}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
@@ -400,7 +437,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="action-grid">
                   <button className="action-tile green" disabled={!selectedHallOrder || hallBusy} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
-                  <button className="action-tile" disabled={!selectedHallOrder} onClick={() => window.print()}><Printer/> طباعة فاتورة العميل</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
                   <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy} onClick={() => void cancelHallOrder()}><Trash2/> إنهاء الطلب</button>
                 </div>
