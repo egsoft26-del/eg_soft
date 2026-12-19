@@ -42,6 +42,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [orderTypeFilter, setOrderTypeFilter] = useState('الكل')
   const [invoiceSearch, setInvoiceSearch] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
+  const [refreshVersion, setRefreshVersion] = useState(0)
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -74,10 +75,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : '')) }
   }
   useEffect(() => { void loadDining(); void loadOrders() }, [])
+  const refreshPos = async () => {
+    if (diningLoading) return
+    setDiningLoading(true)
+    await Promise.all([loadDining(), loadOrders()])
+    setRefreshVersion(value => value + 1)
+  }
   useEffect(() => {
     setDiningTables(old => old.map(t => {
       const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
-      return {...t,occupied:!!active,amount:active ? active.total-active.paid : 0}
+      return {...t,occupied:!!active,amount:active ? active.total : 0}
     }))
   }, [orders])
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
@@ -90,7 +97,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (!result.error) setAllItems((result.data || []) as PosOrderItem[])
     }
     void loadAllItems()
-  }, [selectedAllOrder?.id])
+  }, [selectedAllOrder?.id, refreshVersion])
   useEffect(() => {
     const loadItems = async () => {
       if (!supabase || !selectedHallOrder) { setHallItems([]); setSelectedHallItemId(''); return }
@@ -98,7 +105,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (!result.error) setHallItems((result.data || []) as PosOrderItem[])
     }
     void loadItems()
-  }, [selectedHallOrder?.id])
+  }, [selectedHallOrder?.id, refreshVersion])
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
 
 
@@ -395,9 +402,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
-        <button className="rail-action" onClick={() => void loadDining()} disabled={diningLoading}><RefreshCw/> تحديث الطاولات</button>
+        <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>
-        <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/><div className="rail-total"><span>الطاولات المعروضة</span><b>{diningTables.length}</b></div></div>
+        <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/><div className="rail-total"><span>إجمالي قيمة الطلبات على الطاولات</span><b>{money(orders.filter(o => o.status === 'مفتوحة' && o.table_id).reduce((sum, order) => sum + order.total, 0))} ج.م</b></div></div>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
       )}
