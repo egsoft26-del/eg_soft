@@ -357,8 +357,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
       orderId = created.data.id
     } else {
-      const existing = await supabase.from('orders').select('id,status').eq('id',orderId).single()
-      if (existing.error || !existing.data || existing.data.status === 'paid' || existing.data.status === 'cancelled') {
+      const existing = await supabase.from('orders').select('id,status,order_type').eq('id',orderId).single()
+      if (existing.error || !existing.data || existing.data.status === 'cancelled' || (existing.data.order_type === 'dine_in' && existing.data.status === 'paid')) {
         setSaveError(existing.error?.message || 'الطلب غير متاح لإضافة أصناف'); setSaving(false); return
       }
     }
