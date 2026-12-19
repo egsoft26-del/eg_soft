@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays } from 'lucide-react'
+import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
@@ -120,6 +120,17 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     const result=await supabase.from('employees').update({is_active:!employee.is_active}).eq('id',employee.id)
     if(result.error)setError(result.error.message);else await load()
   }
+  const deleteEmployee=async(employee:Employee)=>{
+    if(!supabase)return
+    const confirmed=window.confirm(`هل أنت متأكد من حذف الموظف «${employee.name}» نهائيًا؟ سيتم حذف سجل حضوره وانصرافه وكود PIN الخاص به، ولا يمكن التراجع عن الحذف.`)
+    if(!confirmed)return
+    setError('');setMessage('')
+    const result=await supabase.from('employees').delete().eq('id',employee.id).eq('restaurant_id',restaurantId)
+    if(result.error){setError('تعذر حذف الموظف: '+result.error.message);return}
+    if(reportEmployee?.id===employee.id){setReportEmployee(null);setReportRows([]);setEditingAttendance(null)}
+    setMessage('تم حذف الموظف وكل البيانات المرتبطة به')
+    await load()
+  }
   const visible=employees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active))
   const field=(label:string,key:keyof EmployeeForm,type='text',required=false)=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
 
@@ -162,7 +173,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       <div className="employees-list-head"><div><h2>قائمة الموظفين</h2><small>إجمالي الموظفين: {employees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا يوجد موظفون في هذا التصنيف.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th><th>الوظيفة</th><th>القسم</th><th>الموبايل</th><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
-        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td><td>{employee.job_title}</td><td>{employee.department||'—'}</td><td>{employee.phone||'—'}</td><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td><td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions"><button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button><button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button></div></td></tr>)}
+        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td><td>{employee.job_title}</td><td>{employee.department||'—'}</td><td>{employee.phone||'—'}</td><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td><td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions"><button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button><button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
       </tbody></table></div>}
     </main>
     {reportEmployee&&<section className="employees-form-panel">
