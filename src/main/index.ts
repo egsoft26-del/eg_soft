@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 
