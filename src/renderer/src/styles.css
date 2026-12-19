@@ -819,3 +819,10 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .pos-fixed-workspace .all-invoices-panel>.orders-table-wrap{flex:1;min-height:0;overflow:auto}
 .pos-fixed-workspace .all-order-bottom{flex:1;min-height:150px}
 @media(max-width:900px){.pos-invoice-search{min-width:140px;margin-inline:0}.pos-fixed-workspace>.toolbar{gap:7px}}
+
+
+/* Increase the height of the selected order details area */
+.pos-fixed-workspace .kind-orders-list{flex:2;min-height:0}
+.pos-fixed-workspace .kind-order-bottom{flex:2;min-height:220px}
+.pos-fixed-workspace .all-invoices-panel{flex:2;min-height:0}
+.pos-fixed-workspace .all-order-bottom{flex:2;min-height:220px}
