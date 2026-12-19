@@ -199,7 +199,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const queueHallItem = (item:PosOrderItem) => {
     const quantity=Number(itemQuantities[item.id] || 0)
     const already=queuedItems.find(row=>row.item.id===item.id)?.quantity || 0
-    if (!Number.isFinite(quantity) || quantity<=0 || quantity+already>item.quantity) { setHallActionError('الكمية غير صحيحة أو أكبر من الكمية الموجودة'); return }
+    const available=item.quantity-already
+    if (!Number.isFinite(quantity) || quantity<=0 || quantity>available) { setHallActionError('الكمية غير صحيحة أو أكبر من الكمية المتبقية'); return }
     setQueuedItems(old=>[...old.filter(row=>row.item.id!==item.id),{item,quantity:quantity+already}])
     setItemQuantities(old=>({...old,[item.id]:''}))
     setHallActionError('')
@@ -571,11 +572,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <h2 id="item-action-title">{itemDialogMode==='transfer'?'نقل أصناف من الأوردر':'حذف أصناف من الأوردر'}</h2>
             <div className="item-action-columns">
               <div className="item-action-list"><b>أصناف الأوردر والكميات</b>
-                {hallItems.map(item=><div className="item-action-line" key={item.id}>
-                  <div><strong>{item.product_name}</strong><small>المتاح: {item.quantity} · السعر: {money(item.unit_price)}</small></div>
-                  <input type="number" min="0" max={item.quantity} step="1" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
-                  <button onClick={()=>queueHallItem(item)}>إضافة</button>
-                </div>)}
+                {hallItems.filter(item=>item.quantity>(queuedItems.find(row=>row.item.id===item.id)?.quantity || 0)).map(item=>{
+                  const queued=queuedItems.find(row=>row.item.id===item.id)?.quantity || 0
+                  const remaining=item.quantity-queued
+                  return <div className="item-action-line" key={item.id}>
+                    <div><strong>{item.product_name}</strong><small>المتاح: {remaining} · السعر: {money(item.unit_price)}</small></div>
+                    <input type="number" min="0" max={remaining} step="1" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
+                    <button onClick={()=>queueHallItem(item)}>إضافة</button>
+                  </div>
+                })}
               </div>
               <div className="item-action-list"><b>الأصناف المحددة {itemDialogMode==='transfer'?'للنقل':'للحذف'}</b>
                 {queuedItems.map(row=><div className="queued-item-line" key={row.item.id}><span>{row.item.product_name} × {row.quantity}</span><button onClick={()=>setQueuedItems(old=>old.filter(x=>x.item.id!==row.item.id))}>إزالة</button></div>)}
