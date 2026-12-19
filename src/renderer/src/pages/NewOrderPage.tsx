@@ -228,6 +228,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
       <main className="product-area panel reference-product-area">
         <section className="new-order-items">
+          <div className="reference-section-head"><b>أصناف الطلب</b><small>{selected.length} أصناف · {selected.reduce((n,item)=>n+item.qty,0)} قطعة</small></div>
+          <div className="new-order-items-scroll">
           {existingOrderId && existingOrder && <div className="existing-order-preview existing-order-top-preview">
             <div className="reference-section-head"><b>الأوردر القديم على الطاولة</b><small>رقم {existingOrder.order_number}</small></div>
             <div className="existing-order-meta"><span>فاتورة {existingOrder.invoice_number}</span><b>الإجمالي الحالي: {existingOrder.total.toFixed(2)} ج.م</b></div>
@@ -235,8 +237,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <div className="existing-order-new-lines"><b>إضافات جديدة في هذه الجلسة</b><span>{selected.length} أصناف · {selected.reduce((sum,item)=>sum+item.qty,0)} قطعة</span><strong>{total.toFixed(2)} ج.م</strong></div>
             <div className="existing-order-meta"><span>الإجمالي بعد الإضافة قبل الحفظ</span><b>{(existingOrder.total+total*1.26).toFixed(2)} ج.م</b></div>
           </div>}
-          <div className="reference-section-head"><b>أصناف الطلب</b><small>{selected.length} أصناف · {selected.reduce((n,item)=>n+item.qty,0)} قطعة</small></div>
-          <div className="new-order-items-scroll">
             <table className="new-order-items-table">
               <thead><tr><th>م</th><th>اسم الصنف</th><th>السعر</th><th>الكمية</th><th>القيمة</th><th>إجراء</th></tr></thead>
               <tbody>{selected.map((item,index) => <tr key={item.name} className={editingName === item.name ? 'editing-row' : ''}>
