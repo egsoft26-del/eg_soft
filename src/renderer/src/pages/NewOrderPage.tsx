@@ -10,6 +10,8 @@ type DiningTable = { id: string; table_number: number; table_name: string | null
 type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
 type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; notes:string|null }
 type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string }
+type CustomerRow = { id:string; name:string; phone:string; landline:string|null; secondary_phone:string|null }
+type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -31,6 +33,26 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
+  const [landline, setLandline] = useState('')
+  const [secondaryPhone, setSecondaryPhone] = useState('')
+  const [customerId, setCustomerId] = useState('')
+  const [customerAddressId, setCustomerAddressId] = useState('')
+  const [customerMatches, setCustomerMatches] = useState<CustomerRow[]>([])
+  const [customerAddresses, setCustomerAddresses] = useState<CustomerAddress[]>([])
+  const [showDeliveryCustomerModal, setShowDeliveryCustomerModal] = useState(initialType === 'دليفري' && !existingOrderId)
+  const [deliveryCustomerReady, setDeliveryCustomerReady] = useState(false)
+  const [addingAddress, setAddingAddress] = useState(false)
+  const [governorate, setGovernorate] = useState('')
+  const [city, setCity] = useState('')
+  const [street, setStreet] = useState('')
+  const [buildingNumber, setBuildingNumber] = useState('')
+  const [apartmentNumber, setApartmentNumber] = useState('')
+  const [floor, setFloor] = useState('')
+  const [landmark, setLandmark] = useState('')
+  const [deliveryNotes, setDeliveryNotes] = useState('')
+  const [customerLookupLoading, setCustomerLookupLoading] = useState(false)
+  const [customerSaveLoading, setCustomerSaveLoading] = useState(false)
+  const [customerError, setCustomerError] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [editingName, setEditingName] = useState<string | null>(null)
   const [lastAddedProductId, setLastAddedProductId] = useState('')
@@ -69,6 +91,143 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     void loadMenu()
   }, [])
+  useEffect(() => {
+    if (type === 'دليفري' && !existingOrderId && !deliveryCustomerReady) setShowDeliveryCustomerModal(true)
+  }, [type, existingOrderId, deliveryCustomerReady])
+
+  useEffect(() => {
+    const lookupCustomers = async () => {
+      if (!supabase || !restaurantId || !showDeliveryCustomerModal) return
+      const digits = phone.replace(/\\D/g, '')
+      if (digits.length < 3) { setCustomerMatches([]); return }
+      setCustomerLookupLoading(true)
+      const result = await supabase.from('customers')
+        .select('id,name,phone,landline,secondary_phone')
+        .eq('restaurant_id', restaurantId)
+        .ilike('phone', `%${digits}%`)
+        .order('name')
+        .limit(8)
+      if (!result.error) setCustomerMatches((result.data || []) as CustomerRow[])
+      setCustomerLookupLoading(false)
+    }
+    void lookupCustomers()
+  }, [phone, restaurantId, showDeliveryCustomerModal])
+
+  const chooseSavedCustomer = async (row: CustomerRow) => {
+    if (!supabase) return
+    setCustomerId(row.id)
+    setCustomer(row.name)
+    setPhone(row.phone)
+    setLandline(row.landline || '')
+    setSecondaryPhone(row.secondary_phone || '')
+    setCustomerError('')
+    setAddingAddress(false)
+    const result = await supabase.from('customer_addresses')
+      .select('id,label,address_line,governorate,city,street,building_number,apartment_number,floor,landmark,delivery_notes,is_default')
+      .eq('customer_id', row.id)
+      .order('is_default', { ascending:false })
+      .order('created_at')
+    if (result.error) { setCustomerError('تعذر تحميل عناوين العميل: ' + result.error.message); return }
+    const rows = (result.data || []) as CustomerAddress[]
+    setCustomerAddresses(rows)
+    if (rows.length) {
+      const selectedAddress = rows.find(item => item.is_default) || rows[0]
+      setCustomerAddressId(selectedAddress.id)
+      setAddress(selectedAddress.address_line)
+      setGovernorate(selectedAddress.governorate || '')
+      setCity(selectedAddress.city || '')
+      setStreet(selectedAddress.street || '')
+      setBuildingNumber(selectedAddress.building_number || '')
+      setApartmentNumber(selectedAddress.apartment_number || '')
+      setFloor(selectedAddress.floor || '')
+      setLandmark(selectedAddress.landmark || '')
+      setDeliveryNotes(selectedAddress.delivery_notes || '')
+    } else {
+      setCustomerAddressId('')
+      setAddingAddress(true)
+      clearAddressFields()
+    }
+  }
+
+  const clearAddressFields = () => {
+    setAddress(''); setGovernorate(''); setCity(''); setStreet(''); setBuildingNumber('')
+    setApartmentNumber(''); setFloor(''); setLandmark(''); setDeliveryNotes('')
+  }
+
+  const chooseSavedAddress = (id: string) => {
+    const selectedAddress = customerAddresses.find(item => item.id === id)
+    if (!selectedAddress) return
+    setCustomerAddressId(id)
+    setAddress(selectedAddress.address_line)
+    setGovernorate(selectedAddress.governorate || '')
+    setCity(selectedAddress.city || '')
+    setStreet(selectedAddress.street || '')
+    setBuildingNumber(selectedAddress.building_number || '')
+    setApartmentNumber(selectedAddress.apartment_number || '')
+    setFloor(selectedAddress.floor || '')
+    setLandmark(selectedAddress.landmark || '')
+    setDeliveryNotes(selectedAddress.delivery_notes || '')
+    setAddingAddress(false)
+  }
+
+  const saveDeliveryCustomer = async () => {
+    if (!supabase || !restaurantId) return
+    const cleanPhone = phone.replace(/\\D/g, '')
+    if (!customer.trim() || !cleanPhone || !address.trim()) {
+      setCustomerError('الاسم ورقم الموبايل والعنوان الأساسي بيانات مطلوبة.')
+      return
+    }
+    setCustomerSaveLoading(true)
+    setCustomerError('')
+    let savedCustomerId = customerId
+    if (!savedCustomerId) {
+      const created = await supabase.from('customers').insert({
+        restaurant_id: restaurantId, name: customer.trim(), phone: cleanPhone,
+        landline: landline.trim() || null, secondary_phone: secondaryPhone.trim() || null
+      }).select('id').single()
+      if (created.error || !created.data) {
+        setCustomerError(created.error?.message || 'تعذر حفظ بيانات العميل')
+        setCustomerSaveLoading(false)
+        return
+      }
+      savedCustomerId = created.data.id
+      setCustomerId(savedCustomerId)
+    } else {
+      const updated = await supabase.from('customers').update({
+        name: customer.trim(), phone: cleanPhone,
+        landline: landline.trim() || null, secondary_phone: secondaryPhone.trim() || null
+      }).eq('id', savedCustomerId)
+      if (updated.error) {
+        setCustomerError('تعذر تحديث بيانات العميل: ' + updated.error.message)
+        setCustomerSaveLoading(false)
+        return
+      }
+    }
+
+    if (!customerAddressId || addingAddress) {
+      const createdAddress = await supabase.from('customer_addresses').insert({
+        customer_id: savedCustomerId,
+        label: customerAddresses.length ? 'عنوان جديد' : 'العنوان الأساسي',
+        address_line: address.trim(),
+        governorate: governorate.trim() || null, city: city.trim() || null,
+        street: street.trim() || null, building_number: buildingNumber.trim() || null,
+        apartment_number: apartmentNumber.trim() || null, floor: floor.trim() || null,
+        landmark: landmark.trim() || null, delivery_notes: deliveryNotes.trim() || null,
+        is_default: customerAddresses.length === 0
+      }).select('id').single()
+      if (createdAddress.error || !createdAddress.data) {
+        setCustomerError(createdAddress.error?.message || 'تعذر حفظ العنوان')
+        setCustomerSaveLoading(false)
+        return
+      }
+      setCustomerAddressId(createdAddress.data.id)
+    }
+    setPhone(cleanPhone)
+    setDeliveryCustomerReady(true)
+    setShowDeliveryCustomerModal(false)
+    setCustomerSaveLoading(false)
+  }
+
   useEffect(() => {
     const loadExistingOrder = async () => {
       if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
@@ -161,7 +320,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
     if (!supabase || !restaurantId || !branchId) return
     if (type === 'صالة' && !tableId) { setSaveError('اختار الطاولة الأول.'); return }
-    if (!existingOrderId && type === 'دليفري' && (!customer.trim() || !phone.trim() || !address.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف والعنوان.'); return }
+    if (!existingOrderId && type === 'دليفري' && (!deliveryCustomerReady || !customerId || !customerAddressId)) { setShowDeliveryCustomerModal(true); setSaveError('احفظ بيانات العميل والعنوان الأول.'); return }
     setSaving(true); setSaveError('')
     const subtotal = Number(total.toFixed(2))
     const appliedServiceEnabled = existingOrderId && existingOrder ? existingOrder.service_enabled : billingSettings.service_enabled
@@ -179,6 +338,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         table_id: type === 'صالة' ? tableId : null,
         customer_name: customer.trim() || null, customer_phone: phone.trim() || null,
         customer_address: type === 'دليفري' ? address.trim() : null,
+        customer_id: type === 'دليفري' ? customerId || null : null,
+        customer_address_id: type === 'دليفري' ? customerAddressId || null : null,
+        customer_landline: type === 'دليفري' ? landline.trim() || null : null,
+        customer_secondary_phone: type === 'دليفري' ? secondaryPhone.trim() || null : null,
         subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open',
         service_enabled:appliedServiceEnabled,service_rate:appliedServiceRate,tax_enabled:appliedTaxEnabled,tax_rate:appliedTaxRate
       }).select('id').single()
@@ -300,7 +463,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
           <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
 
-          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} onClick={()=>setType(t)}>{t}</button>)}</div>
+          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} onClick={()=>{setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
         </section>
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات العميل</b><small>{type==='صالة'?'بيانات الطاولة':'توصيل'}</small></div>
@@ -321,6 +484,42 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         </section>
       </aside>
     </div>
+      {showDeliveryCustomerModal && type === 'دليفري' && !existingOrderId && <div className="pos-dialog-backdrop delivery-customer-backdrop">
+        <div className="pos-action-dialog delivery-customer-dialog" dir="rtl">
+          <h2>بيانات عميل الدليفري</h2>
+          <p className="delivery-customer-required-note">الاسم ورقم الموبايل والعنوان الأساسي مطلوبين، وباقي البيانات اختيارية.</p>
+          <div className="delivery-customer-form">
+            <label>رقم الموبايل الأساسي *<input value={phone} onChange={e=>{setPhone(e.target.value);setCustomerId('');setCustomerAddressId('');setCustomerAddresses([]);setDeliveryCustomerReady(false)}} placeholder="اكتب رقم الموبايل للبحث أو التسجيل" inputMode="tel"/></label>
+            {customerLookupLoading && <small>جاري البحث عن العملاء...</small>}
+            {customerMatches.length > 0 && <div className="delivery-customer-matches">
+              <b>أرقام مسجلة مطابقة</b>
+              {customerMatches.map(row=><button type="button" key={row.id} onClick={()=>void chooseSavedCustomer(row)}>{row.phone} — {row.name}</button>)}
+            </div>}
+            <label>اسم العميل *<input value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="اسم العميل"/></label>
+            <label>رقم أرضي (اختياري)<input value={landline} onChange={e=>setLandline(e.target.value)} placeholder="رقم التليفون الأرضي" inputMode="tel"/></label>
+            <label>رقم موبايل إضافي (اختياري)<input value={secondaryPhone} onChange={e=>setSecondaryPhone(e.target.value)} placeholder="رقم إضافي" inputMode="tel"/></label>
+            {customerAddresses.length > 0 && !addingAddress && <label>العنوان المحفوظ<select value={customerAddressId} onChange={e=>chooseSavedAddress(e.target.value)}>{customerAddresses.map(item=><option key={item.id} value={item.id}>{item.label} — {item.address_line}</option>)}</select></label>}
+            {customerId && customerAddresses.length > 0 && <button type="button" className="delivery-add-address" onClick={()=>{setAddingAddress(true);setCustomerAddressId('');clearAddressFields()}}>＋ إضافة عنوان جديد</button>}
+            <label>العنوان الأساسي *<textarea value={address} onChange={e=>setAddress(e.target.value)} placeholder="اكتب العنوان كاملًا" rows={2}/></label>
+            <div className="delivery-address-grid">
+              <label>المحافظة<input value={governorate} onChange={e=>setGovernorate(e.target.value)} placeholder="المحافظة"/></label>
+              <label>المدينة / المنطقة<input value={city} onChange={e=>setCity(e.target.value)} placeholder="المدينة أو المنطقة"/></label>
+              <label>الشارع<input value={street} onChange={e=>setStreet(e.target.value)} placeholder="اسم الشارع"/></label>
+              <label>رقم العمارة<input value={buildingNumber} onChange={e=>setBuildingNumber(e.target.value)} placeholder="رقم العمارة"/></label>
+              <label>رقم الشقة<input value={apartmentNumber} onChange={e=>setApartmentNumber(e.target.value)} placeholder="رقم الشقة"/></label>
+              <label>الدور<input value={floor} onChange={e=>setFloor(e.target.value)} placeholder="الدور"/></label>
+            </div>
+            <label>علامة مميزة (اختياري)<input value={landmark} onChange={e=>setLandmark(e.target.value)} placeholder="بجوار مسجد / محل معروف"/></label>
+            <label>ملاحظات للسائق (اختياري)<textarea value={deliveryNotes} onChange={e=>setDeliveryNotes(e.target.value)} placeholder="أي تعليمات للتوصيل" rows={2}/></label>
+          </div>
+          {customerError && <p className="form-error">{customerError}</p>}
+          <div className="pos-dialog-actions">
+            <button type="button" onClick={onBack} disabled={customerSaveLoading}>رجوع</button>
+            <button type="button" className="primary-btn" onClick={()=>void saveDeliveryCustomer()} disabled={customerSaveLoading}>{customerSaveLoading?'جارٍ الحفظ...':'حفظ ومتابعة للأوردر'}</button>
+          </div>
+        </div>
+      </div>}
+
       {commentTarget && <div className="pos-dialog-backdrop" onClick={()=>{if(!commentSaving)setCommentTarget(null)}}><div className="pos-action-dialog item-comment-dialog" onClick={e=>e.stopPropagation()}>
         <h2>تعليق على الصنف</h2>
         <textarea value={itemComment} onChange={e=>setItemComment(e.target.value)} placeholder="اكتب تعليق الصنف..." rows={4}/>
