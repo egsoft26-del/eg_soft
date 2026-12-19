@@ -49,7 +49,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
   const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
-  const [tablePickerMode, setTablePickerMode] = useState<'move'|'merge'|null>(null)
+  const [tablePickerMode, setTablePickerMode] = useState<'move'|'merge'|'transfer'|null>(null)
   const [targetTableId, setTargetTableId] = useState('')
   const [itemDialogMode, setItemDialogMode] = useState<'transfer'|'delete'|null>(null)
   const [itemQuantities, setItemQuantities] = useState<Record<string,string>>({})
