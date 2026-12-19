@@ -198,10 +198,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const queueHallItem = (item:PosOrderItem) => {
     const quantity=Number(itemQuantities[item.id] || 0)
-    const already=queuedItems.find(row=>row.item.id===item.id)?.quantity || 0
-    const available=item.quantity-already
-    if (!Number.isFinite(quantity) || quantity<=0 || quantity>available) { setHallActionError('الكمية غير صحيحة أو أكبر من الكمية المتبقية'); return }
-    setQueuedItems(old=>[...old.filter(row=>row.item.id!==item.id),{item,quantity:quantity+already}])
+    if (!Number.isFinite(quantity) || quantity<=0 || quantity>item.quantity) { setHallActionError('الكمية غير صحيحة أو أكبر من كمية الصنف'); return }
+    setQueuedItems(old=>[...old.filter(row=>row.item.id!==item.id),{item,quantity}])
     setItemQuantities(old=>({...old,[item.id]:''}))
     setHallActionError('')
   }
@@ -255,9 +253,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       destinationId=create.data.id
     }
     for (const row of queuedItems) {
-      const remaining=row.item.quantity-row.quantity
-      const sourceUpdate=await supabase.from('order_items').update({quantity:remaining,line_total:Number((remaining*row.item.unit_price).toFixed(2))}).eq('id',row.item.id)
-      if (sourceUpdate.error) { setHallActionError(sourceUpdate.error.message); setHallBusy(false); return }
+      const remaining=Number((row.item.quantity-row.quantity).toFixed(3))
+      if (!Number.isFinite(row.quantity) || row.quantity<=0 || remaining<0) {
+        setHallActionError('كمية الصنف المحددة غير صحيحة')
+        setHallBusy(false)
+        return
+      }
       const targetInsert=await supabase.from('order_items').insert({
         order_id:destinationId,product_id:row.item.product_id || null,variant_id:row.item.variant_id || null,
         product_name:row.item.product_name,variant_name:row.item.variant_name || null,quantity:row.quantity,
@@ -265,7 +266,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         printer_id:row.item.printer_id || null,notes:row.item.notes || null
       })
       if (targetInsert.error) { setHallActionError(targetInsert.error.message); setHallBusy(false); return }
-      if (remaining===0) await supabase.from('order_items').delete().eq('id',row.item.id)
+      const sourceChange = remaining===0
+        ? await supabase.from('order_items').delete().eq('id',row.item.id)
+        : await supabase.from('order_items').update({quantity:remaining,line_total:Number((remaining*row.item.unit_price).toFixed(2))}).eq('id',row.item.id)
+      if (sourceChange.error) { setHallActionError(sourceChange.error.message); setHallBusy(false); return }
     }
     for (const orderId of [selectedHallOrder.id,destinationId]) {
       const itemRows=await supabase.from('order_items').select('line_total').eq('order_id',orderId)
@@ -572,12 +576,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <h2 id="item-action-title">{itemDialogMode==='transfer'?'نقل أصناف من الأوردر':'حذف أصناف من الأوردر'}</h2>
             <div className="item-action-columns">
               <div className="item-action-list"><b>أصناف الأوردر والكميات</b>
-                {hallItems.filter(item=>item.quantity>(queuedItems.find(row=>row.item.id===item.id)?.quantity || 0)).map(item=>{
-                  const queued=queuedItems.find(row=>row.item.id===item.id)?.quantity || 0
-                  const remaining=item.quantity-queued
+                {hallItems.filter(item=>!queuedItems.some(row=>row.item.id===item.id)).map(item=>{
                   return <div className="item-action-line" key={item.id}>
-                    <div><strong>{item.product_name}</strong><small>المتاح: {remaining} · السعر: {money(item.unit_price)}</small></div>
-                    <input type="number" min="0" max={remaining} step="1" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
+                    <div><strong>{item.product_name}</strong><small>الكمية المتاحة للنقل: {item.quantity} · السعر: {money(item.unit_price)}</small></div>
+                    <input type="number" min="0" max={item.quantity} step="1" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
                     <button onClick={()=>queueHallItem(item)}>إضافة</button>
                   </div>
                 })}
