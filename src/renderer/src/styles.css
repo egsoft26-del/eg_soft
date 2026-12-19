@@ -900,3 +900,13 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .attendance-empty{padding:25px;text-align:center;color:#8a95a4;font-size:11px}
 .attendance-footnote{max-width:1250px;margin:10px auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#7b8796;font-size:10px;line-height:1.8}
 @media(max-width:700px){.attendance-page{padding:14px}.attendance-header{gap:8px;flex-wrap:wrap}.attendance-register{padding:16px}.attendance-pin-row{flex-direction:column}.attendance-pin-row button{height:40px}}
+
+
+/* Persistent active attendance cards */
+.attendance-active-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.attendance-active-card{display:flex;flex-direction:column;gap:6px;padding:13px;border:1px solid #dce9e2;border-radius:9px;background:#f7fcf8;text-align:right}
+.attendance-active-card strong{font-size:14px;color:#26364b}
+.attendance-active-card>span{font-size:11px;color:#718096}
+.attendance-active-card p{display:flex;align-items:center;gap:5px;margin:5px 0 0;font-size:11px;color:#526176}
+.attendance-active-card>small{font-size:10px;color:#217d4e}
+.attendance-active-empty{margin:8px 0;color:#8a95a4;font-size:11px}
