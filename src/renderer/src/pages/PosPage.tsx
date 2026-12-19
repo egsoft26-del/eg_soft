@@ -328,13 +328,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <section className="tables-panel panel">
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
-              {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => <button key={table.id} onClick={() => {
+              {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
+                const hasOpenOrder = orders.some(order => order.table_id === table.id && order.status === 'مفتوحة')
+                return <button key={table.id} onClick={() => {
                   setSelectedTable(table.id)
                   const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
                   if (!openOrder) onNewOrder(table.id, undefined, 'صالة')
-                }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${table.occupied ? 'occupied' : 'available'}`}>
+                }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasOpenOrder ? 'occupied' : 'available'}`} style={hasOpenOrder ? { backgroundColor: selectedTable === table.id ? '#d7eaff' : '#e6f2ff', borderColor: selectedTable === table.id ? '#1478d4' : '#65a9e8', color: '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
-              </button>)}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
+              </button>
+              })}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
             </section>
             <div className="bottom-grid">
               <section className="panel payment-panel">
