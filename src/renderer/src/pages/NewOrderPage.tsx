@@ -110,7 +110,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }
 
   const saveOrder = async () => {
-    if (!supabase || !restaurantId || !branchId || !selected.length || saving) return
+    if (saving) return
+    if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
+    if (!supabase || !restaurantId || !branchId) return
     if (type === 'صالة' && !tableId) { setSaveError('اختار الطاولة الأول.'); return }
     if (!existingOrderId && type === 'دليفري' && (!customer.trim() || !phone.trim() || !address.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف والعنوان.'); return }
     if (!existingOrderId && type === 'تيك أواي' && (!customer.trim() || !phone.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف.'); return }
