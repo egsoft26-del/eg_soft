@@ -32,6 +32,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [address, setAddress] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [editingName, setEditingName] = useState<string | null>(null)
+  const [lastAddedProductId, setLastAddedProductId] = useState('')
   const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
   const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])
   useEffect(() => {
@@ -85,6 +86,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const found = old.find(item => item.productId === p.id && item.variantId === p.variantId)
     return found ? old.map(item => item.productId === p.id && item.variantId === p.variantId ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount }]
   })
+
+  const handleProductClick = (product: Product) => {
+    const productVariants = variants.filter(v => v.product_id === product.id)
+    setEditingName(null)
+    setPending({ id: product.id, name: product.name, price: Number(product.base_price), category })
+    setPendingVariantId('')
+    if (productVariants.length) {
+      setQuantity('1')
+      return
+    }
+    add({ id: product.id, name: product.name, price: Number(product.base_price) })
+    setLastAddedProductId(product.id)
+    window.setTimeout(() => setLastAddedProductId(current => current === product.id ? '' : current), 450)
+    setPending(null)
+    setQuantity('1')
+  }
 
   const confirmAdd = () => {
     const amount = Math.max(1, Number(quantity) || 1)
@@ -183,10 +200,23 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="quantity-display"><small>الكمية المدخلة</small><b>{quantity}</b></div>
         <div className="keypad">{['9','8','7','6','5','4','3','2','1','مسح','0','⌫'].map(k => <button key={k} onClick={() => setQuantity(k === 'مسح' ? '0' : k === '⌫' ? quantity.slice(0, -1) || '0' : quantity === '0' ? k : quantity + k)}>{k}</button>)}</div>
         <div className="quick-qty">{['1+','2+','5+','10+'].map(k => <button key={k} onClick={() => setQuantity(String(Number(quantity) + Number(k[0])))}>{k}</button>)}</div>
-        <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={editingName ? !selected.some(item => item.name === editingName) : !pending || (pendingVariants.length>0 && !pendingVariantId)}>{editingName ? <><Save/> تعديل الكمية</> : <><Plus/> إضافة إلى الطلب</>}</button>
+        {editingName && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!selected.some(item => item.name === editingName)}><Save/> حفظ تعديل الكمية</button>}
         <div className="selected-product">
           <small>الصنف المحدد</small>
           {editingName ? <p>{editingName}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
+          {pendingVariants.length > 0 && <select className="pending-variant-select" value={pendingVariantId} onChange={e => {
+            const variant = pendingVariants.find(v => v.id === e.target.value)
+            setPendingVariantId(e.target.value)
+            if (variant && pending) {
+              const price = Number(variant.price_override ?? (pending.price + Number(variant.price_delta)))
+              add({ id: pending.id, name: pending.name, price, variantId: variant.id, variantName: variant.name })
+              setLastAddedProductId(pending.id)
+              window.setTimeout(() => setLastAddedProductId(current => current === pending.id ? '' : current), 450)
+              setPending(null)
+              setPendingVariantId('')
+              setQuantity('1')
+            }
+          }}><option value="">اختر النوع لإضافته</option>{pendingVariants.map(v => <option key={v.id} value={v.id}>{v.name} · {Number(v.price_override ?? (pending!.price + Number(v.price_delta))).toFixed(2)} ج.م</option>)}</select>}
           <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : selected.find(item => item.name === editingName)?.price.toFixed(2) || '0.00'} ج.م</strong>
         </div>
         <div className="keypad-cart">
@@ -217,7 +247,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
         <section className="new-order-products">
           <div className="reference-section-head"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.name} className={pending?.name === p.name ? 'product-card active' : 'product-card'} onClick={() => {setPending({ id: p.id, name: p.name, price: Number(p.base_price), category: category });setPendingVariantId('');setEditingName(null);setQuantity('1')}}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="product-grid">{shown.map(p => <button key={p.id} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
         </section>
       </main>
 
