@@ -4,11 +4,13 @@ type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 type PrinterTestResult = { ok: boolean; message: string }
 type PrintResult = { ok: boolean; message: string }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
+type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
 
 contextBridge.exposeInMainWorld('egsoft', {
   platform: process.platform,
   appName: 'EGSOFT',
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
+  printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
   exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName)
 })
