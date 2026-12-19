@@ -30,6 +30,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [tableId, setTableId] = useState('')
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [showCancelOrderConfirm, setShowCancelOrderConfirm] = useState(false)
   const [customer, setCustomer] = useState('')
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState('')
@@ -315,6 +316,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setCommentTarget(null); setItemComment(''); setCommentSaving(false)
   }
 
+  const requestCancelOrder = () => { if (!saving && !customerSaveLoading) setShowCancelOrderConfirm(true) }
+  const confirmCancelOrder = () => { setShowCancelOrderConfirm(false); onBack() }
+
   const saveOrder = async () => {
     if (saving) return
     if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
@@ -394,7 +398,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       <div className="clock"><span>22:58</span><span>◷</span></div>
       <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
       <nav className="new-order-nav"><button className="tab">الصالة 35</button><button className="tab">التيك أواي 4</button><button className="tab active">الدليفري 2</button><button className="tab">الكل</button></nav>
-      <button className="primary-btn new-order-top-action" onClick={onBack}><Plus size={15}/> طلب جديد</button>
+      <div className="new-order-top-actions">
+        <button className="new-order-cancel-action" onClick={requestCancelOrder} disabled={saving || customerSaveLoading}>تراجع عن الأوردر</button>
+        <button className="primary-btn new-order-top-action" onClick={requestCancelOrder} disabled={saving || customerSaveLoading}><Plus size={15}/> طلب جديد</button>
+      </div>
     </header>
     <div className="new-order-layout reference-order-layout">
       <aside className="keypad-panel panel">
@@ -484,7 +491,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         </section>
       </aside>
     </div>
-      {showDeliveryCustomerModal && type === 'دليفري' && !existingOrderId && <div className="pos-dialog-backdrop delivery-customer-backdrop">
+      {showCancelOrderConfirm && <div className="pos-dialog-backdrop" onClick={()=>setShowCancelOrderConfirm(false)}>
+        <div className="pos-action-dialog cancel-new-order-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
+          <h2>تأكيد التراجع عن الأوردر</h2>
+          <p>{existingOrderId ? 'هيتم إلغاء الأصناف الجديدة اللي لسه ما اتحفظتش فقط، والأوردر الأصلي هيفضل زي ما هو.' : 'هيتم إلغاء الأوردر الحالي والخروج من شاشة الإضافة. لو كنت حفظت بيانات عميل الدليفري، هتفضل محفوظة.'}</p>
+          <div className="pos-dialog-actions">
+            <button type="button" onClick={()=>setShowCancelOrderConfirm(false)}>استكمال الأوردر</button>
+            <button type="button" className="primary-btn" onClick={confirmCancelOrder}>تأكيد التراجع والخروج</button>
+          </div>
+        </div>
+      </div>}
+
+            {showDeliveryCustomerModal && type === 'دليفري' && !existingOrderId && <div className="pos-dialog-backdrop delivery-customer-backdrop">
         <div className="pos-action-dialog delivery-customer-dialog" dir="rtl">
           <h2>بيانات عميل الدليفري</h2>
           <p className="delivery-customer-required-note">الاسم ورقم الموبايل والعنوان الأساسي مطلوبين، وباقي البيانات اختيارية.</p>
@@ -514,7 +532,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </div>
           {customerError && <p className="form-error">{customerError}</p>}
           <div className="pos-dialog-actions">
-            <button type="button" onClick={onBack} disabled={customerSaveLoading}>رجوع</button>
+            <button type="button" onClick={requestCancelOrder} disabled={customerSaveLoading}>تراجع عن الأوردر</button>
             <button type="button" className="primary-btn" onClick={()=>void saveDeliveryCustomer()} disabled={customerSaveLoading}>{customerSaveLoading?'جارٍ الحفظ...':'حفظ ومتابعة للأوردر'}</button>
           </div>
         </div>
