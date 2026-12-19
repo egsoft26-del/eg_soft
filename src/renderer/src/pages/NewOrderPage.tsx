@@ -202,6 +202,13 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
           <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
+          {existingOrderId && existingOrder && <div className="existing-order-preview">
+            <div className="reference-section-head"><b>الأوردر الموجود على الطاولة</b><small>رقم {existingOrder.order_number}</small></div>
+            <div className="existing-order-meta"><span>فاتورة {existingOrder.invoice_number}</span><b>الإجمالي الحالي: {existingOrder.total.toFixed(2)} ج.م</b></div>
+            <div className="existing-order-lines">{existingOrderItems.map(line=><div key={line.id}><span>{line.product_name}{line.variant_name ? ' - '+line.variant_name : ''} × {line.quantity}</span><b>{line.line_total.toFixed(2)}</b></div>)}</div>
+            <div className="existing-order-new-lines"><b>إضافات جديدة في هذه الجلسة</b><span>{selected.length} أصناف · {selected.reduce((sum,item)=>sum+item.qty,0)} قطعة</span><strong>{total.toFixed(2)} ج.م</strong></div>
+            <div className="existing-order-meta"><span>الإجمالي بعد الإضافة قبل الحفظ</span><b>{(existingOrder.total+total*1.26).toFixed(2)} ج.م</b></div>
+          </div>}
           <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} onClick={()=>setType(t)}>{t}</button>)}</div>
         </section>
         <section className="reference-side-section">
