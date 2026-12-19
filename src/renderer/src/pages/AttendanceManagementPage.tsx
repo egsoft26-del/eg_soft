@@ -3,7 +3,7 @@ import { ArrowRight, Fingerprint, LogIn, LogOut } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props={onBack:()=>void}
-const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
+const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const duration=(minutes:number|null|undefined)=>{const n=Number(minutes||0);return Math.floor(n/60)+' س '+(n%60)+' د'}
 
 export default function AttendanceManagementPage({onBack}:Props){
