@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, Fingerprint, Clock3, RefreshCw, LogIn, LogOut } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowRight, Fingerprint, LogIn, LogOut } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props={onBack:()=>void}
@@ -18,23 +18,9 @@ const duration=(minutes:number|null|undefined)=>{const n=Number(minutes||0);retu
 
 export default function AttendanceManagementPage({onBack}:Props){
   const [pin,setPin]=useState('')
-  const [date,setDate]=useState(cairoDate())
-  const [rows,setRows]=useState<AttendanceRow[]>([])
-  const [loading,setLoading]=useState(true)
-  const [saving,setSaving]=useState(false)
+    const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
   const [message,setMessage]=useState('')
-  const load=async()=>{
-    if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
-    setLoading(true)
-    const result=await supabase.from('employee_attendance')
-      .select('id,work_date,check_in_at,check_out_at,actual_minutes,late_minutes,early_leave_minutes,overtime_minutes,shortage_minutes,status,employees(name,job_title)')
-      .eq('work_date',date).order('check_in_at',{ascending:false})
-    if(result.error)setError(result.error.message)
-    else setRows((result.data||[]) as unknown as AttendanceRow[])
-    setLoading(false)
-  }
-  useEffect(()=>{void load()},[date])
   const record=async()=>{
     if(!supabase||saving)return
     if(!/^[0-9]{4,8}$/.test(pin)){setError('اكتب الرقم السري من 4 إلى 8 أرقام');return}
@@ -48,14 +34,13 @@ export default function AttendanceManagementPage({onBack}:Props){
         ? 'تم تسجيل حضور '+data.employee_name+' الساعة '+time(data.check_in_at)
         : 'تم تسجيل انصراف '+data.employee_name+' — ساعات العمل '+duration(data.actual_minutes)+' — إضافي '+duration(data.overtime_minutes)+' — عجز '+duration(data.shortage_minutes))
       setPin('')
-      await load()
     }
     setSaving(false)
   }
   return <div className="attendance-page" dir="rtl">
     <header className="attendance-header">
       <button onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
-      <div><h1><Fingerprint size={22}/> الحضور والانصراف</h1><p>تسجيل الموظفين بالرقم السري ومراجعة حركة اليوم</p></div>
+      <div><h1><Fingerprint size={22}/> الحضور والانصراف</h1><p>تسجيل حضور وانصراف الموظفين بالرقم السري</p></div>
     </header>
     <section className="attendance-register">
       <div className="attendance-register-icon"><Fingerprint size={32}/></div>
@@ -68,13 +53,6 @@ export default function AttendanceManagementPage({onBack}:Props){
       {error&&<p className="attendance-message error">{error}</p>}
       {message&&<p className="attendance-message success">{message}</p>}
       <small>بعد 5 محاولات خاطئة يتم إيقاف المحاولة لمدة 15 دقيقة.</small>
-    </section>
-    <section className="attendance-list-panel">
-      <div className="attendance-list-head"><div><h2><Clock3 size={18}/> سجل الحضور والانصراف</h2><small>الحضور والانصراف والتأخير والإضافي والعجز</small></div><div className="attendance-date-tools"><input type="date" value={date} onChange={e=>setDate(e.target.value)}/><button onClick={()=>void load()} title="تحديث"><RefreshCw size={15}/></button></div></div>
-      {loading?<p className="attendance-empty">جارٍ تحميل السجل...</p>:rows.length===0?<p className="attendance-empty">لا توجد حركات مسجلة في هذا اليوم.</p>:
-      <div className="attendance-table-wrap"><table className="attendance-table"><thead><tr><th>الموظف</th><th>الوظيفة</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل</th><th>التأخير</th><th>انصراف مبكر</th><th>إضافي</th><th>عجز</th><th>الحالة</th></tr></thead><tbody>
-        {rows.map(row=><tr key={row.id}><td>{row.employees?.name||'—'}</td><td>{row.employees?.job_title||'—'}</td><td>{time(row.check_in_at)}</td><td>{time(row.check_out_at)}</td><td>{row.check_out_at?duration(row.actual_minutes):'لم ينصرف'}</td><td>{duration(row.late_minutes)}</td><td>{duration(row.early_leave_minutes)}</td><td>{duration(row.overtime_minutes)}</td><td>{duration(row.shortage_minutes)}</td><td><span className={row.check_out_at?'attendance-status done':'attendance-status open'}>{row.check_out_at?'مكتمل':'حاضر'}</span></td></tr>)}
-      </tbody></table></div>}
     </section>
     <p className="attendance-footnote"><LogIn size={14}/> أول تسجيل بالرقم السري في اليوم يسجل الحضور، والتسجيل التالي يسجل الانصراف تلقائيًا. <LogOut size={14}/> بعد اكتمال الحركتين لا يمكن تسجيل حركة إضافية لنفس اليوم.</p>
   </div>
