@@ -92,10 +92,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setEditingName(null)
     setPending({ id: product.id, name: product.name, price: Number(product.base_price), category })
     setPendingVariantId('')
-    if (productVariants.length) {
-      setQuantity('1')
-      return
-    }
+    if (productVariants.length) return
     add({ id: product.id, name: product.name, price: Number(product.base_price) })
     setLastAddedProductId(product.id)
     window.setTimeout(() => setLastAddedProductId(current => current === product.id ? '' : current), 450)
