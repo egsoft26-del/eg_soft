@@ -400,11 +400,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       {section === 'hall' && (
       <aside className="right-rail">
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
-        <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><strong>{money(selected.amount)} <small>ج.م</small></strong><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
+        <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
+        <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس الطاولة</small><strong>{money(selected.amount)} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>
-        <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/><div className="rail-total"><span>إجمالي قيمة الطلبات على الطاولات</span><b>{money(orders.filter(o => o.status === 'مفتوحة' && o.table_id).reduce((sum, order) => sum + order.total, 0))} ج.م</b></div></div>
+        <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
       )}
