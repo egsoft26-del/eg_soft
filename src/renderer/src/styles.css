@@ -835,3 +835,38 @@ body:has(.pos-fixed-layout){overflow:hidden}
 /* Compact square table tiles with clear spacing in POS hall */
 .hall-workspace-content>.tables-panel>.tables-grid{grid-template-columns:repeat(auto-fill, minmax(76px, 84px));gap:12px;justify-content:start;align-content:start;}
 .hall-workspace-content>.tables-panel>.tables-grid .table-card{width:84px;height:84px;min-height:84px;aspect-ratio:1 / 1;padding:7px;border-radius:9px;}
+
+
+/* Employee management */
+.employees-page{min-height:100vh;background:#f4f7fb;padding:22px 26px;color:#26364b;overflow:auto}
+.employees-header{max-width:1250px;margin:0 auto 18px;display:flex;align-items:center;gap:18px}
+.employees-header>div{flex:1}.employees-header h1{display:flex;align-items:center;gap:9px;margin:0;font-size:21px}.employees-header p{margin:4px 0 0;color:#7b8796;font-size:11px}
+.employees-back,.employees-add{display:flex;align-items:center;gap:7px;border:1px solid #dce4ed;border-radius:8px;background:#fff;color:#526176;padding:9px 13px;font-size:11px}
+.employees-add{background:#1478d4;color:#fff;border-color:#1478d4}
+.employees-list-panel,.employees-form-panel{max-width:1250px;margin:0 auto 15px;padding:17px;background:#fff;border:1px solid #e6ebf1;border-radius:11px}
+.employees-list-head,.employees-form-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:13px}
+.employees-list-head h2,.employees-form-title h2{margin:0;font-size:14px}.employees-list-head small{display:block;margin-top:4px;color:#8a95a4;font-size:10px}
+.employees-list-head select,.employee-field input,.employee-field select,.employee-field textarea{border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px 9px;color:#344256;font:inherit;font-size:11px;min-width:0}
+.employees-form-title>button,.employees-form-actions>button:last-child{border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px 12px;color:#647286;font-size:11px}
+.employees-form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.employee-field{display:flex;flex-direction:column;gap:5px;color:#59687b;font-size:10px}
+.employee-field>b{display:inline;color:#c33;margin-right:3px}
+.employee-field input,.employee-field select{height:36px;width:100%}
+.employee-field textarea{width:100%;resize:vertical}
+.employee-field-wide{grid-column:1/-1}
+.employees-form-actions{display:flex;gap:8px;margin-top:14px}
+.employees-save{display:flex;align-items:center;gap:7px;background:#1478d4;color:#fff;border-radius:7px;padding:9px 15px;font-size:11px}
+.employees-save:disabled{opacity:.6;cursor:not-allowed}
+.employees-table-wrap{overflow:auto}
+.employees-table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:10px}
+.employees-table th{padding:11px 8px;background:#f7f9fc;color:#7d8999;font-weight:700;text-align:center}
+.employees-table td{padding:10px 8px;border-bottom:1px solid #edf0f4;text-align:center;color:#39485c}
+.employee-status{display:inline-block;padding:4px 8px;border-radius:15px;font-size:9px}
+.employee-status.active{background:#e8f7ef;color:#218454}.employee-status.inactive{background:#f2f3f5;color:#77808c}
+.employees-row-actions{display:flex;justify-content:center;gap:5px}
+.employees-row-actions button{display:grid;place-items:center;width:28px;height:28px;border:1px solid #e4e9ef;border-radius:6px;background:#fff;color:#637286}
+.employees-empty{padding:25px;text-align:center;color:#8a95a4;font-size:11px}
+.employees-alert{max-width:1250px;margin:0 auto 12px;padding:9px 12px;border-radius:7px;font-size:11px}
+.employees-alert.error{background:#fff0f0;color:#b23a3a}.employees-alert.success{background:#eaf8f0;color:#217d4e}
+.employees-note{max-width:1250px;margin:10px auto;color:#7b8796;font-size:10px;line-height:1.8}
+@media(max-width:850px){.employees-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.employees-page{padding:14px}.employees-header{gap:8px;flex-wrap:wrap}.employees-header>div{min-width:55%}}
