@@ -747,3 +747,6 @@ body:has(.pos-fixed-layout){overflow:hidden}
 
 /* Small marker for items that were already on the table */
 .existing-item-marker{display:inline-block;margin-right:6px;font-size:7px;vertical-align:middle;color:#d49a32}
+
+.item-comment-dialog textarea{width:100%;min-height:95px;resize:vertical;border:1px solid #dce4ed;border-radius:8px;padding:10px;font:inherit;font-size:12px;outline:none;color:#26364b}
+.existing-order-item-row,.new-order-items-table tbody tr{cursor:pointer}
