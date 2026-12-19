@@ -13,7 +13,7 @@ type Employee = {
 type Branch = { id: string; name: string }
 type EmployeeForm = {
   employee_code: string; name: string; job_title: string; department: string; phone: string; landline: string;
-  address: string; base_salary: string; overtime_hour_rate: string; shortage_hour_rate: string;
+  address: string; pin: string; base_salary: string; overtime_hour_rate: string; shortage_hour_rate: string;
   shift_start: string; shift_end: string; break_minutes: string; grace_minutes: string; hire_date: string;
   branch_id: string; emergency_contact_name: string; emergency_contact_phone: string; notes: string
 }
@@ -57,7 +57,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     setEditingId(employee.id)
     setForm({
       employee_code:employee.employee_code||'',name:employee.name,job_title:employee.job_title,department:employee.department||'',
-      phone:employee.phone||'',landline:employee.landline||'',address:employee.address||'',base_salary:String(employee.base_salary??0),
+      phone:employee.phone||'',landline:employee.landline||'',address:employee.address||'',pin:'',base_salary:String(employee.base_salary??0),
       overtime_hour_rate:String(employee.overtime_hour_rate??0),shortage_hour_rate:String(employee.shortage_hour_rate??0),
       shift_start:employee.shift_start?.slice(0,5)||'',shift_end:employee.shift_end?.slice(0,5)||'',
       break_minutes:String(employee.break_minutes??0),grace_minutes:String(employee.grace_minutes??0),
@@ -68,7 +68,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   }
   const save=async()=>{
     if(!supabase||!restaurantId||saving)return
-    if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}
+    if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}\n    if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}\n    if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
     const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.break_minutes,form.grace_minutes].map(Number)
     if(numeric.some(v=>!Number.isFinite(v)||v<0)){setError('راجع قيم الراتب والإضافي والعجز والدقائق');return}
     setSaving(true);setError('');setMessage('')
@@ -81,11 +81,20 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
+    let employeeId=editingId
     const result=editingId
       ? await supabase.from('employees').update(payload).eq('id',editingId)
-      : await supabase.from('employees').insert(payload)
+      : await supabase.from('employees').insert(payload).select('id').single()
     if(result.error)setError(result.error.message)
-    else{setMessage(editingId?'تم تحديث بيانات الموظف':'تمت إضافة الموظف');setShowForm(false);setForm(emptyForm);setEditingId('');await load()}
+    else {
+      if(!editingId) employeeId=result.data.id
+      if(form.pin.trim()) {
+        const pinResult=await supabase.rpc('set_employee_pin',{p_employee_id:employeeId,p_pin:form.pin.trim()})
+        if(pinResult.error){setError('تم حفظ بيانات الموظف لكن تعذر حفظ الرقم السري: '+pinResult.error.message);setSaving(false);await load();return}
+      }
+      setMessage(editingId?(form.pin.trim()?'تم تحديث بيانات الموظف والرقم السري':'تم تحديث بيانات الموظف'):'تمت إضافة الموظف وحفظ الرقم السري')
+      setShowForm(false);setForm(emptyForm);setEditingId('');await load()
+    }
     setSaving(false)
   }
   const toggleActive=async(employee:Employee)=>{
@@ -99,7 +108,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">
       <button className="employees-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
-      <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب ومواعيد العمل</p></div>
+      <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب ومواعيد العمل وأرقامهم السرية</p></div>
       <button className="employees-add" onClick={startNew}><UserPlus size={17}/> إضافة موظف</button>
     </header>
     {error&&<p className="employees-alert error">{error}</p>}
@@ -110,7 +119,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         {field('اسم الموظف','name','text',true)}
         {field('الوظيفة','job_title','text',true)}
         {field('القسم','department')}
-        {field('كود الموظف','employee_code')}
+        {field('كود الموظف','employee_code')}\n        {field(editingId?'رقم سري جديد (اختياري)':'الرقم السري للموظف','pin','password',!editingId)}
         {field('رقم الموبايل','phone','tel')}
         {field('رقم أرضي','landline','tel')}
         <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
