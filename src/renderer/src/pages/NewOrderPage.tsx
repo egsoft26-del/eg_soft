@@ -98,7 +98,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   useEffect(() => {
     const lookupCustomers = async () => {
       if (!supabase || !restaurantId || !showDeliveryCustomerModal) return
-      const digits = phone.replace(/\\D/g, '')
+      const digits = phone.replace(/\D/g, '')
       if (digits.length < 3) { setCustomerMatches([]); return }
       setCustomerLookupLoading(true)
       const result = await supabase.from('customers')
@@ -172,7 +172,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const saveDeliveryCustomer = async () => {
     if (!supabase || !restaurantId) return
-    const cleanPhone = phone.replace(/\\D/g, '')
+    const cleanPhone = phone.replace(/\D/g, '')
     if (!customer.trim() || !cleanPhone || !address.trim()) {
       setCustomerError('الاسم ورقم الموبايل والعنوان الأساسي بيانات مطلوبة.')
       return
