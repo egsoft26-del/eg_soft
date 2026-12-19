@@ -743,3 +743,7 @@ body:has(.pos-fixed-layout){overflow:hidden}
 /* Existing table order stays in the upper order list; outer list handles scrolling */
 .existing-order-top-preview{max-height:none;overflow:visible;flex:0 0 auto;margin:0 0 8px}
 .existing-order-top-preview .reference-section-head{height:auto;min-height:25px}
+
+
+/* Small marker for items that were already on the table */
+.existing-item-marker{display:inline-block;margin-right:6px;font-size:7px;vertical-align:middle;color:#d49a32}
