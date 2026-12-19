@@ -263,6 +263,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         </section>
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات العميل</b><small>{type==='صالة'?'بيانات الطاولة':'توصيل'}</small></div>
+          {type === 'صالة' && <div className="new-order-table-context">
+            <small>أنت بتعمل طلب على</small>
+            <strong>{tableId ? 'طاولة ' + (tables.find(t => t.id === tableId)?.table_number ?? '...') : 'اختار الطاولة'}</strong>
+          </div>}
           {type !== 'صالة' && <>
             <label><UserRound/> اسم العميل<input value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="اسم العميل"/></label>
             <label><Phone/> رقم الهاتف<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="رقم الهاتف"/></label>
