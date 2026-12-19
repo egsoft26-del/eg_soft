@@ -88,7 +88,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}
     if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
     const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.shift_hours,form.break_minutes,form.grace_minutes].map(Number)
-    if(numeric.some(v=>!Number.isFinite(v)||v<0)){setError('راجع قيم الراتب والإضافي والعجز والدقائق');return}
+    if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0){setError('راجع قيم الراتب والإضافي والعجز، وعدد ساعات الشيفت لازم يكون أكبر من صفر');return}
     setSaving(true);setError('');setMessage('')
     const payload={
       restaurant_id:restaurantId,branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
