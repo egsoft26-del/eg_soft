@@ -6,7 +6,7 @@ type Props = { onBack: () => void }
 type Employee = {
   id: string; employee_code: string | null; name: string; job_title: string; department: string | null;
   phone: string | null; landline: string | null; address: string | null; base_salary: number;
-  overtime_hour_rate: number; shortage_hour_rate: number; shift_start: string | null; shift_end: string | null;
+  overtime_hour_rate: number; shortage_hour_rate: number; shift_start: string | null; shift_end: string | null; shift_hours: number;
   break_minutes: number; grace_minutes: number; hire_date: string | null; branch_id: string | null;
   emergency_contact_name: string | null; emergency_contact_phone: string | null; notes: string | null; is_active: boolean
 }
@@ -15,7 +15,7 @@ type AttendanceRow = { id:string; work_date:string; check_in_at:string|null; che
 type EmployeeForm = {
   employee_code: string; name: string; job_title: string; department: string; phone: string; landline: string;
   address: string; pin: string; base_salary: string; overtime_hour_rate: string; shortage_hour_rate: string;
-  shift_start: string; shift_end: string; break_minutes: string; grace_minutes: string; hire_date: string;
+  shift_start: string; shift_end: string; shift_hours: string; break_minutes: string; grace_minutes: string; hire_date: string;
   branch_id: string; emergency_contact_name: string; emergency_contact_phone: string; notes: string
 }
 const currentMonth=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit'})
@@ -23,7 +23,7 @@ const duration=(minutes:number)=>Math.floor(minutes/60)+' س '+(minutes%60)+' د
 const attendanceTime=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const emptyForm: EmployeeForm = {
   employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'',
-  base_salary:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', shift_start:'', shift_end:'',
+  base_salary:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', shift_start:'', shift_end:'', shift_hours:'8',
   break_minutes:'0', grace_minutes:'0', hire_date:'', branch_id:'', emergency_contact_name:'',
   emergency_contact_phone:'', notes:''
 }
@@ -75,7 +75,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       employee_code:employee.employee_code||'',name:employee.name,job_title:employee.job_title,department:employee.department||'',
       phone:employee.phone||'',landline:employee.landline||'',address:employee.address||'',pin:'',base_salary:String(employee.base_salary??0),
       overtime_hour_rate:String(employee.overtime_hour_rate??0),shortage_hour_rate:String(employee.shortage_hour_rate??0),
-      shift_start:employee.shift_start?.slice(0,5)||'',shift_end:employee.shift_end?.slice(0,5)||'',
+      shift_start:employee.shift_start?.slice(0,5)||'',shift_end:employee.shift_end?.slice(0,5)||'',shift_hours:String(employee.shift_hours??8),
       break_minutes:String(employee.break_minutes??0),grace_minutes:String(employee.grace_minutes??0),
       hire_date:employee.hire_date||'',branch_id:employee.branch_id||'',emergency_contact_name:employee.emergency_contact_name||'',
       emergency_contact_phone:employee.emergency_contact_phone||'',notes:employee.notes||''
@@ -87,7 +87,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}
     if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}
     if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
-    const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.break_minutes,form.grace_minutes].map(Number)
+    const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.shift_hours,form.break_minutes,form.grace_minutes].map(Number)
     if(numeric.some(v=>!Number.isFinite(v)||v<0)){setError('راجع قيم الراتب والإضافي والعجز والدقائق');return}
     setSaving(true);setError('');setMessage('')
     const payload={
@@ -95,7 +95,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       name:form.name.trim(),job_title:form.job_title.trim(),department:form.department.trim()||null,
       phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,
       base_salary:numeric[0],overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],
-      shift_start:form.shift_start||null,shift_end:form.shift_end||null,break_minutes:numeric[3],grace_minutes:numeric[4],
+      shift_start:form.shift_start||null,shift_end:form.shift_end||null,shift_hours:numeric[3],break_minutes:numeric[4],grace_minutes:numeric[5],
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
@@ -148,6 +148,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         {field('سعر ساعة العجز','shortage_hour_rate','number')}
         {field('بداية الوردية','shift_start','time')}
         {field('نهاية الوردية','shift_end','time')}
+        {field('عدد ساعات الشيفت','shift_hours','number')}
         {field('مدة الراحة بالدقائق','break_minutes','number')}
         {field('سماح التأخير بالدقائق','grace_minutes','number')}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
