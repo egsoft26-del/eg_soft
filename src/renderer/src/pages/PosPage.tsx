@@ -499,6 +499,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       <main className="workspace pos-fixed-workspace">
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
+          {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
           <button className="primary-btn" onClick={() => onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined)}><Plus size={17}/> طلب جديد</button>
         </div>
 
@@ -553,7 +554,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <label>إلى تاريخ<input type="date" defaultValue="2026-12-17"/></label>
                   <label>نوع الطلب<select value={orderTypeFilter} onChange={e=>setOrderTypeFilter(e.target.value)}><option>الكل</option><option>صالة</option><option>دليفري</option><option>تيك أواي</option></select></label>
                   <label>اسم المطبخ<select defaultValue="الكل"><option>الكل</option></select></label>
-                  <label className="all-search-label">بحث<input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="رقم الفاتورة أو اسم الصنف ..."/></label>
+                  
                   <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button><button className="export-btn" onClick={exportOrders}>تصدير</button>
                 </div>
                 {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}<div className="all-stats"><span>عدد الفواتير <b>{allFilteredOrders.length}</b></span><span>إجمالي القيمة المطلوبة <b>{money(allFilteredOrders.reduce((n,o)=>n+o.total,0))}</b></span><span>الخصم <b>{money(allFilteredOrders.reduce((n,o)=>n+o.discount,0))}</b></span><span>المدفوع <b>{money(allFilteredOrders.reduce((n,o)=>n+o.paid,0))}</b></span><span>الباقي <b>{money(allFilteredOrders.reduce((n,o)=>n+Math.max(0,o.total-o.paid),0))}</b></span></div>
