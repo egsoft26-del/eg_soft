@@ -3,16 +3,6 @@ import { ArrowRight, Fingerprint, LogIn, LogOut } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props={onBack:()=>void}
-type AttendanceRow={
-  id:string;work_date:string;check_in_at:string|null;check_out_at:string|null;actual_minutes:number;
-  late_minutes:number;early_leave_minutes:number;overtime_minutes:number;shortage_minutes:number;
-  status:string;employees:{name:string;job_title:string}|null
-}
-const cairoDate=()=>{
-  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date())
-  const get=(type:string)=>parts.find(p=>p.type===type)?.value||''
-  return get('year')+'-'+get('month')+'-'+get('day')
-}
 const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const duration=(minutes:number|null|undefined)=>{const n=Number(minutes||0);return Math.floor(n/60)+' س '+(n%60)+' د'}
 
