@@ -9,7 +9,7 @@ type Product = { id: string; name: string; base_price: number; category_id: stri
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
 type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; notes:string|null }
-type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; created_at:string }
+type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -22,6 +22,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [selected, setSelected] = useState<{ productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number; notes?: string }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
   const [restaurantId, setRestaurantId] = useState('')
+  const [billingSettings, setBillingSettings] = useState({ service_enabled:true, service_rate:12, tax_enabled:true, tax_rate:14 })
   const [branchId, setBranchId] = useState('')
   const [tables, setTables] = useState<DiningTable[]>([])
   const [tableId, setTableId] = useState('')
@@ -49,7 +50,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle(),
         supabase.from('product_variants').select('id,product_id,name,price_delta,price_override,is_active').eq('is_active',true).order('sort_order')
       ])
-      if (rest.data?.id) setRestaurantId(rest.data.id)
+      if (rest.data?.id) {
+        setRestaurantId(rest.data.id)
+        const billing = await supabase.from('restaurant_billing_settings').select('service_enabled,service_rate,tax_enabled,tax_rate').eq('restaurant_id',rest.data.id).maybeSingle()
+        if (!billing.error && billing.data) setBillingSettings({service_enabled:billing.data.service_enabled,service_rate:Number(billing.data.service_rate),tax_enabled:billing.data.tax_enabled,tax_rate:Number(billing.data.tax_rate)})
+      }
       if (branch.data?.id) {
         setBranchId(branch.data.id)
         const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
@@ -68,14 +73,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const loadExistingOrder = async () => {
       if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
       const [orderResult, itemsResult] = await Promise.all([
-        supabase.from('orders').select('invoice_number,order_number,subtotal,discount,service_amount,tax_amount,total,created_at').eq('id',existingOrderId).single(),
+        supabase.from('orders').select('invoice_number,order_number,subtotal,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at').eq('id',existingOrderId).single(),
         supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,notes').eq('order_id',existingOrderId).order('created_at')
       ])
       if (!orderResult.error && orderResult.data) setExistingOrder({
         invoice_number:Number(orderResult.data.invoice_number),order_number:Number(orderResult.data.order_number),
         subtotal:Number(orderResult.data.subtotal),discount:Number(orderResult.data.discount),
         service_amount:Number(orderResult.data.service_amount),tax_amount:Number(orderResult.data.tax_amount),
-        total:Number(orderResult.data.total),created_at:orderResult.data.created_at
+        total:Number(orderResult.data.total),service_enabled:orderResult.data.service_enabled,service_rate:Number(orderResult.data.service_rate),
+        tax_enabled:orderResult.data.tax_enabled,tax_rate:Number(orderResult.data.tax_rate),created_at:orderResult.data.created_at
       })
       if (!itemsResult.error) setExistingOrderItems((itemsResult.data || []) as ExistingOrderLine[])
     }
@@ -84,6 +90,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const shown = products.filter(p => p.category_id === category && p.name.includes(query))
   const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
   const fullOrderTotal = existingOrderItems.reduce((sum, item) => sum + Number(item.line_total), 0) + total
+  const serviceEnabled = existingOrderId && existingOrder ? existingOrder.service_enabled : billingSettings.service_enabled
+  const serviceRate = existingOrderId && existingOrder ? existingOrder.service_rate : billingSettings.service_rate
+  const taxEnabled = existingOrderId && existingOrder ? existingOrder.tax_enabled : billingSettings.tax_enabled
+  const taxRate = existingOrderId && existingOrder ? existingOrder.tax_rate : billingSettings.tax_rate
+  const serviceFactor = serviceEnabled ? serviceRate / 100 : 0
+  const taxFactor = taxEnabled ? taxRate / 100 : 0
   const pendingVariants = pending ? variants.filter(v=>v.product_id===pending.id) : []
   const pendingSelectedVariant = pendingVariants.find(v=>v.id===pendingVariantId)
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
@@ -152,8 +164,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (!existingOrderId && type === 'دليفري' && (!customer.trim() || !phone.trim() || !address.trim())) { setSaveError('اكتب اسم العميل ورقم الهاتف والعنوان.'); return }
     setSaving(true); setSaveError('')
     const subtotal = Number(total.toFixed(2))
-    const service = Number((subtotal * 0.12).toFixed(2))
-    const tax = Number((subtotal * 0.14).toFixed(2))
+    const appliedServiceEnabled = existingOrderId && existingOrder ? existingOrder.service_enabled : billingSettings.service_enabled
+    const appliedServiceRate = existingOrderId && existingOrder ? existingOrder.service_rate : billingSettings.service_rate
+    const appliedTaxEnabled = existingOrderId && existingOrder ? existingOrder.tax_enabled : billingSettings.tax_enabled
+    const appliedTaxRate = existingOrderId && existingOrder ? existingOrder.tax_rate : billingSettings.tax_rate
+    const service = Number((subtotal * (appliedServiceEnabled ? appliedServiceRate : 0) / 100).toFixed(2))
+    const tax = Number((subtotal * (appliedTaxEnabled ? appliedTaxRate : 0) / 100).toFixed(2))
     const grandTotal = Number((subtotal + service + tax).toFixed(2))
     const orderType = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
     let orderId = existingOrderId
@@ -163,7 +179,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         table_id: type === 'صالة' ? tableId : null,
         customer_name: customer.trim() || null, customer_phone: phone.trim() || null,
         customer_address: type === 'دليفري' ? address.trim() : null,
-        subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open'
+        subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open',
+        service_enabled:appliedServiceEnabled,service_rate:appliedServiceRate,tax_enabled:appliedTaxEnabled,tax_rate:appliedTaxRate
       }).select('id').single()
       if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
       orderId = created.data.id
@@ -186,16 +203,21 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const allLines = await supabase.from('order_items').select('line_total').eq('order_id',orderId)
     if (allLines.error) { setSaveError(allLines.error.message); setSaving(false); return }
     const updatedSubtotal = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.line_total),0).toFixed(2))
-    const existingTotals = existingOrderId ? await supabase.from('orders').select('discount,paid_amount').eq('id',orderId).single() : null
+    const existingTotals = existingOrderId ? await supabase.from('orders').select('discount,paid_amount,service_enabled,service_rate,tax_enabled,tax_rate').eq('id',orderId).single() : null
     const discount = Number(existingTotals?.data?.discount || 0)
-    const updatedService = Number((updatedSubtotal*.12).toFixed(2))
-    const updatedTax = Number((updatedSubtotal*.14).toFixed(2))
+    const updatedServiceEnabled = existingTotals?.data ? existingTotals.data.service_enabled : billingSettings.service_enabled
+    const updatedServiceRate = existingTotals?.data ? Number(existingTotals.data.service_rate) : billingSettings.service_rate
+    const updatedTaxEnabled = existingTotals?.data ? existingTotals.data.tax_enabled : billingSettings.tax_enabled
+    const updatedTaxRate = existingTotals?.data ? Number(existingTotals.data.tax_rate) : billingSettings.tax_rate
+    const updatedService = Number((updatedSubtotal*(updatedServiceEnabled ? updatedServiceRate : 0)/100).toFixed(2))
+    const updatedTax = Number((updatedSubtotal*(updatedTaxEnabled ? updatedTaxRate : 0)/100).toFixed(2))
     const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax-discount).toFixed(2))
     if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
       setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل'); setSaving(false); return
     }
     const updated = await supabase.from('orders').update({
-      subtotal:updatedSubtotal,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,updated_at:new Date().toISOString()
+      subtotal:updatedSubtotal,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
+      service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,updated_at:new Date().toISOString()
     }).eq('id',orderId)
     if (updated.error) { setSaveError(updated.error.message); setSaving(false); return }
     window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
@@ -264,7 +286,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             </table>
             {!existingOrderItems.length && !selected.length && <div className="empty-order-items">اختر المنتجات من المربعات بالأسفل لإضافتها إلى الطلب</div>}
           </div>
-          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>خدمة 12% <b>{(total*.12).toFixed(2)}</b></span><span>ضريبة 14% <b>{(total*.14).toFixed(2)}</b></span><strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total + total*1.26 : total*1.26).toFixed(2)} ج.م</b></strong></div>
+          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>{serviceEnabled ? `خدمة ${serviceRate}%` : "الخدمة متوقفة"} <b>{(total*serviceFactor).toFixed(2)}</b></span><span>{taxEnabled ? `ضريبة ${taxRate}%` : "الضريبة متوقفة"} <b>{(total*taxFactor).toFixed(2)}</b></span><strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total + total*(1+serviceFactor+taxFactor) : total*(1+serviceFactor+taxFactor)).toFixed(2)} ج.م</b></strong></div>
         </section>
 
         <section className="new-order-products">
