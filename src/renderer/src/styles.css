@@ -759,3 +759,21 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .new-order-items-table .order-item-comment-cell:empty{color:#a0aaba}
 .category-heading-with-check{display:flex;align-items:center;gap:12px;min-width:0}
 .separate-category-check{margin:0;padding:5px 8px;white-space:nowrap;font-size:10px}
+
+
+/* Billing settings page */
+.billing-settings-page{min-height:100vh;background:#f4f7fb;padding:24px 30px;color:#26364b}
+.billing-settings-header{display:flex;align-items:center;gap:18px;margin:0 auto 22px;max-width:900px}
+.billing-settings-header>button{display:flex;align-items:center;gap:7px;padding:9px 13px;border:1px solid #dce4ed;border-radius:8px;background:#fff;color:#526176;font-size:11px}
+.billing-settings-header>div{display:flex;flex-direction:column;gap:4px}
+.billing-settings-header h1{display:flex;align-items:center;gap:9px;margin:0;font-size:21px}
+.billing-settings-header p{margin:0;color:#7b8796;font-size:11px}
+.billing-settings-panel{max-width:900px;margin:0 auto;padding:22px;background:#fff;border:1px solid #e6ebf1;border-radius:12px;box-shadow:0 3px 14px #20334a08}
+.billing-settings-intro{margin:0 0 18px;color:#6b7889;font-size:12px;line-height:1.8}
+.billing-setting-row{display:grid;grid-template-columns:minmax(0,1fr) 130px 150px;align-items:center;gap:14px;padding:18px 0;border-bottom:1px solid #edf1f5}
+.billing-setting-row>div{display:flex;flex-direction:column;gap:5px}.billing-setting-row>div b{font-size:14px}.billing-setting-row>div small{font-size:10px;color:#7b8796}
+.billing-toggle{display:flex;align-items:center;gap:7px;font-size:11px;color:#526176}.billing-toggle input{width:16px;height:16px;accent-color:#1478d4}
+.billing-rate{display:flex;align-items:center;gap:7px;font-size:10px;color:#65748a}.billing-rate input{width:85px;height:36px;border:1px solid #dce4ed;border-radius:7px;padding:0 8px;font-size:12px;color:#26364b}.billing-rate input:disabled{background:#f2f4f7;color:#a0aaba}
+.billing-save-btn{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:20px;min-width:170px;height:40px;padding:0 15px;border-radius:8px;background:#1478d4;color:#fff;font-size:11px}.billing-save-btn:disabled{opacity:.6;cursor:not-allowed}
+.billing-error,.billing-success{font-size:11px;margin:12px 0 0}.billing-error{color:#c43b3b}.billing-success{color:#16834a}
+@media(max-width:620px){.billing-settings-page{padding:15px}.billing-setting-row{grid-template-columns:1fr 1fr}.billing-setting-row>div{grid-column:1/-1}.billing-settings-panel{padding:15px}}
