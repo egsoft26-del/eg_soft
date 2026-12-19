@@ -337,7 +337,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         restaurant_id: restaurantId, branch_id: branchId, order_type: orderType,
         table_id: type === 'صالة' ? tableId : null,
         customer_name: customer.trim() || null, customer_phone: phone.trim() || null,
-        customer_address: type === 'دليفري' ? address.trim() : null,
+        customer_address: type === 'دليفري' ? [address.trim(), governorate.trim(), city.trim(), street.trim(), buildingNumber.trim() ? 'عمارة ' + buildingNumber.trim() : '', apartmentNumber.trim() ? 'شقة ' + apartmentNumber.trim() : '', floor.trim() ? 'الدور ' + floor.trim() : '', landmark.trim() ? 'علامة مميزة: ' + landmark.trim() : '', deliveryNotes.trim() ? 'ملاحظات: ' + deliveryNotes.trim() : ''].filter(Boolean).join(' - ') : null,
         customer_id: type === 'دليفري' ? customerId || null : null,
         customer_address_id: type === 'دليفري' ? customerAddressId || null : null,
         customer_landline: type === 'دليفري' ? landline.trim() || null : null,
