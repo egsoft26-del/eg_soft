@@ -20,7 +20,7 @@ type Props = {
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
 
 
-type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; service_amount:number; tax_amount:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null }
+type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; notes?:string|null }
 
 
@@ -75,12 +75,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const loadOrders = async () => {
     if (!supabase) return
-    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,service_amount,tax_amount,total,paid_amount,discount,status,table_id,customer_name,printed_at').order('created_at',{ascending:false}).limit(500)
+    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at').order('created_at',{ascending:false}).limit(500)
     if (!result.error) { const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
-      created_at:o.created_at,subtotal:Number(o.subtotal),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
+      created_at:o.created_at,subtotal:Number(o.subtotal),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':'مفتوحة',
       table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : '')) }
@@ -224,7 +224,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const rows=await supabase.from('order_items').select('line_total').eq('order_id',selectedHallOrder.id)
     if (rows.error) { setHallActionError(rows.error.message); setHallBusy(false); return }
     const subtotal=(rows.data||[]).reduce((sum,row)=>sum+Number(row.line_total),0)
-    const service=Number((subtotal*.12).toFixed(2)), tax=Number((subtotal*.14).toFixed(2))
+    const service=Number((subtotal*(selectedHallOrder.service_enabled?selectedHallOrder.service_rate:0)/100).toFixed(2)), tax=Number((subtotal*(selectedHallOrder.tax_enabled?selectedHallOrder.tax_rate:0)/100).toFixed(2))
     const gross=Number((subtotal+service+tax).toFixed(2))
     const discount=Math.min(selectedHallOrder.discount,gross)
     const total=Number((gross-discount).toFixed(2))
@@ -246,9 +246,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(true); setHallActionError('')
     let destinationId=targetOrder?.id
     if (!destinationId) {
-      const sourceContext=await supabase.from('orders').select('restaurant_id,branch_id').eq('id',selectedHallOrder.id).single()
+      const sourceContext=await supabase.from('orders').select('restaurant_id,branch_id,service_enabled,service_rate,tax_enabled,tax_rate').eq('id',selectedHallOrder.id).single()
       if (sourceContext.error || !sourceContext.data) { setHallActionError(sourceContext.error?.message || 'تعذر قراءة بيانات المطعم والفرع'); setHallBusy(false); return }
-      const create=await supabase.from('orders').insert({restaurant_id:sourceContext.data.restaurant_id,branch_id:sourceContext.data.branch_id,order_type:'dine_in',table_id:target.id,subtotal:0,discount:0,service_amount:0,tax_amount:0,total:0,paid_amount:0,status:'open'}).select('id').single()
+      const create=await supabase.from('orders').insert({restaurant_id:sourceContext.data.restaurant_id,branch_id:sourceContext.data.branch_id,order_type:'dine_in',table_id:target.id,subtotal:0,discount:0,service_amount:0,tax_amount:0,total:0,paid_amount:0,status:'open',service_enabled:sourceContext.data.service_enabled,service_rate:sourceContext.data.service_rate,tax_enabled:sourceContext.data.tax_enabled,tax_rate:sourceContext.data.tax_rate}).select('id').single()
       if (create.error) { setHallActionError(create.error.message); setHallBusy(false); return }
       destinationId=create.data.id
     }
@@ -275,8 +275,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const itemRows=await supabase.from('order_items').select('line_total').eq('order_id',orderId)
       if (itemRows.error) { setHallActionError(itemRows.error.message); setHallBusy(false); return }
       const subtotal=(itemRows.data||[]).reduce((sum,row)=>sum+Number(row.line_total),0)
-      const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
       const old=orders.find(order=>order.id===orderId)
+      const billing=old || selectedHallOrder
+      const service=Number((subtotal*(billing.service_enabled?billing.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(billing.tax_enabled?billing.tax_rate:0)/100).toFixed(2))
       const discount=Math.min(old?.discount || 0,subtotal+service+tax)
       const total=Number((subtotal+service+tax-discount).toFixed(2))
       const paid=old?.paid || 0
@@ -311,7 +312,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const allItems = await supabase.from('order_items').select('line_total').eq('order_id',targetOrder.id)
     if (allItems.error) { setHallActionError(allItems.error.message); setHallBusy(false); return }
     const subtotal = (allItems.data || []).reduce((sum,row)=>sum+Number(row.line_total),0)
-    const service = Number((subtotal*.12).toFixed(2)), tax = Number((subtotal*.14).toFixed(2))
+    const service = Number((subtotal*(targetOrder.service_enabled?targetOrder.service_rate:0)/100).toFixed(2)), tax = Number((subtotal*(targetOrder.tax_enabled?targetOrder.tax_rate:0)/100).toFixed(2))
     const paymentRows = await supabase.from('order_payments').select('amount').eq('order_id',targetOrder.id)
     if (paymentRows.error) { setHallActionError(paymentRows.error.message); setHallBusy(false); return }
     const paid = (paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
@@ -416,7 +417,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
     const base=await supabase.from('orders').select('service_amount,tax_amount,discount').eq('id',selectedAllOrder.id).single()
     if(!base.error){
-      const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
+      const service=Number((subtotal*(selectedAllOrder.service_enabled?selectedAllOrder.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(selectedAllOrder.tax_enabled?selectedAllOrder.tax_rate:0)/100).toFixed(2))
       const gross=Number((subtotal+service+tax).toFixed(2))
       if(gross<selectedAllOrder.paid){setHallActionError('لا يمكن حذف الصنف لأن المبلغ المدفوع أكبر من الإجمالي الجديد');return}
       const discount=Math.min(Number(base.data.discount),gross-selectedAllOrder.paid)
@@ -452,7 +453,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
     const paid=(paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
     const discount=targetOrder.discount+selectedAllOrder.discount
-    const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
+    const service=Number((subtotal*(targetOrder.service_enabled?targetOrder.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(targetOrder.tax_enabled?targetOrder.tax_rate:0)/100).toFixed(2))
     const total=Number((subtotal+service+tax-discount).toFixed(2))
     const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,paid_amount:paid,status:paid>=total?'paid':paid>0?'confirmed':'open'}).eq('id',targetOrder.id)
     if(update.error){setHallActionError(update.error.message);return}
@@ -472,7 +473,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     for(const order of [target,selectedAllOrder]){
       const rows=await supabase.from('order_items').select('line_total').eq('order_id',order.id)
       const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
-      const service=Number((subtotal*.12).toFixed(2)),tax=Number((subtotal*.14).toFixed(2))
+      const service=Number((subtotal*(order.service_enabled?order.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(order.tax_enabled?order.tax_rate:0)/100).toFixed(2))
       const discount=order.id===target.id?target.discount:selectedAllOrder.discount
       const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-discount).toFixed(2)),status:order.id===selectedAllOrder.id?'cancelled':order.status}).eq('id',order.id)
       if(update.error){setHallActionError(update.error.message);return}
