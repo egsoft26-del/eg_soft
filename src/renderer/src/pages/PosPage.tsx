@@ -49,6 +49,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
   const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
+  const [tablePickerMode, setTablePickerMode] = useState<'move'|'merge'|null>(null)
+  const [targetTableId, setTargetTableId] = useState('')
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -207,40 +209,42 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (update.error) setHallActionError(update.error.message); else { setSelectedHallItemId(''); await loadOrders() }
     setHallBusy(false)
   }
-  const moveHallOrder = async () => {
-    if (!supabase || !selectedHallOrder) return
-    const number = window.prompt('اكتب رقم الطاولة الجديدة')
-    if (!number) return
-    const target = diningTables.find(t=>String(t.number)===number.trim())
-    if (!target) { setHallActionError('رقم الطاولة غير موجود'); return }
-    if (orders.some(o=>o.table_id===target.id && o.status==='مفتوحة')) { setHallActionError('الطاولة مشغولة بالفعل'); return }
-    const result = await supabase.from('orders').update({table_id:target.id,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (result.error) setHallActionError(result.error.message); else { setSelectedTable(target.id); await loadOrders() }
-  }
-  const mergeHallOrder = async () => {
-    if (!supabase || !selectedHallOrder) return
-    const number = window.prompt('اكتب رقم الطاولة التي تريد دمج الطلب معها')
-    if (!number) return
-    const target = diningTables.find(t=>String(t.number)===number.trim())
-    const targetOrder = target && orders.find(o=>o.table_id===target.id && o.status==='مفتوحة')
-    if (!targetOrder) { setHallActionError('الطاولة المحددة لا يوجد عليها طلب مفتوح'); return }
-    if (targetOrder.id===selectedHallOrder.id) return
-    setHallBusy(true)
+  const openTablePicker = (mode:'move'|'merge') => { setTargetTableId(''); setTablePickerMode(mode) }
+  const confirmTableAction = async () => {
+    if (!supabase || !selectedHallOrder || !targetTableId || hallBusy || !tablePickerMode) return
+    const target = diningTables.find(t=>t.id===targetTableId)
+    if (!target) return
+    const targetOrder = orders.find(o=>o.table_id===target.id && o.status==='مفتوحة')
+    if (tablePickerMode==='move' && targetOrder) { setHallActionError('لا يمكن نقل الطلب إلى طاولة مشغولة'); return }
+    if (tablePickerMode==='merge' && !targetOrder) { setHallActionError('لا يمكن الدمج مع طاولة فارغة'); return }
+    if (targetOrder?.id===selectedHallOrder.id) return
+    setHallBusy(true); setHallActionError('')
+    if (tablePickerMode==='move') {
+      const result = await supabase.from('orders').update({table_id:target.id,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+      if (result.error) setHallActionError(result.error.message)
+      else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
+      setHallBusy(false); return
+    }
+    if (!targetOrder) { setHallBusy(false); return }
     const moveItems = await supabase.from('order_items').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
     if (moveItems.error) { setHallActionError(moveItems.error.message); setHallBusy(false); return }
     const movePayments = await supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
     if (movePayments.error) { setHallActionError(movePayments.error.message); setHallBusy(false); return }
     const allItems = await supabase.from('order_items').select('line_total').eq('order_id',targetOrder.id)
+    if (allItems.error) { setHallActionError(allItems.error.message); setHallBusy(false); return }
     const subtotal = (allItems.data || []).reduce((sum,row)=>sum+Number(row.line_total),0)
     const service = Number((subtotal*.12).toFixed(2)), tax = Number((subtotal*.14).toFixed(2))
     const paymentRows = await supabase.from('order_payments').select('amount').eq('order_id',targetOrder.id)
+    if (paymentRows.error) { setHallActionError(paymentRows.error.message); setHallBusy(false); return }
     const paid = (paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
     const discount = targetOrder.discount + selectedHallOrder.discount
     const total = Number((subtotal+service+tax-discount).toFixed(2))
+    if (paid>total) { setHallActionError('إجمالي المدفوعات أكبر من قيمة الطلب بعد الدمج'); setHallBusy(false); return }
     const updateTarget = await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,paid_amount:paid,status:paid>=total?'paid':paid>0?'confirmed':'open',updated_at:new Date().toISOString()}).eq('id',targetOrder.id)
+    if (updateTarget.error) { setHallActionError(updateTarget.error.message); setHallBusy(false); return }
     const cancelSource = await supabase.from('orders').update({status:'cancelled',subtotal:0,service_amount:0,tax_amount:0,total:0,discount:0,paid_amount:0,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (updateTarget.error || cancelSource.error) setHallActionError(updateTarget.error?.message || cancelSource.error?.message || 'تعذر دمج الطلبين')
-    else { setSelectedTable(target.id); await loadOrders() }
+    if (cancelSource.error) setHallActionError(cancelSource.error.message)
+    else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
     setHallBusy(false)
   }
   const printHallReceipt = async () => {
@@ -456,7 +460,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <section className="panel movement-panel"><div className="action-grid">
                 <button className="action-tile" onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
-                <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void moveHallOrder()}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void mergeHallOrder()}><Merge/> دمج الطاولتين</button>
+                <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => openTablePicker('move')}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => openTablePicker('merge')}><Merge/> دمج الطاولتين</button>
                 <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void transferHallCustomer()}><UserRound/> نقل الطلب إلى عميل</button>
               </div></section>
             </div>
@@ -488,6 +492,23 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           )
         )}
       </main>
+      {section === 'hall' && tablePickerMode && (
+        <div className="pos-dialog-backdrop" role="presentation">
+          <section className="pos-action-dialog table-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="table-picker-title">
+            <h2 id="table-picker-title">{tablePickerMode==='move'?'اختار الطاولة المتاحة لنقل الأوردر إليها':'اختار الطاولة المشغولة لدمج الأوردر معها'}</h2>
+            <div className="table-picker-grid">
+              {diningTables.map(table=>{
+                const occupied=orders.some(order=>order.table_id===table.id && order.status==='مفتوحة')
+                const disabled=tablePickerMode==='move'?occupied:!occupied
+                return <button key={table.id} type="button" disabled={disabled || hallBusy} className={`table-picker-option ${disabled?'disabled':''} ${targetTableId===table.id?'chosen':''}`} onClick={()=>setTargetTableId(table.id)}>
+                  <b>طاولة {table.number}</b><small>{table.hallName}</small><span>{occupied?'مشغولة':'متاحة'}</span>
+                </button>
+              })}
+            </div>
+            <div className="pos-dialog-actions"><button onClick={()=>setTablePickerMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmTableAction()} disabled={!targetTableId || hallBusy}>تأكيد {tablePickerMode==='move'?'النقل':'الدمج'}</button></div>
+          </section>
+        </div>
+      )}
       {section === 'hall' && cashDialogOpen && (
         <div className="pos-dialog-backdrop" role="presentation">
           <section className="pos-action-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title">
