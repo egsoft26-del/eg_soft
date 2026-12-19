@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck } from 'lucide-react'
+import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
@@ -11,12 +11,16 @@ type Employee = {
   emergency_contact_name: string | null; emergency_contact_phone: string | null; notes: string | null; is_active: boolean
 }
 type Branch = { id: string; name: string }
+type AttendanceRow = { id:string; work_date:string; check_in_at:string|null; check_out_at:string|null; actual_minutes:number|null; overtime_minutes:number|null; shortage_minutes:number|null; status:string }
 type EmployeeForm = {
   employee_code: string; name: string; job_title: string; department: string; phone: string; landline: string;
   address: string; pin: string; base_salary: string; overtime_hour_rate: string; shortage_hour_rate: string;
   shift_start: string; shift_end: string; break_minutes: string; grace_minutes: string; hire_date: string;
   branch_id: string; emergency_contact_name: string; emergency_contact_phone: string; notes: string
 }
+const currentMonth=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit'})
+const duration=(minutes:number)=>Math.floor(minutes/60)+' س '+(minutes%60)+' د'
+const attendanceTime=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const emptyForm: EmployeeForm = {
   employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'',
   base_salary:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', shift_start:'', shift_end:'',
@@ -36,6 +40,11 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   const [error,setError]=useState('')
   const [message,setMessage]=useState('')
   const [filter,setFilter]=useState<'all'|'active'|'inactive'>('active')
+  const [reportEmployee,setReportEmployee]=useState<Employee|null>(null)
+  const [reportMonth,setReportMonth]=useState(currentMonth())
+  const [reportRows,setReportRows]=useState<AttendanceRow[]>([])
+  const [reportLoading,setReportLoading]=useState(false)
+  const [reportError,setReportError]=useState('')
 
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
@@ -52,6 +61,8 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   }
   useEffect(()=>{void load()},[])
 
+  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const [year,monthNumber]=month.split('-').map(Number);const start=month+'-01';const end=new Date(year,monthNumber,1).toISOString().slice(0,10);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status').eq('employee_id',employeeId).gte('work_date',start).lt('work_date',end).order('work_date',{ascending:true});if(result.error)setReportError(result.error.message);else setReportRows((result.data||[]) as AttendanceRow[]);setReportLoading(false)}
+  const openAttendanceReport=async(employee:Employee)=>{setReportEmployee(employee);setReportMonth(currentMonth());setReportRows([]);await loadAttendanceReport(employee.id,currentMonth())}
   const startNew=()=>{setEditingId('');setForm({...emptyForm,branch_id:branches[0]?.id||''});setShowForm(true);setError('');setMessage('')}
   const startEdit=(employee:Employee)=>{
     setEditingId(employee.id)
@@ -145,9 +156,24 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       <div className="employees-list-head"><div><h2>قائمة الموظفين</h2><small>إجمالي الموظفين: {employees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا يوجد موظفون في هذا التصنيف.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th><th>الوظيفة</th><th>القسم</th><th>الموبايل</th><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
-        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td><td>{employee.job_title}</td><td>{employee.department||'—'}</td><td>{employee.phone||'—'}</td><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td><td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions"><button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button></div></td></tr>)}
+        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td><td>{employee.job_title}</td><td>{employee.department||'—'}</td><td>{employee.phone||'—'}</td><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td><td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions"><button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button><button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button></div></td></tr>)}
       </tbody></table></div>}
     </main>
-    <p className="employees-note">مواعيد الوردية وسماح التأخير وسعر ساعة الإضافي والعجز هي الأساس لحساب الحضور والانصراف. لا يتم حذف الموظف من السجلات؛ يمكن إيقافه مع الاحتفاظ ببياناته.</p>
+    {reportEmployee&&<section className="employees-form-panel">
+      <div className="employees-form-title"><h2>سجل الحضور والانصراف — {reportEmployee.name}</h2><button onClick={()=>setReportEmployee(null)}>إغلاق التقرير</button></div>
+      <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value)}}/></div>
+      {reportError&&<p className="employees-alert error">{reportError}</p>}
+      {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:reportRows.length===0?<p className="employees-empty">لا توجد سجلات حضور لهذا الشهر.</p>:
+      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل</th><th>الأوفر</th><th>العجز</th></tr></thead><tbody>
+        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):'لم ينصرف'}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td></tr>)}
+      </tbody></table></div>}
+      <div className="employees-form-actions">
+        <strong>إجمالي الأوفر: {duration(reportRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0))}</strong>
+        <strong>إجمالي العجز: {duration(reportRows.reduce((sum,row)=>sum+Number(row.shortage_minutes||0),0))}</strong>
+        <strong>قيمة الأوفر: {(reportRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0)/60*Number(reportEmployee.overtime_hour_rate||0)).toFixed(2)}</strong>
+        <strong>قيمة العجز: {(reportRows.reduce((sum,row)=>sum+Number(row.shortage_minutes||0),0)/60*Number(reportEmployee.shortage_hour_rate||0)).toFixed(2)}</strong>
+      </div>
+    </section>}
+    <p className="employees-note">يمكن فتح سجل أي موظف لمراجعة حضوره وانصرافه اليومي وإجمالي الأوفر والعجز لكل شهر.</p>
   </div>
 }
