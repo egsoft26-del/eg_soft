@@ -826,3 +826,7 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .pos-fixed-workspace .kind-order-bottom{flex:1.2;min-height:175px}
 .pos-fixed-workspace .all-invoices-panel{flex:2;min-height:0}
 .pos-fixed-workspace .all-order-bottom{flex:1.2;min-height:175px}
+
+
+/* Square table tiles in the POS hall screen */
+.hall-workspace-content>.tables-panel>.tables-grid .table-card{height:auto;aspect-ratio:1 / 1;min-height:0;}
