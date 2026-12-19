@@ -250,9 +250,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (restaurant.error || !restaurant.data?.id) { setHallActionError(restaurant.error?.message || 'بيانات المطعم غير متاحة'); setHallBusy(false); return }
     const printer = await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurant.data.id).eq('printer_type','cashier').eq('is_active',true).order('created_at').limit(1).maybeSingle()
     if (printer.error || !printer.data) { setHallActionError(printer.error?.message || 'لا توجد طابعة كاشير مفعلة. أضف طابعة من إدارة الطابعات أولاً.'); setHallBusy(false); return }
+    const receiptItems = await supabase.from('order_items').select('id,product_name,quantity,unit_price,line_total').eq('order_id',selectedHallOrder.id).order('created_at')
+    if (receiptItems.error) { setHallActionError(receiptItems.error.message); setHallBusy(false); return }
     const now = new Date()
     const paperWidth = Number(printer.data.paper_width) === 58 ? 384 : 576
-    const rows = hallItems.map(item => '<tr><td>'+escapeReceipt(item.product_name)+'</td><td>'+item.quantity+'</td><td>'+money(item.unit_price)+'</td><td>'+money(item.line_total)+'</td></tr>').join('')
+    const rows = (receiptItems.data || []).map(item => '<tr><td>'+escapeReceipt(item.product_name)+'</td><td>'+item.quantity+'</td><td>'+money(Number(item.unit_price))+'</td><td>'+money(Number(item.line_total))+'</td></tr>').join('')
     const receiptHtml = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
       @page{size:${printer.data.paper_width}mm auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${paperWidth}px;background:#fff;color:#000;font-family:Arial,Tahoma,sans-serif}
       body{padding:18px 14px;font-size:18px}.center{text-align:center}.brand{font-size:28px;font-weight:bold;margin-bottom:5px}.muted{font-size:14px;margin:4px 0}.line{border-top:1px dashed #000;margin:12px 0}
