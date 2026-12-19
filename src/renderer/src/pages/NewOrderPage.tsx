@@ -84,8 +84,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const pendingSelectedVariant = pendingVariants.find(v=>v.id===pendingVariantId)
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
-    const found = separateNextItem ? undefined : old.find(item => item.productId === p.id && item.variantId === p.variantId && !item.notes)
-    return found ? old.map(item => item.productId === p.id && item.variantId === p.variantId ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount, notes:'' }]
+    const foundIndex = separateNextItem ? -1 : old.findIndex(item => item.productId === p.id && item.variantId === p.variantId && !item.notes)
+    return foundIndex >= 0 ? old.map((item,index) => index === foundIndex ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount, notes:'' }]
   })
 
   const handleProductClick = (product: Product) => {
@@ -124,7 +124,23 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (editingName === name) { setEditingName(null); setQuantity('1') }
   }
 
-  const openExistingComment = (item: ExistingOrderLine) => { setCommentTarget({kind:'existing',id:item.id}); setItemComment(item.notes || '') }\n  const openNewComment = (item: typeof selected[number], index: number) => { setCommentTarget({kind:'new',key:item.productId + (item.variantId || '') + index}); setItemComment(item.notes || '') }\n  const saveItemComment = async () => {\n    if (!commentTarget) return\n    setCommentSaving(true)\n    if (commentTarget.kind === 'existing') {\n      if (!supabase) { setCommentSaving(false); return }\n      const result = await supabase.from('order_items').update({notes:itemComment.trim() || null}).eq('id',commentTarget.id)\n      if (result.error) { setSaveError('تعذر حفظ تعليق الصنف: ' + result.error.message); setCommentSaving(false); return }\n      setExistingOrderItems(old=>old.map(item=>item.id===commentTarget.id?{...item,notes:itemComment.trim() || null}:item))\n    } else {\n      setSelected(old=>old.map((item,index)=>item.productId + (item.variantId || '') + index===commentTarget.key?{...item,notes:itemComment.trim()}:item))\n    }\n    setCommentTarget(null); setItemComment(''); setCommentSaving(false)\n  }\n\n  const saveOrder = async () => {
+  const openExistingComment = (item: ExistingOrderLine) => { setCommentTarget({kind:'existing',id:item.id}); setItemComment(item.notes || '') }
+  const openNewComment = (item: typeof selected[number], index: number) => { setCommentTarget({kind:'new',key:item.productId + (item.variantId || '') + index}); setItemComment(item.notes || '') }
+  const saveItemComment = async () => {
+    if (!commentTarget) return
+    setCommentSaving(true)
+    if (commentTarget.kind === 'existing') {
+      if (!supabase) { setCommentSaving(false); return }
+      const result = await supabase.from('order_items').update({notes:itemComment.trim() || null}).eq('id',commentTarget.id)
+      if (result.error) { setSaveError('تعذر حفظ تعليق الصنف: ' + result.error.message); setCommentSaving(false); return }
+      setExistingOrderItems(old=>old.map(item=>item.id===commentTarget.id?{...item,notes:itemComment.trim() || null}:item))
+    } else {
+      setSelected(old=>old.map((item,index)=>item.productId + (item.variantId || '') + index===commentTarget.key?{...item,notes:itemComment.trim()}:item))
+    }
+    setCommentTarget(null); setItemComment(''); setCommentSaving(false)
+  }
+
+  const saveOrder = async () => {
     if (saving) return
     if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
     if (!supabase || !restaurantId || !branchId) return
