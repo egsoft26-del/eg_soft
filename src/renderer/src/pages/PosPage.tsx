@@ -112,7 +112,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     const loadItems = async () => {
       if (!supabase || !selectedHallOrder) { setHallItems([]); setSelectedHallItemId(''); return }
-      const result = await supabase.from('order_items').select('id,product_name,quantity,unit_price,line_total').eq('order_id',selectedHallOrder.id).order('created_at')
+      const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,printer_id,notes').eq('order_id',selectedHallOrder.id).order('created_at')
       if (!result.error) setHallItems((result.data || []) as PosOrderItem[])
     }
     void loadItems()
@@ -236,6 +236,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const transferQueuedItems = async () => {
     if (!supabase || !selectedHallOrder || !targetTableId || !queuedItems.length || hallBusy) return
+    if (selectedHallOrder.paid>0) { setHallActionError('لا يمكن نقل أصناف من أوردر تم تحصيل مبلغ منه'); return }
     const target=diningTables.find(table=>table.id===targetTableId)
     if (!target) return
     const targetOrder=orders.find(order=>order.table_id===target.id && order.status==='مفتوحة')
@@ -246,7 +247,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(true); setHallActionError('')
     let destinationId=targetOrder?.id
     if (!destinationId) {
-      const create=await supabase.from('orders').insert({restaurant_id:undefined,order_type:'dine_in',table_id:target.id,subtotal:0,discount:0,service_amount:0,tax_amount:0,total:0,paid_amount:0,status:'open'}).select('id').single()
+      const sourceContext=await supabase.from('orders').select('restaurant_id,branch_id').eq('id',selectedHallOrder.id).single()
+      if (sourceContext.error || !sourceContext.data) { setHallActionError(sourceContext.error?.message || 'تعذر قراءة بيانات المطعم والفرع'); setHallBusy(false); return }
+      const create=await supabase.from('orders').insert({restaurant_id:sourceContext.data.restaurant_id,branch_id:sourceContext.data.branch_id,order_type:'dine_in',table_id:target.id,subtotal:0,discount:0,service_amount:0,tax_amount:0,total:0,paid_amount:0,status:'open'}).select('id').single()
       if (create.error) { setHallActionError(create.error.message); setHallBusy(false); return }
       destinationId=create.data.id
     }
