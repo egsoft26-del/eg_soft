@@ -19,7 +19,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [category, setCategory] = useState('')
   const [type, setType] = useState(initialType)
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<{ productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number }[]>([])
+  const [selected, setSelected] = useState<{ productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number; notes?: string }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
   const [restaurantId, setRestaurantId] = useState('')
   const [branchId, setBranchId] = useState('')
@@ -35,6 +35,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [lastAddedProductId, setLastAddedProductId] = useState('')
   const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
   const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])\n  const [commentTarget, setCommentTarget] = useState<{ kind:'existing'; id:string } | { kind:'new'; key:string } | null>(null)\n  const [itemComment, setItemComment] = useState('')\n  const [commentSaving, setCommentSaving] = useState(false)
+  const [separateNextItem, setSeparateNextItem] = useState(false)
   useEffect(() => {
     const loadMenu = async () => {
       if (!supabase) return
@@ -83,7 +84,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const pendingSelectedVariant = pendingVariants.find(v=>v.id===pendingVariantId)
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
-    const found = old.find(item => item.productId === p.id && item.variantId === p.variantId)
+    const found = separateNextItem ? undefined : old.find(item => item.productId === p.id && item.variantId === p.variantId && !item.notes)
     return found ? old.map(item => item.productId === p.id && item.variantId === p.variantId ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount, notes:'' }]
   })
 
@@ -222,6 +223,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <div><button title="تعديل الكمية" onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={() => removeItem(item.name)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
+        <label className="separate-item-check"><input type="checkbox" checked={separateNextItem} onChange={e=>setSeparateNextItem(e.target.checked)}/> إضافة كصنف مستقل</label>
         <div className="keypad-value-strip"><span>{pending ? quantity + " × " + pending.price.toFixed(2) : "قيمة الطلب"}</span><b>{(pending ? Number(quantity || 0) * pending.price : total).toFixed(2)} ج.م</b></div>
         {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
