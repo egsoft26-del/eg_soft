@@ -83,6 +83,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }, [existingOrderId])
   const shown = products.filter(p => p.category_id === category && p.name.includes(query))
   const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
+  const fullOrderTotal = existingOrderItems.reduce((sum, item) => sum + Number(item.line_total), 0) + total
   const pendingVariants = pending ? variants.filter(v=>v.product_id===pending.id) : []
   const pendingSelectedVariant = pendingVariants.find(v=>v.id===pendingVariantId)
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
@@ -242,7 +243,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <div><button title="تعديل الكمية" onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={() => removeItem(item.name)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
-        <div className="keypad-value-strip"><span>{pending ? quantity + " × " + pending.price.toFixed(2) : "قيمة الطلب"}</span><b>{(pending ? Number(quantity || 0) * pending.price : total).toFixed(2)} ج.م</b></div>
+        <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{fullOrderTotal.toFixed(2)} ج.م</b></div>
         {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
