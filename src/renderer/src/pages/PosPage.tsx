@@ -277,7 +277,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     setHallBusy(false)
   }
-  const escapeReceipt = (value: string) => value.replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char] || char))
+  const escapeReceipt = (value: string) => { const entities: Record<string,string> = {'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}; return value.replace(/[&<>\"']/g, char => entities[char] || char) }
   const transferHallCustomer = async () => {
     if (!supabase || !selectedHallOrder) return
     const name = window.prompt('اكتب اسم العميل')
