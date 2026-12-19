@@ -238,7 +238,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
                 </tr>)}
                 {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
                   <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}{item.notes ? ' 📝' : ''}</td>
-                  <td><button title="تعديل الكمية" onClick={()=>editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={()=>removeItem(item.name)}><Trash2/></button></td>
+                  <td><button title="تعديل الكمية" onClick={e=>{e.stopPropagation();editItem(item)}}><Pencil/></button><button title="مسح الصنف" onClick={e=>{e.stopPropagation();removeItem(item.name)}}><Trash2/></button></td>
                 </tr>)}
               </tbody>
             </table>
