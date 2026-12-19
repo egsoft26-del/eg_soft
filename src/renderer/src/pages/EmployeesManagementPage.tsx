@@ -20,7 +20,7 @@ type EmployeeForm = {
 }
 const currentMonth=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit'})
 const duration=(minutes:number)=>Math.floor(minutes/60)+' س '+(minutes%60)+' د'
-const attendanceTime=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
+const attendanceTime=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const emptyForm: EmployeeForm = {
   employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'',
   base_salary:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', shift_start:'', shift_end:'', shift_hours:'8',
@@ -182,7 +182,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       {reportError&&<p className="employees-alert error">{reportError}</p>}
       {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:reportRows.length===0?<p className="employees-empty">لا توجد سجلات حضور لهذا الشهر.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>
-        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):'لم ينصرف'}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
+        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):'لم ينصرف'}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
       </tbody></table></div>}
       {editingAttendance&&<div className="employees-form-panel">
         <div className="employees-form-title"><h3>تعديل حركة يوم {editingAttendance.work_date}</h3><button onClick={()=>setEditingAttendance(null)}>إلغاء</button></div>
