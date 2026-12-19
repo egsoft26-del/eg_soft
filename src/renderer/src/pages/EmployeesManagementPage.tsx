@@ -11,7 +11,7 @@ type Employee = {
   emergency_contact_name: string | null; emergency_contact_phone: string | null; notes: string | null; is_active: boolean
 }
 type Branch = { id: string; name: string }
-type AttendanceRow = { id:string; work_date:string; check_in_at:string|null; check_out_at:string|null; actual_minutes:number|null; overtime_minutes:number|null; shortage_minutes:number|null; status:string }
+type AttendanceRow = { id:string; work_date:string; check_in_at:string|null; check_out_at:string|null; actual_minutes:number|null; overtime_minutes:number|null; shortage_minutes:number|null; status:string; scheduled_minutes:number; break_minutes:number }
 type EmployeeForm = {
   employee_code: string; name: string; job_title: string; department: string; phone: string; landline: string;
   address: string; pin: string; base_salary: string; overtime_hour_rate: string; shortage_hour_rate: string;
@@ -45,6 +45,9 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   const [reportRows,setReportRows]=useState<AttendanceRow[]>([])
   const [reportLoading,setReportLoading]=useState(false)
   const [reportError,setReportError]=useState('')
+  const [editingAttendance,setEditingAttendance]=useState<AttendanceRow|null>(null)
+  const [attendanceEdit,setAttendanceEdit]=useState({checkIn:'',checkOut:''})
+  const [attendanceSaving,setAttendanceSaving]=useState(false)
 
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
@@ -61,7 +64,9 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   }
   useEffect(()=>{void load()},[])
 
-  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const [year,monthNumber]=month.split('-').map(Number);const start=month+'-01';const end=new Date(Date.UTC(year,monthNumber,1)).toISOString().slice(0,10);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status').eq('employee_id',employeeId).gte('work_date',start).lt('work_date',end).order('work_date',{ascending:true});if(result.error)setReportError(result.error.message);else setReportRows((result.data||[]) as AttendanceRow[]);setReportLoading(false)}
+  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const [year,monthNumber]=month.split('-').map(Number);const start=month+'-01';const end=new Date(Date.UTC(year,monthNumber,1)).toISOString().slice(0,10);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('employee_id',employeeId).gte('work_date',start).lt('work_date',end).order('work_date',{ascending:true});if(result.error)setReportError(result.error.message);else setReportRows((result.data||[]) as AttendanceRow[]);setReportLoading(false)}
+  const editAttendance=(row:AttendanceRow)=>{setEditingAttendance(row);setAttendanceEdit({checkIn:row.check_in_at?new Date(row.check_in_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):'',checkOut:row.check_out_at?new Date(row.check_out_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):''})}
+  const saveAttendanceEdit=async()=>{if(!supabase||!editingAttendance||!reportEmployee||attendanceSaving)return;if(!attendanceEdit.checkIn){setReportError('حدد وقت الحضور');return}if(attendanceEdit.checkOut&&attendanceEdit.checkOut<attendanceEdit.checkIn){setReportError('وقت الانصراف لازم يكون بعد الحضور');return}setAttendanceSaving(true);setReportError('');const toIso=(t:string)=>new Date(editingAttendance.work_date+'T'+t+':00').toISOString();const checkIn=toIso(attendanceEdit.checkIn);const checkOut=attendanceEdit.checkOut?toIso(attendanceEdit.checkOut):null;const actual=checkOut?Math.max(0,Math.floor((new Date(checkOut).getTime()-new Date(checkIn).getTime())/60000)-Number(editingAttendance.break_minutes||0)):0;const scheduled=Number(editingAttendance.scheduled_minutes||0);const result=await supabase.from('employee_attendance').update({check_in_at:checkIn,check_out_at:checkOut,actual_minutes:actual,overtime_minutes:checkOut?Math.max(0,actual-scheduled):0,shortage_minutes:checkOut?Math.max(0,scheduled-actual):0,status:checkOut?'completed':'present',updated_at:new Date().toISOString()}).eq('id',editingAttendance.id);if(result.error)setReportError(result.error.message);else{setEditingAttendance(null);await loadAttendanceReport(reportEmployee.id,reportMonth)}setAttendanceSaving(false)}
   const openAttendanceReport=async(employee:Employee)=>{setReportEmployee(employee);setReportMonth(currentMonth());setReportRows([]);await loadAttendanceReport(employee.id,currentMonth())}
   const startNew=()=>{setEditingId('');setForm({...emptyForm,branch_id:branches[0]?.id||''});setShowForm(true);setError('');setMessage('')}
   const startEdit=(employee:Employee)=>{
@@ -164,9 +169,17 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value)}}/></div>
       {reportError&&<p className="employees-alert error">{reportError}</p>}
       {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:reportRows.length===0?<p className="employees-empty">لا توجد سجلات حضور لهذا الشهر.</p>:
-      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل</th><th>الأوفر</th><th>العجز</th></tr></thead><tbody>
-        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):'لم ينصرف'}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td></tr>)}
+      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>
+        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):'لم ينصرف'}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
       </tbody></table></div>}
+      {editingAttendance&&<div className="employees-form-panel">
+        <div className="employees-form-title"><h3>تعديل حركة يوم {editingAttendance.work_date}</h3><button onClick={()=>setEditingAttendance(null)}>إلغاء</button></div>
+        <div className="employees-form-grid">
+          <label className="employee-field">وقت الحضور<input type="time" value={attendanceEdit.checkIn} onChange={e=>setAttendanceEdit(s=>({...s,checkIn:e.target.value}))}/></label>
+          <label className="employee-field">وقت الانصراف<input type="time" value={attendanceEdit.checkOut} onChange={e=>setAttendanceEdit(s=>({...s,checkOut:e.target.value}))}/></label>
+        </div>
+        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'حفظ التعديل'}</button></div>
+      </div>}
       <div className="employees-form-actions">
         <strong>إجمالي الأوفر: {duration(reportRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0))}</strong>
         <strong>إجمالي العجز: {duration(reportRows.reduce((sum,row)=>sum+Number(row.shortage_minutes||0),0))}</strong>
