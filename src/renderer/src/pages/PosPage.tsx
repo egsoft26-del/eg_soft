@@ -43,6 +43,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [invoiceSearch, setInvoiceSearch] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
   const [refreshVersion, setRefreshVersion] = useState(0)
+  const [cashDialogOpen, setCashDialogOpen] = useState(false)
+  const [cashReceived, setCashReceived] = useState('')
+  const [cashDue, setCashDue] = useState(0)
+  const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
+  const [discountValue, setDiscountValue] = useState('')
+  const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -110,30 +116,73 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
 
 
   const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => {
-    if (!supabase || !selectedHallOrder || hallBusy) return
-    const remaining = Math.max(0, selectedHallOrder.total-selectedHallOrder.paid)
+    if (!selectedHallOrder || hallBusy) return
+    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
     if (!remaining) return
+    if (method === 'cash') {
+      setCashDue(remaining)
+      setCashReceived('')
+      setCashDialogOpen(true)
+      return
+    }
+    if (!supabase) return
     setHallBusy(true); setHallActionError('')
     const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:method,p_notes:null})
     if (result.error) setHallActionError(result.error.message)
     else await loadOrders()
     setHallBusy(false)
   }
+  const confirmCashPayment = async () => {
+    if (!supabase || !selectedHallOrder || hallBusy) return
+    const received = Number(cashReceived)
+    if (!Number.isFinite(received) || received < cashDue) {
+      setHallActionError('المبلغ المستلم أقل من المبلغ المطلوب سداده')
+      return
+    }
+    setHallBusy(true); setHallActionError('')
+    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:cashDue,p_method:'cash',p_notes:received>cashDue ? 'المبلغ المستلم: '+received+'؛ الباقي للعميل: '+(received-cashDue).toFixed(2) : null})
+    if (result.error) setHallActionError(result.error.message)
+    else { setCashDialogOpen(false); setCashReceived(''); await loadOrders() }
+    setHallBusy(false)
+  }
   const discountHallOrder = async () => {
+    if (!selectedHallOrder) return
+    setDiscountValue('')
+    setDiscountKind('amount')
+    setDiscountDialogOpen(true)
+  }
+  const confirmDiscount = async () => {
     if (!supabase || !selectedHallOrder) return
-    const raw = window.prompt('اكتب قيمة الخصم بالجنيه')
-    if (raw === null) return
-    const discount = Number(raw)
-    if (!Number.isFinite(discount) || discount < 0 || discount > selectedHallOrder.total) { setHallActionError('قيمة الخصم غير صحيحة'); return }
-    const current = await supabase.from('orders').select('subtotal,service_amount,tax_amount,paid_amount').eq('id',selectedHallOrder.id).single()
-    if (current.error) { setHallActionError(current.error.message); return }
-    const total = Number((Number(current.data.subtotal)+Number(current.data.service_amount)+Number(current.data.tax_amount)-discount).toFixed(2))
-    if (total < Number(current.data.paid_amount)) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
+    const value = Number(discountValue)
+    if (!Number.isFinite(value) || value < 0) { setHallActionError('قيمة الخصم غير صحيحة'); return }
+    const discount = Number((discountKind === 'percent' ? selectedHallOrder.subtotal * value / 100 : value).toFixed(2))
+    const gross = Number((selectedHallOrder.subtotal + selectedHallOrder.service_amount + selectedHallOrder.tax_amount).toFixed(2))
+    if (discount > gross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة'); return }
+    const total = Number((gross-discount).toFixed(2))
+    if (total < selectedHallOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
     const result = await supabase.from('orders').update({discount,total,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (result.error) setHallActionError(result.error.message); else await loadOrders()
+    if (result.error) { setHallActionError(result.error.message); return }
+    setDiscountDialogOpen(false)
+    await loadOrders()
+    const due = Math.max(0, Number((total-selectedHallOrder.paid).toFixed(2)))
+    setCashDue(due)
+    setCashReceived('')
+    setCashDialogOpen(true)
+  }
+  const clearHallTableAsPaid = async () => {
+    if (!supabase || !selectedHallOrder || hallBusy) return
+    if (!window.confirm('تأكيد إفراغ الطاولة واعتبار الحساب مسددًا بالكامل؟')) return
+    setHallBusy(true); setHallActionError('')
+    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
+    const result = remaining > 0
+      ? await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
+      : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+    if (result.error) setHallActionError(result.error.message)
+    else { setSelectedTable(''); await loadOrders() }
+    setHallBusy(false)
   }
   const cancelHallOrder = async () => {
-    if (!supabase || !selectedHallOrder || !window.confirm('تأكيد إنهاء/إلغاء الطلب وإفراغ الطاولة؟')) return
+    if (!supabase || !selectedHallOrder || !window.confirm('تأكيد إلغاء الطلب؟ سيتم حفظه في السجل بحالة ملغي ولن يُحسب كمبيعات.')) return
     setHallBusy(true)
     const result = await supabase.from('orders').update({status:'cancelled',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (result.error) setHallActionError(result.error.message); else await loadOrders()
@@ -352,7 +401,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <button className="action-tile green" disabled={!selectedHallOrder || hallBusy} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder} onClick={() => window.print()}><Printer/> طباعة فاتورة العميل</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void cancelHallOrder()}><ReceiptText/> إفراغ الطاولة</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
                   <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy} onClick={() => void cancelHallOrder()}><Trash2/> إنهاء الطلب</button>
                 </div>
               </section>
@@ -397,6 +446,28 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           )
         )}
       </main>
+      {section === 'hall' && cashDialogOpen && (
+        <div className="pos-dialog-backdrop" role="presentation">
+          <section className="pos-action-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title">
+            <h2 id="cash-dialog-title">سداد نقدي</h2>
+            <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
+            <label>المبلغ المستلم من العميل<input type="number" min="0" step="0.01" autoFocus value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اكتب المبلغ المستلم" /></label>
+            <div className="pos-dialog-change"><span>الباقي للعميل</span><b>{money(Math.max(0, Number(cashReceived || 0)-cashDue))} ج.م</b></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setCashDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || !cashReceived || Number(cashReceived)<cashDue}>تأكيد السداد</button></div>
+          </section>
+        </div>
+      )}
+      {section === 'hall' && discountDialogOpen && (
+        <div className="pos-dialog-backdrop" role="presentation">
+          <section className="pos-action-dialog" role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title">
+            <h2 id="discount-dialog-title">خصم على قيمة الفاتورة</h2>
+            <label>نوع الخصم<select value={discountKind} onChange={e=>setDiscountKind(e.target.value as 'amount'|'percent')}><option value="amount">مبلغ ثابت بالجنيه</option><option value="percent">نسبة مئوية %</option></select></label>
+            <label>قيمة الخصم<input type="number" min="0" step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} /></label>
+            <div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent' ? selectedHallOrder ? selectedHallOrder.subtotal*Number(discountValue||0)/100 : 0 : Number(discountValue||0))} ج.م</b></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()}>تطبيق الخصم والمتابعة للسداد</button></div>
+          </section>
+        </div>
+      )}
       {section === 'hall' && (
       <aside className="right-rail">
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
