@@ -15,7 +15,7 @@ export default function AttendanceManagementPage({onBack}:Props){
     if(!supabase||saving)return
     if(!/^[0-9]{4,8}$/.test(pin)){setError('اكتب الرقم السري من 4 إلى 8 أرقام');return}
     setSaving(true);setError('');setMessage('')
-    const result=await supabase.rpc('record_employee_attendance',{p_pin:pin,p_action:action})
+    const result=await supabase.rpc('record_employee_attendance_action',{p_pin:pin,p_action:action})
     if(result.error)setError(result.error.message)
     else{
       const data=result.data as {error?:string;action:'check_in'|'check_out';employee_name:string;check_in_at:string;actual_minutes:number;late_minutes:number;overtime_minutes:number;shortage_minutes:number}
