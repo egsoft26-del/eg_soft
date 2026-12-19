@@ -8,7 +8,7 @@ type Category = { id: string; name: string; is_active: boolean; sort_order: numb
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
-type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number }
+type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; notes:string|null }
 type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; created_at:string }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
@@ -34,7 +34,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [editingName, setEditingName] = useState<string | null>(null)
   const [lastAddedProductId, setLastAddedProductId] = useState('')
   const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
-  const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])
+  const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])\n  const [commentTarget, setCommentTarget] = useState<{ kind:'existing'; id:string } | { kind:'new'; key:string } | null>(null)\n  const [itemComment, setItemComment] = useState('')\n  const [commentSaving, setCommentSaving] = useState(false)
   useEffect(() => {
     const loadMenu = async () => {
       if (!supabase) return
@@ -65,7 +65,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
       const [orderResult, itemsResult] = await Promise.all([
         supabase.from('orders').select('invoice_number,order_number,subtotal,discount,service_amount,tax_amount,total,created_at').eq('id',existingOrderId).single(),
-        supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total').eq('order_id',existingOrderId).order('created_at')
+        supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,notes').eq('order_id',existingOrderId).order('created_at')
       ])
       if (!orderResult.error && orderResult.data) setExistingOrder({
         invoice_number:Number(orderResult.data.invoice_number),order_number:Number(orderResult.data.order_number),
@@ -84,7 +84,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
     const found = old.find(item => item.productId === p.id && item.variantId === p.variantId)
-    return found ? old.map(item => item.productId === p.id && item.variantId === p.variantId ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount }]
+    return found ? old.map(item => item.productId === p.id && item.variantId === p.variantId ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount, notes:'' }]
   })
 
   const handleProductClick = (product: Product) => {
@@ -123,7 +123,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (editingName === name) { setEditingName(null); setQuantity('1') }
   }
 
-  const saveOrder = async () => {
+  const openExistingComment = (item: ExistingOrderLine) => { setCommentTarget({kind:'existing',id:item.id}); setItemComment(item.notes || '') }\n  const openNewComment = (item: typeof selected[number], index: number) => { setCommentTarget({kind:'new',key:item.productId + (item.variantId || '') + index}); setItemComment(item.notes || '') }\n  const saveItemComment = async () => {\n    if (!commentTarget) return\n    setCommentSaving(true)\n    if (commentTarget.kind === 'existing') {\n      if (!supabase) { setCommentSaving(false); return }\n      const result = await supabase.from('order_items').update({notes:itemComment.trim() || null}).eq('id',commentTarget.id)\n      if (result.error) { setSaveError('تعذر حفظ تعليق الصنف: ' + result.error.message); setCommentSaving(false); return }\n      setExistingOrderItems(old=>old.map(item=>item.id===commentTarget.id?{...item,notes:itemComment.trim() || null}:item))\n    } else {\n      setSelected(old=>old.map((item,index)=>item.productId + (item.variantId || '') + index===commentTarget.key?{...item,notes:itemComment.trim()}:item))\n    }\n    setCommentTarget(null); setItemComment(''); setCommentSaving(false)\n  }\n\n  const saveOrder = async () => {
     if (saving) return
     if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
     if (!supabase || !restaurantId || !branchId) return
@@ -155,7 +155,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const lines = selected.map(item => ({
       order_id: orderId, product_id: item.productId, variant_id:item.variantId || null, product_name: item.name, variant_name:item.variantName || null,
-      quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2))
+      quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2)), notes: item.notes?.trim() || null
     }))
     const savedLines = await supabase.from('order_items').insert(lines)
     if (savedLines.error) {
@@ -233,11 +233,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <table className="new-order-items-table">
               <thead><tr><th>م</th><th>اسم الصنف</th><th>السعر</th><th>الكمية</th><th>القيمة</th><th>إجراء</th></tr></thead>
               <tbody>
-                {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row">
-                  <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td><small> </small></td>
+                {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row" onClick={()=>openExistingComment(item)} title="اضغط لإضافة تعليق للصنف">
+                  <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td>{item.notes ? '📝' : '＋'}</td>
                 </tr>)}
-                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''}>
-                  <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
+                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
+                  <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}{item.notes ? ' 📝' : ''}</td>
                   <td><button title="تعديل الكمية" onClick={()=>editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={()=>removeItem(item.name)}><Trash2/></button></td>
                 </tr>)}
               </tbody>
@@ -279,5 +279,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         </section>
       </aside>
     </div>
+      {commentTarget && <div className="pos-dialog-backdrop" onClick={()=>{if(!commentSaving)setCommentTarget(null)}}><div className="pos-action-dialog item-comment-dialog" onClick={e=>e.stopPropagation()}>
+        <h2>تعليق على الصنف</h2>
+        <textarea value={itemComment} onChange={e=>setItemComment(e.target.value)} placeholder="اكتب تعليق الصنف..." rows={4}/>
+        <div className="pos-dialog-actions"><button onClick={()=>setCommentTarget(null)} disabled={commentSaving}>إلغاء</button><button className="primary-btn" onClick={()=>void saveItemComment()} disabled={commentSaving}>{commentSaving?'جارٍ الحفظ...':'حفظ التعليق'}</button></div>
+      </div></div>}
+
   </div>
 }
