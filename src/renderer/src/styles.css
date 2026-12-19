@@ -777,3 +777,19 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .billing-save-btn{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:20px;min-width:170px;height:40px;padding:0 15px;border-radius:8px;background:#1478d4;color:#fff;font-size:11px}.billing-save-btn:disabled{opacity:.6;cursor:not-allowed}
 .billing-error,.billing-success{font-size:11px;margin:12px 0 0}.billing-error{color:#c43b3b}.billing-success{color:#16834a}
 @media(max-width:620px){.billing-settings-page{padding:15px}.billing-setting-row{grid-template-columns:1fr 1fr}.billing-setting-row>div{grid-column:1/-1}.billing-settings-panel{padding:15px}}
+
+
+/* Delivery customer lookup and saved address dialog */
+.delivery-customer-backdrop{z-index:1200;align-items:center;overflow-y:auto;padding:18px}
+.delivery-customer-dialog{width:min(680px,96vw);max-height:92vh;overflow-y:auto;text-align:right}
+.delivery-customer-dialog h2{margin:0 0 8px}
+.delivery-customer-required-note{margin:0 0 12px;color:#68788d;font-size:12px}
+.delivery-customer-form{display:flex;flex-direction:column;gap:9px}
+.delivery-customer-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#40516a}
+.delivery-customer-form input,.delivery-customer-form textarea,.delivery-customer-form select{width:100%;box-sizing:border-box;border:1px solid #dce4ed;border-radius:8px;padding:9px 10px;font:inherit;font-size:12px;color:#26364b;background:#fff}
+.delivery-customer-form textarea{resize:vertical}
+.delivery-customer-matches{display:flex;flex-direction:column;gap:5px;padding:8px;border:1px solid #dce4ed;border-radius:8px;background:#f8fbff}
+.delivery-customer-matches b{font-size:11px;color:#526176}
+.delivery-customer-matches button,.delivery-add-address{border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px;text-align:right;color:#176fb4;font:inherit;font-size:12px;cursor:pointer}
+.delivery-address-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media(max-width:600px){.delivery-address-grid{grid-template-columns:1fr}.delivery-customer-dialog{max-height:95vh}}
