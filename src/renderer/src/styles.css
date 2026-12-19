@@ -750,3 +750,5 @@ body:has(.pos-fixed-layout){overflow:hidden}
 
 .item-comment-dialog textarea{width:100%;min-height:95px;resize:vertical;border:1px solid #dce4ed;border-radius:8px;padding:10px;font:inherit;font-size:12px;outline:none;color:#26364b}
 .existing-order-item-row,.new-order-items-table tbody tr{cursor:pointer}
+
+.separate-item-check{display:flex;align-items:center;gap:7px;margin:7px 0;padding:7px 9px;border:1px solid #dce4ed;border-radius:7px;font-size:11px;color:#43536a;cursor:pointer}.separate-item-check input{width:15px;height:15px;accent-color:#1478d4;cursor:pointer}
