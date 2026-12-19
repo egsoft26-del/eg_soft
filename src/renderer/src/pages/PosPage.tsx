@@ -64,10 +64,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const halls = hallsResult.data || []
     if (!halls.length) { setDiningTables([]); setSelectedTable(''); setDiningLoading(false); return }
     const hallNames = new Map(halls.map(h => [h.id, h.name]))
-    const tablesResult = await supabase.from('dining_tables').select('id,hall_id,table_number,table_name,seats').in('hall_id', halls.map(h => h.id)).eq('is_active', true).order('sort_order').order('table_number')
+    const tablesResult = await supabase.from('dining_tables').select('id,hall_id,table_number,table_name,seats').in('hall_id', halls.map(h => h.id)).eq('is_active', true).order('table_number')
     if (tablesResult.error) setDiningError(tablesResult.error.message)
     else {
-      const rows = (tablesResult.data || []).map(t => ({ id:t.id, number:t.table_number, hallName:hallNames.get(t.hall_id) || '', name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 }))
+      const hallOrder = new Map(halls.map((h, index) => [h.id, index]))
+      const rows = (tablesResult.data || []).map(t => ({ id:t.id, hallId:t.hall_id, number:t.table_number, hallName:hallNames.get(t.hall_id) || '', name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 })).sort((x, y) => (hallOrder.get(x.hallId) ?? 0) - (hallOrder.get(y.hallId) ?? 0) || x.number - y.number)
       setDiningTables(rows)
       setSelectedTable(rows.some(t => t.id === selectedTable) ? selectedTable : rows[0]?.id || '')
     }
