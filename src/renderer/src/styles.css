@@ -674,3 +674,10 @@ body:has(.pos-fixed-layout){overflow:hidden}
   .pos-fixed-workspace .collect-btn{height:28px;min-height:28px}
   .pos-fixed-workspace .kind-print-btn{height:26px;min-height:26px;flex-basis:26px}
 }
+
+
+/* Occupied POS tables are highlighted in blue */
+.table-card.occupied{background:#e6f2ff;border-color:#65a9e8;color:#126fbe}
+.table-card.occupied .table-number{color:#126fbe}
+.table-card.occupied .table-hall-name{color:#397eae}
+.table-card.occupied.selected{background:#d7eaff;border:2px solid #1478d4;box-shadow:0 3px 9px #1478d433}
