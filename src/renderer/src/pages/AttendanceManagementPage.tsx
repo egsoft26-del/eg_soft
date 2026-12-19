@@ -42,8 +42,8 @@ export default function AttendanceManagementPage({onBack}:Props){
     const result=await supabase.rpc('record_employee_attendance',{p_pin:pin})
     if(result.error)setError(result.error.message)
     else{
-      const data=result.data as {action:'check_in'|'check_out';employee_name:string;actual_minutes:number;late_minutes:number;overtime_minutes:number;shortage_minutes:number}
-      setMessage(data.action==='check_in'
+      const data=result.data as {error?:string;action:'check_in'|'check_out';employee_name:string;check_in_at:string;actual_minutes:number;late_minutes:number;overtime_minutes:number;shortage_minutes:number}
+      if(data.error){setError(data.error);setSaving(false);return}\n      setMessage(data.action==='check_in'
         ? 'تم تسجيل حضور '+data.employee_name+' الساعة '+time(data.check_in_at)
         : 'تم تسجيل انصراف '+data.employee_name+' — ساعات العمل '+duration(data.actual_minutes)+' — إضافي '+duration(data.overtime_minutes)+' — عجز '+duration(data.shortage_minutes))
       setPin('')
