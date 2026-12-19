@@ -9,7 +9,7 @@ type Product = { id: string; name: string; base_price: number; category_id: stri
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
 type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; notes:string|null }
-type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string }
+type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string; order_type:string; status:string; paid_amount:number }
 type CustomerRow = { id:string; name:string; phone:string; landline:string|null; secondary_phone:string|null }
 type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
 
@@ -233,7 +233,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const loadExistingOrder = async () => {
       if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
       const [orderResult, itemsResult] = await Promise.all([
-        supabase.from('orders').select('invoice_number,order_number,subtotal,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at').eq('id',existingOrderId).single(),
+        supabase.from('orders').select('invoice_number,order_number,subtotal,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at,order_type,status,paid_amount').eq('id',existingOrderId).single(),
         supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,notes').eq('order_id',existingOrderId).order('created_at')
       ])
       if (!orderResult.error && orderResult.data) setExistingOrder({
@@ -241,7 +241,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         subtotal:Number(orderResult.data.subtotal),discount:Number(orderResult.data.discount),
         service_amount:Number(orderResult.data.service_amount),tax_amount:Number(orderResult.data.tax_amount),
         total:Number(orderResult.data.total),service_enabled:orderResult.data.service_enabled,service_rate:Number(orderResult.data.service_rate),
-        tax_enabled:orderResult.data.tax_enabled,tax_rate:Number(orderResult.data.tax_rate),created_at:orderResult.data.created_at
+        tax_enabled:orderResult.data.tax_enabled,tax_rate:Number(orderResult.data.tax_rate),created_at:orderResult.data.created_at,
+        order_type:orderResult.data.order_type,status:orderResult.data.status,paid_amount:Number(orderResult.data.paid_amount)
       })
       if (!itemsResult.error) setExistingOrderItems((itemsResult.data || []) as ExistingOrderLine[])
     }
@@ -325,6 +326,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (!supabase || !restaurantId || !branchId) return
     if (type === 'صالة' && !tableId) { setSaveError('اختار الطاولة الأول.'); return }
     if (!existingOrderId && type === 'دليفري' && (!deliveryCustomerReady || !customerId || !customerAddressId)) { setShowDeliveryCustomerModal(true); setSaveError('احفظ بيانات العميل والعنوان الأول.'); return }
+    if (existingOrderId && existingOrder) {
+      if (existingOrder.status === 'cancelled') { setSaveError('لا يمكن إضافة أصناف إلى أوردر ملغي.'); return }
+      if (existingOrder.order_type === 'dine_in' && existingOrder.status === 'paid') { setSaveError('الطاولة اتقفلت واتسددت، وممنوع تعديل الأوردر.'); return }
+    }
     setSaving(true); setSaveError('')
     const subtotal = Number(total.toFixed(2))
     const appliedServiceEnabled = existingOrderId && existingOrder ? existingOrder.service_enabled : billingSettings.service_enabled
@@ -382,9 +387,17 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
       setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل'); setSaving(false); return
     }
+    const currentOrder = existingTotals?.data ? await supabase.from('orders').select('order_type,status,paid_amount').eq('id',orderId).single() : null
+    if (currentOrder?.error || (currentOrder?.data?.order_type === 'dine_in' && currentOrder.data.status === 'paid') || currentOrder?.data?.status === 'cancelled') {
+      setSaveError(currentOrder?.error?.message || 'لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.')
+      setSaving(false)
+      return
+    }
+    const nextStatus = currentOrder?.data && updatedTotal > Number(currentOrder.data.paid_amount) ? 'open' : currentOrder?.data?.status
     const updated = await supabase.from('orders').update({
       subtotal:updatedSubtotal,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
-      service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,updated_at:new Date().toISOString()
+      service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,
+      ...(nextStatus ? {status:nextStatus} : {}),updated_at:new Date().toISOString()
     }).eq('id',orderId)
     if (updated.error) { setSaveError(updated.error.message); setSaving(false); return }
     window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
