@@ -19,6 +19,7 @@ export type EgsoftBridge = {
   platform: NodeJS.Platform
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
+  printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
   printDocument: (html: string) => Promise<PrintResult>
   exportPdf: (html: string, fileName: string) => Promise<PdfResult>
 }
