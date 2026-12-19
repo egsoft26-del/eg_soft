@@ -34,7 +34,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [editingName, setEditingName] = useState<string | null>(null)
   const [lastAddedProductId, setLastAddedProductId] = useState('')
   const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
-  const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])\n  const [commentTarget, setCommentTarget] = useState<{ kind:'existing'; id:string } | { kind:'new'; key:string } | null>(null)\n  const [itemComment, setItemComment] = useState('')\n  const [commentSaving, setCommentSaving] = useState(false)
+  const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])
+  const [commentTarget, setCommentTarget] = useState<{ kind:'existing'; id:string } | { kind:'new'; key:string } | null>(null)
+  const [itemComment, setItemComment] = useState('')
+  const [commentSaving, setCommentSaving] = useState(false)
   const [separateNextItem, setSeparateNextItem] = useState(false)
   useEffect(() => {
     const loadMenu = async () => {
