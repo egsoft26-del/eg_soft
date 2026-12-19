@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 
@@ -50,6 +50,63 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
       socket.end(payload, () => finish({ ok: true, message: 'تم إرسال ورقة الاختبار.' }))
     })
   })
+})
+
+type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
+
+ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) => {
+  if (!args || typeof args.html !== 'string' || !args.html.trim() || isIP(args.ipAddress) === 0) {
+    return { ok: false, message: 'بيانات الفاتورة أو عنوان الطابعة غير صحيح.' }
+  }
+  if (!Number.isInteger(args.port) || args.port < 1 || args.port > 65535 || ![58,80].includes(args.paperWidth)) {
+    return { ok: false, message: 'إعدادات الطابعة غير صحيحة.' }
+  }
+  const copies = Math.min(5, Math.max(1, Math.floor(args.copies || 1)))
+  const width = args.paperWidth === 58 ? 384 : 576
+  const printWindow = new BrowserWindow({
+    show: false, width, height: 1200, useContentSize: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
+  })
+  try {
+    await printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(args.html))
+    const height = await printWindow.webContents.executeJavaScript('Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 200)')
+    printWindow.setContentSize(width, Math.min(12000, Math.ceil(height + 8)))
+    await new Promise(resolve => setTimeout(resolve, 250))
+    const image = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: Math.min(12000, Math.ceil(height + 8)) })
+    const size = image.getSize()
+    const bitmap = image.toBitmap()
+    const bytesPerRow = Math.ceil(size.width / 8)
+    const raster = Buffer.alloc(bytesPerRow * size.height)
+    for (let y = 0; y < size.height; y++) {
+      for (let x = 0; x < size.width; x++) {
+        const pixel = (y * size.width + x) * 4
+        const blue = bitmap[pixel], green = bitmap[pixel + 1], red = bitmap[pixel + 2]
+        const luminance = (red * 299 + green * 587 + blue * 114) / 1000
+        if (luminance < 170) raster[y * bytesPerRow + Math.floor(x / 8)] |= (0x80 >> (x % 8))
+      }
+    }
+    const xL = bytesPerRow & 0xff, xH = (bytesPerRow >> 8) & 0xff
+    const yL = size.height & 0xff, yH = (size.height >> 8) & 0xff
+    const command = Buffer.from([0x1b,0x40,0x1d,0x76,0x30,0x00,xL,xH,yL,yH])
+    const job = Buffer.concat([command,raster,Buffer.from([0x0a,0x0a,0x0a,0x1d,0x56,0x00])])
+    const result = await new Promise<{ok:boolean;message:string}>((resolve) => {
+      const socket = new Socket()
+      let settled = false
+      const finish = (value:{ok:boolean;message:string}) => { if (settled) return; settled=true; socket.destroy(); resolve(value) }
+      socket.setTimeout(10000)
+      socket.once('timeout',()=>finish({ok:false,message:'انتهت مهلة الاتصال بالطابعة.'}))
+      socket.once('error',(error:NodeJS.ErrnoException)=>finish({ok:false,message:'فشل إرسال الفاتورة للطابعة: '+(error.code || error.message)}))
+      socket.connect(args.port,args.ipAddress,()=>{
+        const jobs = Buffer.concat(Array.from({length:copies},()=>job))
+        socket.end(jobs,()=>finish({ok:true,message:'تم إرسال الفاتورة الحرارية للطابعة.'}))
+      })
+    })
+    return result
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  } finally {
+    if (!printWindow.isDestroyed()) printWindow.close()
+  }
 })
 
 ipcMain.handle('egsoft:print', async (_event, html: string) => {
