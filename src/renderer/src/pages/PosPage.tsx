@@ -274,7 +274,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const old=orders.find(order=>order.id===orderId)
       const discount=Math.min(old?.discount || 0,subtotal+service+tax)
       const total=Number((subtotal+service+tax-discount).toFixed(2))
-      const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status:subtotal===0?'cancelled':'open',updated_at:new Date().toISOString()}).eq('id',orderId)
+      const paid=old?.paid || 0
+      const status=orderId===selectedHallOrder.id ? (subtotal===0?'cancelled':'open') : (subtotal===0?'cancelled':paid>=total?'paid':paid>0?'confirmed':'open')
+      const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status,updated_at:new Date().toISOString()}).eq('id',orderId)
       if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
     }
     setSelectedTable(target.id); setTablePickerMode(null); setQueuedItems([]); setRefreshVersion(v=>v+1); await loadOrders()
