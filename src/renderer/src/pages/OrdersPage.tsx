@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search, CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin } from 'lucide-react'
+import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type OrderKind = 'دليفري' | 'تيك أواي'
@@ -12,11 +12,10 @@ type OrderItem = { id: string; product_name: string; variant_name: string | null
 const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
 
-export default function OrdersPage({ kind, onAddItems }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void }) {
+export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string }) {
   const [orders, setOrders] = useState<Order[]>([])
   const [items, setItems] = useState<OrderItem[]>([])
   const [selectedId, setSelectedId] = useState('')
-  const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('الكل')
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet'>('cash')
   const [loading, setLoading] = useState(true)
@@ -68,8 +67,7 @@ export default function OrdersPage({ kind, onAddItems }: { kind: OrderKind; onAd
 
   return <section className="kind-page">
     <section className="panel orders-panel kind-orders-list">
-      <div className="orders-heading"><div><h2>فواتير {kind}</h2><small>اختر الفاتورة لعرض تفاصيل الأوردر والسداد بالأسفل</small></div><div className="order-stats"><span>عدد الفواتير <b>{filtered.length}</b></span><span>إجمالي الفواتير <b>{money(filtered.reduce((s,o)=>s+Number(o.total),0))} ج.م</b></span></div></div>
-      <div className="filters"><div className="search-box"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="رقم الفاتورة أو الطلب أو العميل..."/></div><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div>
+      <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div>
       {error && <p className="form-error">{error}</p>}
       <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
         {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
