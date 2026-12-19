@@ -12,7 +12,7 @@ type OrderItem = { id: string; product_name: string; variant_name: string | null
 const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
 
-export default function OrdersPage({ kind }: { kind: OrderKind }) {
+export default function OrdersPage({ kind, onAddItems }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void }) {
   const [orders, setOrders] = useState<Order[]>([])
   const [items, setItems] = useState<OrderItem[]>([])
   const [selectedId, setSelectedId] = useState('')
@@ -96,6 +96,7 @@ export default function OrdersPage({ kind }: { kind: OrderKind }) {
           <button className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')}><Smartphone/> محفظة</button>
         </div>
         <button className="primary-btn collect-btn" disabled={selected.status==='cancelled' || remaining<=0 || busy} onClick={()=>void collect()}><CreditCard/> {busy ? 'جارٍ التحصيل...' : 'تحصيل المتبقي ' + money(remaining) + ' ج.م'}</button>
+        <button className="filter-btn kind-print-btn" disabled={selected.status==='cancelled'} onClick={()=>onAddItems(selected.id,kind)}><span>＋</span> إضافة أصناف للأوردر</button>
         <button className="filter-btn kind-print-btn" onClick={()=>window.print()}><Printer/> طباعة الفاتورة</button>
       </section>
     </div>}
