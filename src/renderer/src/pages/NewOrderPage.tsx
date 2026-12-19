@@ -8,6 +8,8 @@ type Category = { id: string; name: string; is_active: boolean; sort_order: numb
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
+type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number }
+type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; created_at:string }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -30,6 +32,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [address, setAddress] = useState('')
   const [quantity, setQuantity] = useState('1')
   const [editingName, setEditingName] = useState<string | null>(null)
+  const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
+  const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])
   useEffect(() => {
     const loadMenu = async () => {
       if (!supabase) return
@@ -55,6 +59,23 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     void loadMenu()
   }, [])
+  useEffect(() => {
+    const loadExistingOrder = async () => {
+      if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
+      const [orderResult, itemsResult] = await Promise.all([
+        supabase.from('orders').select('invoice_number,order_number,subtotal,discount,service_amount,tax_amount,total,created_at').eq('id',existingOrderId).single(),
+        supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total').eq('order_id',existingOrderId).order('created_at')
+      ])
+      if (!orderResult.error && orderResult.data) setExistingOrder({
+        invoice_number:Number(orderResult.data.invoice_number),order_number:Number(orderResult.data.order_number),
+        subtotal:Number(orderResult.data.subtotal),discount:Number(orderResult.data.discount),
+        service_amount:Number(orderResult.data.service_amount),tax_amount:Number(orderResult.data.tax_amount),
+        total:Number(orderResult.data.total),created_at:orderResult.data.created_at
+      })
+      if (!itemsResult.error) setExistingOrderItems((itemsResult.data || []) as ExistingOrderLine[])
+    }
+    void loadExistingOrder()
+  }, [existingOrderId])
   const shown = products.filter(p => p.category_id === category && p.name.includes(query))
   const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
   const pendingVariants = pending ? variants.filter(v=>v.product_id===pending.id) : []
