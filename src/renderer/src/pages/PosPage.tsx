@@ -401,7 +401,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       <aside className="right-rail">
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
-        <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس الطاولة</small><strong>{money(selected.amount)} <small>ج.م</small></strong></div>
+        <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>
