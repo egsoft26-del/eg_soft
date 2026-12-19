@@ -81,7 +81,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,subtotal:Number(o.subtotal),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
-      status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
+      status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':'مفتوحة',
       table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : '')) }
   }
