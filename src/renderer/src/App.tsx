@@ -8,6 +8,7 @@ import AuthPage from './pages/AuthPage'
 import PrinterManagementPage from './pages/PrinterManagementPage'
 import InventoryManagementPage from './pages/InventoryManagementPage'
 import BillingSettingsPage from './pages/BillingSettingsPage'
+import EmployeesManagementPage from './pages/EmployeesManagementPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -15,7 +16,7 @@ export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing'>('admin')
+  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees'>('admin')
   const [section, setSection] = useState<PosSection>('hall')
   const [newOrderType, setNewOrderType] = useState<'صالة' | 'تيك أواي' | 'دليفري'>('دليفري')
   const [newOrderTableId, setNewOrderTableId] = useState('')
@@ -38,11 +39,12 @@ export default function App() {
   if (!isSupabaseConfigured || !session) return <AuthPage />
 
   return <div className="app-shell" dir="rtl">
-    {page === 'billing' ? <BillingSettingsPage onBack={() => setPage('admin')} />
+    {page === 'employees' ? <EmployeesManagementPage onBack={() => setPage('admin')} />
+    : page === 'billing' ? <BillingSettingsPage onBack={() => setPage('admin')} />
     : page === 'inventory' ? <InventoryManagementPage onBack={() => setPage('admin')} />
       : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
       : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
-      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onLogout={() => void logout()} />
+      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onLogout={() => void logout()} />
       : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} />
       : <NewOrderPage initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} />}
   </div>
