@@ -830,3 +830,8 @@ body:has(.pos-fixed-layout){overflow:hidden}
 
 /* Square table tiles in the POS hall screen */
 .hall-workspace-content>.tables-panel>.tables-grid .table-card{height:auto;aspect-ratio:1 / 1;min-height:0;}
+
+
+/* Compact square table tiles with clear spacing in POS hall */
+.hall-workspace-content>.tables-panel>.tables-grid{grid-template-columns:repeat(auto-fill, minmax(76px, 84px));gap:12px;justify-content:start;align-content:start;}
+.hall-workspace-content>.tables-panel>.tables-grid .table-card{width:84px;height:84px;min-height:84px;aspect-ratio:1 / 1;padding:7px;border-radius:9px;}
