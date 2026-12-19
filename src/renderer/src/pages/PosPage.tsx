@@ -545,7 +545,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
           </div>
         ) : (
-          section === 'delivery' ? <DeliveryPage /> : section === 'takeaway' ? <TakeawayPage /> : (
+          section === 'delivery' ? <DeliveryPage onAddItems={(orderId,kind)=>onNewOrder(undefined,orderId,kind)} /> : section === 'takeaway' ? <TakeawayPage onAddItems={(orderId,kind)=>onNewOrder(undefined,orderId,kind)} /> : (
             <div className="all-orders-page">
               <section className="panel all-filter-panel">
                 <div className="all-filter-row">
