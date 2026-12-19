@@ -242,7 +242,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <div><button title="تعديل الكمية" onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={() => removeItem(item.name)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
-        <label className="separate-item-check"><input type="checkbox" checked={separateNextItem} onChange={e=>setSeparateNextItem(e.target.checked)}/> إضافة كصنف مستقل</label>
         <div className="keypad-value-strip"><span>{pending ? quantity + " × " + pending.price.toFixed(2) : "قيمة الطلب"}</span><b>{(pending ? Number(quantity || 0) * pending.price : total).toFixed(2)} ج.م</b></div>
         {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
@@ -252,13 +251,13 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="reference-section-head"><b>أصناف الطلب</b><small>{existingOrderItems.length + selected.length} أصناف · {existingOrderItems.reduce((n,item)=>n+item.quantity,0) + selected.reduce((n,item)=>n+item.qty,0)} قطعة</small></div>
           <div className="new-order-items-scroll">
             <table className="new-order-items-table">
-              <thead><tr><th>م</th><th>اسم الصنف</th><th>السعر</th><th>الكمية</th><th>القيمة</th><th>إجراء</th></tr></thead>
+              <thead><tr><th>م</th><th>اسم الصنف</th><th>التعليق</th><th>السعر</th><th>الكمية</th><th>القيمة</th><th>إجراء</th></tr></thead>
               <tbody>
                 {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row" onClick={()=>openExistingComment(item)} title="اضغط لإضافة تعليق للصنف">
-                  <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td>{item.notes ? '📝' : '＋'}</td>
+                  <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td>{item.notes ? '📝' : '＋'}</td>
                 </tr>)}
                 {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
-                  <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}{item.notes ? ' 📝' : ''}</td>
+                  <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
                   <td><button title="تعديل الكمية" onClick={e=>{e.stopPropagation();editItem(item)}}><Pencil/></button><button title="مسح الصنف" onClick={e=>{e.stopPropagation();removeItem(item.name)}}><Trash2/></button></td>
                 </tr>)}
               </tbody>
@@ -269,7 +268,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         </section>
 
         <section className="new-order-products">
-          <div className="reference-section-head"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
+          <div className="reference-section-head"><div className="category-heading-with-check"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><label className="separate-item-check separate-category-check"><input type="checkbox" checked={separateNextItem} onChange={e=>setSeparateNextItem(e.target.checked)}/> إضافة كصنف مستقل</label></div><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
           <div className="product-grid">{shown.map(p => <button key={p.id} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
         </section>
       </main>
