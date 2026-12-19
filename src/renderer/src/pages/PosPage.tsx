@@ -328,7 +328,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <section className="tables-panel panel">
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
-              {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => <button key={table.id} onClick={() => setSelectedTable(table.id)} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${table.occupied ? 'occupied' : 'available'}`}>
+              {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => <button key={table.id} onClick={() => {
+                  setSelectedTable(table.id)
+                  const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
+                  if (!openOrder) onNewOrder(table.id, undefined, 'صالة')
+                }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${table.occupied ? 'occupied' : 'available'}`}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
               </button>)}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
             </section>
