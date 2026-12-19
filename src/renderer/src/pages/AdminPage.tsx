@@ -1,8 +1,8 @@
-import { LayoutDashboard, Store, Settings2, Users, Package, BarChart3, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse } from 'lucide-react'
+import { LayoutDashboard, Store, Settings2, Users, Package, BarChart3, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator } from 'lucide-react'
 
-type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onLogout: () => void }
+type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenBilling: () => void; onLogout: () => void }
 
-export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onLogout }: Props) {
+export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onOpenBilling, onLogout }: Props) {
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
       <div className="admin-brand"><img src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EG SOFT</b><small>نظام إدارة المطاعم</small></div></div>
@@ -12,7 +12,7 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
       <div className="admin-menu-title admin-menu-title-spaced">إعدادات النظام</div>
       <button className="admin-menu-static admin-menu-clickable" onClick={onOpenMenu}><Package size={18}/><span>إدارة المنيو</span><ChevronLeft size={15}/></button>
       <button className="admin-menu-static admin-menu-clickable" onClick={onOpenPrinters}><Printer size={18}/><span>إدارة الطابعات والطاولات</span><ChevronLeft size={15}/></button>
-      <button className="admin-menu-static admin-menu-clickable" onClick={onOpenInventory}><Warehouse size={18}/><span>إدارة المخزن</span><ChevronLeft size={15}/></button>
+      <button className="admin-menu-static admin-menu-clickable" onClick={onOpenInventory}><Warehouse size={18}/><span>إدارة المخزن</span><ChevronLeft size={15}/></button>\n      <button className="admin-menu-static admin-menu-clickable" onClick={onOpenBilling}><Calculator size={18}/><span>إعدادات الحسابات</span><ChevronLeft size={15}/></button>
       <div className="admin-menu-static"><Users size={18}/><span>المستخدمون والصلاحيات</span></div>
       <div className="admin-menu-static"><BarChart3 size={18}/><span>التقارير</span></div>
       <div className="admin-menu-static"><Settings2 size={18}/><span>الإعدادات</span></div>
