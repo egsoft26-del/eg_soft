@@ -738,3 +738,8 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .new-order-table-context{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:64px;margin:8px 0 10px;padding:9px;border:1px solid #9bc9f1;border-radius:9px;background:#edf6ff;text-align:center}
 .new-order-table-context small{font-size:10px;color:#72849a}
 .new-order-table-context strong{font-size:22px;line-height:1.25;color:#1478d4}
+
+
+/* Existing table order stays in the upper order list; outer list handles scrolling */
+.existing-order-top-preview{max-height:none;overflow:visible;flex:0 0 auto;margin:0 0 8px}
+.existing-order-top-preview .reference-section-head{height:auto;min-height:25px}
