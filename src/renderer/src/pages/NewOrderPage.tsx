@@ -228,25 +228,23 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
       <main className="product-area panel reference-product-area">
         <section className="new-order-items">
-          <div className="reference-section-head"><b>أصناف الطلب</b><small>{selected.length} أصناف · {selected.reduce((n,item)=>n+item.qty,0)} قطعة</small></div>
+          <div className="reference-section-head"><b>أصناف الطلب</b><small>{existingOrderItems.length + selected.length} أصناف · {existingOrderItems.reduce((n,item)=>n+item.quantity,0) + selected.reduce((n,item)=>n+item.qty,0)} قطعة</small></div>
           <div className="new-order-items-scroll">
-          {existingOrderId && existingOrder && <div className="existing-order-preview existing-order-top-preview">
-            <div className="reference-section-head"><b>الأوردر القديم على الطاولة</b><small>رقم {existingOrder.order_number}</small></div>
-            <div className="existing-order-meta"><span>فاتورة {existingOrder.invoice_number}</span><b>الإجمالي الحالي: {existingOrder.total.toFixed(2)} ج.م</b></div>
-            <div className="existing-order-lines">{existingOrderItems.map(line=><div key={line.id}><span>{line.product_name}{line.variant_name ? ' - '+line.variant_name : ''} × {line.quantity}</span><b>{line.line_total.toFixed(2)}</b></div>)}</div>
-            <div className="existing-order-new-lines"><b>إضافات جديدة في هذه الجلسة</b><span>{selected.length} أصناف · {selected.reduce((sum,item)=>sum+item.qty,0)} قطعة</span><strong>{total.toFixed(2)} ج.م</strong></div>
-            <div className="existing-order-meta"><span>الإجمالي بعد الإضافة قبل الحفظ</span><b>{(existingOrder.total+total*1.26).toFixed(2)} ج.م</b></div>
-          </div>}
             <table className="new-order-items-table">
               <thead><tr><th>م</th><th>اسم الصنف</th><th>السعر</th><th>الكمية</th><th>القيمة</th><th>إجراء</th></tr></thead>
-              <tbody>{selected.map((item,index) => <tr key={item.name} className={editingName === item.name ? 'editing-row' : ''}>
-                <td>{index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
-                <td><button title="تعديل الكمية" onClick={()=>editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={()=>removeItem(item.name)}><Trash2/></button></td>
-              </tr>)}</tbody>
+              <tbody>
+                {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row">
+                  <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td><small> </small></td>
+                </tr>)}
+                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''}>
+                  <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
+                  <td><button title="تعديل الكمية" onClick={()=>editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={()=>removeItem(item.name)}><Trash2/></button></td>
+                </tr>)}
+              </tbody>
             </table>
-            {!selected.length && <div className="empty-order-items">اختر المنتجات من المربعات بالأسفل لإضافتها إلى الطلب</div>}
+            {!existingOrderItems.length && !selected.length && <div className="empty-order-items">اختر المنتجات من المربعات بالأسفل لإضافتها إلى الطلب</div>}
           </div>
-          <div className="new-order-totals"><span>إجمالي الأصناف <b>{total.toFixed(2)}</b></span><span>خدمة 12% <b>{(total*.12).toFixed(2)}</b></span><span>ضريبة 14% <b>{(total*.14).toFixed(2)}</b></span><strong>إجمالي الفاتورة <b>{(total*1.26).toFixed(2)} ج.م</b></strong></div>
+          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>خدمة 12% <b>{(total*.12).toFixed(2)}</b></span><span>ضريبة 14% <b>{(total*.14).toFixed(2)}</b></span><strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total + total*1.26 : total*1.26).toFixed(2)} ج.م</b></strong></div>
         </section>
 
         <section className="new-order-products">
