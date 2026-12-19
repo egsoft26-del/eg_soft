@@ -681,3 +681,17 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .table-card.occupied .table-number{color:#126fbe}
 .table-card.occupied .table-hall-name{color:#397eae}
 .table-card.occupied.selected{background:#d7eaff;border:2px solid #1478d4;box-shadow:0 3px 9px #1478d433}
+
+
+/* POS action dialogs - preserve existing POS layout */
+.pos-dialog-backdrop{position:fixed;inset:0;z-index:1000;background:#14223588;display:grid;place-items:center;padding:20px}
+.pos-action-dialog{width:min(420px,calc(100vw - 32px));background:#fff;border:1px solid #e4eaf1;border-radius:13px;box-shadow:0 18px 60px #14223533;padding:20px;display:flex;flex-direction:column;gap:13px;color:#26364b}
+.pos-action-dialog h2{font-size:16px;margin:0 0 4px}
+.pos-action-dialog label{display:flex;flex-direction:column;gap:6px;font-size:11px;color:#65748a}
+.pos-action-dialog input,.pos-action-dialog select{height:39px;border:1px solid #dce4ed;border-radius:8px;padding:0 10px;font:inherit;font-size:12px;color:#26364b;background:#fff}
+.pos-dialog-change{display:flex;align-items:center;justify-content:space-between;background:#f4f8fc;border-radius:8px;padding:11px;font-size:11px}
+.pos-dialog-change b{font-size:15px;color:#1478d4}
+.pos-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:5px}
+.pos-dialog-actions>button{min-height:36px;padding:0 13px;border-radius:8px;background:#eef2f6;color:#526176;font-size:11px}
+.pos-dialog-actions>button.primary-btn{background:#1478d4;color:#fff}
+.pos-dialog-actions>button:disabled{opacity:.5;cursor:not-allowed}
