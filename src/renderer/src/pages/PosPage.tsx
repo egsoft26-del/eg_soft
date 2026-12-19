@@ -532,7 +532,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <section className="panel movement-panel"><div className="action-grid">
                 <button className="action-tile" onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
                 <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => openTablePicker('move')}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => openTablePicker('merge')}><Merge/> دمج الطاولتين</button>
-                <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void transferHallCustomer()}><UserRound/> نقل الطلب إلى عميل</button><button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={()=>openItemDialog('transfer')}><ReceiptText/> نقل أصناف</button>
+                <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={()=>openItemDialog('transfer')}><ReceiptText/> نقل أصناف</button>
               </div></section>
             </div>
           </div>
