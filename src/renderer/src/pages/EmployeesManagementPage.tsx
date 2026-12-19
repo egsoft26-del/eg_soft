@@ -68,7 +68,9 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   }
   const save=async()=>{
     if(!supabase||!restaurantId||saving)return
-    if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}\n    if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}\n    if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
+    if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}
+    if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}
+    if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
     const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.break_minutes,form.grace_minutes].map(Number)
     if(numeric.some(v=>!Number.isFinite(v)||v<0)){setError('راجع قيم الراتب والإضافي والعجز والدقائق');return}
     setSaving(true);setError('');setMessage('')
@@ -119,7 +121,8 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         {field('اسم الموظف','name','text',true)}
         {field('الوظيفة','job_title','text',true)}
         {field('القسم','department')}
-        {field('كود الموظف','employee_code')}\n        {field(editingId?'رقم سري جديد (اختياري)':'الرقم السري للموظف','pin','password',!editingId)}
+        {field('كود الموظف','employee_code')}
+        {field(editingId?'رقم سري جديد (اختياري)':'الرقم السري للموظف','pin','password',!editingId)}
         {field('رقم الموبايل','phone','tel')}
         {field('رقم أرضي','landline','tel')}
         <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
