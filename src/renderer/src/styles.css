@@ -793,3 +793,11 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .delivery-customer-matches button,.delivery-add-address{border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px;text-align:right;color:#176fb4;font:inherit;font-size:12px;cursor:pointer}
 .delivery-address-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 @media(max-width:600px){.delivery-address-grid{grid-template-columns:1fr}.delivery-customer-dialog{max-height:95vh}}
+
+
+.new-order-top-actions{display:flex;align-items:center;gap:8px}
+.new-order-cancel-action{border:1px solid #d66b6b;border-radius:8px;background:#fff;color:#b43e3e;padding:9px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}
+.new-order-cancel-action:disabled{opacity:.55;cursor:not-allowed}
+.cancel-new-order-dialog{width:min(430px,92vw);text-align:right}
+.cancel-new-order-dialog p{font-size:13px;line-height:1.8;color:#526176;margin:10px 0 18px}
+@media(max-width:900px){.new-order-top-actions{gap:5px}.new-order-cancel-action{padding:8px;font-size:11px}}
