@@ -104,7 +104,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       const result = await supabase.from('customers')
         .select('id,name,phone,landline,secondary_phone')
         .eq('restaurant_id', restaurantId)
-        .ilike('phone', `%${digits}%`)
+        .ilike('phone', `${digits}%`)
         .order('name')
         .limit(8)
       if (!result.error) setCustomerMatches((result.data || []) as CustomerRow[])
@@ -489,7 +489,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <h2>بيانات عميل الدليفري</h2>
           <p className="delivery-customer-required-note">الاسم ورقم الموبايل والعنوان الأساسي مطلوبين، وباقي البيانات اختيارية.</p>
           <div className="delivery-customer-form">
-            <label>رقم الموبايل الأساسي *<input value={phone} onChange={e=>{setPhone(e.target.value);setCustomerId('');setCustomerAddressId('');setCustomerAddresses([]);setDeliveryCustomerReady(false)}} placeholder="اكتب رقم الموبايل للبحث أو التسجيل" inputMode="tel"/></label>
+            <label>رقم الموبايل الأساسي *<input value={phone} onChange={e=>{if(customerId){setCustomer('');setLandline('');setSecondaryPhone('');clearAddressFields();setCustomerId('');setCustomerAddressId('');setCustomerAddresses([])}setPhone(e.target.value);setDeliveryCustomerReady(false)}} placeholder="اكتب رقم الموبايل للبحث أو التسجيل" inputMode="tel"/></label>
             {customerLookupLoading && <small>جاري البحث عن العملاء...</small>}
             {customerMatches.length > 0 && <div className="delivery-customer-matches">
               <b>أرقام مسجلة مطابقة</b>
