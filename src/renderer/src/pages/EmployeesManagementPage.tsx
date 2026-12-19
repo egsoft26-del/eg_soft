@@ -110,7 +110,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">
       <button className="employees-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
-      <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب ومواعيد العمل وأرقامهم السرية</p></div>
+      <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب ومواعيد العمل وPIN الحضور والانصراف</p></div>
       <button className="employees-add" onClick={startNew}><UserPlus size={17}/> إضافة موظف</button>
     </header>
     {error&&<p className="employees-alert error">{error}</p>}
@@ -122,7 +122,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         {field('الوظيفة','job_title','text',true)}
         {field('القسم','department')}
         {field('كود الموظف','employee_code')}
-        {field(editingId?'رقم سري جديد (اختياري)':'الرقم السري للموظف','pin','password',!editingId)}
+        {field(editingId?'PIN حضور وانصراف جديد (اختياري)':'PIN الحضور والانصراف','pin','password',!editingId)}
         {field('رقم الموبايل','phone','tel')}
         {field('رقم أرضي','landline','tel')}
         <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
