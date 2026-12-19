@@ -57,7 +57,7 @@ export default function DiningManagementPage() {
     setSelectedArea(areaId)
     let tableQuery = supabase.from('dining_tables').select('id,hall_id,area_id,table_number,table_name,seats,sort_order,is_active').eq('hall_id', hallId)
     tableQuery = areaId ? tableQuery.eq('area_id', areaId) : tableQuery.is('area_id', null)
-    const tableResult = await tableQuery.order('sort_order').order('table_number')
+    const tableResult = await tableQuery.order('table_number')
     if (tableResult.error) setError('تعذر تحميل الطاولات: ' + tableResult.error.message)
     else setTables((tableResult.data || []) as DiningTable[])
     setBusy(false)
@@ -98,7 +98,7 @@ export default function DiningManagementPage() {
     const payload = { table_number: number, table_name: tableName.trim() || null, seats }
     const result = editingTable
       ? await supabase.from('dining_tables').update(payload).eq('id', editingTable)
-      : await supabase.from('dining_tables').insert({ ...payload, hall_id: selectedHall, area_id: selectedArea || null, sort_order: tables.length })
+      : await supabase.from('dining_tables').insert({ ...payload, hall_id: selectedHall, area_id: selectedArea || null, sort_order: number })
     if (result.error) setError('تعذر حفظ الطاولة: ' + result.error.message)
     else { setNotice(editingTable ? 'تم تعديل الطاولة.' : 'تمت إضافة الطاولة.'); setTableNumber(String(nextNumber)); setTableName(''); setEditingTable(null); setForm(null); await load(branchId) }
     setBusy(false)
@@ -109,7 +109,7 @@ export default function DiningManagementPage() {
     const count = Number(bulkCount), start = Number(bulkStart)
     if (!Number.isInteger(count) || count < 1 || count > 200 || !Number.isInteger(start) || start < 1) return setError('أدخل عددًا من 1 إلى 200 ورقم بداية صحيح.')
     const existing = new Set(tables.map(t => t.table_number))
-    const rows = Array.from({ length: count }, (_, i) => start + i).filter(n => !existing.has(n)).map((n, i) => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: n, seats: Number(tableSeats) || 4, sort_order: tables.length + i }))
+    const rows = Array.from({ length: count }, (_, i) => start + i).filter(n => !existing.has(n)).map((n, i) => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: n, seats: Number(tableSeats) || 4, sort_order: n }))
     if (!rows.length) return setError('أرقام الطاولات دي موجودة بالفعل في المنطقة.')
     setBusy(true); setError('')
     const result = await supabase.from('dining_tables').insert(rows)
