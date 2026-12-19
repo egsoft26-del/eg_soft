@@ -6,7 +6,8 @@ import AdminPage from './pages/AdminPage'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
 import PrinterManagementPage from './pages/PrinterManagementPage'
-import InventoryManagementPage from './pages/InventoryManagementPage'\nimport BillingSettingsPage from './pages/BillingSettingsPage'
+import InventoryManagementPage from './pages/InventoryManagementPage'
+import BillingSettingsPage from './pages/BillingSettingsPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -37,7 +38,8 @@ export default function App() {
   if (!isSupabaseConfigured || !session) return <AuthPage />
 
   return <div className="app-shell" dir="rtl">
-    {page === 'billing' ? <BillingSettingsPage onBack={() => setPage('admin')} />\n    : page === 'inventory' ? <InventoryManagementPage onBack={() => setPage('admin')} />
+    {page === 'billing' ? <BillingSettingsPage onBack={() => setPage('admin')} />
+    : page === 'inventory' ? <InventoryManagementPage onBack={() => setPage('admin')} />
       : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
       : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
       : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onLogout={() => void logout()} />
