@@ -910,3 +910,21 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .attendance-active-card p{display:flex;align-items:center;gap:5px;margin:5px 0 0;font-size:11px;color:#526176}
 .attendance-active-card>small{font-size:10px;color:#217d4e}
 .attendance-active-empty{margin:8px 0;color:#8a95a4;font-size:11px}
+
+
+/* Attendance confirmation and cutoff controls */
+.attendance-confirm-panel{margin:16px auto 0;max-width:620px;padding:15px;border:1px solid #e6d7ad;border-radius:10px;background:#fffaf0;text-align:right}
+.attendance-confirm-panel h3{display:flex;align-items:center;gap:7px;margin:0 0 10px;color:#805b17;font-size:13px}
+.attendance-confirm-panel p{margin:6px 0;color:#526176;font-size:11px}
+.attendance-confirm-warning{padding:9px;border-radius:7px;background:#fff1d6;color:#895d16!important;line-height:1.8}
+.attendance-confirm-actions{display:flex;gap:8px;margin-top:12px}
+.attendance-confirm-actions button{display:flex;align-items:center;justify-content:center;gap:5px}
+.attendance-cutoff-card{margin-top:12px}
+.attendance-cutoff-control{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.attendance-cutoff-control label{display:flex;flex-direction:column;gap:5px;color:#526176;font-size:11px}
+.attendance-cutoff-control input{width:90px;height:36px;padding:0 9px;border:1px solid #dce4ed;border-radius:7px;font:inherit}
+.attendance-cutoff-control small{flex-basis:100%;color:#7b8796;font-size:10px;line-height:1.8}
+.employees-audit-panel{margin-top:18px;padding:13px;border:1px solid #e2e8f0;border-radius:9px}
+.employees-audit-panel h3{margin:0 0 10px;font-size:13px;color:#334155}
+.employees-audit-panel .employees-table{font-size:10px}
+@media(max-width:700px){.attendance-confirm-actions{flex-direction:column}.attendance-cutoff-control{align-items:stretch}}
