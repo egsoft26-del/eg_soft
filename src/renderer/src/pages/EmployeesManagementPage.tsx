@@ -12,6 +12,7 @@ type Employee = {
 }
 type Branch = { id: string; name: string }
 type AttendanceRow = { id:string; work_date:string; check_in_at:string|null; check_out_at:string|null; actual_minutes:number|null; overtime_minutes:number|null; shortage_minutes:number|null; status:string; scheduled_minutes:number; break_minutes:number }
+type AttendanceAudit = {id:string;manager_email:string|null;old_values:Record<string,unknown>;new_values:Record<string,unknown>;created_at:string}
 type EmployeeForm = {
   employee_code: string; name: string; job_title: string; department: string; phone: string; landline: string;
   address: string; pin: string; base_salary: string; overtime_hour_rate: string; shortage_hour_rate: string;
@@ -43,6 +44,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   const [reportEmployee,setReportEmployee]=useState<Employee|null>(null)
   const [reportMonth,setReportMonth]=useState(currentMonth())
   const [reportRows,setReportRows]=useState<AttendanceRow[]>([])
+  const [auditRows,setAuditRows]=useState<AttendanceAudit[]>([])
   const [reportLoading,setReportLoading]=useState(false)
   const [reportError,setReportError]=useState('')
   const [editingAttendance,setEditingAttendance]=useState<AttendanceRow|null>(null)
@@ -64,9 +66,9 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   }
   useEffect(()=>{void load()},[])
 
-  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const [year,monthNumber]=month.split('-').map(Number);const start=month+'-01';const end=new Date(Date.UTC(year,monthNumber,1)).toISOString().slice(0,10);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('employee_id',employeeId).gte('work_date',start).lt('work_date',end).order('work_date',{ascending:true});if(result.error)setReportError(result.error.message);else setReportRows((result.data||[]) as AttendanceRow[]);setReportLoading(false)}
+  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const [year,monthNumber]=month.split('-').map(Number);const start=month+'-01';const end=new Date(Date.UTC(year,monthNumber,1)).toISOString().slice(0,10);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('employee_id',employeeId).gte('work_date',start).lt('work_date',end).order('work_date',{ascending:true});if(result.error){setReportError(result.error.message);setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(audit.error.message);else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
   const editAttendance=(row:AttendanceRow)=>{setEditingAttendance(row);setAttendanceEdit({checkIn:row.check_in_at?new Date(row.check_in_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):'',checkOut:row.check_out_at?new Date(row.check_out_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):''})}
-  const saveAttendanceEdit=async()=>{if(!supabase||!editingAttendance||!reportEmployee||attendanceSaving)return;if(!attendanceEdit.checkIn){setReportError('حدد وقت الحضور');return}if(attendanceEdit.checkOut&&attendanceEdit.checkOut<attendanceEdit.checkIn){setReportError('وقت الانصراف لازم يكون بعد الحضور');return}setAttendanceSaving(true);setReportError('');const toIso=(t:string)=>new Date(editingAttendance.work_date+'T'+t+':00').toISOString();const checkIn=toIso(attendanceEdit.checkIn);const checkOut=attendanceEdit.checkOut?toIso(attendanceEdit.checkOut):null;const actual=checkOut?Math.max(0,Math.floor((new Date(checkOut).getTime()-new Date(checkIn).getTime())/60000)-Number(editingAttendance.break_minutes||0)):0;const scheduled=Number(editingAttendance.scheduled_minutes||0);const result=await supabase.from('employee_attendance').update({check_in_at:checkIn,check_out_at:checkOut,actual_minutes:actual,overtime_minutes:checkOut?Math.max(0,actual-scheduled):0,shortage_minutes:checkOut?Math.max(0,scheduled-actual):0,status:checkOut?'completed':'present',updated_at:new Date().toISOString()}).eq('id',editingAttendance.id);if(result.error)setReportError(result.error.message);else{setEditingAttendance(null);await loadAttendanceReport(reportEmployee.id,reportMonth)}setAttendanceSaving(false)}
+  const saveAttendanceEdit=async()=>{if(!supabase||!editingAttendance||!reportEmployee||attendanceSaving)return;if(attendanceEdit.checkOut&&attendanceEdit.checkIn&&attendanceEdit.checkOut<attendanceEdit.checkIn){setReportError('وقت الانصراف لازم يكون بعد الحضور، أو في اليوم التالي');return}setAttendanceSaving(true);setReportError('');const result=await supabase.rpc('manager_update_employee_attendance',{p_attendance_id:editingAttendance.id,p_check_in_time:attendanceEdit.checkIn||null,p_check_out_time:attendanceEdit.checkOut||null});if(result.error)setReportError(result.error.message);else{setEditingAttendance(null);await loadAttendanceReport(reportEmployee.id,reportMonth)}setAttendanceSaving(false)}
   const openAttendanceReport=async(employee:Employee)=>{setReportEmployee(employee);setReportMonth(currentMonth());setReportRows([]);await loadAttendanceReport(employee.id,currentMonth())}
   const startNew=()=>{setEditingId('');setForm({...emptyForm,branch_id:branches[0]?.id||''});setShowForm(true);setError('');setMessage('')}
   const startEdit=(employee:Employee)=>{
@@ -87,15 +89,15 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}
     if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}
     if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
-    const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.shift_hours,form.break_minutes,form.grace_minutes].map(Number)
-    if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0){setError('راجع قيم الراتب والإضافي والعجز، وعدد ساعات الشيفت لازم يكون أكبر من صفر');return}
+    const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.shift_hours].map(Number)
+    if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0){setError('راجع قيم الراتب والإضافي والعجز، وعدد ساعات العمل المطلوبة لازم يكون أكبر من صفر');return}
     setSaving(true);setError('');setMessage('')
     const payload={
       restaurant_id:restaurantId,branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
       name:form.name.trim(),job_title:form.job_title.trim(),department:form.department.trim()||null,
       phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,
       base_salary:numeric[0],overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],
-      shift_start:form.shift_start||null,shift_end:form.shift_end||null,shift_hours:numeric[3],break_minutes:numeric[4],grace_minutes:numeric[5],
+      shift_start:null,shift_end:null,shift_hours:numeric[3],break_minutes:0,grace_minutes:0,
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
@@ -137,7 +139,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">
       <button className="employees-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
-      <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب ومواعيد العمل وPIN الحضور والانصراف</p></div>
+      <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب وعدد ساعات العمل وPIN الحضور والانصراف</p></div>
       <button className="employees-add" onClick={startNew}><UserPlus size={17}/> إضافة موظف</button>
     </header>
     {error&&<p className="employees-alert error">{error}</p>}
@@ -157,11 +159,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         {field('الراتب الأساسي','base_salary','number')}
         {field('سعر ساعة الإضافي','overtime_hour_rate','number')}
         {field('سعر ساعة العجز','shortage_hour_rate','number')}
-        {field('بداية الوردية','shift_start','time')}
-        {field('نهاية الوردية','shift_end','time')}
-        {field('عدد ساعات الشيفت','shift_hours','number')}
-        {field('مدة الراحة بالدقائق','break_minutes','number')}
-        {field('سماح التأخير بالدقائق','grace_minutes','number')}
+        {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
         {field('رقم شخص للطوارئ','emergency_contact_phone','tel')}
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
@@ -181,8 +179,8 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value)}}/></div>
       {reportError&&<p className="employees-alert error">{reportError}</p>}
       {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:reportRows.length===0?<p className="employees-empty">لا توجد سجلات حضور لهذا الشهر.</p>:
-      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>
-        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):'لم ينصرف'}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
+      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل / الحالة</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>
+        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):(row.status==='absent'?'غياب':row.status==='missing_checkout'?'غياب تسجيل انصراف':row.status==='missing_checkin'?'غياب تسجيل حضور':'لم ينصرف')}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
       </tbody></table></div>}
       {editingAttendance&&<div className="employees-form-panel">
         <div className="employees-form-title"><h3>تعديل حركة يوم {editingAttendance.work_date}</h3><button onClick={()=>setEditingAttendance(null)}>إلغاء</button></div>
@@ -190,8 +188,9 @@ export default function EmployeesManagementPage({ onBack }: Props) {
           <label className="employee-field">وقت الحضور<input type="time" value={attendanceEdit.checkIn} onChange={e=>setAttendanceEdit(s=>({...s,checkIn:e.target.value}))}/></label>
           <label className="employee-field">وقت الانصراف<input type="time" value={attendanceEdit.checkOut} onChange={e=>setAttendanceEdit(s=>({...s,checkOut:e.target.value}))}/></label>
         </div>
-        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'حفظ التعديل'}</button></div>
+        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
       </div>}
+      {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{String(audit.old_values.check_in_at||'—')} / {String(audit.old_values.check_out_at||'—')}</td><td>{String(audit.new_values.check_in_at||'—')} / {String(audit.new_values.check_out_at||'—')}</td></tr>)}</tbody></table></div></div>}
       <div className="employees-form-actions">
         <strong>إجمالي الأوفر: {duration(reportRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0))}</strong>
         <strong>إجمالي العجز: {duration(reportRows.reduce((sum,row)=>sum+Number(row.shortage_minutes||0),0))}</strong>
