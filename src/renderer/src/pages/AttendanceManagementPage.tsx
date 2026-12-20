@@ -62,7 +62,7 @@ export default function AttendanceManagementPage({onBack}:Props){
       const data=result.data as (Omit<Preview,'missingCheckin'>&{error?:string})|null
       if(!data)setError('تعذر قراءة حالة التسجيل')
       else if(data.error)setError(data.error)
-      else setPending({...data,missingCheckin})
+      else setPending({...data,missingCheckin:data.action==='missing_checkin'})
     }
     setSaving(false)
   }
