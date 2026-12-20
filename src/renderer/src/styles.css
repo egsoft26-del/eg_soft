@@ -928,3 +928,25 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .employees-audit-panel h3{margin:0 0 10px;font-size:13px;color:#334155}
 .employees-audit-panel .employees-table{font-size:10px}
 @media(max-width:700px){.attendance-confirm-actions{flex-direction:column}.attendance-cutoff-control{align-items:stretch}}
+
+
+/* Monthly employee attendance report actions and print-only report */
+.employees-report-actions{display:flex;align-items:center;gap:7px}
+.employees-report-actions button{border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px 12px;color:#647286;font-size:11px}
+.employees-report-actions button:disabled{opacity:.5;cursor:not-allowed}
+@media print{
+  @page{size:A4 landscape;margin:10mm}
+  body{min-width:0!important;background:#fff!important}
+  body *{visibility:hidden!important}
+  .employee-attendance-month-report,.employee-attendance-month-report *{visibility:visible!important}
+  .employee-attendance-month-report{display:block!important;position:absolute!important;inset:0!important;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:#fff!important}
+  .employee-attendance-month-report .employees-report-actions,
+  .employee-attendance-month-report .employees-form-title>button,
+  .employee-attendance-month-report input[type="month"],
+  .employee-attendance-month-report button{display:none!important}
+  .employee-attendance-month-report .employees-table-wrap{overflow:visible!important}
+  .employee-attendance-month-report .employees-table{width:100%!important;white-space:normal!important;font-size:9pt!important}
+  .employee-attendance-month-report .employees-table th,
+  .employee-attendance-month-report .employees-table td{padding:5px!important}
+  .employee-attendance-month-report .employees-audit-panel{break-inside:avoid}
+}
