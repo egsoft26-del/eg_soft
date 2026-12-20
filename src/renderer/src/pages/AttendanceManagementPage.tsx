@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Fingerprint, LogIn, LogOut, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props={onBack:()=>void}
