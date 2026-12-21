@@ -534,7 +534,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="pos-action-dialog delivery-customer-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
           <h2>بيانات عميل الدليفري</h2>
           <p className="delivery-customer-required-note">الاسم ورقم الموبايل والعنوان الأساسي مطلوبين، وباقي البيانات اختيارية.</p>
-          <div className="delivery-customer-form">
+          <fieldset className="delivery-customer-form" disabled={deliveryCustomerReady} style={{border:0,padding:0,margin:0,minWidth:0,width:"100%"}}>
             <label>رقم الموبايل الأساسي *<input value={phone} onChange={e=>{if(customerId){setCustomer('');setLandline('');setSecondaryPhone('');clearAddressFields();setCustomerId('');setCustomerAddressId('');setCustomerAddresses([])}setPhone(e.target.value);setDeliveryCustomerReady(false)}} placeholder="اكتب رقم الموبايل للبحث أو التسجيل" inputMode="tel"/></label>
             {customerLookupLoading && <small>جاري البحث عن العملاء...</small>}
             {customerMatches.length > 0 && <div className="delivery-customer-matches">
@@ -557,7 +557,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             </div>
             <label>علامة مميزة (اختياري)<input value={landmark} onChange={e=>setLandmark(e.target.value)} placeholder="بجوار مسجد / محل معروف"/></label>
             <label>ملاحظات للسائق (اختياري)<textarea value={deliveryNotes} onChange={e=>setDeliveryNotes(e.target.value)} placeholder="أي تعليمات للتوصيل" rows={2}/></label>
-          </div>
+          </fieldset>
           {customerError && <p className="form-error">{customerError}</p>}
           <div className="pos-dialog-actions">
             <button type="button" onClick={requestCancelOrder} disabled={customerSaveLoading}>تراجع عن الأوردر</button>
