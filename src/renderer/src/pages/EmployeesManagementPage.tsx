@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
 type Employee = {
-  id: string; employee_code: string | null; name: string; job_title: string; department: string | null;
+  id: string; employee_type: 'employee' | 'driver'; employee_code: string | null; name: string; job_title: string; department: string | null;
   phone: string | null; landline: string | null; address: string | null; base_salary: number;
   overtime_hour_rate: number; shortage_hour_rate: number; shift_start: string | null; shift_end: string | null; shift_hours: number;
   break_minutes: number; grace_minutes: number; hire_date: string | null; branch_id: string | null;
@@ -31,6 +31,7 @@ const emptyForm: EmployeeForm = {
 }
 
 export default function EmployeesManagementPage({ onBack }: Props) {
+  const [activeTab,setActiveTab]=useState<'employees'|'drivers'>('employees')
   const [restaurantId,setRestaurantId]=useState('')
   const [branches,setBranches]=useState<Branch[]>([])
   const [employees,setEmployees]=useState<Employee[]>([])
@@ -95,7 +96,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0){setError('راجع قيم الراتب والإضافي والعجز، وعدد ساعات العمل المطلوبة لازم يكون أكبر من صفر');return}
     setSaving(true);setError('');setMessage('')
     const payload={
-      restaurant_id:restaurantId,branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
+      restaurant_id:restaurantId,employee_type:activeTab==='drivers'?'driver':'employee',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
       name:form.name.trim(),job_title:form.job_title.trim(),department:form.department.trim()||null,
       phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,
       base_salary:numeric[0],overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],
@@ -135,19 +136,21 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     setMessage('تم حذف الموظف وكل البيانات المرتبطة به')
     await load()
   }
-  const visible=employees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active))
+  const tabEmployees=employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':'employee'))
+  const visible=tabEmployees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active))
   const field=(label:string,key:keyof EmployeeForm,type='text',required=false)=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
 
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">
       <button className="employees-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
       <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب وعدد ساعات العمل وPIN الحضور والانصراف</p></div>
-      <button className="employees-add" onClick={startNew}><UserPlus size={17}/> إضافة موظف</button>
+      <button className="employees-add" onClick={startNew}><UserPlus size={17}/> {activeTab==='drivers'?'إضافة طيار':'إضافة موظف'}</button>
     </header>
+    <div className="employees-tabs"><button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button><button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button></div>
     {error&&<p className="employees-alert error">{error}</p>}
     {message&&<p className="employees-alert success">{message}</p>}
     {showForm&&<section className="employees-form-panel">
-      <div className="employees-form-title"><h2>{editingId?'تعديل بيانات موظف':'إضافة موظف جديد'}</h2><button onClick={()=>setShowForm(false)}>إغلاق</button></div>
+      <div className="employees-form-title"><h2>{editingId?(activeTab==='drivers'?'تعديل بيانات طيار':'تعديل بيانات موظف'):(activeTab==='drivers'?'إضافة طيار جديد':'إضافة موظف جديد')}</h2><button onClick={()=>setShowForm(false)}>إغلاق</button></div>
       <div className="employees-form-grid">
         {field('اسم الموظف','name','text',true)}
         {field('الوظيفة','job_title','text',true)}
@@ -167,11 +170,11 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
         <label className="employee-field employee-field-wide">ملاحظات<textarea rows={2} value={form.notes} onChange={e=>setForm(s=>({...s,notes:e.target.value}))}/></label>
       </div>
-      <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
+      <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':activeTab==='drivers'?'حفظ بيانات الطيار':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
     </section>}
     <main className="employees-list-panel">
-      <div className="employees-list-head"><div><h2>قائمة الموظفين</h2><small>إجمالي الموظفين: {employees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
-      {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا يوجد موظفون في هذا التصنيف.</p>:
+      <div className="employees-list-head"><div><h2>{activeTab==='drivers'?'قائمة الطيارين':'قائمة الموظفين'}</h2><small>الإجمالي: {tabEmployees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
+      {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا توجد سجلات في هذا التصنيف.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th><th>الوظيفة</th><th>القسم</th><th>الموبايل</th><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
         {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td><td>{employee.job_title}</td><td>{employee.department||'—'}</td><td>{employee.phone||'—'}</td><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td><td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions"><button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button><button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
       </tbody></table></div>}
