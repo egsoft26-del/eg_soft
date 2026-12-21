@@ -39,7 +39,8 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data: authData, error: authError } = await userClient.auth.getUser();
+  const accessToken = authorization.replace(/^Bearer\\s+/i, '');
+  const { data: authData, error: authError } = await userClient.auth.getUser(accessToken);
   if (authError || !authData.user) return json({ error: "جلسة الدخول غير صالحة." }, 401);
 
   const { data: actor, error: actorError } = await admin
