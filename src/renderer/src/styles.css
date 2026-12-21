@@ -1151,3 +1151,26 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .daily-driver-settle-remaining strong{font-size:17px}
 
 .delivery-assigned-pill{display:inline-flex;align-items:center;margin-inline-start:7px;padding:3px 7px;border-radius:20px;background:#e7f5ed;color:#187344;font-size:10px;font-weight:700;white-space:nowrap}
+
+/* Clear pressed/selected feedback for cancellation stock decisions */
+.cancel-stock-choice{
+  position:relative;
+  transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease,transform .12s ease;
+  border:2px solid var(--border-color,#d1d5db)!important;
+  background:var(--surface,#fff)!important;
+  color:var(--text-primary,#222)!important;
+  min-height:38px;
+}
+.cancel-stock-choice:active{transform:scale(.96)}
+.cancel-stock-choice.selected{
+  font-weight:800!important;
+  transform:scale(1.025);
+  box-shadow:0 0 0 3px rgba(22,163,74,.16),0 3px 10px rgba(0,0,0,.12)!important;
+}
+.cancel-stock-choice.burn-choice.selected{
+  background:#fff1f0!important;border-color:#dc2626!important;color:#b91c1c!important;
+}
+.cancel-stock-choice.safe-choice.selected{
+  background:#ecfdf3!important;border-color:#16a34a!important;color:#15803d!important;
+}
+.cancel-stock-choice.selected::before{content:'✓';font-weight:900;margin-inline-end:6px}
