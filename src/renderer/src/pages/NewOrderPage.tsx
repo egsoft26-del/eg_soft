@@ -275,8 +275,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     void loadExistingOrder()
   }, [existingOrderId])
   const shown = useMemo(() => products.filter(p => p.category_id === category && p.name.includes(query)), [products, category, query])
-  const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
-  const fullOrderTotal = existingOrderItems.reduce((sum, item) => sum + Number(item.line_total), 0) + total
+  const total = useMemo(() => selected.reduce((sum, item) => sum + item.price * item.qty, 0), [selected])
+  const fullOrderTotal = useMemo(() => existingOrderItems.reduce((sum, item) => sum + Number(item.line_total), 0) + total, [existingOrderItems, total])
   const orderTypeKey = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
   const getRate = (item: typeof selected[number], charge: 'service'|'tax') => {
     const product = products.find(p=>p.id===item.productId)
@@ -287,9 +287,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if(matching.length)return matching[0].is_enabled?Number(matching[0].rate):0
     return 0
   }
-  const selectedService = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)),0)
-  const selectedTax = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0)
-  const pendingVariants = pending ? variants.filter(v=>v.product_id===pending.id) : []
+  const selectedService = useMemo(() => selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)),0), [selected, chargeRules, products, categoryPartitionIds, orderTypeKey])
+  const selectedTax = useMemo(() => selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0), [selected, chargeRules, products, categoryPartitionIds, orderTypeKey])
+  const pendingVariants = useMemo(() => pending ? variants.filter(v=>v.product_id===pending.id) : [], [pending, variants])
   const pendingSelectedVariant = pendingVariants.find(v=>v.id===pendingVariantId)
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
