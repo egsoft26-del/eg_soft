@@ -59,6 +59,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [itemDialogMode, setItemDialogMode] = useState<'transfer'|'delete'|null>(null)
   const [itemQuantities, setItemQuantities] = useState<Record<string,string>>({})
   const [queuedItems, setQueuedItems] = useState<Array<{item:PosOrderItem;quantity:number}>>([])
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
+  const [cancelStockDecisions, setCancelStockDecisions] = useState<Record<string,boolean>>({})
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -240,11 +242,32 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     else { setSelectedTable(''); await loadOrders() }
     setHallBusy(false)
   }
+  const openCancelHallOrder = () => {
+    if (!selectedHallOrder || hallBusy) return
+    setCancelStockDecisions({})
+    setHallActionError('')
+    setCancelDialogOpen(true)
+  }
   const cancelHallOrder = async () => {
-    if (!supabase || !selectedHallOrder || !window.confirm('تأكيد إلغاء الطلب؟ سيتم حفظه في السجل بحالة ملغي ولن يُحسب كمبيعات.')) return
-    setHallBusy(true)
-    const result = await supabase.from('orders').update({status:'cancelled',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (result.error) setHallActionError(result.error.message); else await loadOrders()
+    if (!supabase || !selectedHallOrder || hallBusy) return
+    if (hallItems.some(item => cancelStockDecisions[item.id] === undefined)) {
+      setHallActionError('اختار حرق الخامة أو لم تُحرق لكل صنف في الأوردر')
+      return
+    }
+    if (!window.confirm('تأكيد إلغاء الأوردر وتسجيل حركة الخامات حسب اختياراتك؟')) return
+    setHallBusy(true); setHallActionError('')
+    const decisions = hallItems.map(item => ({order_item_id:item.id,burn:cancelStockDecisions[item.id]}))
+    const result = await supabase.rpc('cancel_hall_order_with_stock',{p_order_id:selectedHallOrder.id,p_item_decisions:decisions})
+    if (result.error) {
+      setHallActionError(result.error.message)
+    } else {
+      setCancelDialogOpen(false)
+      setCancelStockDecisions({})
+      setSelectedTable('')
+      await loadOrders()
+      await loadDining()
+      setRefreshVersion(v=>v+1)
+    }
     setHallBusy(false)
   }
   const openItemDialog = (mode:'transfer'|'delete') => {
@@ -580,7 +603,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
-                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy} onClick={() => void cancelHallOrder()}><Trash2/> إنهاء الطلب</button>
+                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy} onClick={openCancelHallOrder}><Trash2/> إلغاء الطلب</button>
                 </div>
               </section>
               <section className="panel detail-panel">
@@ -624,6 +647,29 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           )
         )}
       </main>
+      {section === 'hall' && cancelDialogOpen && selectedHallOrder && (
+        <div className="pos-dialog-backdrop" role="presentation">
+          <section className="pos-action-dialog item-action-dialog" role="dialog" aria-modal="true" aria-labelledby="cancel-order-title">
+            <h2 id="cancel-order-title">إلغاء الأوردر وتحديد حالة الخامات</h2>
+            <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice} · حدد حالة الخامة لكل صنف</p>
+            <div className="item-action-list">
+              {hallItems.map(item => (
+                <div className="item-action-line" key={item.id}>
+                  <div><strong>{item.product_name}{item.variant_name ? ' - ' + item.variant_name : ''}</strong><small>الكمية: {item.quantity} · القيمة: {money(item.line_total)}</small></div>
+                  <button type="button" className={cancelStockDecisions[item.id]===true?'selected':''} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:true}))}>حرق الخامة</button>
+                  <button type="button" className={cancelStockDecisions[item.id]===false?'selected':''} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:false}))}>لم تُحرق</button>
+                </div>
+              ))}
+              {!hallItems.length && <small>الأوردر لا يحتوي على أصناف.</small>}
+            </div>
+            {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
+            <div className="pos-dialog-actions">
+              <button onClick={()=>setCancelDialogOpen(false)} disabled={hallBusy}>رجوع</button>
+              <button className="primary-btn" onClick={()=>void cancelHallOrder()} disabled={hallBusy || hallItems.some(item=>cancelStockDecisions[item.id]===undefined)}>{hallBusy?'جارٍ إلغاء الأوردر...':'تأكيد إلغاء الطلب'}</button>
+            </div>
+          </section>
+        </div>
+      )}
       {section === 'hall' && itemDialogMode && (
         <div className="pos-dialog-backdrop" role="presentation">
           <section className="pos-action-dialog item-action-dialog" role="dialog" aria-modal="true" aria-labelledby="item-action-title">
