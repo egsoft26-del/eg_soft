@@ -29,19 +29,17 @@ export default function MenuChargesPage() {
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
     setLoading(true);setError('')
-    const [restaurant,parts,cats,items,ruleRows]=await Promise.all([
+    const [restaurant,parts,cats,items]=await Promise.all([
       supabase.from('restaurants').select('id').eq('is_active',true).limit(1).maybeSingle(),
       supabase.from('menu_partitions').select('id,name').order('name'),
       supabase.from('menu_categories').select('id,name,partition_id').order('name'),
-      supabase.from('products').select('id,name,category_id').order('name'),
-      supabase.from('restaurant_charge_rules').select('id,charge_type,scope_type,scope_id,order_type,is_enabled,rate').order('created_at')
+      supabase.from('products').select('id,name,category_id').order('name')
     ])
     if(restaurant.error||!restaurant.data){setError(restaurant.error?.message||'لم يتم العثور على المطعم')}
-    else setRestaurantId(restaurant.data.id)
+    else { setRestaurantId(restaurant.data.id); const ruleRows=await supabase.from('restaurant_charge_rules').select('id,charge_type,scope_type,scope_id,order_type,is_enabled,rate').eq('restaurant_id',restaurant.data.id).order('created_at'); if(ruleRows.error)setError(ruleRows.error.message);else setRules((ruleRows.data||[]) as Rule[]) }
     if(parts.error)setError(parts.error.message);else setPartitions((parts.data||[]) as Choice[])
     if(cats.error)setError(cats.error.message);else setCategories((cats.data||[]) as Choice[])
     if(items.error)setError(items.error.message);else setProducts((items.data||[]) as Choice[])
-    if(ruleRows.error)setError(ruleRows.error.message);else setRules((ruleRows.data||[]) as Rule[])
     setLoading(false)
   }
   useEffect(()=>{void load()},[])
