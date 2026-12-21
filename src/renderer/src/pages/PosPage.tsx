@@ -45,7 +45,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cashDialogOpen, setCashDialogOpen] = useState(false)
   const [paymentOrderId, setPaymentOrderId] = useState('')
-  const [allPaymentSummary, setAllPaymentSummary] = useState('لم يتم السداد بعد')
+  const [allPaymentSummary, setAllPaymentSummary] = useState('غير مسدد')
   const [paymentMethodsByOrder, setPaymentMethodsByOrder] = useState<Record<string,string>>({})
   const [paymentMethodLabelsByOrder, setPaymentMethodLabelsByOrder] = useState<Record<string,string>>({})
   const [hallPaymentMethod, setHallPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
@@ -130,7 +130,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
   useEffect(() => {
-    setAllPaymentSummary(selectedAllOrder ? (paymentMethodsByOrder[selectedAllOrder.id] || 'لم يتم السداد بعد') : 'لم يتم السداد بعد')
+    setAllPaymentSummary(selectedAllOrder ? (paymentMethodsByOrder[selectedAllOrder.id] || 'غير مسدد') : 'غير مسدد')
   }, [selectedAllOrder?.id, paymentMethodsByOrder])
   useEffect(() => {
     const loadAllItems = async () => {
