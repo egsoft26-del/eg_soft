@@ -1146,3 +1146,6 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .daily-driver-settle-actions button:first-child{border-color:#16834a;background:#16834a;color:#fff}
 .daily-driver-settle-actions button:disabled{opacity:.55;cursor:wait}
 @media(max-width:520px){.daily-driver-settle-fields{grid-template-columns:1fr}.daily-driver-settle-actions{flex-direction:column}}
+
+.daily-driver-settle-remaining{margin-top:8px;padding:11px;border:1px solid #cfe8d8;border-radius:8px;background:#f2fbf5;color:#24643f;font-size:14px;font-weight:700}
+.daily-driver-settle-remaining strong{font-size:17px}
