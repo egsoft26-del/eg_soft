@@ -12,7 +12,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
-  exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName)
+  exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName),
+  exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName)
 })
 
 export type EgsoftBridge = {
@@ -21,7 +22,8 @@ export type EgsoftBridge = {
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
   printDocument: (html: string) => Promise<PrintResult>
-  exportPdf: (html: string, fileName: string) => Promise<PdfResult>
+  exportPdf: (html: string, fileName: string) => Promise<PdfResult>,
+  exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
 }
 
 declare global {
