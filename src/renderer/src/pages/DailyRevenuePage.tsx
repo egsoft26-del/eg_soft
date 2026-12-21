@@ -484,6 +484,21 @@ export default function DailyRevenuePage({ onBack }: Props) {
     if (!supabase || !businessDay || closing) return
     if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
     setClosing(true); setError('')
+    const openOrdersResult = await supabase.from('orders')
+      .select('id,invoice_number,order_number')
+      .eq('business_day_id', businessDay.id)
+      .neq('status', 'paid')
+      .neq('status', 'cancelled')
+    if (openOrdersResult.error) {
+      setError('تعذر التحقق من حالة الأوردرات قبل الإقفال: ' + openOrdersResult.error.message)
+      setClosing(false); return
+    }
+    const openOrders = openOrdersResult.data || []
+    if (openOrders.length) {
+      const orderNumbers = openOrders.slice(0, 5).map(order => 'SH' + (order.invoice_number ?? order.order_number ?? '—')).join('، ')
+      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم الأول. ' + (orderNumbers ? 'الأوردرات: ' + orderNumbers : ''))
+      setClosing(false); return
+    }
     const closingReport = {
       order_count: report.orderCount,
       totals: report.totals,
