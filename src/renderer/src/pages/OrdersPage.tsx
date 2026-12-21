@@ -25,8 +25,13 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
   const loadOrders = async () => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
     setLoading(true); setError('')
+    const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+    if (branch.error || !branch.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
+    const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
     const result = await supabase.from('orders')
       .select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address')
+      .eq('business_day_id', openDay.data.id)
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
     if (result.error) setError(result.error.message)
