@@ -35,7 +35,7 @@ export default function MenuRecipesPage(){
   const [p,v,m,r,ri,stock]=await Promise.all([
    supabase.from('products').select('id,name,category_id,is_active').order('name'),
    supabase.from('product_variants').select('id,product_id,name,is_active').eq('is_active',true).order('sort_order'),
-   supabase.from('menu_ingredients').select('id,name,base_unit,is_active').eq('is_active',true).order('name'),
+   supabase.from('menu_ingredients').select('id,name,base_unit,is_active,inventory_item_id').eq('is_active',true).order('name'),
    supabase.from('recipes').select('id,name,product_id,variant_id,is_active').order('name'),
    supabase.from('recipe_items').select('id,recipe_id,menu_ingredient_id,quantity,unit,notes,sort_order').order('sort_order'),
    supabase.from('inventory_items').select('id,name,base_unit,is_active').eq('is_active',true).order('name')
