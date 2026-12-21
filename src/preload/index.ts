@@ -18,8 +18,8 @@ contextBridge.exposeInMainWorld('egsoft', {
 })
 
 export type EgsoftBridge = {
-  platform: NodeJS.Platform
-  openWindow: (page: string) => Promise<{ ok: boolean; message?: string }>
+  platform: NodeJS.Platform;
+  openWindow: (page: string) => Promise<{ ok: boolean; message?: string }>;
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
