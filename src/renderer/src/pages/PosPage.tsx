@@ -38,7 +38,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [selectedAllItemId, setSelectedAllItemId] = useState('')
   const [selectedHallItemId, setSelectedHallItemId] = useState('')
   const [hallBusy, setHallBusy] = useState(false)
-  const [hallActionError, setHallActionError] = useState('')
+  const [hallActionError, setHallActionErrorState] = useState('')
+  const setHallActionError = (message: string) => {
+    setHallActionErrorState(message)
+    if (message) window.dispatchEvent(new CustomEvent('egsoft:app-error', { detail: message }))
+  }
   const [orderTypeFilter, setOrderTypeFilter] = useState('الكل')
   const [invoiceSearch, setInvoiceSearch] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
