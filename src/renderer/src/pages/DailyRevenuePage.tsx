@@ -606,7 +606,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       </>}
       {activeTab === 'drivers' && <section className="daily-revenue-panel daily-driver-settlements">
         <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {businessDay?.business_day_number ?? '—'}</h2>
-        <p>الأوردرات اللي الطيار استلمها وتم تسجيلها بدون سداد، مجمعة حسب اسم كل طيار.</p>
+        <p>الأوردرات اللي الطيار استلمها، مع توضيح قيمة كل أوردر والمبلغ المتبقي عليه، مجمعة حسب اسم الطيار.</p>
         {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
           <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>المتبقي</th></tr></thead><tbody>
