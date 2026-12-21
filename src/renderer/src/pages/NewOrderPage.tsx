@@ -200,7 +200,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         landline: landline.trim() || null, secondary_phone: secondaryPhone.trim() || null
       }).select('id').single()
       if (created.error || !created.data) {
-        setCustomerError(created.error?.message || 'تعذر حفظ بيانات العميل')
+        setCustomerError(created.error?.code === '23505' ? 'رقم الموبايل مسجل بالفعل. اختار العميل الموجود من نتائج البحث.' : (created.error?.message || 'تعذر حفظ بيانات العميل'))
         setCustomerSaveLoading(false)
         return
       }
