@@ -10,15 +10,16 @@ type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
 type Partition = { id: string; name: string; is_active: boolean; sort_order: number }
 type BusinessDay = { id: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
-type Totals = { all: number; cash: number; visa: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number }
+type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn: number; takeaway: number; delivery: number; unknown: number }
 
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 const paymentKind = (method: string) => {
   const value = method.toLowerCase()
   if (value === 'cash' || value.includes('نقد')) return 'cash'
-  if (['visa', 'card', 'credit_card', 'debit_card', 'bank_card'].includes(value) || value.includes('فيزا')) return 'visa'
-  return 'other'
+  if (['visa', 'card', 'credit_card', 'debit_card', 'bank_card'].includes(value) || value.includes('فيزا') || value.includes('بطاق')) return 'visa'
+  if (['wallet', 'vodafone_cash', 'vodafone', 'mobile_wallet'].includes(value) || value.includes('محفظ') || value.includes('فودافون')) return 'wallet'
+  return 'wallet'
 }
 
 export default function DailyRevenuePage({ onBack }: Props) {
@@ -126,7 +127,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   }
 
   const report = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -168,7 +169,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   }, [payments, orders, items, products, categories, partitions])
 
   const historyReport = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -232,8 +233,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:15px;margin:18px 0 10px}.meta{text-align:center;color:#555;margin-bottom:18px}.summary{display:flex;justify-content:space-between;border:1px solid #bbb;padding:12px;margin:12px 0}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
       '<h1>مطعم النخيل | EG SOFT</h1><h2>تقرير الأوردرات من ' + escapeHtml(fromDate) + ' إلى ' + escapeHtml(toDate) + '</h2>' +
       '<div class="meta">عدد الأوردرات: ' + escapeHtml(historyOrders.length) + ' | عدد أيام التشغيل: ' + escapeHtml(historyDays.length) + '</div>' +
-      '<div class="summary"><strong>إجمالي المبيعات: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>كاش: ' + escapeHtml(money(historyReport.totals.cash)) +
-      '</strong><strong>فيزا: ' + escapeHtml(money(historyReport.totals.visa)) + '</strong></div>' +
+      '<div class="summary"><strong>إجمالي المبيعات: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>نقدي: ' + escapeHtml(money(historyReport.totals.cash)) +
+      '</strong><strong>بطاقة / فيزا: ' + escapeHtml(money(historyReport.totals.visa)) + '</strong></div>' +
       '<h2>تفاصيل الأوردرات والأصناف</h2>' + (orderSections || '<p>لا توجد أوردرات في الفترة المحددة.</p>') + '</body></html>'
   }
 
@@ -314,9 +315,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
       ' | تاريخ إصدار التقرير: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
       '<div class="summary"><div class="box">إجمالي المبيعات<b>' + escapeHtml(money(report.totals.all)) +
       '</b></div><div class="box">عدد الطلبات<b>' + escapeHtml(report.orderCount) +
-      '</b></div><div class="box">المحصل كاش<b>' + escapeHtml(money(report.totals.cash)) +
-      '</b></div><div class="box">المحصل فيزا / بطاقة<b>' + escapeHtml(money(report.totals.visa)) +
-      '</b></div><div class="box">طرق دفع أخرى<b>' + escapeHtml(money(report.totals.other)) +
+      '</b></div><div class="box">المحصل نقدي<b>' + escapeHtml(money(report.totals.cash)) +
+      '</b></div><div class="box">المحصل بطاقة / فيزا<b>' + escapeHtml(money(report.totals.visa)) +
+      '</b></div><div class="box">المحصل فودافون كاش<b>' + escapeHtml(money(report.totals.wallet)) +
       '</b></div><div class="box">مبيعات الدليفري<b>' + escapeHtml(money(report.totals.delivery)) + '</b></div></div>' +
       '<h2>المبيعات حسب نوع الطلب</h2><table><tbody><tr><td>الصالة</td><td>' + escapeHtml(money(report.totals.dineIn)) +
       '</td></tr><tr><td>تيكاوي</td><td>' + escapeHtml(money(report.totals.takeaway)) +
@@ -378,9 +379,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <div className="daily-revenue-total-icon"><Wallet size={30}/></div>
       </section>
       <section className="daily-revenue-cards">
-        <article><span><Banknote size={18}/> المحصل كاش</span><b>{money(report.totals.cash)}</b></article>
-        <article><span><CreditCard size={18}/> المحصل فيزا / بطاقة</span><b>{money(report.totals.visa)}</b></article>
-        <article><span><Wallet size={18}/> المحصل بطرق أخرى</span><b>{money(report.totals.other)}</b></article>
+        <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(report.totals.cash)}</b></article>
+        <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(report.totals.visa)}</b></article>
+        <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(report.totals.wallet)}</b></article>
       </section>
       <section className="daily-revenue-grid">
         <article className="daily-revenue-panel">
@@ -425,9 +426,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
             <div><small>إجمالي مبيعات الفترة من {fromDate} إلى {toDate}</small><strong>{money(historyReport.totals.all)}</strong><span>{historyReport.orderCount} طلب · {historyDays.length} يوم تشغيل</span></div>
           </div>
           <section className="daily-revenue-cards">
-            <article><span><Banknote size={18}/> المحصل كاش</span><b>{money(historyReport.totals.cash)}</b></article>
-            <article><span><CreditCard size={18}/> المحصل فيزا / بطاقة</span><b>{money(historyReport.totals.visa)}</b></article>
-            <article><span><Wallet size={18}/> المحصل بطرق أخرى</span><b>{money(historyReport.totals.other)}</b></article>
+            <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(historyReport.totals.cash)}</b></article>
+            <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(historyReport.totals.visa)}</b></article>
+            <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(historyReport.totals.wallet)}</b></article>
           </section>
           <section className="daily-revenue-grid">
             <article className="daily-revenue-panel"><h2><Layers3 size={18}/> المبيعات حسب البارتشن</h2>
