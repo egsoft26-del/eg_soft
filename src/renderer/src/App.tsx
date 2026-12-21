@@ -44,7 +44,7 @@ export default function App() {
     {page === 'revenue' ? <DailyRevenuePage onBack={() => setPage('admin')} />
     : page === 'attendance' ? <AttendanceManagementPage onBack={() => setPage('admin')} />
     : page === 'employees' ? <EmployeesManagementPage onBack={() => setPage('admin')} />
-    : page === 'billing' ? <BillingSettingsPage onBack={() => setPage('admin')} />
+    : page === 'billing' ? <BillingSettingsPage onBack={() => setPage('admin')} onOpenMenu={() => setPage('menu')} />
     : page === 'inventory' ? <InventoryManagementPage onBack={() => setPage('admin')} />
       : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
       : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
