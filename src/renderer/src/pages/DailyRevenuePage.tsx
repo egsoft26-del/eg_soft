@@ -212,7 +212,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const buildClosingHtml = () => {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    })[char] || char)
+    } as Record<string, string>)[char] || char)
     const orderItems = new Map<string, Item[]>()
     for (const item of items) orderItems.set(item.order_id, [...(orderItems.get(item.order_id) || []), item])
     const orderRows = orders.map(order => {
