@@ -4,7 +4,8 @@ import { supabase } from '../lib/supabase'
 
 type Product={id:string;name:string;category_id:string;is_active:boolean}
 type Variant={id:string;product_id:string;name:string;is_active:boolean}
-type Material={id:string;name:string;base_unit:string;is_active:boolean}
+type Material={id:string;name:string;base_unit:string;is_active:boolean;inventory_item_id:string|null}
+type InventoryStock={id:string;name:string;base_unit:string;is_active:boolean}
 type Recipe={id:string;name:string|null;product_id:string;variant_id:string|null;is_active:boolean}
 type RecipeItem={id:string;recipe_id:string;menu_ingredient_id:string;quantity:number;unit:string;notes:string|null;sort_order:number}
 type Line={menu_ingredient_id:string;quantity:string;unit:string;notes:string}
@@ -15,6 +16,8 @@ export default function MenuRecipesPage(){
  const [products,setProducts]=useState<Product[]>([])
  const [variants,setVariants]=useState<Variant[]>([])
  const [materials,setMaterials]=useState<Material[]>([])
+ const [inventoryItems,setInventoryItems]=useState<InventoryStock[]>([])
+ const [mappingBusy,setMappingBusy]=useState<string|null>(null)
  const [recipes,setRecipes]=useState<Recipe[]>([])
  const [recipeItems,setRecipeItems]=useState<RecipeItem[]>([])
  const [editing,setEditing]=useState<string|null>(null)
@@ -29,20 +32,29 @@ export default function MenuRecipesPage(){
  const load=async()=>{
   if(!supabase){setError('قاعدة البيانات غير متصلة.');return}
   setBusy(true);setError('')
-  const [p,v,m,r,ri]=await Promise.all([
+  const [p,v,m,r,ri,stock]=await Promise.all([
    supabase.from('products').select('id,name,category_id,is_active').order('name'),
    supabase.from('product_variants').select('id,product_id,name,is_active').eq('is_active',true).order('sort_order'),
    supabase.from('menu_ingredients').select('id,name,base_unit,is_active').eq('is_active',true).order('name'),
    supabase.from('recipes').select('id,name,product_id,variant_id,is_active').order('name'),
-   supabase.from('recipe_items').select('id,recipe_id,menu_ingredient_id,quantity,unit,notes,sort_order').order('sort_order')
+   supabase.from('recipe_items').select('id,recipe_id,menu_ingredient_id,quantity,unit,notes,sort_order').order('sort_order'),
+   supabase.from('inventory_items').select('id,name,base_unit,is_active').eq('is_active',true).order('name')
   ])
-  for(const x of [p,v,m,r,ri])if(x.error){setError('تعذر تحميل بيانات الوصفات: '+x.error.message);setBusy(false);return}
-  setProducts((p.data||[]) as Product[]);setVariants((v.data||[]) as Variant[]);setMaterials((m.data||[]) as Material[])
+  for(const x of [p,v,m,r,ri,stock])if(x.error){setError('تعذر تحميل بيانات الوصفات: '+x.error.message);setBusy(false);return}
+  setProducts((p.data||[]) as Product[]);setVariants((v.data||[]) as Variant[]);setMaterials((m.data||[]) as Material[]);setInventoryItems((stock.data||[]) as InventoryStock[])
   setRecipes((r.data||[]) as Recipe[]);setRecipeItems((ri.data||[]) as RecipeItem[])
   setBusy(false)
  }
  useEffect(()=>{void load()},[])
  const availableVariants=useMemo(()=>variants.filter(v=>v.product_id===productId),[variants,productId])
+ const saveMaterialLink=async(materialId:string,inventoryItemId:string)=>{
+  if(!supabase)return
+  setMappingBusy(materialId);setError('');setNotice('')
+  const result=await supabase.from('menu_ingredients').update({inventory_item_id:inventoryItemId||null}).eq('id',materialId)
+  if(result.error)setError('تعذر ربط خامة المخزن: '+result.error.message)
+  else{setMaterials(old=>old.map(m=>m.id===materialId?{...m,inventory_item_id:inventoryItemId||null}:m));setNotice('تم حفظ ربط الخامة بالمخزن')}
+  setMappingBusy(null)
+ }
  const reset=()=>{setEditing(null);setProductId('');setVariantId('');setRecipeName('');setLines([blank()])}
  const startEdit=(r:Recipe)=>{
   setEditing(r.id);setProductId(r.product_id);setVariantId(r.variant_id||'');setRecipeName(r.name||'')
@@ -101,6 +113,19 @@ export default function MenuRecipesPage(){
   </section>
   <section className="menu-admin-card menu-v2-products">
    <div className="menu-products-heading"><div><h2><ChefHat size={17}/> الوصفات المسجلة</h2><small>{visible.length} وصفة</small></div><input className="menu-recipes-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث باسم المنتج أو الوصفة..."/></div>
+   <div className="menu-stock-mapping" style={{marginBottom:16}}>
+    <div className="menu-recipe-lines-head"><b>ربط خامات المنيو بالمخزن</b><small>اختار صنف المخزن المقابل لكل خامة علشان الخصم يتم من الرصيد الصحيح.</small></div>
+    {materials.map(m=><div className="menu-recipe-line" key={m.id}>
+     <span>{m.name} ({m.base_unit})</span>
+     <select value={m.inventory_item_id||''} onChange={e=>void saveMaterialLink(m.id,e.target.value)} disabled={mappingBusy===m.id}>
+      <option value="">غير مربوط بالمخزن</option>
+      {inventoryItems.map(i=><option key={i.id} value={i.id}>{i.name} — {i.base_unit}</option>)}
+     </select>
+     {mappingBusy===m.id&&<small>جاري الحفظ...</small>}
+    </div>)}
+    {!inventoryItems.length&&<div className="menu-alert">لا توجد أصناف مخزن نشطة لربطها.</div>}
+   </div>
+
    {error&&<div className="menu-alert">{error}</div>}{notice&&<div className="menu-notice">{notice}</div>}
    {busy&&!recipes.length?<div className="menu-empty">جاري التحميل...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>المنتج</th><th>اسم الوصفة</th><th>الخامات والكميات</th><th>إجراءات</th></tr></thead><tbody>
     {visible.map(r=><tr key={r.id}><td><b>{label(r)}</b></td><td>{r.name||'—'}</td><td>{recipeItems.filter(x=>x.recipe_id===r.id).map(x=>{const m=materials.find(y=>y.id===x.menu_ingredient_id);return (m?.name||'خامة')+' '+Number(x.quantity).toLocaleString('en-US')+' '+(x.unit||m?.base_unit||'')}).join('، ')||'لا توجد خامات'}</td><td className="menu-row-actions"><button title="تعديل" onClick={()=>startEdit(r)}><Pencil size={15}/></button><button title="حذف" onClick={()=>void remove(r)}><Trash2 size={15}/></button></td></tr>)}
