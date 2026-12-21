@@ -1126,3 +1126,5 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .daily-driver-table-wrap th{background:#f8fafc;color:#718096}
 .daily-driver-card>footer{margin-top:10px;padding-top:10px;border-top:1px solid #edf0f4}
 .daily-driver-card>footer>strong{color:#26364b;font-size:14px}
+
+.daily-driver-archive{margin-top:20px;padding-top:14px;border-top:1px solid #e6ebf1}.daily-driver-archive>h2{margin:0 0 12px;font-size:13px;color:#334155}
