@@ -246,7 +246,7 @@
 .auth-card>p{font-size:11px;color:#8b96a6;margin:0 0 8px}
 .auth-field{display:flex;flex-direction:column;gap:7px;font-size:11px;color:#536174}
 .auth-field>div{height:44px;border:1px solid #e3e9f0;border-radius:9px;display:flex;align-items:center;gap:9px;padding:0 12px;color:#96a2b2}
-.auth-field input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:11px;color:#263244}
+.auth-field input,.auth-field select{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:11px;color:#263244}
 .auth-field button{background:transparent;color:#8d99a9;display:grid;place-items:center;padding:4px}
 .auth-submit{height:44px;border-radius:9px;background:#1478d4;color:#fff;font-size:12px;font-weight:700;margin-top:5px}
 .auth-submit:disabled{opacity:.55;cursor:not-allowed}
