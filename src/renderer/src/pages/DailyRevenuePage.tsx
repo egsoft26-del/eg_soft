@@ -65,8 +65,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
       supabase.from('orders').select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
-    if (orderResult.error || partitionResult.error || historyResult.error) {
-      setError('تعذر تحميل بيانات الإيراد: ' + (orderResult.error || partitionResult.error || historyResult.error)?.message)
+    if (orderResult.error || partitionResult.error) {
+      setError('تعذر تحميل بيانات الإيراد: ' + (orderResult.error || partitionResult.error)?.message)
       setLoading(false); return
     }
     const validOrders = ((orderResult.data || []) as Order[]).filter(o => o.status !== 'cancelled')
