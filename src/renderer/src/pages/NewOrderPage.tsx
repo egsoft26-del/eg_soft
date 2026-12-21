@@ -359,7 +359,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         customer_address_id: type === 'دليفري' ? customerAddressId || null : null,
         customer_landline: type === 'دليفري' ? landline.trim() || null : null,
         customer_secondary_phone: type === 'دليفري' ? secondaryPhone.trim() || null : null,
-        subtotal, discount: 0, service_amount: 0, tax_amount: 0, total: subtotal, status: 'open',
+        subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open',
         service_enabled:false,service_rate:0,tax_enabled:false,tax_rate:0
       }).select('id').single()
       if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
