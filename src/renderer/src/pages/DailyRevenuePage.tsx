@@ -4,7 +4,9 @@ import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; order_type: string; status: string; total: number | string; created_at: string }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null }
+type DeliveryDriver = { id: string; name: string; employee_type: string }
+type DriverSettlement = { id: string; name: string; orders: Order[]; total: number }
 type Item = { order_id: string; product_id: string | null; product_name?: string; variant_name?: string | null; quantity?: number | string; unit_price?: number | string; line_total: number | string }
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
@@ -14,6 +16,7 @@ type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn:
 
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
+const timeOnly = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 const paymentKind = (method: string) => {
   const value = method.toLowerCase()
   if (value === 'cash' || value.includes('نقد')) return 'cash'
@@ -23,7 +26,7 @@ const paymentKind = (method: string) => {
 }
 
 export default function DailyRevenuePage({ onBack }: Props) {
-  const [activeTab, setActiveTab] = useState<'revenue' | 'closing'>('revenue')
+  const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers'>('revenue')
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
   const [error, setError] = useState('')
@@ -42,6 +45,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [partitions, setPartitions] = useState<Partition[]>([])
+  const [drivers, setDrivers] = useState<DeliveryDriver[]>([])
 
   const load = useCallback(async () => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
@@ -63,7 +67,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const currentDay = dayResult.data as BusinessDay
     setBusinessDay(currentDay)
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at').eq('business_day_id', currentDay.id).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
@@ -71,6 +75,10 @@ export default function DailyRevenuePage({ onBack }: Props) {
       setLoading(false); return
     }
     const validOrders = ((orderResult.data || []) as Order[]).filter(o => o.status !== 'cancelled')
+    const driverIds = [...new Set(validOrders.filter(o => o.delivery_driver_id).map(o => o.delivery_driver_id as string))]
+    const driverResult = driverIds.length ? await supabase.from('employees').select('id,name,employee_type').in('id', driverIds) : { data: [], error: null }
+    if (driverResult.error) { setError('تعذر تحميل أسماء الطيارين: ' + driverResult.error.message); setLoading(false); return }
+    setDrivers((driverResult.data || []) as DeliveryDriver[])
     const validIds = new Set(validOrders.map(o => o.id))
     const [paymentResult, itemResult, productResult, categoryResult] = await Promise.all([
       validIds.size ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
@@ -176,6 +184,19 @@ export default function DailyRevenuePage({ onBack }: Props) {
     partitionRows.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'ar'))
     return { totals, partitionRows, orderCount: orders.length }
   }, [payments, orders, items, products, categories, partitions])
+
+  const driverSettlements = useMemo<DriverSettlement[]>(() => {
+    const driverById = new Map(drivers.map(driver => [driver.id, driver]))
+    const grouped = new Map<string, Order[]>()
+    for (const order of orders) {
+      if (order.order_type !== 'delivery' || !order.delivery_driver_received || !order.delivery_driver_id) continue
+      grouped.set(order.delivery_driver_id, [...(grouped.get(order.delivery_driver_id) || []), order])
+    }
+    return [...grouped.entries()].map(([id, driverOrders]) => ({
+      id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrders,
+      total: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0)
+    })).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+  }, [orders, drivers])
 
   const historyReport = useMemo(() => {
     const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
@@ -328,6 +349,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const partitionRows = report.partitionRows.map(row =>
       '<tr><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(money(row.amount)) + '</td></tr>'
     ).join('')
+    const driverRows = driverSettlements.map(driver => '<section class="order"><h3>' + escapeHtml(driver.name) + ' — ' + escapeHtml(driver.orders.length) + ' أوردر</h3><table><thead><tr><th>رقم الأوردر</th><th>وقت الاستلام</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>' + driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(Number(order.total || 0))) + '</td></tr>').join('') + '</tbody></table><strong>إجمالي الطيار: ' + escapeHtml(money(driver.total)) + '</strong></section>').join('')
     return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير إقفال يوم التشغيل</title><style>' +
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1,h2{margin:0 0 12px}h1{text-align:center;font-size:22px}.meta{text-align:center;color:#555;margin-bottom:22px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}.box{border:1px solid #bbb;padding:10px;border-radius:6px}.box b{display:block;font-size:16px;margin-top:6px}table{width:100%;border-collapse:collapse;margin:8px 0 18px}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
       '<h1>مطعم النخيل | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + '</h2>' +
@@ -343,7 +365,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       '</td></tr><tr><td>تيكاوي</td><td>' + escapeHtml(money(report.totals.takeaway)) +
       '</td></tr><tr><td>دليفري</td><td>' + escapeHtml(money(report.totals.delivery)) +
       '</td></tr></tbody></table><h2>المبيعات حسب البارتشن</h2><table><thead><tr><th>البارتشن</th><th>الإجمالي</th></tr></thead><tbody>' +
-      partitionRows + '</tbody></table><h2>تفاصيل الأوردرات</h2>' + (orderRows || '<p>لا توجد أوردرات.</p>') + '</body></html>'
+      partitionRows + '</tbody></table><h2>إقفال الطيارين</h2>' + (driverRows || '<p>لا توجد أوردرات مستلمة بواسطة الطيارين بدون سداد.</p>') + '<h2>تفاصيل الأوردرات</h2>' + (orderRows || '<p>لا توجد أوردرات.</p>') + '</body></html>'
   }
 
   const printClosingReport = async () => {
@@ -358,6 +380,23 @@ export default function DailyRevenuePage({ onBack }: Props) {
     else if (result.ok) window.alert('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
   }
 
+  const buildDriverSettlementHtml = (driver: DriverSettlement) => {
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>\"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' } as Record<string, string>)[char] || char)
+    const rows = driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_name || '—') + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(Number(order.total || 0))) + '</td></tr>').join('')
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:16px}.meta{text-align:center;color:#555;margin:12px 0 20px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>مطعم النخيل | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(driver.name) + '</h2><div class="meta">يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + ' · ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '') + '</div><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>قيمة الأوردر</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(driver.total)) + ' ج.م</div></body></html>'
+  }
+
+  const printDriverSettlement = async (driver: DriverSettlement) => {
+    const result = await window.egsoft.printDocument(buildDriverSettlementHtml(driver))
+    if (!result.ok) setError(result.message)
+  }
+
+  const exportDriverSettlementPdf = async (driver: DriverSettlement) => {
+    const result = await window.egsoft.exportPdf(buildDriverSettlementHtml(driver), 'EGSOFT-Driver-' + driver.name.replace(/[^a-zA-Z0-9ء-ي]+/g, '-') + '-Day-' + (businessDay?.business_day_number ?? 'Report'))
+    if (!result.ok && !result.canceled) setError(result.message)
+    else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
+  }
+
   const closeDay = async () => {
     if (!supabase || !businessDay || closing) return
     if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
@@ -366,7 +405,11 @@ export default function DailyRevenuePage({ onBack }: Props) {
       order_count: report.orderCount,
       totals: report.totals,
       partitions: report.partitionRows,
-      closed_from: businessDay.opened_at
+      closed_from: businessDay.opened_at,
+      driver_settlements: driverSettlements.map(driver => ({
+        driver_id: driver.id, driver_name: driver.name, order_count: driver.orders.length, total: driver.total,
+        orders: driver.orders.map(order => ({ order_id: order.id, order_number: order.order_number, received_at: order.delivery_driver_received_at || order.created_at, customer_name: order.customer_name, customer_address: order.customer_address, total: Number(order.total || 0) }))
+      }))
     }
     const result = await supabase.rpc('close_business_day', {
       p_business_day_id: businessDay.id,
@@ -391,6 +434,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     <nav className="daily-revenue-tabs">
       <button className={activeTab === 'revenue' ? 'active' : ''} onClick={() => setActiveTab('revenue')}><Wallet size={16}/> الإيراد اليومي</button>
       <button className={activeTab === 'closing' ? 'active' : ''} onClick={() => setActiveTab('closing')}><LockKeyhole size={16}/> إقفال اليوم</button>
+      <button className={activeTab === 'drivers' ? 'active' : ''} onClick={() => setActiveTab('drivers')}><Bike size={16}/> إقفال الطيارين</button>
     </nav>
     <main className="daily-revenue-content">
       {activeTab === 'revenue' && <>
@@ -489,6 +533,17 @@ export default function DailyRevenuePage({ onBack }: Props) {
         </>}
       </section>
       </>}
+      {activeTab === 'drivers' && <section className="daily-revenue-panel daily-driver-settlements">
+        <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {businessDay?.business_day_number ?? '—'}</h2>
+        <p>الأوردرات اللي الطيار استلمها وتم تسجيلها بدون سداد، مجمعة حسب اسم كل طيار.</p>
+        {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
+          <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
+          <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
+            {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(Number(order.total || 0))}</td></tr>)}
+          </tbody></table></div>
+          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+        </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
+      </section>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>
   </div>
