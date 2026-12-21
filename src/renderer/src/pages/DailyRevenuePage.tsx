@@ -209,6 +209,81 @@ export default function DailyRevenuePage({ onBack }: Props) {
     return map
   }, [historyItems])
 
+  const buildHistoryOrdersHtml = () => {
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    } as Record<string, string>)[char] || char)
+    const orderSections = historyOrders.map(order => {
+      const lines = (historyItemsByOrder.get(order.id) || []).map(item =>
+        '<tr><td>' + escapeHtml(item.product_name || 'صنف') +
+        (item.variant_name ? ' - ' + escapeHtml(item.variant_name) : '') +
+        '</td><td>' + escapeHtml(Number(item.quantity || 0)) +
+        '</td><td>' + escapeHtml(money(Number(item.unit_price || 0))) +
+        '</td><td>' + escapeHtml(money(Number(item.line_total || 0))) + '</td></tr>'
+      ).join('')
+      return '<section class="order"><h3>أوردر #' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') +
+        ' — ' + escapeHtml(order.order_type === 'dine_in' ? 'الصالة' : order.order_type === 'takeaway' ? 'تيكاوي' : order.order_type === 'delivery' ? 'دليفري' : 'غير محدد') +
+        ' — ' + escapeHtml(dateTime(order.created_at)) + '</h3>' +
+        (order.customer_name ? '<p>العميل: ' + escapeHtml(order.customer_name) + '</p>' : '') +
+        '<table><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر الوحدة</th><th>الإجمالي</th></tr></thead><tbody>' + lines +
+        '</tbody></table><strong>إجمالي الأوردر: ' + escapeHtml(money(Number(order.total || 0))) + '</strong></section>'
+    }).join('')
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير الأوردرات</title><style>' +
+      'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:15px;margin:18px 0 10px}.meta{text-align:center;color:#555;margin-bottom:18px}.summary{display:flex;justify-content:space-between;border:1px solid #bbb;padding:12px;margin:12px 0}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
+      '<h1>مطعم النخيل | EG SOFT</h1><h2>تقرير الأوردرات من ' + escapeHtml(fromDate) + ' إلى ' + escapeHtml(toDate) + '</h2>' +
+      '<div class="meta">عدد الأوردرات: ' + escapeHtml(historyOrders.length) + ' | عدد أيام التشغيل: ' + escapeHtml(historyDays.length) + '</div>' +
+      '<div class="summary"><strong>إجمالي المبيعات: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>كاش: ' + escapeHtml(money(historyReport.totals.cash)) +
+      '</strong><strong>فيزا: ' + escapeHtml(money(historyReport.totals.visa)) + '</strong></div>' +
+      '<h2>تفاصيل الأوردرات والأصناف</h2>' + (orderSections || '<p>لا توجد أوردرات في الفترة المحددة.</p>') + '</body></html>'
+  }
+
+  const exportHistoryPdf = async () => {
+    const result = await window.egsoft.exportPdf(buildHistoryOrdersHtml(), 'EGSOFT-Orders-' + fromDate + '-to-' + toDate)
+    if (!result.ok && !result.canceled) setError(result.message)
+    else if (result.ok) window.alert('تم حفظ تقرير الأوردرات PDF بنجاح.')
+  }
+
+  const exportHistoryExcel = async () => {
+    const xmlEscape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
+    } as Record<string, string>)[char] || char)
+    const rows: Array<Array<{value: string | number; type: 'String' | 'Number'}>> = []
+    rows.push(['رقم الأوردر','التاريخ والوقت','نوع الطلب','اسم العميل','الصنف','الإضافة / الحجم','الكمية','سعر الوحدة','إجمالي الصنف','إجمالي الأوردر'].map(value => ({value,type:'String'})))
+    for (const order of historyOrders) {
+      const lines = historyItemsByOrder.get(order.id) || []
+      const orderType = order.order_type === 'dine_in' ? 'الصالة' : order.order_type === 'takeaway' ? 'تيكاوي' : order.order_type === 'delivery' ? 'دليفري' : 'غير محدد'
+      if (!lines.length) {
+        rows.push([
+          {value:order.order_number ?? order.invoice_number ?? '',type:'Number'},
+          {value:dateTime(order.created_at),type:'String'},{value:orderType,type:'String'},
+          {value:order.customer_name || '',type:'String'},{value:'',type:'String'},{value:'',type:'String'},
+          {value:0,type:'Number'},{value:0,type:'Number'},{value:0,type:'Number'},
+          {value:Number(order.total || 0),type:'Number'}
+        ])
+      } else {
+        lines.forEach((item,index) => rows.push([
+          {value:index===0 ? (order.order_number ?? order.invoice_number ?? '') : '',type:'String'},
+          {value:index===0 ? dateTime(order.created_at) : '',type:'String'},
+          {value:index===0 ? orderType : '',type:'String'},
+          {value:index===0 ? (order.customer_name || '') : '',type:'String'},
+          {value:item.product_name || 'صنف',type:'String'},{value:item.variant_name || '',type:'String'},
+          {value:Number(item.quantity || 0),type:'Number'},{value:Number(item.unit_price || 0),type:'Number'},
+          {value:Number(item.line_total || 0),type:'Number'},
+          {value:index===0 ? Number(order.total || 0) : 0,type:'Number'}
+        ]))
+      }
+    }
+    const rowXml = rows.map(row => '<Row>' + row.map(cell =>
+      '<Cell><Data ss:Type="' + cell.type + '">' + xmlEscape(cell.value) + '</Data></Cell>'
+    ).join('') + '</Row>').join('')
+    const workbook = '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>' +
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' +
+      '<Worksheet ss:Name="Orders"><Table>' + rowXml + '</Table></Worksheet></Workbook>'
+    const result = await window.egsoft.exportExcel(workbook, 'EGSOFT-Orders-' + fromDate + '-to-' + toDate)
+    if (!result.ok && !result.canceled) setError(result.message)
+    else if (result.ok) window.alert('تم تصدير شيت الأوردرات وفتحه في Excel.')
+  }
+
   const buildClosingHtml = () => {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -365,7 +440,11 @@ export default function DailyRevenuePage({ onBack }: Props) {
               {historyReport.totals.unknown>0 && <div className="daily-revenue-row"><span>غير محدد</span><b>{money(historyReport.totals.unknown)}</b></div>}
             </article>
           </section>
-          <div className="history-print-toolbar"><button onClick={()=>window.print()}><Printer size={15}/> طباعة التقرير</button></div>
+          <div className="history-print-toolbar">
+            <button onClick={()=>window.print()}><Printer size={15}/> طباعة التقرير</button>
+            <button onClick={()=>void exportHistoryPdf()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير PDF</button>
+            <button onClick={()=>void exportHistoryExcel()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير Excel</button>
+          </div>
           <div className="history-print-area">
             <h2>تفاصيل أوردرات الفترة من {fromDate} إلى {toDate}</h2>
             {historyDays.map(day=><div className="daily-revenue-row" key={day.id}><span>يوم تشغيل {day.business_day_number} · {dateTime(day.opened_at)} {day.closed_at ? '– '+dateTime(day.closed_at) : '(مفتوح)'}</span><b>{day.status==='closed'?'مقفل':'مفتوح'}</b></div>)}
