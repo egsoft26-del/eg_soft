@@ -524,7 +524,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       </div>}
 
             {showDeliveryCustomerModal && type === 'دليفري' && !existingOrderId && <div className="pos-dialog-backdrop delivery-customer-backdrop">
-        <div className="pos-action-dialog delivery-customer-dialog" dir="rtl">
+        <div className="pos-action-dialog delivery-customer-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
           <h2>بيانات عميل الدليفري</h2>
           <p className="delivery-customer-required-note">الاسم ورقم الموبايل والعنوان الأساسي مطلوبين، وباقي البيانات اختيارية.</p>
           <div className="delivery-customer-form">
