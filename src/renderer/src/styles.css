@@ -1103,3 +1103,9 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .discount-value-field input{width:100%;height:40px;box-sizing:border-box;border:1px solid #dce3eb;border-radius:7px;padding:0 10px;background:#fff;color:#26364b;font:inherit}
 .discount-payment-dialog .pos-dialog-change{margin:8px 0 12px}
 .discount-payment-dialog .hall-payment-methods{margin:12px 0}
+
+
+/* Employee management category tabs */
+.employees-tabs{display:flex;align-items:center;gap:8px;margin:0 0 14px;border-bottom:1px solid #e5eaf0}
+.employees-tabs button{padding:10px 16px;border:1px solid #dce4ed;border-bottom:0;border-radius:8px 8px 0 0;background:#fff;color:#647286;font:inherit;font-size:12px;cursor:pointer}
+.employees-tabs button.active{background:#1478d4;border-color:#1478d4;color:#fff}
