@@ -23,6 +23,26 @@ export default function App() {
   const [newOrderType, setNewOrderType] = useState<'صالة' | 'تيك أواي' | 'دليفري'>('دليفري')
   const [newOrderTableId, setNewOrderTableId] = useState('')
   const [existingOrderId, setExistingOrderId] = useState('')
+  const [globalError, setGlobalError] = useState('')
+
+  useEffect(() => {
+    const showError = (message: string) => {
+      if (!message.trim()) return
+      setGlobalError(message)
+      window.setTimeout(() => setGlobalError(current => current === message ? '' : current), 6000)
+    }
+    const onAppError = (event: Event) => showError(String((event as CustomEvent<string>).detail || 'حدث خطأ غير متوقع'))
+    const onWindowError = (event: ErrorEvent) => showError(event.message || 'حدث خطأ غير متوقع في التطبيق')
+    const onUnhandled = (event: PromiseRejectionEvent) => showError(event.reason instanceof Error ? event.reason.message : String(event.reason || 'حدث خطأ أثناء تنفيذ العملية'))
+    window.addEventListener('egsoft:app-error', onAppError)
+    window.addEventListener('error', onWindowError)
+    window.addEventListener('unhandledrejection', onUnhandled)
+    return () => {
+      window.removeEventListener('egsoft:app-error', onAppError)
+      window.removeEventListener('error', onWindowError)
+      window.removeEventListener('unhandledrejection', onUnhandled)
+    }
+  }, [])
 
   useEffect(() => {
     if (!supabase) { setAuthLoading(false); return }
@@ -41,6 +61,7 @@ export default function App() {
   if (!isSupabaseConfigured || !session) return <AuthPage />
 
   return <div className="app-shell" dir="rtl">
+    {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
     {page === 'revenue' ? <DailyRevenuePage onBack={() => setPage('admin')} />
     : page === 'attendance' ? <AttendanceManagementPage onBack={() => setPage('admin')} />
     : page === 'employees' ? <EmployeesManagementPage onBack={() => setPage('admin')} />
