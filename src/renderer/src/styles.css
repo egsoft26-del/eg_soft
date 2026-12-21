@@ -1234,3 +1234,10 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .access-denied{min-height:100vh;display:flex;align-items:center;justify-content:center;gap:16px;flex-direction:column;background:#f4f6fa;color:#a33;font-size:14px}
 .access-denied button{background:#1478d4;color:#fff;padding:9px 18px;border-radius:8px}
 @media(max-width:1200px){.users-layout{grid-template-columns:270px minmax(500px,1fr)}.users-permission-groups{grid-template-columns:1fr}}
+
+
+/* Multi-window launch controls */
+.admin-menu-row{display:flex;align-items:center;gap:4px;width:100%;margin:2px 0}
+.admin-menu-row>.admin-menu-item,.admin-menu-row>.admin-menu-static{flex:1;min-width:0}
+.admin-open-window{width:34px;height:34px;flex:0 0 34px;border:1px solid #e6edf5;border-radius:8px;background:#fff;color:#7d8b9d;display:grid;place-items:center;cursor:pointer}
+.admin-open-window:hover{background:#edf5ff;border-color:#cfe4f8;color:#1474cf}
