@@ -22,6 +22,7 @@ const paymentKind = (method: string) => {
 }
 
 export default function DailyRevenuePage({ onBack }: Props) {
+  const [activeTab, setActiveTab] = useState<'revenue' | 'closing'>('revenue')
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
   const [error, setError] = useState('')
@@ -158,7 +159,12 @@ export default function DailyRevenuePage({ onBack }: Props) {
       <div className="daily-revenue-tools"><span className="daily-revenue-session-label">يوم التشغيل {businessDay?.business_day_number ?? '—'}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
     </header>
     {error && <div className="daily-revenue-alert">{error}</div>}
+    <nav className="daily-revenue-tabs">
+      <button className={activeTab === 'revenue' ? 'active' : ''} onClick={() => setActiveTab('revenue')}><Wallet size={16}/> الإيراد اليومي</button>
+      <button className={activeTab === 'closing' ? 'active' : ''} onClick={() => setActiveTab('closing')}><LockKeyhole size={16}/> إقفال اليوم</button>
+    </nav>
     <main className="daily-revenue-content">
+      {activeTab === 'revenue' && <>
       <section className="daily-revenue-total">
         <div><small>إجمالي مبيعات يوم التشغيل المفتوح</small><strong>{money(report.totals.all)}</strong><span>{report.orderCount} طلب · المدفوع وغير المدفوع</span></div>
         <div className="daily-revenue-total-icon"><Wallet size={30}/></div>
@@ -185,6 +191,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
           </div>
         </article>
       </section>
+      </>}
+      {activeTab === 'closing' && <>
       <section className="daily-revenue-panel daily-revenue-close-panel">
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
         <p>بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
@@ -205,6 +213,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
           })}
         </div> : <div className="daily-revenue-empty">لسه مفيش أيام تشغيل مقفولة</div>}
       </section>
+      </>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>
   </div>
