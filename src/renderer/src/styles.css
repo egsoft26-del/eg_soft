@@ -1025,3 +1025,26 @@ body:has(.pos-fixed-layout){overflow:hidden}
   .history-order-card{border:1px solid #bbb;box-shadow:none}
   .history-order-card>header,.history-order-item{color:#111}
 }
+
+
+.menu-charges-page{background:#fff;border:1px solid #e8edf3;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:16px;color:#253247}
+.menu-charges-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.menu-charges-head h2{margin:0 0 5px;font-size:17px}.menu-charges-head p{margin:0;color:#7b8796;font-size:11px}
+.menu-charges-head>button,.menu-charge-actions>button{display:inline-flex;align-items:center;gap:6px;border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px 12px;cursor:pointer}
+.menu-charge-type-tabs{display:flex;gap:8px;border-bottom:1px solid #e9edf2;padding-bottom:10px}
+.menu-charge-type-tabs button{border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px 18px;cursor:pointer}
+.menu-charge-type-tabs button.active{background:#eaf3ff;border-color:#8bbcf0;color:#1769b0}
+.menu-charge-editor{background:#f8fafc;border:1px solid #e8edf3;border-radius:9px;padding:14px}
+.menu-charge-fields{display:flex;align-items:end;flex-wrap:wrap;gap:12px}
+.menu-charge-fields label{display:flex;flex-direction:column;gap:6px;min-width:150px;font-size:11px;color:#596779}
+.menu-charge-fields select,.menu-charge-fields input[type=number]{height:36px;border:1px solid #dce3eb;border-radius:6px;background:#fff;padding:0 9px;min-width:150px;color:#253247}
+.menu-charge-fields .menu-charge-enabled{flex-direction:row;align-items:center;min-width:auto;height:36px}
+.menu-charge-actions{display:flex;gap:8px;margin-top:14px}
+.menu-charge-actions .menu-charge-save{background:#1677d2;border-color:#1677d2;color:#fff}
+.menu-charge-rules h3{font-size:14px;margin:0 0 10px}
+.menu-charge-rules table{width:100%;border-collapse:collapse;font-size:11px}
+.menu-charge-rules th,.menu-charge-rules td{padding:10px;text-align:right;border-bottom:1px solid #edf1f5}
+.menu-charge-rules th{background:#f8fafc;color:#687587}
+.menu-charge-rules td button{display:inline-flex;align-items:center;gap:4px;margin-left:6px;border:1px solid #dce4ed;background:#fff;border-radius:5px;padding:5px 8px;cursor:pointer}
+.menu-charge-rules>p,.menu-charge-error,.menu-charge-success{font-size:11px;color:#788596}
+.menu-charge-error{color:#c0392b}.menu-charge-success{color:#16834a}
