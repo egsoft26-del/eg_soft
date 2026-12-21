@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
@@ -274,7 +274,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     void loadExistingOrder()
   }, [existingOrderId])
-  const shown = products.filter(p => p.category_id === category && p.name.includes(query))
+  const shown = useMemo(() => products.filter(p => p.category_id === category && p.name.includes(query)), [products, category, query])
   const total = selected.reduce((sum, item) => sum + item.price * item.qty, 0)
   const fullOrderTotal = existingOrderItems.reduce((sum, item) => sum + Number(item.line_total), 0) + total
   const orderTypeKey = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
