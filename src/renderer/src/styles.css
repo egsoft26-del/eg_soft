@@ -1112,3 +1112,17 @@ body:has(.pos-fixed-layout){overflow:hidden}
 
 
 .delivery-driver-unpaid{display:flex;align-items:center;gap:9px;margin:12px 0;padding:10px 12px;border:1px solid var(--border-color,#d8d8d8);border-radius:8px;cursor:pointer;font-weight:600}.delivery-driver-unpaid input{width:17px;height:17px;accent-color:var(--primary-color,#2563eb);cursor:pointer;flex:0 0 auto}.delivery-driver-unpaid span{line-height:1.5}
+
+
+/* Daily driver settlement tab */
+.daily-driver-settlements>p{margin:6px 0 14px;color:#718096;font-size:11px}
+.daily-driver-card{margin:12px 0;padding:14px;border:1px solid #e6ebf1;border-radius:10px;background:#fff}
+.daily-driver-card>header,.daily-driver-card>footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.daily-driver-card>header{padding-bottom:10px;border-bottom:1px solid #edf0f4;color:#26364b;font-size:13px}
+.daily-driver-card>header span{color:#718096;font-size:11px}
+.daily-driver-table-wrap{width:100%;overflow:auto}
+.daily-driver-table-wrap table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:11px}
+.daily-driver-table-wrap th,.daily-driver-table-wrap td{padding:9px 8px;border-bottom:1px solid #edf0f4;text-align:right;color:#526176}
+.daily-driver-table-wrap th{background:#f8fafc;color:#718096}
+.daily-driver-card>footer{margin-top:10px;padding-top:10px;border-top:1px solid #edf0f4}
+.daily-driver-card>footer>strong{color:#26364b;font-size:14px}
