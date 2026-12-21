@@ -229,7 +229,11 @@ function createWindow(page?: AppWindowPage) {
   })
 
   win.once('ready-to-show', () => {
-    win.maximize()
+    if (page === 'pos') {
+      win.setFullScreen(true)
+    } else {
+      win.maximize()
+    }
     win.show()
   })
 
