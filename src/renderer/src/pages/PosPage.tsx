@@ -44,6 +44,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [paymentMethod, setPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cashDialogOpen, setCashDialogOpen] = useState(false)
+  const [paymentOrderId, setPaymentOrderId] = useState('')
+  const [allPaymentSummary, setAllPaymentSummary] = useState('لم يتم السداد بعد')
   const [hallPaymentMethod, setHallPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
@@ -110,6 +112,17 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
   useEffect(() => {
+    const loadAllPayments = async () => {
+      if (!supabase || !selectedAllOrder) { setAllPaymentSummary('لم يتم السداد بعد'); return }
+      const result = await supabase.from('order_payments').select('payment_method,amount').eq('order_id',selectedAllOrder.id).order('created_at')
+      if (result.error) { setAllPaymentSummary('تعذر تحميل طرق السداد'); return }
+      const labels: Record<string,string> = {cash:'نقدي',card:'فيزا',wallet:'محفظة إلكترونية'}
+      const rows = result.data || []
+      setAllPaymentSummary(rows.length ? rows.map(row => `${labels[row.payment_method] || row.payment_method}: ${money(Number(row.amount))} ج.م`).join(' · ') : 'لم يتم السداد بعد')
+    }
+    void loadAllPayments()
+  }, [selectedAllOrder?.id, refreshVersion])
+  useEffect(() => {
     const loadAllItems = async () => {
       if (!supabase || !selectedAllOrder) { setAllItems([]); return }
       const result = await supabase.from('order_items').select('id,product_name,quantity,unit_price,line_total').eq('order_id',selectedAllOrder.id).order('created_at')
@@ -128,19 +141,22 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
 
 
-  const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => {
-    if (!selectedHallOrder || hallBusy) return
-    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
+  const openPaymentDialog = (order: PosOrder | undefined, method: 'cash'|'card'|'wallet' = 'cash') => {
+    if (!order || hallBusy || order.status !== 'مفتوحة') return
+    const remaining = Math.max(0, Number((order.total-order.paid).toFixed(2)))
     if (!remaining) return
+    setPaymentOrderId(order.id)
     setHallPaymentMethod(method)
     setCashDue(remaining)
     setCashReceived('')
     setHallActionError('')
     setCashDialogOpen(true)
   }
+  const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => openPaymentDialog(selectedHallOrder, method)
   const confirmCashPayment = async () => {
-    if (!supabase || !selectedHallOrder || hallBusy) return
-    const due = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
+    const paymentOrder = orders.find(order => order.id === paymentOrderId)
+    if (!supabase || !paymentOrder || hallBusy) return
+    const due = Math.max(0, Number((paymentOrder.total-paymentOrder.paid).toFixed(2)))
     const received = cashReceived.trim()==='' ? due : Number(cashReceived)
     if (!Number.isFinite(received) || received < 0) {
       setHallActionError('اكتب مبلغًا صحيحًا استلمه العميل')
@@ -158,7 +174,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     else {
       setCashDialogOpen(false)
       setCashReceived('')
-      setSelectedTable('')
+      setPaymentOrderId('')
+      if (paymentOrder.table_id) setSelectedTable('')
       await loadOrders()
       await loadDining()
     }
@@ -394,11 +411,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const link = document.createElement('a'); link.href=url; link.download='egsoft-orders.csv'; link.click(); URL.revokeObjectURL(url)
   }
   const collectSelectedOrder = async (method: 'cash'|'card'|'wallet' = paymentMethod) => {
-    if (!supabase || !selectedAllOrder || selectedAllOrder.status!=='مفتوحة') return
-    const remaining = Math.max(0,selectedAllOrder.total-selectedAllOrder.paid)
-    if (!remaining) return
-    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedAllOrder.id,p_amount:remaining,p_method:method,p_notes:null})
-    if (result.error) setHallActionError(result.error.message); else await loadOrders()
+    if (!selectedAllOrder || selectedAllOrder.status!=='مفتوحة') return
+    openPaymentDialog(selectedAllOrder, method)
   }
   const discountSelectedOrder = async () => {
     if (!supabase || !selectedAllOrder) return
@@ -579,7 +593,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><Trash2/> إفراغ الطاولة</button><button onClick={()=>window.print()} disabled={!selectedAllOrder}><Printer/> طباعة الفاتورة</button></div></section>
-                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span><span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span><span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
+                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> {allPaymentSummary}</div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span><span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
                 <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !selectedAllItemId}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة'}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllItems()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>
@@ -626,10 +640,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           </section>
         </div>
       )}
-      {section === 'hall' && cashDialogOpen && (
+      {cashDialogOpen && (
         <div className="pos-dialog-backdrop" role="presentation">
           <section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title">
-            <h2 id="cash-dialog-title">سداد الأوردر</h2>
+            <h2 id="cash-dialog-title">سداد الأوردر</h2><p className="payment-dialog-invoice">فاتورة {paymentOrderId ? 'SH'+(orders.find(order=>order.id===paymentOrderId)?.invoice || '') : ''}</p>
             <div className="hall-payment-methods">
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><CreditCard/><b>نقدي</b></button>
               <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
@@ -644,7 +658,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <b>{money(cashReceived.trim()===''?0:Number(cashReceived)-cashDue)} ج.م</b>
             </div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
-            <div className="pos-dialog-actions"><button onClick={()=>setCashDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || cashDue<=0 || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<cashDue))}>سداد وإغلاق الطاولة</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>{setCashDialogOpen(false);setPaymentOrderId('')}} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || cashDue<=0 || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<cashDue))}>تأكيد السداد</button></div>
           </section>
         </div>
       )}
