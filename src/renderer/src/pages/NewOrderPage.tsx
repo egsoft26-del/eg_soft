@@ -26,7 +26,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [selected, setSelected] = useState<{ productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number; notes?: string }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
   const [restaurantId, setRestaurantId] = useState('')
-  const [billingSettings, setBillingSettings] = useState({ service_enabled:true, service_rate:12, tax_enabled:true, tax_rate:14 })
   const [chargeRules, setChargeRules] = useState<ChargeRule[]>([])
   const [categoryPartitionIds, setCategoryPartitionIds] = useState<Record<string,string>>({})
   const [branchId, setBranchId] = useState('')
@@ -81,8 +80,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       ])
       if (rest.data?.id) {
         setRestaurantId(rest.data.id)
-        const billing = await supabase.from('restaurant_billing_settings').select('service_enabled,service_rate,tax_enabled,tax_rate').eq('restaurant_id',rest.data.id).maybeSingle()
-        if (!billing.error && billing.data) setBillingSettings({service_enabled:billing.data.service_enabled,service_rate:Number(billing.data.service_rate),tax_enabled:billing.data.tax_enabled,tax_rate:Number(billing.data.tax_rate)})
         const rules = await supabase.from('restaurant_charge_rules').select('id,charge_type,scope_type,scope_id,order_type,is_enabled,rate').eq('restaurant_id',rest.data.id)
         if (!rules.error) setChargeRules((rules.data || []) as ChargeRule[])
       }
@@ -274,8 +271,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const priority: Record<string,number> = {product:4,category:3,partition:2,order_type:1,all:0}
     const matching = chargeRules.filter(rule=>rule.charge_type===charge && (!rule.order_type || rule.order_type===orderTypeKey) && (rule.scope_type==='all' || (rule.scope_type==='order_type' && rule.order_type===orderTypeKey) || (rule.scope_type==='product' && rule.scope_id===item.productId) || (rule.scope_type==='category' && rule.scope_id===categoryId) || (rule.scope_type==='partition' && rule.scope_id===partitionId))).sort((a,b)=>priority[b.scope_type]-priority[a.scope_type] || Number(Boolean(b.order_type))-Number(Boolean(a.order_type)))
     if(matching.length)return matching[0].is_enabled?Number(matching[0].rate):0
-    if(charge==='service')return billingSettings.service_enabled?billingSettings.service_rate:0
-    return billingSettings.tax_enabled?billingSettings.tax_rate:0
+    return 0
   }
   const selectedService = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)),0)
   const selectedTax = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0)
