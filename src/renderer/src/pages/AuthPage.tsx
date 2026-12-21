@@ -16,7 +16,7 @@ export default function AuthPage() {
     const identifier = email.trim();
     let loginEmail = identifier;
     if (!identifier.includes("@")) {
-      if (!/^[\\p{L}\\p{N}._-]{3,32}$/u.test(identifier)) {
+      if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(identifier)) {
         setError("اكتب اسم مستخدم صحيح أو البريد الإلكتروني.");
         setBusy(false);
         return;
