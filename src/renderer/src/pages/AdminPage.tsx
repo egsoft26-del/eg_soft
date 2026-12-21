@@ -1,4 +1,4 @@
-import { LayoutDashboard, Store, Settings2, Users, Package, BarChart3, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet } from 'lucide-react'
+import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet } from 'lucide-react'
 
 type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenBilling: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onLogout: () => void }
 
@@ -18,8 +18,6 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
       <button className="admin-menu-static admin-menu-clickable" onClick={onOpenEmployees}><Users size={18}/><span>إدارة الموظفين</span><ChevronLeft size={15}/></button>
       <button className="admin-menu-static admin-menu-clickable" onClick={onOpenAttendance}><Clock3 size={18}/><span>الحضور والانصراف</span><ChevronLeft size={15}/></button>
       <div className="admin-menu-static"><Users size={18}/><span>المستخدمون والصلاحيات</span></div>
-      <div className="admin-menu-static"><BarChart3 size={18}/><span>التقارير</span></div>
-      <div className="admin-menu-static"><Settings2 size={18}/><span>الإعدادات</span></div>
       <div className="admin-sidebar-footer"><ShieldCheck size={16}/> لوحة تحكم الإدارة</div>
     </aside>
     <main className="admin-main">
@@ -33,7 +31,6 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
         <button className="admin-shortcut primary" onClick={onOpenRevenue}><span className="admin-shortcut-icon"><Wallet size={23}/></span><span><b>الإيراد اليومي</b><small>إجمالي المبيعات والكاش والفيزا وإيراد كل بارتشن</small></span><ChevronLeft size={18}/></button>
         <button className="admin-shortcut primary" onClick={onOpenEmployees}><span className="admin-shortcut-icon"><Users size={23}/></span><span><b>إدارة الموظفين</b><small>بيانات الموظفين والرواتب والحضور</small></span><ChevronLeft size={18}/></button>
         <button className="admin-shortcut primary" onClick={onOpenAttendance}><span className="admin-shortcut-icon"><Clock3 size={23}/></span><span><b>الحضور والانصراف</b><small>تسجيل حركات الموظفين ومراجعتها</small></span><ChevronLeft size={18}/></button>
-        <div className="admin-shortcut muted"><span className="admin-shortcut-icon"><BarChart3 size={23}/></span><span><b>التقارير</b><small>قريباً</small></span></div>
       </section>
     </main>
   </div>
