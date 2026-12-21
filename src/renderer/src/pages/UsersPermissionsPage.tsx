@@ -26,7 +26,6 @@ export default function UsersPermissionsPage({ onBack }: Props) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const selected = users.find(user => user.id === selectedId) || null;
   const invokeAdmin = useCallback(async (body: Record<string, unknown>) => {
     if (!supabase) throw new Error("قاعدة البيانات غير متصلة.");
     const { data, error: invokeError } = await supabase.functions.invoke("user-admin", { body });
