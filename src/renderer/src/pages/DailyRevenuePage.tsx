@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer } from 'lucide-react'
+import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
@@ -209,6 +209,59 @@ export default function DailyRevenuePage({ onBack }: Props) {
     return map
   }, [historyItems])
 
+  const buildClosingHtml = () => {
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char] || char)
+    const orderItems = new Map<string, Item[]>()
+    for (const item of items) orderItems.set(item.order_id, [...(orderItems.get(item.order_id) || []), item])
+    const orderRows = orders.map(order => {
+      const lines = (orderItems.get(order.id) || []).map(item =>
+        '<tr><td>' + escapeHtml(item.product_name || 'صنف') +
+        (item.variant_name ? ' - ' + escapeHtml(item.variant_name) : '') +
+        '</td><td>' + escapeHtml(Number(item.quantity || 0)) +
+        '</td><td>' + escapeHtml(money(Number(item.line_total || 0))) + '</td></tr>'
+      ).join('')
+      return '<section class="order"><h3>أوردر #' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') +
+        ' — ' + escapeHtml(order.order_type === 'dine_in' ? 'الصالة' : order.order_type === 'takeaway' ? 'تيكاوي' : order.order_type === 'delivery' ? 'دليفري' : 'غير محدد') +
+        ' — ' + escapeHtml(dateTime(order.created_at)) + '</h3>' +
+        (order.customer_name ? '<p>العميل: ' + escapeHtml(order.customer_name) + '</p>' : '') +
+        '<table><thead><tr><th>الصنف</th><th>الكمية</th><th>الإجمالي</th></tr></thead><tbody>' + lines +
+        '</tbody></table><strong>إجمالي الأوردر: ' + escapeHtml(money(Number(order.total || 0))) + '</strong></section>'
+    }).join('')
+    const partitionRows = report.partitionRows.map(row =>
+      '<tr><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(money(row.amount)) + '</td></tr>'
+    ).join('')
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير إقفال يوم التشغيل</title><style>' +
+      'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1,h2{margin:0 0 12px}h1{text-align:center;font-size:22px}.meta{text-align:center;color:#555;margin-bottom:22px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}.box{border:1px solid #bbb;padding:10px;border-radius:6px}.box b{display:block;font-size:16px;margin-top:6px}table{width:100%;border-collapse:collapse;margin:8px 0 18px}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
+      '<h1>مطعم النخيل | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + '</h2>' +
+      '<div class="meta">بداية اليوم: ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '—') +
+      ' | تاريخ إصدار التقرير: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
+      '<div class="summary"><div class="box">إجمالي المبيعات<b>' + escapeHtml(money(report.totals.all)) +
+      '</b></div><div class="box">عدد الطلبات<b>' + escapeHtml(report.orderCount) +
+      '</b></div><div class="box">المحصل كاش<b>' + escapeHtml(money(report.totals.cash)) +
+      '</b></div><div class="box">المحصل فيزا / بطاقة<b>' + escapeHtml(money(report.totals.visa)) +
+      '</b></div><div class="box">طرق دفع أخرى<b>' + escapeHtml(money(report.totals.other)) +
+      '</b></div><div class="box">مبيعات الدليفري<b>' + escapeHtml(money(report.totals.delivery)) + '</b></div></div>' +
+      '<h2>المبيعات حسب نوع الطلب</h2><table><tbody><tr><td>الصالة</td><td>' + escapeHtml(money(report.totals.dineIn)) +
+      '</td></tr><tr><td>تيكاوي</td><td>' + escapeHtml(money(report.totals.takeaway)) +
+      '</td></tr><tr><td>دليفري</td><td>' + escapeHtml(money(report.totals.delivery)) +
+      '</td></tr></tbody></table><h2>المبيعات حسب البارتشن</h2><table><thead><tr><th>البارتشن</th><th>الإجمالي</th></tr></thead><tbody>' +
+      partitionRows + '</tbody></table><h2>تفاصيل الأوردرات</h2>' + (orderRows || '<p>لا توجد أوردرات.</p>') + '</body></html>'
+  }
+
+  const printClosingReport = async () => {
+    const result = await window.egsoft.printDocument(buildClosingHtml())
+    if (!result.ok) setError(result.message)
+  }
+
+  const exportClosingPdf = async () => {
+    const fileName = 'EGSOFT-Closing-Day-' + (businessDay?.business_day_number ?? 'Report')
+    const result = await window.egsoft.exportPdf(buildClosingHtml(), fileName)
+    if (!result.ok && !result.canceled) setError(result.message)
+    else if (result.ok) window.alert('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
+  }
+
   const closeDay = async () => {
     if (!supabase || !businessDay || closing) return
     if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
@@ -280,6 +333,10 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing}>
           <LockKeyhole size={16}/>{closing ? 'جارٍ إقفال اليوم...' : 'إقفال اليوم وبدء يوم جديد'}
         </button>
+        <div className="history-print-toolbar">
+          <button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing}><Printer size={15}/> طباعة تقرير الإقفال</button>
+          <button onClick={() => void exportClosingPdf()} disabled={!businessDay || loading || closing}><FileDown size={15}/> تصدير PDF</button>
+        </div>
       </section>
       <section className="daily-revenue-panel daily-revenue-history-panel">
         <h2><History size={18}/> البحث في الإيراد السابق</h2>
