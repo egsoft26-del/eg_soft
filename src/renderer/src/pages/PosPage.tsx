@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid,
-  ReceiptText, Printer, CreditCard, Trash2, Merge, ArrowLeftRight,
+  ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight,
   UserRound, ChevronDown, Filter, CalendarDays
 } from 'lucide-react'
 import type { PosSection } from '../App'
