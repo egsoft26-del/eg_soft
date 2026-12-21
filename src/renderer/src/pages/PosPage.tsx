@@ -15,6 +15,7 @@ type Props = {
   onNewOrder: (tableId?: string, existingOrderId?: string, orderType?: 'صالة'|'تيك أواي'|'دليفري') => void
   onBackToAdmin: () => void
   onOpenInventory: () => void
+  canOpen: (permission: string) => boolean
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
@@ -26,7 +27,7 @@ type PosOrderItem = { id:string; product_name:string; quantity:number; unit_pric
 
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory }: Props) {
+export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
   const [selectedTable, setSelectedTable] = useState('')
   const [diningLoading, setDiningLoading] = useState(false)
@@ -571,7 +572,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const tabs: { id: PosSection; label: string }[] = [
     { id: 'hall', label: 'الصالة' }, { id: 'takeaway', label: 'التيك أواي' },
     { id: 'delivery', label: 'الدليفري' }, { id: 'all', label: 'الكل' }
-  ]
+  ].filter(tab => canOpen(`pos.${tab.id}`))
+  const visibleTabIds = tabs.map(tab => tab.id).join('|')
+  useEffect(() => {
+    if (!canOpen(`pos.${section}`) && tabs.length) onSectionChange(tabs[0].id)
+  }, [section, visibleTabIds])
 
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
@@ -586,7 +591,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
-          <button className="primary-btn" onClick={() => { if (section === 'hall' && !selectedTable) { setHallActionError('اختار طاولة الأول.'); return } onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined) }}><Plus size={17}/> طلب جديد</button>
+          <button className="primary-btn" disabled={!canOpen('orders.create') && !canOpen('orders.edit')} onClick={() => { if (section === 'hall' && !selectedTable) { setHallActionError('اختار طاولة الأول.'); return } if (selectedHallOrder && !canOpen('orders.edit')) { setHallActionError('ليس لديك صلاحية تعديل الأوردر.'); return } if (!selectedHallOrder && !canOpen('orders.create')) { setHallActionError('ليس لديك صلاحية إنشاء أوردر.'); return } onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined) }}><Plus size={17}/> طلب جديد</button>
         </div>
 
         {section === 'hall' ? (
