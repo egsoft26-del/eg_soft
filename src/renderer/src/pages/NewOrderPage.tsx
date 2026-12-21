@@ -262,8 +262,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const categoryId = product?.category_id || ''
     const partitionId = categoryPartitionIds[categoryId] || ''
     const priority: Record<string,number> = {product:4,category:3,partition:2,order_type:1,all:0}
-    const matching = chargeRules.filter(rule=>rule.charge_type===charge && rule.is_enabled && (!rule.order_type || rule.order_type===orderTypeKey) && (rule.scope_type==='all' || (rule.scope_type==='order_type' && rule.order_type===orderTypeKey) || (rule.scope_type==='product' && rule.scope_id===item.productId) || (rule.scope_type==='category' && rule.scope_id===categoryId) || (rule.scope_type==='partition' && rule.scope_id===partitionId))).sort((a,b)=>priority[b.scope_type]-priority[a.scope_type] || Number(Boolean(b.order_type))-Number(Boolean(a.order_type)))
-    if(matching.length)return Number(matching[0].rate)
+    const matching = chargeRules.filter(rule=>rule.charge_type===charge && (!rule.order_type || rule.order_type===orderTypeKey) && (rule.scope_type==='all' || (rule.scope_type==='order_type' && rule.order_type===orderTypeKey) || (rule.scope_type==='product' && rule.scope_id===item.productId) || (rule.scope_type==='category' && rule.scope_id===categoryId) || (rule.scope_type==='partition' && rule.scope_id===partitionId))).sort((a,b)=>priority[b.scope_type]-priority[a.scope_type] || Number(Boolean(b.order_type))-Number(Boolean(a.order_type)))
+    if(matching.length)return matching[0].is_enabled?Number(matching[0].rate):0
     if(charge==='service')return billingSettings.service_enabled?billingSettings.service_rate:0
     return billingSettings.tax_enabled?billingSettings.tax_rate:0
   }
@@ -477,7 +477,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             </table>
             {!existingOrderItems.length && !selected.length && <div className="empty-order-items">اختر المنتجات من المربعات بالأسفل لإضافتها إلى الطلب</div>}
           </div>
-          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>{serviceEnabled ? `خدمة ${serviceRate}%` : "الخدمة متوقفة"} <b>{(total*serviceFactor).toFixed(2)}</b></span><span>{taxEnabled ? `ضريبة ${taxRate}%` : "الضريبة متوقفة"} <b>{(total*taxFactor).toFixed(2)}</b></span><strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total + total*(1+serviceFactor+taxFactor) : total*(1+serviceFactor+taxFactor)).toFixed(2)} ج.م</b></strong></div>
+          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>الخدمة <b>{selectedService.toFixed(2)}</b></span><span>الضريبة <b>{selectedTax.toFixed(2)}</b></span><strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total + total + selectedService + selectedTax : total + selectedService + selectedTax).toFixed(2)} ج.م</b></strong></div>
         </section>
 
         <section className="new-order-products">
