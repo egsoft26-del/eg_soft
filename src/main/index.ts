@@ -155,7 +155,7 @@ ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggested
   if (choice.canceled || !choice.filePath) return { ok: false, canceled: true, message: 'تم إلغاء التصدير.' }
   try {
     const { writeFile } = await import('node:fs/promises')
-    await writeFile(choice.filePath, '\\uFEFF' + workbook, 'utf8')
+    await writeFile(choice.filePath, '\uFEFF' + workbook, 'utf8')
     return { ok: true, message: 'تم حفظ شيت Excel بنجاح.', filePath: choice.filePath }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
