@@ -1109,3 +1109,6 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .employees-tabs{display:flex;align-items:center;gap:8px;margin:0 0 14px;border-bottom:1px solid #e5eaf0}
 .employees-tabs button{padding:10px 16px;border:1px solid #dce4ed;border-bottom:0;border-radius:8px 8px 0 0;background:#fff;color:#647286;font:inherit;font-size:12px;cursor:pointer}
 .employees-tabs button.active{background:#1478d4;border-color:#1478d4;color:#fff}
+
+
+.delivery-driver-unpaid{display:flex;align-items:center;gap:9px;margin:12px 0;padding:10px 12px;border:1px solid var(--border-color,#d8d8d8);border-radius:8px;cursor:pointer;font-weight:600}.delivery-driver-unpaid input{width:17px;height:17px;accent-color:var(--primary-color,#2563eb);cursor:pointer;flex:0 0 auto}.delivery-driver-unpaid span{line-height:1.5}
