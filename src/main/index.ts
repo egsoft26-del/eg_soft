@@ -193,7 +193,16 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
   }
 })
 
-function createWindow() {
+type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users'
+
+ipcMain.handle('egsoft:open-window', (_event, page: AppWindowPage) => {
+  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users']
+  if (!allowedPages.includes(page)) return { ok: false, message: 'الشاشة المطلوبة غير متاحة.' }
+  createWindow(page)
+  return { ok: true }
+})
+
+function createWindow(page?: AppWindowPage) {
   const win = new BrowserWindow({
     width: 1600,
     height: 1000,
@@ -201,7 +210,7 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#f5f7fb',
-    title: 'مطعم النخيل | EG SOFT POS',
+    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات' }[page]) : 'مطعم النخيل | EG SOFT POS',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -217,9 +226,9 @@ function createWindow() {
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+    const targetUrl = new URL(process.env.ELECTRON_RENDERER_URL)\n    if (page) targetUrl.searchParams.set('egsoftWindow', page)\n    void win.loadURL(targetUrl.toString())
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'))
+    void win.loadFile(join(__dirname, '../renderer/index.html'), page ? { query: { egsoftWindow: page } } : undefined)
   }
 }
 
