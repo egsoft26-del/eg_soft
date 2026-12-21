@@ -7,10 +7,11 @@ type PurchaseLine = { inventory_item_id: string; quantity: string }
 type PurchaseLineView = { id: string; quantity: number; inventory_items?: { name: string; base_unit: string } | null }
 type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
-type WasteRecord = { id: string; inventory_item_id: string; quantity_delta: number; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
-type StockMovement = { id: string; inventory_item_id: string; movement_type: string; quantity_delta: number; reference_type: string | null; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
+type WasteRecord = { id: string; inventory_item_id: string; business_day_id: string | null; quantity_delta: number; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
+type StockMovement = { id: string; inventory_item_id: string; business_day_id: string | null; movement_type: string; quantity_delta: number; reference_type: string | null; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
 type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | string | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
 type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
+type BusinessDay = { id: string; business_day_number: number; status: 'open' | 'closed'; opened_at: string; closed_at: string | null }
 type Props = { onBack: () => void }
 
 const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1' })
@@ -22,6 +23,9 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [newUnitName, setNewUnitName] = useState('')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [restaurantId, setRestaurantId] = useState('')
+  const [businessDays, setBusinessDays] = useState<BusinessDay[]>([])
+  const [currentBusinessDayId, setCurrentBusinessDayId] = useState('')
+  const [selectedBusinessDayId, setSelectedBusinessDayId] = useState('')
   const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste' | 'movements' | 'shortages'>('stock')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
@@ -73,13 +77,22 @@ export default function InventoryManagementPage({ onBack }: Props) {
     }
     const currentRestaurantId = restaurant.data.id
     setRestaurantId(currentRestaurantId)
+    const activeBranch = await supabase.from('branches').select('id').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('created_at', { ascending: true }).limit(1).maybeSingle()
+    if (activeBranch.error || !activeBranch.data?.id) { setError('تعذر تحديد الفرع النشط: ' + (activeBranch.error?.message || 'لا يوجد فرع نشط')); setBusy(false); return }
+    const dayRows = await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', activeBranch.data.id).order('business_day_number', { ascending: false }).limit(500)
+    if (dayRows.error) setError('تعذر تحميل أيام التشغيل: ' + dayRows.error.message)
+    const loadedDays = (dayRows.data || []) as BusinessDay[]
+    const openDay = loadedDays.find(day => day.status === 'open')
+    setBusinessDays(loadedDays)
+    if (openDay && (!selectedBusinessDayId || selectedBusinessDayId === currentBusinessDayId)) setSelectedBusinessDayId(openDay.id)
+    setCurrentBusinessDayId(openDay?.id || '')
     const [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows] = await Promise.all([
       supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
-      supabase.from('stock_movements').select('id,inventory_item_id,movement_type,quantity_delta,reference_type,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
+      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,movement_type,quantity_delta,reference_type,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
       supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
-      supabase.from('stock_movements').select('id,inventory_item_id,quantity_delta,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
+      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,quantity_delta,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
     ])
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
     if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
@@ -134,8 +147,39 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const filteredItems = useMemo(() => items.filter(i => i.name.toLowerCase().includes(search.toLowerCase())), [items, search])
   const lowStockCount = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).length
   const shortageItems = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar'))
-  const filteredMovements = movements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo))
+  const dayMovements = movements.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId)
+  const dayWasteRecords = wasteRecords.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId)
+  const filteredMovements = dayMovements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo))
   const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type === 'sale' ? 'خصم خامات أوردر' : type
+
+  const selectedBusinessDay = businessDays.find(day => day.id === selectedBusinessDayId) || null
+  const exportInventoryExcel = async (kind: 'movements' | 'waste') => {
+    const rows: Array<Array<{ value: string | number; type: 'String' | 'Number' }>> = []
+    const str = (value: unknown) => ({ value: String(value ?? ''), type: 'String' as const })
+    const num = (value: unknown) => ({ value: Number(value || 0), type: 'Number' as const })
+    const escapeXml = (value: unknown) => String(value ?? '').replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[char])
+    if (kind === 'movements') {
+      rows.push(['التاريخ والوقت','الصنف','نوع الحركة','وارد','منصرف','الوحدة','ملاحظات'].map(str))
+      filteredMovements.forEach(m => rows.push([
+        str(new Date(m.created_at).toLocaleString('en-GB')), str(m.inventory_items?.name || ''),
+        str(movementLabel(m.movement_type)), num(m.quantity_delta > 0 ? m.quantity_delta : 0),
+        num(m.quantity_delta < 0 ? Math.abs(m.quantity_delta) : 0), str(m.inventory_items?.base_unit || ''), str(m.notes || '')
+      ]))
+    } else {
+      rows.push(['التاريخ والوقت','الصنف','الكمية المهدرة','الوحدة','السبب / الملاحظات'].map(str))
+      dayWasteRecords.forEach(m => rows.push([
+        str(new Date(m.created_at).toLocaleString('en-GB')), str(m.inventory_items?.name || ''),
+        num(Math.abs(Number(m.quantity_delta))), str(m.inventory_items?.base_unit || ''), str(m.notes || '')
+      ]))
+    }
+    const rowXml = rows.map(row => '<Row>' + row.map(cell => '<Cell><Data ss:Type="' + cell.type + '">' + escapeXml(cell.value) + '</Data></Cell>').join('') + '</Row>').join('')
+    const sheet = kind === 'movements' ? 'Movements' : 'Waste'
+    const workbook = '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>' +
+      '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="' + sheet + '"><Table>' + rowXml + '</Table></Worksheet></Workbook>'
+    const result = await window.egsoft.exportExcel(workbook, 'EGSOFT-' + sheet + '-BusinessDay-' + (selectedBusinessDay?.business_day_number ?? 'history'))
+    if (!result.ok && !result.canceled) setError('تعذر تصدير Excel: ' + result.message)
+    else if (result.ok) setNotice('تم تصدير تقرير Excel بنجاح.')
+  }
 
   const resetItemForm = () => {
     setItemEditor(false); setEditingItem(null); setItemName(''); setItemUnit('كيلو'); setItemReorder('0'); setOpeningQuantity('0'); setItemNotes('')
@@ -437,7 +481,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
       </div>
     </section> : tab === 'movements' ? <section className="inventory-panel inventory-no-print">
-      <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>سجل كل الكميات الواردة والمنصرفة والتسويات المسجلة على المخزون.</p></div><div className="inventory-toolbar"><button className="inventory-secondary" onClick={() => setPrintMode('movements')}><Printer size={15}/> طباعة الحركات</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('movements') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div></div>
+      <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>حركة يوم التشغيل المحدد فقط، مع الاحتفاظ بسجل الأيام السابقة.</p></div><div className="inventory-toolbar"><label>يوم التشغيل<select value={selectedBusinessDayId} onChange={e => setSelectedBusinessDayId(e.target.value)}><option value="">اختر يوم التشغيل</option>{businessDays.map(day => <option key={day.id} value={day.id}>يوم {day.business_day_number} · {day.status === 'open' ? 'مفتوح' : 'مقفل'}</option>)}</select></label><button className="inventory-secondary" onClick={() => setPrintMode('movements')}><Printer size={15}/> طباعة الحركات</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('movements') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => void exportInventoryExcel('movements')}>تصدير Excel</button><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div></div>
       <div className="inventory-form"><div className="inventory-form-grid">
         <label>الصنف<select value={movementItemFilter} onChange={e => setMovementItemFilter(e.target.value)}><option value="">كل الأصناف</option>{items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         <label>نوع الحركة<select value={movementTypeFilter} onChange={e => setMovementTypeFilter(e.target.value)}><option value="all">كل الحركات</option><option value="purchase">وارد مخزن</option><option value="waste">هالك</option><option value="adjustment">تسوية / رصيد افتتاحي</option><option value="consumption">صرف للاستخدام</option><option value="sale">خصم خامات أوردر</option></select></label>
@@ -450,7 +494,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         {!filteredMovements.length && <tr><td colSpan={6} className="inventory-empty">لا توجد حركات مطابقة للفلاتر المحددة.</td></tr>}
       </tbody></table></div>
     </section> : tab === 'waste' ? <section className="inventory-panel inventory-no-print">
-      <div className="inventory-panel-head"><div><h2>تسجيل الهالك</h2><p>سجل الخامات التالفة أو المنتهية، وسيتم خصمها من رصيد المخزن تلقائيًا.</p></div></div>
+      <div className="inventory-panel-head"><div><h2>تسجيل الهالك</h2><p>سجل الخامات التالفة أو المنتهية، وسيتم خصمها من رصيد المخزن تلقائيًا.</p></div><label>يوم التشغيل<select value={selectedBusinessDayId} onChange={e => setSelectedBusinessDayId(e.target.value)}><option value="">اختر يوم التشغيل</option>{businessDays.map(day => <option key={day.id} value={day.id}>يوم {day.business_day_number} · {day.status === 'open' ? 'مفتوح' : 'مقفل'}</option>)}</select></label></div>
       <div className="inventory-form">
         <div className="inventory-form-grid">
           <label>الصنف المخزني<select value={wasteItemId} onChange={e => setWasteItemId(e.target.value)}><option value="">اختر الصنف</option>{items.filter(item => item.is_active).map(item => <option key={item.id} value={item.id}>{item.name} — الرصيد: {item.quantity} {item.base_unit}</option>)}</select></label>
@@ -461,10 +505,10 @@ export default function InventoryManagementPage({ onBack }: Props) {
         </div>
         <div className="inventory-form-actions"><button className="inventory-primary" disabled={busy} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button></div>
       </div>
-      <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>كل العمليات المسجلة وتفاصيل الكميات المخصومة.</p></div><button className="inventory-secondary" onClick={() => setPrintMode('waste')}><Printer size={15}/> طباعة سجل الهالك</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('waste') }}><Printer size={15}/> تصدير PDF</button></div>
+      <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>الهالك الخاص بيوم التشغيل المحدد.</p></div><button className="inventory-secondary" onClick={() => setPrintMode('waste')}><Printer size={15}/> طباعة سجل الهالك</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('waste') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => void exportInventoryExcel('waste')}>تصدير Excel</button></div>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية المهدرة</th><th>سبب الهالك</th></tr></thead><tbody>
-        {wasteRecords.map(record => <tr key={record.id}><td>{new Date(record.created_at).toLocaleDateString('ar-EG')}</td><td><b>{record.inventory_items?.name || 'صنف غير متاح'}</b></td><td>{Math.abs(Number(record.quantity_delta)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {record.inventory_items?.base_unit || ''}</td><td>{record.notes || '—'}</td></tr>)}
-        {!wasteRecords.length && <tr><td colSpan={4} className="inventory-empty">لا توجد عمليات هالك مسجلة حتى الآن.</td></tr>}
+        {dayWasteRecords.map(record => <tr key={record.id}><td>{new Date(record.created_at).toLocaleDateString('ar-EG')}</td><td><b>{record.inventory_items?.name || 'صنف غير متاح'}</b></td><td>{Math.abs(Number(record.quantity_delta)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {record.inventory_items?.base_unit || ''}</td><td>{record.notes || '—'}</td></tr>)}
+        {!dayWasteRecords.length && <tr><td colSpan={4} className="inventory-empty">لا توجد عمليات هالك مسجلة حتى الآن.</td></tr>}
       </tbody></table></div>
     </section> : <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head">
@@ -517,8 +561,8 @@ export default function InventoryManagementPage({ onBack }: Props) {
       {printMode === 'stock' && <><h2>كشف أصناف المخزن</h2><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد</th><th>الوحدة</th><th>حد التنبيه</th></tr></thead><tbody>{items.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.quantity}</td><td>{i.base_unit}</td><td>{i.reorder_level}</td></tr>)}</tbody></table></>}
       {printMode === 'order' && printOrder && <><h2>سجل وارد مخزن</h2><p>تاريخ الوارد: {printOrder.order_date}</p><p>حالة السجل: {printOrder.status === 'received' ? 'تم الاستلام' : printOrder.status === 'draft' ? 'مسودة' : 'ملغي'}</p><table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>{printOrder.purchase_order_items.map(l => <tr key={l.id}><td>{l.inventory_items?.name || '—'}</td><td>{l.quantity}</td><td>{l.inventory_items?.base_unit || '—'}</td></tr>)}</tbody></table>{printOrder.notes && <p>ملاحظات: {printOrder.notes}</p>}</>}
       {printMode === 'shortages' && <><h2>كشف نواقص المخزن</h2><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد الحالي</th><th>حد التنبيه</th><th>الكمية المطلوبة للوصول للحد</th><th>الوحدة</th></tr></thead><tbody>{shortageItems.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.quantity}</td><td>{i.reorder_level}</td><td>{Math.max(0, Number(i.reorder_level) - Number(i.quantity))}</td><td>{i.base_unit}</td></tr>)}</tbody></table>{!shortageItems.length && <p>لا توجد نواقص حاليًا.</p>}</>}
-      {printMode === 'movements' && <><h2>كشف حركة المخزن</h2><p>الفترة: {movementFrom || 'من البداية'} - {movementTo || 'حتى الآن'}</p><p>نوع الحركة: {movementTypeFilter === 'all' ? 'كل الحركات' : movementLabel(movementTypeFilter)}</p><p>الصنف: {items.find(i => i.id === movementItemFilter)?.name || 'كل الأصناف'}</p><table className="inventory-table"><thead><tr><th>التاريخ والوقت</th><th>الصنف</th><th>نوع الحركة</th><th>وارد</th><th>منصرف</th><th>ملاحظات</th></tr></thead><tbody>{filteredMovements.map(m => <tr key={m.id}><td>{new Date(m.created_at).toLocaleString('ar-EG')}</td><td>{m.inventory_items?.name || '—'}</td><td>{movementLabel(m.movement_type)}</td><td>{Number(m.quantity_delta) > 0 ? Number(m.quantity_delta) + ' ' + (m.inventory_items?.base_unit || '') : '—'}</td><td>{Number(m.quantity_delta) < 0 ? Math.abs(Number(m.quantity_delta)) + ' ' + (m.inventory_items?.base_unit || '') : '—'}</td><td>{m.notes || '—'}</td></tr>)}</tbody></table></>}
-      {printMode === 'waste' && <><h2>كشف سجل الهالك</h2><table className="inventory-table"><thead><tr><th>التاريخ والوقت</th><th>الصنف</th><th>الكمية</th><th>السبب / الملاحظات</th></tr></thead><tbody>{wasteRecords.map(r => <tr key={r.id}><td>{new Date(r.created_at).toLocaleString('ar-EG')}</td><td>{r.inventory_items?.name || '—'}</td><td>{Math.abs(Number(r.quantity_delta))} {r.inventory_items?.base_unit || ''}</td><td>{r.notes || '—'}</td></tr>)}</tbody></table>{!wasteRecords.length && <p>لا توجد عمليات هالك مسجلة.</p>}</>}
+      {printMode === 'movements' && <><h2>كشف حركة المخزن - يوم تشغيل {selectedBusinessDay?.business_day_number ?? '—'}</h2><p>الفترة: {movementFrom || 'من البداية'} - {movementTo || 'حتى الآن'}</p><p>نوع الحركة: {movementTypeFilter === 'all' ? 'كل الحركات' : movementLabel(movementTypeFilter)}</p><p>الصنف: {items.find(i => i.id === movementItemFilter)?.name || 'كل الأصناف'}</p><table className="inventory-table"><thead><tr><th>التاريخ والوقت</th><th>الصنف</th><th>نوع الحركة</th><th>وارد</th><th>منصرف</th><th>ملاحظات</th></tr></thead><tbody>{filteredMovements.map(m => <tr key={m.id}><td>{new Date(m.created_at).toLocaleString('ar-EG')}</td><td>{m.inventory_items?.name || '—'}</td><td>{movementLabel(m.movement_type)}</td><td>{Number(m.quantity_delta) > 0 ? Number(m.quantity_delta) + ' ' + (m.inventory_items?.base_unit || '') : '—'}</td><td>{Number(m.quantity_delta) < 0 ? Math.abs(Number(m.quantity_delta)) + ' ' + (m.inventory_items?.base_unit || '') : '—'}</td><td>{m.notes || '—'}</td></tr>)}</tbody></table></>}
+      {printMode === 'waste' && <><h2>كشف سجل الهالك - يوم تشغيل {selectedBusinessDay?.business_day_number ?? '—'}</h2><table className="inventory-table"><thead><tr><th>التاريخ والوقت</th><th>الصنف</th><th>الكمية</th><th>السبب / الملاحظات</th></tr></thead><tbody>{dayWasteRecords.map(r => <tr key={r.id}><td>{new Date(r.created_at).toLocaleString('ar-EG')}</td><td>{r.inventory_items?.name || '—'}</td><td>{Math.abs(Number(r.quantity_delta))} {r.inventory_items?.base_unit || ''}</td><td>{r.notes || '—'}</td></tr>)}</tbody></table>{!dayWasteRecords.length && <p>لا توجد عمليات هالك مسجلة في يوم التشغيل المحدد.</p>}</>}
       {printMode === 'stocktake' && printStocktake && <><h2>كشف الجرد والتسوية الشهرية</h2><p>الفترة: {printStocktake.period_start} إلى {printStocktake.period_end}</p><p>الحالة: {printStocktake.status === 'posted' ? 'معتمد' : printStocktake.status === 'cancelled' ? 'ملغي' : 'مسودة'}</p><table className="inventory-table"><thead><tr><th>الخامة</th><th>رصيد النظام</th><th>الجرد الفعلي</th><th>الفرق</th><th>الوحدة</th></tr></thead><tbody>{printStocktake.inventory_stocktake_items.map(line => <tr key={line.id}><td>{line.inventory_items?.name || '—'}</td><td>{line.expected_quantity}</td><td>{line.actual_quantity === null ? '—' : line.actual_quantity}</td><td>{line.difference_quantity === null ? '—' : line.difference_quantity}</td><td>{line.inventory_items?.base_unit || '—'}</td></tr>)}</tbody></table>{printStocktake.notes && <p>ملاحظات: {printStocktake.notes}</p>}</>}
     </div>
   </div>
