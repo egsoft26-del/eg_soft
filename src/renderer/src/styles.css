@@ -990,3 +990,13 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .daily-revenue-alert{max-width:1250px;margin:0 auto 12px;padding:10px 13px;border-radius:8px;background:#fff0f0;color:#b23a3a;font-size:11px}
 @media(max-width:850px){.daily-revenue-page{padding:14px}.daily-revenue-header{flex-wrap:wrap}.daily-revenue-header>div:nth-child(2){min-width:55%}.daily-revenue-tools{width:100%}.daily-revenue-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.daily-revenue-cards{grid-template-columns:1fr}.daily-revenue-total{padding:17px}.daily-revenue-total strong{font-size:24px}}
+
+
+/* Business-day revenue controls */
+.daily-revenue-session-label{height:36px;display:flex;align-items:center;padding:0 11px;border:1px solid #dce4ed;border-radius:8px;background:#fff;color:#526176;font-size:11px;white-space:nowrap}
+.daily-revenue-close-panel,.daily-revenue-history-panel{margin-top:12px;min-height:0}
+.daily-revenue-close-panel p{margin:6px 0;color:#718096;font-size:11px}
+.daily-revenue-close-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;padding:10px 16px;border:0;border-radius:8px;background:#c43c3c;color:#fff;font-size:12px;cursor:pointer}
+.daily-revenue-close-button:disabled{opacity:.55;cursor:wait}
+.daily-revenue-history-panel .daily-revenue-row span{max-width:70%;line-height:1.5}
+@media(max-width:600px){.daily-revenue-session-label{flex:1;justify-content:center}.daily-revenue-close-button{width:100%}}
