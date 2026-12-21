@@ -13,6 +13,7 @@ type ExistingOrderSummary = { invoice_number:number; order_number:number; subtot
 type ChargeRule = { id:string; charge_type:'service'|'tax'; scope_type:'all'|'order_type'|'partition'|'category'|'product'; scope_id:string|null; order_type:string|null; is_enabled:boolean; rate:number }
 type CustomerRow = { id:string; name:string; phone:string; landline:string|null; secondary_phone:string|null }
 type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
+type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; available?:number; unit?:string; reason:string }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -32,6 +33,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [tables, setTables] = useState<DiningTable[]>([])
   const [tableId, setTableId] = useState('')
   const [saving, setSaving] = useState(false)
+  const [stockMissing, setStockMissing] = useState<StockMissing[]>([])
+  const [showStockConfirm, setShowStockConfirm] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [showCancelOrderConfirm, setShowCancelOrderConfirm] = useState(false)
   const [customer, setCustomer] = useState('')
@@ -339,7 +342,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const requestCancelOrder = () => { if (!saving && !customerSaveLoading) setShowCancelOrderConfirm(true) }
   const confirmCancelOrder = () => { setShowCancelOrderConfirm(false); onBack() }
 
-  const saveOrder = async () => {
+  const saveOrder = async (confirmedWithoutMissing = false) => {
     if (saving) return
     if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
     if (!supabase || !restaurantId || !branchId) return
@@ -350,6 +353,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (existingOrder.order_type === 'dine_in' && existingOrder.status === 'paid') { setSaveError('الطاولة اتقفلت واتسددت، وممنوع تعديل الأوردر.'); return }
     }
     setSaving(true); setSaveError('')
+    if (!confirmedWithoutMissing) {
+      const preview = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
+      if (preview.error) { setSaveError('تعذر مراجعة المخزون والوصفات: ' + preview.error.message); setSaving(false); return }
+      const missing = (preview.data?.missing || []) as StockMissing[]
+      if (missing.length) {
+        const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
+        setStockMissing(unique); setShowStockConfirm(true); setSaving(false); return
+      }
+    }
     const subtotal = Number(total.toFixed(2))
     const service = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)),0)
     const tax = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0)
@@ -381,10 +393,25 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       order_id: orderId, product_id: item.productId, variant_id:item.variantId || null, product_name: item.name, variant_name:item.variantName || null,
       quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2)), service_rate:getRate(item,'service'), service_amount:Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)), tax_rate:getRate(item,'tax'), tax_amount:Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)), notes: item.notes?.trim() || null
     }))
-    const savedLines = await supabase.from('order_items').insert(lines)
+    const savedLines = await supabase.from('order_items').insert(lines).select('id')
     if (savedLines.error) {
       if (!existingOrderId) await supabase.from('orders').delete().eq('id', orderId)
       setSaveError('تعذر حفظ أصناف الطلب: ' + savedLines.error.message)
+      setSaving(false); return
+    }
+    const stockResult = await supabase.rpc('apply_order_recipe_stock', {
+      p_order_id: orderId,
+      p_exclusions: confirmedWithoutMissing ? stockMissing.map(item => ({ product_id:item.product_id, variant_id:item.variant_id, menu_ingredient_id:item.menu_ingredient_id })) : []
+    })
+    if (stockResult.error || stockResult.data?.needs_confirmation) {
+      const insertedIds = (savedLines.data || []).map(row => row.id)
+      if (insertedIds.length) await supabase.from('order_items').delete().in('id', insertedIds)
+      if (!existingOrderId) await supabase.from('orders').delete().eq('id', orderId)
+      if (stockResult.data?.needs_confirmation) {
+        const missing = (stockResult.data.missing || []) as StockMissing[]
+        const unique = Array.from(new Map(missing.filter(item=>item.product_id&&item.menu_ingredient_id).map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
+        setStockMissing(unique); setShowStockConfirm(true)
+      } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + stockResult.error?.message)
       setSaving(false); return
     }
     const allLines = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',orderId)
@@ -519,6 +546,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         </section>
       </aside>
     </div>
+      {showStockConfirm && <div className="pos-dialog-backdrop" onClick={()=>{if(!saving)setShowStockConfirm(false)}}>
+        <div className="pos-action-dialog stock-shortage-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
+          <h2>فيه خامات ناقصة في المخزن</h2>
+          <p>راجع الخامات الناقصة. لو موافق تكمل الأوردر بدونها، النظام هيخصم باقي خامات الوصفة المتوفرة فقط.</p>
+          <div className="stock-shortage-list">
+            {stockMissing.map((item,index)=><div key={item.product_id+'-'+item.menu_ingredient_id+'-'+index}>
+              <b>{products.find(p=>p.id===item.product_id)?.name || 'المنتج'} — {item.ingredient_name}</b>
+              <small>{item.reason==='not_linked'?'الخامة غير مربوطة بصنف في المخزن':item.reason==='unit_mismatch'?'وحدة الوصفة غير متوافقة مع وحدة المخزن':'المطلوب '+Number(item.required||0).toLocaleString('en-US')+' '+(item.unit||'')+' — المتاح '+Number(item.available||0).toLocaleString('en-US')+' '+(item.unit||'')}</small>
+            </div>)}
+          </div>
+          <div className="pos-dialog-actions">
+            <button type="button" onClick={()=>setShowStockConfirm(false)} disabled={saving}>رجوع لمراجعة الأوردر</button>
+            <button type="button" className="primary-btn" onClick={()=>{setShowStockConfirm(false);void saveOrder(true)}} disabled={saving}>حفظ الأوردر بدون الخامات الناقصة</button>
+          </div>
+        </div>
+      </div>}
       {showCancelOrderConfirm && <div className="pos-dialog-backdrop" onClick={()=>setShowCancelOrderConfirm(false)}>
         <div className="pos-action-dialog cancel-new-order-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
           <h2>تأكيد التراجع عن الأوردر</h2>
