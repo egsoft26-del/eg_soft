@@ -142,7 +142,7 @@ export default function AttendanceManagementPage({onBack}:Props){
       <div className="attendance-cutoff-control">
         <label>بداية يوم العمل (ساعة القطع)<input type="number" min="0" max="23" value={cutoffHour} onChange={e=>setCutoffHour(e.target.value)}/></label>
         <button onClick={()=>void saveCutoff()} disabled={savingCutoff}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
-        <small>الافتراضي 06:00. قبل ساعة القطع تُحسب الحركة على يوم العمل السابق. وبعد 16 ساعة من بداية اليوم يُسجل الغياب تلقائيًا لمن لم يسجل أي حركة.</small>
+        <small>الافتراضي 06:00. قبل ساعة القطع تُحسب الحركة على يوم العمل السابق. الغياب الأول بعد 16 ساعة عند عدم وجود أي حركة سابقة، وبعد الحضور ينتظر النظام 36 ساعة لإغلاق اليوم كنسيان انصراف وتسجيل غياب اليوم الجديد، وبعد الانصراف أو الغياب ينتظر 24 ساعة للحركة التالية.</small>
       </div>
     </section>
     <section className="attendance-list-panel attendance-active-panel">
