@@ -45,7 +45,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cashDialogOpen, setCashDialogOpen] = useState(false)
   const [hallPaymentMethod, setHallPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
-  const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
@@ -134,21 +133,23 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!remaining) return
     setHallPaymentMethod(method)
     setCashDue(remaining)
-    setCashReceived('')
     setHallActionError('')
     setCashDialogOpen(true)
   }
   const confirmCashPayment = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
-    const received = Number(cashReceived)
-    if (!Number.isFinite(received) || received < cashDue) {
-      setHallActionError('المبلغ المستلم أقل من المبلغ المطلوب سداده')
-      return
-    }
+    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
+    if (remaining <= 0) return
     setHallBusy(true); setHallActionError('')
-    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:cashDue,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+(hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'كاش (محفظة إلكترونية)')+'؛ المبلغ المستلم: '+received+'؛ الباقي للعميل: '+(received-cashDue).toFixed(2)})
+    const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'كاش (محفظة إلكترونية)'
+    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel})
     if (result.error) setHallActionError(result.error.message)
-    else { setCashDialogOpen(false); setCashReceived(''); await loadOrders() }
+    else {
+      setCashDialogOpen(false)
+      setSelectedTable('')
+      await loadOrders()
+      await loadDining()
+    }
     setHallBusy(false)
   }
   const discountHallOrder = async () => {
@@ -172,7 +173,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     await loadOrders()
     const due = Math.max(0, Number((total-selectedHallOrder.paid).toFixed(2)))
     setCashDue(due)
-    setCashReceived('')
     setCashDialogOpen(true)
   }
   const clearHallTableAsPaid = async () => {
@@ -620,9 +620,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <h2 id="cash-dialog-title">سداد الأوردر</h2>
             <label>طريقة الدفع<select value={hallPaymentMethod} onChange={e=>setHallPaymentMethod(e.target.value as 'cash'|'card'|'wallet')} disabled={hallBusy}><option value="cash">نقدي</option><option value="card">فيزا</option><option value="wallet">كاش (محفظة إلكترونية)</option></select></label>
             <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
-            <label>المبلغ المستلم من العميل<input type="number" min="0" step="0.01" autoFocus value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اكتب المبلغ المستلم" /></label>
-            <div className="pos-dialog-change"><span>الباقي للعميل</span><b>{money(Math.max(0, Number(cashReceived || 0)-cashDue))} ج.م</b></div>
-            <div className="pos-dialog-actions"><button onClick={()=>setCashDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || !cashReceived || Number(cashReceived)<cashDue}>تأكيد السداد</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setCashDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || cashDue<=0}>تأكيد السداد</button></div>
           </section>
         </div>
       )}
