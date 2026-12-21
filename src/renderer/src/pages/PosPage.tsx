@@ -168,7 +168,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       return
     }
     setHallBusy(true); setHallActionError('')
-    const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'كاش (محفظة إلكترونية)'
+    const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
     const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
     if (result.error) setHallActionError(result.error.message)
     else {
