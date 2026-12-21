@@ -6,7 +6,7 @@ type OrderKind = 'دليفري' | 'تيك أواي'
 type Order = {
   id: string; invoice_number: number; order_number: number; order_type: string; created_at: string
   subtotal:number; total: number; paid_amount: number; discount: number; service_amount:number; tax_amount:number; status: string
-  customer_name: string | null; customer_phone: string | null; customer_address: string | null; delivery_driver_id: string | null; delivery_driver_received: boolean
+  customer_name: string | null; customer_phone: string | null; customer_address: string | null; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null
 }
 type DeliveryDriver = { id:string; name:string; employee_type:'driver'|'external_driver'; branch_id:string|null }
 type OrderItem = { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price: number; line_total: number }
@@ -46,7 +46,7 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
     const result = await supabase.from('orders')
-      .select('id,invoice_number,order_number,order_type,created_at,subtotal,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received')
+      .select('id,invoice_number,order_number,order_type,created_at,subtotal,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received,delivery_driver_received_at')
       .eq('business_day_id', openDay.data.id)
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
@@ -95,7 +95,7 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
     const change = Number((received-due).toFixed(2))
     setBusy(true); setError('')
     if (kind === 'دليفري') {
-      const assigned = await supabase.from('orders').update({delivery_driver_id:selectedDriverId,delivery_driver_received:driverReceivedUnpaid}).eq('id',selected.id)
+      const assigned = await supabase.from('orders').update({delivery_driver_id:selectedDriverId,delivery_driver_received:driverReceivedUnpaid,delivery_driver_received_at:driverReceivedUnpaid ? (selected.delivery_driver_received_at || new Date().toISOString()) : selected.delivery_driver_received_at}).eq('id',selected.id)
       if (assigned.error) { setError(assigned.error.message); setBusy(false); return }
       if (driverReceivedUnpaid) {
         setPaymentDialogOpen(false); setCashReceived(''); await loadOrders(); setBusy(false); return
