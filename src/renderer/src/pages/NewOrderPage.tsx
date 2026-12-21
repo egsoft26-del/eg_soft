@@ -136,23 +136,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (result.error) { setCustomerError('تعذر تحميل عناوين العميل: ' + result.error.message); return }
     const rows = (result.data || []) as CustomerAddress[]
     setCustomerAddresses(rows)
-    if (rows.length) {
-      const selectedAddress = rows.find(item => item.is_default) || rows[0]
-      setCustomerAddressId(selectedAddress.id)
-      setAddress(selectedAddress.address_line)
-      setGovernorate(selectedAddress.governorate || '')
-      setCity(selectedAddress.city || '')
-      setStreet(selectedAddress.street || '')
-      setBuildingNumber(selectedAddress.building_number || '')
-      setApartmentNumber(selectedAddress.apartment_number || '')
-      setFloor(selectedAddress.floor || '')
-      setLandmark(selectedAddress.landmark || '')
-      setDeliveryNotes(selectedAddress.delivery_notes || '')
-    } else {
-      setCustomerAddressId('')
-      setAddingAddress(true)
-      clearAddressFields()
-    }
+    setCustomerAddressId('')
+    clearAddressFields()
+    if (!rows.length) setAddingAddress(true)
   }
 
   const clearAddressFields = () => {
@@ -174,6 +160,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setLandmark(selectedAddress.landmark || '')
     setDeliveryNotes(selectedAddress.delivery_notes || '')
     setAddingAddress(false)
+    setDeliveryCustomerReady(true)
+    setShowDeliveryCustomerModal(false)
+  }
+
+  const startDeliveryOrder = () => {
+    if (!customerId || !customerAddressId || !address.trim()) {
+      setCustomerError('اختار عميل وعنوان محفوظ الأول.')
+      return
+    }
+    setDeliveryCustomerReady(true)
+    setShowDeliveryCustomerModal(false)
+    setCustomerError('')
   }
 
   const saveDeliveryCustomer = async () => {
@@ -187,6 +185,16 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setCustomerError('')
     let savedCustomerId = customerId
     if (!savedCustomerId) {
+      const possibleDuplicate = await supabase.from('customers')
+        .select('id,name,phone')
+        .eq('restaurant_id', restaurantId)
+        .ilike('phone', '%' + cleanPhone + '%')
+      const duplicate = (possibleDuplicate.data || []).find(row => String(row.phone).replace(/\D/g, '') === cleanPhone)
+      if (duplicate) {
+        setCustomerError('رقم الموبايل مسجل بالفعل. اختار العميل الموجود من نتائج البحث بدل تسجيله مرة تانية.')
+        setCustomerSaveLoading(false)
+        return
+      }
       const created = await supabase.from('customers').insert({
         restaurant_id: restaurantId, name: customer.trim(), phone: cleanPhone,
         landline: landline.trim() || null, secondary_phone: secondaryPhone.trim() || null
@@ -230,7 +238,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     setPhone(cleanPhone)
     setDeliveryCustomerReady(true)
-    setShowDeliveryCustomerModal(false)
     setCustomerSaveLoading(false)
   }
 
@@ -456,7 +463,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{fullOrderTotal.toFixed(2)} ج.م</b></div>
-        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
+        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
       <main className="product-area panel reference-product-area">
@@ -537,7 +544,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <label>اسم العميل *<input value={customer} onChange={e=>setCustomer(e.target.value)} placeholder="اسم العميل"/></label>
             <label>رقم أرضي (اختياري)<input value={landline} onChange={e=>setLandline(e.target.value)} placeholder="رقم التليفون الأرضي" inputMode="tel"/></label>
             <label>رقم موبايل إضافي (اختياري)<input value={secondaryPhone} onChange={e=>setSecondaryPhone(e.target.value)} placeholder="رقم إضافي" inputMode="tel"/></label>
-            {customerAddresses.length > 0 && !addingAddress && <label>العنوان المحفوظ<select value={customerAddressId} onChange={e=>chooseSavedAddress(e.target.value)}>{customerAddresses.map(item=><option key={item.id} value={item.id}>{item.label} — {item.address_line}</option>)}</select></label>}
+            {customerAddresses.length > 0 && !addingAddress && <label>العنوان المحفوظ<select value={customerAddressId} onChange={e=>chooseSavedAddress(e.target.value)}><option value="">اختار العنوان للمتابعة مباشرة</option>{customerAddresses.map(item=><option key={item.id} value={item.id}>{item.label} — {item.address_line}</option>)}</select></label>}
             {customerId && customerAddresses.length > 0 && <button type="button" className="delivery-add-address" onClick={()=>{setAddingAddress(true);setCustomerAddressId('');clearAddressFields()}}>＋ إضافة عنوان جديد</button>}
             <label>العنوان الأساسي *<textarea value={address} onChange={e=>setAddress(e.target.value)} placeholder="اكتب العنوان كاملًا" rows={2}/></label>
             <div className="delivery-address-grid">
@@ -554,8 +561,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           {customerError && <p className="form-error">{customerError}</p>}
           <div className="pos-dialog-actions">
             <button type="button" onClick={requestCancelOrder} disabled={customerSaveLoading}>تراجع عن الأوردر</button>
-            <button type="button" className="primary-btn" onClick={()=>void saveDeliveryCustomer()} disabled={customerSaveLoading}>{customerSaveLoading?'جارٍ الحفظ...':'حفظ ومتابعة للأوردر'}</button>
+            {!deliveryCustomerReady && <button type="button" className="primary-btn" onClick={()=>void saveDeliveryCustomer()} disabled={customerSaveLoading}>{customerSaveLoading?'جارٍ الحفظ...':'حفظ البيانات'}</button>}
           </div>
+          {deliveryCustomerReady && <button type="button" className="primary-btn delivery-start-order-btn" onClick={startDeliveryOrder}>ابدأ عمل الأوردر</button>}
         </div>
       </div>}
 
