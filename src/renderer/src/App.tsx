@@ -97,7 +97,11 @@ export default function App() {
     return () => { active = false; };
   }, [session?.user.id]);
 
-  const logout = async () => {\n    await window.egsoft.closeOtherWindows()\n    setPage('admin')\n    if (supabase) await supabase.auth.signOut()\n  }
+  const logout = async () => {
+    await window.egsoft.closeOtherWindows()
+    setPage('admin')
+    if (supabase) await supabase.auth.signOut()
+  }
 
   if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
   if (!isSupabaseConfigured || !session) return <AuthPage />
