@@ -39,12 +39,20 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
       const line = '-'.repeat(width)
       const payload = Buffer.concat([
         Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01, 0x1b, 0x45, 0x01]),
-        Buffer.from('EG SOFT\n', 'ascii'),
+        Buffer.from('EG SOFT
+', 'ascii'),
         Buffer.from([0x1b, 0x45, 0x00]),
-        Buffer.from('NETWORK PRINTER TEST\n', 'ascii'),
-        Buffer.from(line + '\n', 'ascii'),
-        Buffer.from('Connection: OK\nPaper: ' + args.paperWidth + 'mm\n', 'ascii'),
-        Buffer.from(line + '\n\n\n', 'ascii'),
+        Buffer.from('NETWORK PRINTER TEST
+', 'ascii'),
+        Buffer.from(line + '
+', 'ascii'),
+        Buffer.from('Connection: OK
+Paper: ' + args.paperWidth + 'mm
+', 'ascii'),
+        Buffer.from(line + '
+
+
+', 'ascii'),
         Buffer.from([0x1d, 0x56, 0x00])
       ])
       socket.end(payload, () => finish({ ok: true, message: 'تم إرسال ورقة الاختبار.' }))
@@ -226,7 +234,9 @@ function createWindow(page?: AppWindowPage) {
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    const targetUrl = new URL(process.env.ELECTRON_RENDERER_URL)\n    if (page) targetUrl.searchParams.set('egsoftWindow', page)\n    void win.loadURL(targetUrl.toString())
+    const targetUrl = new URL(process.env.ELECTRON_RENDERER_URL)
+    if (page) targetUrl.searchParams.set('egsoftWindow', page)
+    void win.loadURL(targetUrl.toString())
   } else {
     void win.loadFile(join(__dirname, '../renderer/index.html'), page ? { query: { egsoftWindow: page } } : undefined)
   }
