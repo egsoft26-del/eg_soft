@@ -13,7 +13,7 @@ type ExistingOrderSummary = { invoice_number:number; order_number:number; subtot
 type ChargeRule = { id:string; charge_type:'service'|'tax'; scope_type:'all'|'order_type'|'partition'|'category'|'product'; scope_id:string|null; order_type:string|null; is_enabled:boolean; rate:number }
 type CustomerRow = { id:string; name:string; phone:string; landline:string|null; secondary_phone:string|null }
 type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
-type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; available?:number; unit?:string; reason:string }
+type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -555,7 +555,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="stock-shortage-list">
             {stockMissing.map((item,index)=><div key={item.product_id+'-'+item.menu_ingredient_id+'-'+index}>
               <b>{products.find(p=>p.id===item.product_id)?.name || 'المنتج'} — {item.ingredient_name}</b>
-              <small>{item.reason==='not_linked'?'الخامة غير مربوطة بصنف في المخزن':item.reason==='unit_mismatch'?'وحدة الوصفة غير متوافقة مع وحدة المخزن':'المطلوب '+Number(item.required||0).toLocaleString('en-US')+' '+(item.unit||'')+' — المتاح '+Number(item.available||0).toLocaleString('en-US')+' '+(item.unit||'')}</small>
+              <small>{item.reason==='not_linked'?'الخامة غير مربوطة بصنف في المخزن':item.reason==='unit_mismatch'?'وحدة الوصفة غير متوافقة مع وحدة المخزن':'إجمالي المطلوب '+Number(item.total_required ?? item.required ?? 0).toLocaleString('en-US')+' '+(item.unit||'')+' — المتاح '+Number(item.available||0).toLocaleString('en-US')+' '+(item.unit||'')}</small>
             </div>)}
           </div>
           <div className="pos-dialog-actions">
