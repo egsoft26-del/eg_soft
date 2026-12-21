@@ -195,7 +195,7 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
 
 type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users'
 
-ipcMain.handle('egsoft:open-window', (_event, page: AppWindowPage) => {
+ipcMain.handle('egsoft:close-other-windows', (event) => {\n  const currentWindow = BrowserWindow.fromWebContents(event.sender)\n  for (const win of BrowserWindow.getAllWindows()) {\n    if (win !== currentWindow && !win.isDestroyed()) win.close()\n  }\n  return { ok: true }\n})\n\nipcMain.handle('egsoft:open-window', (_event, page: AppWindowPage) => {
   const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users']
   if (!allowedPages.includes(page)) return { ok: false, message: 'الشاشة المطلوبة غير متاحة.' }
   createWindow(page)
