@@ -365,6 +365,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   }
 
   const saveWaste = async () => {
+    if (selectedBusinessDayId !== currentBusinessDayId) { setError('تسجيل الهالك متاح في يوم التشغيل المفتوح فقط. اختر اليوم المفتوح لتسجيل حركة جديدة.'); return }
     if (!supabase || !wasteItemId || !wasteReason.trim() || !wasteDate || !Number.isFinite(Number(wasteQuantity)) || Number(wasteQuantity) <= 0) {
       setError('حدد الصنف والكمية وسبب الهالك بشكل صحيح.'); return
     }
@@ -503,7 +504,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
           <label>تاريخ الهالك<input type="date" value={wasteDate} onChange={e => setWasteDate(e.target.value)}/></label>
           <label className="wide">ملاحظات إضافية<input value={wasteNotes} onChange={e => setWasteNotes(e.target.value)} placeholder="تفاصيل اختيارية عن سبب الهالك"/></label>
         </div>
-        <div className="inventory-form-actions"><button className="inventory-primary" disabled={busy} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button></div>
+        <div className="inventory-form-actions"><button className="inventory-primary" disabled={busy || !currentBusinessDayId || selectedBusinessDayId !== currentBusinessDayId} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button></div>
       </div>
       <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>الهالك الخاص بيوم التشغيل المحدد.</p></div><button className="inventory-secondary" onClick={() => setPrintMode('waste')}><Printer size={15}/> طباعة سجل الهالك</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('waste') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => void exportInventoryExcel('waste')}>تصدير Excel</button></div>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية المهدرة</th><th>سبب الهالك</th></tr></thead><tbody>
