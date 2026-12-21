@@ -455,7 +455,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const nextStatus = currentOrder?.data && updatedTotal > Number(currentOrder.data.paid_amount) ? 'open' : currentOrder?.data?.status
     const updated = await supabase.from('orders').update({
-      subtotal:updatedSubtotal,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
+      subtotal:updatedSubtotal,delivery_fee:deliveryFeeAmount,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
       service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,
       ...(nextStatus ? {status:nextStatus} : {}),updated_at:new Date().toISOString()
     }).eq('id',orderId)
