@@ -80,7 +80,6 @@ export default function DailyRevenuePage({ onBack }: Props) {
 
   const report = useMemo(() => {
     const totals: Totals = { all: 0, cash: 0, visa: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
-    const orderById = new Map(orders.map(o => [o.id, o]))
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
