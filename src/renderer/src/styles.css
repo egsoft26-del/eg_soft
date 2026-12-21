@@ -1066,3 +1066,20 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .stock-shortage-list>div{display:flex;flex-direction:column;gap:4px;padding:9px 11px;border:1px solid #e4eaf1;border-radius:8px;background:#f8fbff}
 .stock-shortage-list b{font-size:12px;color:#26364b}
 .stock-shortage-list small{font-size:11px;color:#68788c}
+
+
+/* Hall payment dialog */
+.hall-payment-dialog{width:min(520px,calc(100vw - 32px));}
+.hall-payment-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 18px;}
+.hall-payment-methods button{min-height:82px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;border:1px solid #dce4ed;border-radius:10px;background:#fff;color:#344256;font:inherit;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;}
+.hall-payment-methods button svg{width:22px;height:22px;}
+.hall-payment-methods button.selected{border:2px solid #1478d4;background:#edf6ff;color:#126fbe;box-shadow:0 0 0 2px #1478d414;}
+.hall-payment-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.hall-payment-fields label{display:flex;flex-direction:column;gap:7px;font-size:12px;color:#596779;}
+.hall-payment-fields input{width:100%;height:40px;box-sizing:border-box;border:1px solid #dce3eb;border-radius:7px;padding:0 10px;background:#fff;color:#26364b;font:inherit;}
+.hall-payment-fields input[readonly]{background:#f5f8fb;font-weight:700;}
+.hall-payment-balance{display:flex;align-items:center;justify-content:space-between;margin-top:14px;padding:12px 14px;border:1px solid #dce8f2;border-radius:8px;background:#f6faff;color:#536579;font-size:12px;}
+.hall-payment-balance b{font-size:17px;color:#16834a;font-variant-numeric:tabular-nums;}
+.hall-payment-balance.negative{border-color:#f0c6c6;background:#fff6f6;}
+.hall-payment-balance.negative b{color:#c0392b;}
+@media(max-width:520px){.hall-payment-fields{grid-template-columns:1fr}.hall-payment-methods{gap:6px}.hall-payment-methods button{min-height:72px;font-size:11px;}}
