@@ -149,8 +149,8 @@ ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggested
   const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Orders').replace(/[\\/:*?"<>|]/g, '-')
   const choice = await dialog.showSaveDialog({
     title: 'حفظ شيت الأوردرات Excel',
-    defaultPath: join(app.getPath('documents'), safeName + '.xls'),
-    filters: [{ name: 'Excel Workbook', extensions: ['xls'] }]
+    defaultPath: join(app.getPath('documents'), safeName + '.xml'),
+    filters: [{ name: 'Excel XML Workbook', extensions: ['xml'] }]
   })
   if (choice.canceled || !choice.filePath) return { ok: false, canceled: true, message: 'تم إلغاء التصدير.' }
   try {
