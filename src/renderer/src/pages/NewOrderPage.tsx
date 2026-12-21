@@ -401,6 +401,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const stockResult = await supabase.rpc('apply_order_recipe_stock', {
       p_order_id: orderId,
+      p_order_item_ids: (savedLines.data || []).map(row => row.id),
       p_exclusions: confirmedWithoutMissing ? stockMissing.map(item => ({ product_id:item.product_id, variant_id:item.variant_id, menu_ingredient_id:item.menu_ingredient_id })) : []
     })
     if (stockResult.error || stockResult.data?.needs_confirmation) {
