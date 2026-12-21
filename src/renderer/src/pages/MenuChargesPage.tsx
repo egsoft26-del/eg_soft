@@ -65,13 +65,18 @@ export default function MenuChargesPage() {
     setSaving(true);setError('');setMessage('')
     const targetOrderType=scopeType==='order_type'?orderType:(orderType||null)
     const payload={restaurant_id:restaurantId,charge_type:chargeType,scope_type:scopeType,scope_id:['partition','category','product'].includes(scopeType)?scopeId:null,order_type:targetOrderType,is_enabled:enabled,rate:numericRate,updated_at:new Date().toISOString()}
-    let result
-    if(editingId)result=await supabase.from('restaurant_charge_rules').update(payload).eq('id',editingId)
-    else{
+    let resultError: string | null = null
+    if(editingId) {
+      const result=await supabase.from('restaurant_charge_rules').update(payload).eq('id',editingId)
+      resultError=result.error?.message || null
+    } else {
       const existing=rules.find(r=>r.charge_type===chargeType&&r.scope_type===scopeType&&r.scope_id===(payload.scope_id||null)&&r.order_type===targetOrderType)
-      result=existing?await supabase.from('restaurant_charge_rules').update(payload).eq('id',existing.id):await supabase.from('restaurant_charge_rules').insert(payload)
+      const result=existing
+        ? await supabase.from('restaurant_charge_rules').update(payload).eq('id',existing.id)
+        : await supabase.from('restaurant_charge_rules').insert(payload)
+      resultError=result.error?.message || null
     }
-    if(result.error)setError(result.error.message)
+    if(resultError)setError(resultError)
     else{setMessage('تم حفظ القاعدة بنجاح');reset();await load()}
     setSaving(false)
   }
