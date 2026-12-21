@@ -144,6 +144,24 @@ ipcMain.handle('egsoft:print', async (_event, html: string) => {
   }
 })
 
+ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggestedName: string) => {
+  if (typeof workbook !== 'string' || !workbook.trim()) return { ok: false, message: 'لا توجد بيانات جاهزة للتصدير.' }
+  const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Orders').replace(/[\\/:*?"<>|]/g, '-')
+  const choice = await dialog.showSaveDialog({
+    title: 'حفظ شيت الأوردرات Excel',
+    defaultPath: join(app.getPath('documents'), safeName + '.xls'),
+    filters: [{ name: 'Excel Workbook', extensions: ['xls'] }]
+  })
+  if (choice.canceled || !choice.filePath) return { ok: false, canceled: true, message: 'تم إلغاء التصدير.' }
+  try {
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(choice.filePath, '\\uFEFF' + workbook, 'utf8')
+    return { ok: true, message: 'تم حفظ شيت Excel بنجاح.', filePath: choice.filePath }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+})
+
 ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: string) => {
   if (typeof html !== 'string' || !html.trim()) return { ok: false, message: 'لا توجد بيانات جاهزة للتصدير.' }
   const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Inventory').replace(/[\\/:*?"<>|]/g, '-')
