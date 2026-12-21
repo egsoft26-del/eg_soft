@@ -192,27 +192,41 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(false)
   }
   const discountHallOrder = async () => {
-    if (!selectedHallOrder) return
+    if (!selectedHallOrder || hallBusy) return
     setDiscountValue('')
     setDiscountKind('amount')
+    setHallPaymentMethod('cash')
+    setCashReceived('')
+    setHallActionError('')
     setDiscountDialogOpen(true)
   }
   const confirmDiscount = async () => {
-    if (!supabase || !selectedHallOrder) return
+    if (!supabase || !selectedHallOrder || hallBusy) return
     const value = Number(discountValue)
-    if (!Number.isFinite(value) || value < 0) { setHallActionError('قيمة الخصم غير صحيحة'); return }
+    if (!Number.isFinite(value) || value < 0 || (discountKind === 'percent' && value > 100)) { setHallActionError('قيمة الخصم غير صحيحة'); return }
     const discount = Number((discountKind === 'percent' ? selectedHallOrder.subtotal * value / 100 : value).toFixed(2))
     const gross = Number((selectedHallOrder.subtotal + selectedHallOrder.service_amount + selectedHallOrder.tax_amount).toFixed(2))
     if (discount > gross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة'); return }
     const total = Number((gross-discount).toFixed(2))
     if (total < selectedHallOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
-    const result = await supabase.from('orders').update({discount,total,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (result.error) { setHallActionError(result.error.message); return }
-    setDiscountDialogOpen(false)
-    await loadOrders()
     const due = Math.max(0, Number((total-selectedHallOrder.paid).toFixed(2)))
-    setCashDue(due)
-    setCashDialogOpen(true)
+    const received = cashReceived.trim()==='' ? due : Number(cashReceived)
+    if (!Number.isFinite(received) || received < due || received < 0) { setHallActionError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
+    const change = Number((received-due).toFixed(2))
+    setHallBusy(true); setHallActionError('')
+    const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+    if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
+    if (due > 0) {
+      const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
+      const payment = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+      if (payment.error) { setHallActionError(payment.error.message); setHallBusy(false); await loadOrders(); return }
+    }
+    setDiscountDialogOpen(false)
+    setCashReceived('')
+    await loadOrders()
+    if (selectedHallOrder.table_id) setSelectedTable('')
+    await loadDining()
+    setHallBusy(false)
   }
   const clearHallTableAsPaid = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
@@ -672,14 +686,31 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           </section>
         </div>
       )}
-      {section === 'hall' && discountDialogOpen && (
+      {section === 'hall' && discountDialogOpen && selectedHallOrder && (
         <div className="pos-dialog-backdrop" role="presentation">
-          <section className="pos-action-dialog" role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title">
-            <h2 id="discount-dialog-title">خصم على قيمة الفاتورة</h2>
-            <label>نوع الخصم<select value={discountKind} onChange={e=>setDiscountKind(e.target.value as 'amount'|'percent')}><option value="amount">مبلغ ثابت بالجنيه</option><option value="percent">نسبة مئوية %</option></select></label>
-            <label>قيمة الخصم<input type="number" min="0" step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} /></label>
-            <div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent' ? selectedHallOrder ? selectedHallOrder.subtotal*Number(discountValue||0)/100 : 0 : Number(discountValue||0))} ج.م</b></div>
-            <div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()}>تطبيق الخصم والمتابعة للسداد</button></div>
+          <section className="pos-action-dialog hall-payment-dialog discount-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title">
+            <h2 id="discount-dialog-title">الخصم والسداد</h2>
+            <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice}</p>
+            <div className="discount-kind-options">
+              <button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={hallBusy}>نسبة مئوية %</button>
+              <button type="button" className={discountKind==='amount'?'selected':''} onClick={()=>setDiscountKind('amount')} disabled={hallBusy}>مبلغ ثابت</button>
+            </div>
+            <label className="discount-value-field">قيمة الخصم<input type="number" min="0" max={discountKind==='percent'?100:undefined} step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
+            <div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))} ج.م</b></div>
+            <div className="hall-payment-methods">
+              <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><Banknote/><b>نقدي</b></button>
+              <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
+              <button type="button" className={hallPaymentMethod==='wallet'?'selected':''} onClick={()=>setHallPaymentMethod('wallet')} disabled={hallBusy}><Smartphone/><b>محفظة إلكترونية</b></button>
+            </div>
+            <div className="hall-payment-fields">
+              <label>المبلغ المطلوب سداده<input value={Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid).toFixed(2)} readOnly/></label>
+              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+            </div>
+            <div className={cashReceived.trim()!=='' && Number(cashReceived)-Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid)<0?'hall-payment-balance negative':'hall-payment-balance'}>
+              <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid))} ج.م</b>
+            </div>
+            {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
+            <div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
           </section>
         </div>
       )}
