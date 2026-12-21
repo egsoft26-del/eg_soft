@@ -623,6 +623,11 @@ export default function DailyRevenuePage({ onBack }: Props) {
             <label>فيزا <input type="number" min="0" step="0.01" value={driverPaymentAmounts.card} onChange={event=>setDriverPaymentAmounts(current=>({...current,card:event.target.value}))}/></label>
           </div>
           <div className="daily-driver-settle-total">إجمالي السداد: {money(Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0))} من {money(settlingDriver.openBalance)}</div>
+          <div className="daily-driver-settle-remaining">{settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)) > 0.009
+            ? <>الباقي: <strong>{money(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)))}</strong></>
+            : settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)) < -0.009
+              ? <>الزيادة عن المطلوب: <strong>{money(Math.abs(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)))}</strong></>
+              : <strong>المبلغ اكتمل، جاهز للتصفية</strong>}</div>
           <p>تقدر تستخدم طريقة واحدة أو تقسّم المبلغ بين المحفظة والنقدي والفيزا. المبالغ هتتوزع على الأوردرات المفتوحة بالترتيب.</p>
           <div className="daily-driver-settle-actions"><button onClick={()=>void saveDriverSettlement()} disabled={savingDriverSettlement}>{savingDriverSettlement ? 'جارٍ التصفية...' : 'تأكيد التصفية وإقفال الأوردرات'}</button><button onClick={()=>setSettlingDriver(null)} disabled={savingDriverSettlement}>إلغاء</button></div>
         </section></div>}
