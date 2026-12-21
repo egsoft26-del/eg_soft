@@ -281,7 +281,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       '<Worksheet ss:Name="Orders"><Table>' + rowXml + '</Table></Worksheet></Workbook>'
     const result = await window.egsoft.exportExcel(workbook, 'EGSOFT-Orders-' + fromDate + '-to-' + toDate)
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم تصدير شيت الأوردرات وفتحه في Excel.')
+    else if (result.ok) window.alert('تم حفظ شيت Excel بنجاح.')
   }
 
   const buildClosingHtml = () => {
