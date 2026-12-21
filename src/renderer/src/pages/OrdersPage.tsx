@@ -18,6 +18,9 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
   const [selectedId, setSelectedId] = useState('')
   const [filter, setFilter] = useState('الكل')
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet'>('cash')
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
+  const [cashReceived, setCashReceived] = useState('')
+  const [cashDue, setCashDue] = useState(0)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -61,12 +64,24 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
     return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
   }), [orders, filter, search])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
-  const collect = async () => {
-    if (!supabase || !selected || selected.status === 'cancelled' || remaining <= 0 || busy) return
+  const collect = () => {
+    if (!selected || selected.status === 'cancelled' || remaining <= 0 || busy) return
+    setCashDue(remaining)
+    setCashReceived('')
+    setError('')
+    setPaymentDialogOpen(true)
+  }
+  const confirmCollect = async () => {
+    if (!supabase || !selected || selected.status === 'cancelled' || busy) return
+    const due = Math.max(0, Number((selected.total-selected.paid_amount).toFixed(2)))
+    const received = cashReceived.trim()==='' ? due : Number(cashReceived)
+    if (!Number.isFinite(received) || received < due || received < 0) { setError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
+    const change = Number((received-due).toFixed(2))
     setBusy(true); setError('')
-    const result = await supabase.rpc('add_order_payment', { p_order_id: selected.id, p_amount: remaining, p_method: paymentMethod, p_notes: null })
+    const methodLabel = paymentMethod==='cash'?'نقدي':paymentMethod==='card'?'فيزا':'محفظة إلكترونية'
+    const result = await supabase.rpc('add_order_payment', { p_order_id:selected.id, p_amount:due, p_method:paymentMethod, p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2) })
     if (result.error) setError(result.error.message)
-    else await loadOrders()
+    else { setPaymentDialogOpen(false); setCashReceived(''); await loadOrders() }
     setBusy(false)
   }
 
@@ -103,5 +118,6 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
         <button className="filter-btn kind-print-btn" onClick={()=>window.print()}><Printer/> طباعة الفاتورة</button>
       </section>
     </div>}
+    {paymentDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-cash-dialog-title"><h2 id="kind-cash-dialog-title">سداد الأوردر</h2><p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number}</p><div className="hall-payment-methods"><button type="button" className={paymentMethod==='cash'?'selected':''} onClick={()=>setPaymentMethod('cash')} disabled={busy}><Banknote/><b>نقدي</b></button><button type="button" className={paymentMethod==='card'?'selected':''} onClick={()=>setPaymentMethod('card')} disabled={busy}><CreditCard/><b>فيزا</b></button><button type="button" className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')} disabled={busy}><Smartphone/><b>محفظة إلكترونية</b></button></div><div className="hall-payment-fields"><label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly/></label><label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={busy}/></label></div><div className={cashReceived.trim()!=='' && Number(cashReceived)-cashDue<0?'hall-payment-balance negative':'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-cashDue)} ج.م</b></div>{error && <p className="form-error">{error}</p>}<div className="pos-dialog-actions"><button onClick={()=>setPaymentDialogOpen(false)} disabled={busy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCollect()} disabled={busy || cashDue<=0 || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<cashDue))}>تأكيد السداد</button></div></section></div>}
   </section>
 }
