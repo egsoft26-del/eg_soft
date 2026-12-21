@@ -44,6 +44,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [paymentMethod, setPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cashDialogOpen, setCashDialogOpen] = useState(false)
+  const [hallPaymentMethod, setHallPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
+  const [paymentMethodDialogOpen, setPaymentMethodDialogOpen] = useState(false)
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
@@ -131,6 +133,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!selectedHallOrder || hallBusy) return
     const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
     if (!remaining) return
+    setHallPaymentMethod(method)
     if (method === 'cash') {
       setCashDue(remaining)
       setCashReceived('')
@@ -152,7 +155,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       return
     }
     setHallBusy(true); setHallActionError('')
-    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:cashDue,p_method:'cash',p_notes:received>cashDue ? 'المبلغ المستلم: '+received+'؛ الباقي للعميل: '+(received-cashDue).toFixed(2) : null})
+    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:cashDue,p_method:hallPaymentMethod,p_notes:hallPaymentMethod==='cash' && received>cashDue ? 'المبلغ المستلم: '+received+'؛ الباقي للعميل: '+(received-cashDue).toFixed(2) : null})
     if (result.error) setHallActionError(result.error.message)
     else { setCashDialogOpen(false); setCashReceived(''); await loadOrders() }
     setHallBusy(false)
@@ -532,7 +535,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="bottom-grid">
               <section className="panel payment-panel">
                 <div className="action-grid">
-                  <button className="action-tile green" disabled={!selectedHallOrder || hallBusy} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
+                  <button className="action-tile green" disabled={!selectedHallOrder || hallBusy} onClick={() => { setHallActionError(''); setPaymentMethodDialogOpen(true) }}><CreditCard/> سداد نقدي</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
@@ -617,6 +620,19 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               })}
             </div>
             <div className="pos-dialog-actions"><button onClick={()=>setTablePickerMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>tablePickerMode==='transfer'?void transferQueuedItems():void confirmTableAction()} disabled={!targetTableId || hallBusy}>تأكيد {tablePickerMode==='move'?'النقل':tablePickerMode==='merge'?'الدمج':'نقل الأصناف'}</button></div>
+          </section>
+        </div>
+      )}
+      {section === 'hall' && paymentMethodDialogOpen && (
+        <div className="pos-dialog-backdrop" role="presentation">
+          <section className="pos-action-dialog" role="dialog" aria-modal="true" aria-labelledby="payment-method-title">
+            <h2 id="payment-method-title">اختار طريقة السداد</h2>
+            <div className="pos-dialog-actions">
+              <button type="button" onClick={() => { setPaymentMethodDialogOpen(false); void collectHallOrder('cash') }} disabled={hallBusy}>نقدي</button>
+              <button type="button" onClick={() => { setPaymentMethodDialogOpen(false); void collectHallOrder('card') }} disabled={hallBusy}>فيزا</button>
+              <button type="button" onClick={() => { setPaymentMethodDialogOpen(false); void collectHallOrder('wallet') }} disabled={hallBusy}>كاش (محفظة إلكترونية)</button>
+            </div>
+            <div className="pos-dialog-actions"><button onClick={() => setPaymentMethodDialogOpen(false)} disabled={hallBusy}>إلغاء</button></div>
           </section>
         </div>
       )}
