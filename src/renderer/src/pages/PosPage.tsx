@@ -659,7 +659,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           <section className="pos-action-dialog item-action-dialog" role="dialog" aria-modal="true" aria-labelledby="cancel-order-title">
             <h2 id="cancel-order-title">إلغاء الأوردر وتحديد حالة الخامات</h2>
             <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice} · حدد حالة الخامة لكل صنف</p>
-            <label className="cancel-reason-field">سبب إلغاء الأوردر<input type="text" value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="اكتب سبب الإلغاء" disabled={hallBusy} /></label>
+            <label className="cancel-reason-field" onClick={e=>e.stopPropagation()}>سبب إلغاء الأوردر<input type="text" autoFocus value={cancelReason} onChange={e=>setCancelReason(e.target.value)} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onKeyUp={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()} placeholder="اكتب سبب الإلغاء" disabled={hallBusy} /></label>
             <div className="item-action-list">
               {hallItems.map(item => (
                 <div className="item-action-line" key={item.id}>
