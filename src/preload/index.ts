@@ -8,7 +8,8 @@ type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWi
 
 contextBridge.exposeInMainWorld('egsoft', {
   platform: process.platform,
-  openWindow: (page: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-window', page),\n  closeOtherWindows: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:close-other-windows'),
+  openWindow: (page: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-window', page),
+  closeOtherWindows: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:close-other-windows'),
   appName: 'EGSOFT',
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
@@ -19,7 +20,8 @@ contextBridge.exposeInMainWorld('egsoft', {
 
 export type EgsoftBridge = {
   platform: NodeJS.Platform;
-  openWindow: (page: string) => Promise<{ ok: boolean; message?: string }>;\n  closeOtherWindows: () => Promise<{ ok: boolean }>;
+  openWindow: (page: string) => Promise<{ ok: boolean; message?: string }>;
+  closeOtherWindows: () => Promise<{ ok: boolean }>;
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
