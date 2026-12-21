@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import MenuMaterialsPage from './MenuMaterialsPage'
 import MenuRecipesPage from './MenuRecipesPage'
-import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree } from 'lucide-react'
+import MenuChargesPage from './MenuChargesPage'
+import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree, Calculator } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
@@ -287,7 +288,7 @@ function MenuCatalogPage({ onBack }: Props) {
 
 
 export default function MenuManagementPage({ onBack }: Props) {
-  const [tab, setTab] = useState<'menu' | 'materials' | 'recipes'>('menu')
+  const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges'>('menu')
   const [reloadKey, setReloadKey] = useState(0)
   return <div className="menu-workspace" dir="rtl">
     <header className="menu-workspace-header">
@@ -299,9 +300,10 @@ export default function MenuManagementPage({ onBack }: Props) {
       <button className={tab === 'menu' ? 'active' : ''} onClick={() => setTab('menu')}><Package size={15}/> المنيو</button>
       <button className={tab === 'materials' ? 'active' : ''} onClick={() => setTab('materials')}><Layers3 size={15}/> الخامات</button>
       <button className={tab === 'recipes' ? 'active' : ''} onClick={() => setTab('recipes')}><ChefHat size={15}/> الوصفات</button>
+      <button className={tab === 'charges' ? 'active' : ''} onClick={() => setTab('charges')}><Calculator size={15}/> الخدمة والضريبة</button>
     </nav>
     <div className="menu-workspace-content">
-      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey}/> : <MenuRecipesPage key={reloadKey}/>}
+      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey}/> : <MenuChargesPage key={reloadKey}/>}
     </div>
   </div>
 }
