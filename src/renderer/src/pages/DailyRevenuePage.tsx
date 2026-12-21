@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History } from 'lucide-react'
+import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_type: string; status: string; total: number | string; created_at: string }
-type Item = { order_id: string; product_id: string | null; line_total: number | string }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; order_type: string; status: string; total: number | string; created_at: string }
+type Item = { order_id: string; product_id: string | null; product_name?: string; variant_name?: string | null; quantity?: number | string; unit_price?: number | string; line_total: number | string }
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
 type Partition = { id: string; name: string; is_active: boolean; sort_order: number }
@@ -27,7 +27,14 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const [closing, setClosing] = useState(false)
   const [error, setError] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
-  const [history, setHistory] = useState<BusinessDay[]>([])
+  const [fromDate, setFromDate] = useState('')
+  const [toDate, setToDate] = useState('')
+  const [historySearched, setHistorySearched] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
+  const [historyOrders, setHistoryOrders] = useState<Order[]>([])
+  const [historyPayments, setHistoryPayments] = useState<Payment[]>([])
+  const [historyItems, setHistoryItems] = useState<Item[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [orders, setOrders] = useState<Order[]>([])
   const [items, setItems] = useState<Item[]>([])
@@ -54,10 +61,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
     }
     const currentDay = dayResult.data as BusinessDay
     setBusinessDay(currentDay)
-    const [orderResult, partitionResult, historyResult] = await Promise.all([
-      supabase.from('orders').select('id,order_type,status,total,created_at').eq('business_day_id', currentDay.id).order('created_at'),
+    const [orderResult, partitionResult] = await Promise.all([
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
-      supabase.from('business_days').select('id,business_day_number,opened_at,closed_at,status,closing_report').eq('branch_id', activeBranchId).eq('status', 'closed').order('business_day_number', { ascending: false }).limit(30)
     ])
     if (orderResult.error || partitionResult.error || historyResult.error) {
       setError('تعذر تحميل بيانات الإيراد: ' + (orderResult.error || partitionResult.error || historyResult.error)?.message)
@@ -67,7 +73,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const validIds = new Set(validOrders.map(o => o.id))
     const [paymentResult, itemResult, productResult, categoryResult] = await Promise.all([
       validIds.size ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
-      validIds.size ? supabase.from('order_items').select('order_id,product_id,line_total').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
+      validIds.size ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
       supabase.from('products').select('id,category_id'),
       supabase.from('menu_categories').select('id,partition_id')
     ])
@@ -81,11 +87,43 @@ export default function DailyRevenuePage({ onBack }: Props) {
     setProducts((productResult.data || []) as Product[])
     setCategories((categoryResult.data || []) as Category[])
     setPartitions((partitionResult.data || []) as Partition[])
-    setHistory((historyResult.data || []) as BusinessDay[])
     setLoading(false)
   }, [])
 
   useEffect(() => { void load() }, [load])
+
+  const searchHistory = async () => {
+    if (!supabase || !fromDate || !toDate) { setError('اختار تاريخ البداية والنهاية الأول'); return }
+    if (fromDate > toDate) { setError('تاريخ البداية لازم يكون قبل تاريخ النهاية'); return }
+    setHistoryLoading(true); setError(''); setHistorySearched(false)
+    const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
+    if (branchResult.error || !branchResult.data?.id) { setError(branchResult.error?.message || 'لا يوجد فرع نشط'); setHistoryLoading(false); return }
+    const start = new Date(`${fromDate}T00:00:00`).toISOString()
+    const endDate = new Date(`${toDate}T00:00:00`); endDate.setDate(endDate.getDate() + 1)
+    const end = endDate.toISOString()
+    const daysResult = await supabase.from('business_days')
+      .select('id,business_day_number,opened_at,closed_at,status,closing_report')
+      .eq('branch_id', branchResult.data.id).gte('opened_at', start).lt('opened_at', end)
+      .order('business_day_number', { ascending: true })
+    if (daysResult.error) { setError('تعذر البحث عن أيام التشغيل: ' + daysResult.error.message); setHistoryLoading(false); return }
+    const days = (daysResult.data || []) as BusinessDay[]
+    const dayIds = days.map(day => day.id)
+    const ordersResult = dayIds.length ? await supabase.from('orders')
+      .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at')
+      .in('business_day_id', dayIds).order('created_at', { ascending: true }) : { data: [], error: null }
+    if (ordersResult.error) { setError('تعذر تحميل أوردرات الفترة: ' + ordersResult.error.message); setHistoryLoading(false); return }
+    const validOrders = ((ordersResult.data || []) as Order[]).filter(order => order.status !== 'cancelled')
+    const ids = validOrders.map(order => order.id)
+    const [paymentsResult, itemsResult] = await Promise.all([
+      ids.length ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', ids) : Promise.resolve({ data: [], error: null }),
+      ids.length ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', ids) : Promise.resolve({ data: [], error: null })
+    ])
+    if (paymentsResult.error || itemsResult.error) { setError('تعذر تحميل تفاصيل الفترة: ' + (paymentsResult.error || itemsResult.error)?.message); setHistoryLoading(false); return }
+    setHistoryDays(days); setHistoryOrders(validOrders)
+    setHistoryPayments((paymentsResult.data || []) as Payment[])
+    setHistoryItems((itemsResult.data || []) as Item[])
+    setHistorySearched(true); setHistoryLoading(false)
+  }
 
   const report = useMemo(() => {
     const totals: Totals = { all: 0, cash: 0, visa: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
@@ -128,6 +166,48 @@ export default function DailyRevenuePage({ onBack }: Props) {
     partitionRows.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'ar'))
     return { totals, partitionRows, orderCount: orders.length }
   }, [payments, orders, items, products, categories, partitions])
+
+  const historyReport = useMemo(() => {
+    const totals: Totals = { all: 0, cash: 0, visa: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
+    const productById = new Map(products.map(p => [p.id, p]))
+    const categoryById = new Map(categories.map(c => [c.id, c]))
+    const weightsByOrder = new Map<string, Map<string, number>>()
+    for (const item of historyItems) {
+      const product = item.product_id ? productById.get(item.product_id) : undefined
+      const category = product?.category_id ? categoryById.get(product.category_id) : undefined
+      const partitionId = category?.partition_id || '__unassigned__'
+      const weights = weightsByOrder.get(item.order_id) || new Map<string, number>()
+      weights.set(partitionId, (weights.get(partitionId) || 0) + Number(item.line_total || 0))
+      weightsByOrder.set(item.order_id, weights)
+    }
+    const partitionAmounts = new Map<string, number>()
+    for (const order of historyOrders) {
+      const total = Math.max(0, Number(order.total || 0)); totals.all += total
+      if (order.order_type === 'dine_in') totals.dineIn += total
+      else if (order.order_type === 'takeaway') totals.takeaway += total
+      else if (order.order_type === 'delivery') totals.delivery += total
+      else totals.unknown += total
+      const weights = weightsByOrder.get(order.id)
+      const weightTotal = weights ? [...weights.values()].reduce((sum, value) => sum + value, 0) : 0
+      if (!weights || weightTotal <= 0) partitionAmounts.set('__unassigned__', (partitionAmounts.get('__unassigned__') || 0) + total)
+      else for (const [id, weight] of weights) partitionAmounts.set(id, (partitionAmounts.get(id) || 0) + total * weight / weightTotal)
+    }
+    for (const payment of historyPayments) {
+      const amount = Number(payment.amount || 0)
+      if (Number.isFinite(amount) && amount > 0) totals[paymentKind(payment.payment_method)] += amount
+    }
+    const partitionRows = partitions.filter(p => p.is_active || (partitionAmounts.get(p.id) || 0) > 0)
+      .map(p => ({ id: p.id, name: p.name, amount: partitionAmounts.get(p.id) || 0 }))
+    const unassigned = partitionAmounts.get('__unassigned__') || 0
+    if (unassigned > 0) partitionRows.push({ id: '__unassigned__', name: 'بدون بارتشن', amount: unassigned })
+    partitionRows.sort((a,b) => b.amount-a.amount || a.name.localeCompare(b.name,'ar'))
+    return { totals, partitionRows, orderCount: historyOrders.length }
+  }, [historyPayments, historyOrders, historyItems, products, categories, partitions])
+  const historyItemsByOrder = useMemo(() => {
+    const map = new Map<string, Item[]>()
+    for (const item of historyItems) map.set(item.order_id, [...(map.get(item.order_id) || []), item])
+    return map
+  }, [historyItems])
 
   const closeDay = async () => {
     if (!supabase || !businessDay || closing) return
@@ -202,16 +282,44 @@ export default function DailyRevenuePage({ onBack }: Props) {
         </button>
       </section>
       <section className="daily-revenue-panel daily-revenue-history-panel">
-        <h2><History size={18}/> سجل أيام التشغيل السابقة</h2>
-        {history.length ? <div className="daily-revenue-rows">
-          {history.map(day => {
-            const saved = day.closing_report as { totals?: { all?: number }; order_count?: number } | null
-            return <div className="daily-revenue-row" key={day.id}>
-              <span>يوم تشغيل {day.business_day_number} · {dateTime(day.opened_at)} – {day.closed_at ? dateTime(day.closed_at) : ''}</span>
-              <b>{money(Number(saved?.totals?.all || 0))} · {Number(saved?.order_count || 0)} طلب</b>
-            </div>
-          })}
-        </div> : <div className="daily-revenue-empty">لسه مفيش أيام تشغيل مقفولة</div>}
+        <h2><History size={18}/> البحث في الإيراد السابق</h2>
+        <div className="revenue-history-filters">
+          <label>من تاريخ <input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
+          <label>إلى تاريخ <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
+          <button onClick={()=>void searchHistory()} disabled={historyLoading}><Search size={15}/>{historyLoading ? 'جارٍ البحث...' : 'بحث'}</button>
+        </div>
+        {!historySearched ? <div className="daily-revenue-empty">اختار فترة زمنية واضغط بحث لعرض أيام التشغيل والأوردرات.</div> : <>
+          <div className="daily-revenue-total history-report-total">
+            <div><small>إجمالي مبيعات الفترة من {fromDate} إلى {toDate}</small><strong>{money(historyReport.totals.all)}</strong><span>{historyReport.orderCount} طلب · {historyDays.length} يوم تشغيل</span></div>
+          </div>
+          <section className="daily-revenue-cards">
+            <article><span><Banknote size={18}/> المحصل كاش</span><b>{money(historyReport.totals.cash)}</b></article>
+            <article><span><CreditCard size={18}/> المحصل فيزا / بطاقة</span><b>{money(historyReport.totals.visa)}</b></article>
+            <article><span><Wallet size={18}/> المحصل بطرق أخرى</span><b>{money(historyReport.totals.other)}</b></article>
+          </section>
+          <section className="daily-revenue-grid">
+            <article className="daily-revenue-panel"><h2><Layers3 size={18}/> المبيعات حسب البارتشن</h2>
+              {historyReport.partitionRows.map(row=><div className="daily-revenue-row" key={row.id}><span>{row.name}</span><b>{money(row.amount)}</b></div>)}
+            </article>
+            <article className="daily-revenue-panel"><h2><Store size={18}/> المبيعات حسب نوع الطلب</h2>
+              <div className="daily-revenue-row"><span>الصالة</span><b>{money(historyReport.totals.dineIn)}</b></div>
+              <div className="daily-revenue-row"><span>تيكاوي</span><b>{money(historyReport.totals.takeaway)}</b></div>
+              <div className="daily-revenue-row"><span>دليفري</span><b>{money(historyReport.totals.delivery)}</b></div>
+              {historyReport.totals.unknown>0 && <div className="daily-revenue-row"><span>غير محدد</span><b>{money(historyReport.totals.unknown)}</b></div>}
+            </article>
+          </section>
+          <div className="history-print-toolbar"><button onClick={()=>window.print()}><Printer size={15}/> طباعة التقرير</button></div>
+          <div className="history-print-area">
+            <h2>تفاصيل أوردرات الفترة من {fromDate} إلى {toDate}</h2>
+            {historyDays.map(day=><div className="daily-revenue-row" key={day.id}><span>يوم تشغيل {day.business_day_number} · {dateTime(day.opened_at)} {day.closed_at ? '– '+dateTime(day.closed_at) : '(مفتوح)'}</span><b>{day.status==='closed'?'مقفل':'مفتوح'}</b></div>)}
+            {historyOrders.map(order=><article className="history-order-card" key={order.id}>
+              <header><strong>أوردر #{order.order_number ?? order.invoice_number ?? '—'}</strong><span>{dateTime(order.created_at)} · {order.order_type==='dine_in'?'الصالة':order.order_type==='takeaway'?'تيكاوي':order.order_type==='delivery'?'دليفري':'غير محدد'}</span><b>{money(Number(order.total||0))}</b></header>
+              {order.customer_name && <p>العميل: {order.customer_name}</p>}
+              {(historyItemsByOrder.get(order.id)||[]).map((item,index)=><div className="history-order-item" key={index}><span>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''} × {Number(item.quantity||0)}</span><b>{money(Number(item.line_total||0))}</b></div>)}
+            </article>)}
+            {!historyOrders.length && <div className="daily-revenue-empty">مفيش أوردرات في الفترة دي.</div>}
+          </div>
+        </>}
       </section>
       </>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
