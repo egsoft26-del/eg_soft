@@ -135,7 +135,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const lowStockCount = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).length
   const shortageItems = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar'))
   const filteredMovements = movements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo))
-  const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type
+  const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type === 'sale' ? 'خصم خامات أوردر' : type
 
   const resetItemForm = () => {
     setItemEditor(false); setEditingItem(null); setItemName(''); setItemUnit('كيلو'); setItemReorder('0'); setOpeningQuantity('0'); setItemNotes('')
@@ -440,7 +440,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
       <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>سجل كل الكميات الواردة والمنصرفة والتسويات المسجلة على المخزون.</p></div><div className="inventory-toolbar"><button className="inventory-secondary" onClick={() => setPrintMode('movements')}><Printer size={15}/> طباعة الحركات</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('movements') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div></div>
       <div className="inventory-form"><div className="inventory-form-grid">
         <label>الصنف<select value={movementItemFilter} onChange={e => setMovementItemFilter(e.target.value)}><option value="">كل الأصناف</option>{items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>نوع الحركة<select value={movementTypeFilter} onChange={e => setMovementTypeFilter(e.target.value)}><option value="all">كل الحركات</option><option value="purchase">وارد مخزن</option><option value="waste">هالك</option><option value="adjustment">تسوية / رصيد افتتاحي</option><option value="consumption">صرف للاستخدام</option></select></label>
+        <label>نوع الحركة<select value={movementTypeFilter} onChange={e => setMovementTypeFilter(e.target.value)}><option value="all">كل الحركات</option><option value="purchase">وارد مخزن</option><option value="waste">هالك</option><option value="adjustment">تسوية / رصيد افتتاحي</option><option value="consumption">صرف للاستخدام</option><option value="sale">خصم خامات أوردر</option></select></label>
         <label>من تاريخ<input type="date" value={movementFrom} onChange={e => setMovementFrom(e.target.value)}/></label>
         <label>إلى تاريخ<input type="date" value={movementTo} onChange={e => setMovementTo(e.target.value)}/></label>
       </div></div>
