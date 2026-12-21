@@ -123,7 +123,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const days = (daysResult.data || []) as BusinessDay[]
     const dayIds = days.map(day => day.id)
     const ordersResult = dayIds.length ? await supabase.from('orders')
-      .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at')
+      .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount')
       .in('business_day_id', dayIds).order('created_at', { ascending: true }) : { data: [], error: null }
     if (ordersResult.error) { setError('تعذر تحميل أوردرات الفترة: ' + ordersResult.error.message); setHistoryLoading(false); return }
     const validOrders = ((ordersResult.data || []) as Order[]).filter(order => order.status !== 'cancelled')
@@ -268,6 +268,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     partitionRows.sort((a,b) => b.amount-a.amount || a.name.localeCompare(b.name,'ar'))
     return { totals, partitionRows, orderCount: historyOrders.length }
   }, [historyPayments, historyOrders, historyItems, products, categories, partitions])
+  const historyDeliveryCommissionTotal = historyOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
   const historyItemsByOrder = useMemo(() => {
     const map = new Map<string, Item[]>()
     for (const item of historyItems) map.set(item.order_id, [...(map.get(item.order_id) || []), item])
@@ -572,12 +573,13 @@ export default function DailyRevenuePage({ onBack }: Props) {
         </div>
         {!historySearched ? <div className="daily-revenue-empty">اختار فترة زمنية واضغط بحث لعرض أيام التشغيل والأوردرات.</div> : <>
           <div className="daily-revenue-total history-report-total">
-            <div><small>إجمالي مبيعات الفترة من {fromDate} إلى {toDate}</small><strong>{money(historyReport.totals.all)}</strong><span>{historyReport.orderCount} طلب · {historyDays.length} يوم تشغيل</span></div>
+            <div><small>صافي مبيعات الفترة بعد خصم عمولات الدليفري</small><strong>{money(historyReport.totals.all-historyDeliveryCommissionTotal)}</strong><span>{historyReport.orderCount} طلب · {historyDays.length} يوم تشغيل</span></div>
           </div>
           <section className="daily-revenue-cards">
             <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(historyReport.totals.cash)}</b></article>
             <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(historyReport.totals.visa)}</b></article>
             <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(historyReport.totals.wallet)}</b></article>
+            <article><span><Bike size={18}/> عمولات الدليفري</span><b>{money(historyDeliveryCommissionTotal)}</b></article>
           </section>
           <section className="daily-revenue-cards">
             <article><span><Utensils size={18}/> المتبقي على طاولات الصالة</span><b>{money(historyReport.totals.unpaidDineIn)}</b></article>
