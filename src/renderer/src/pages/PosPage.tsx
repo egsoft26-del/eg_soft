@@ -121,7 +121,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setAllPaymentSummary(rows.length ? rows.map(row => `${labels[row.payment_method] || row.payment_method}: ${money(Number(row.amount))} ج.م`).join(' · ') : 'لم يتم السداد بعد')
     }
     void loadAllPayments()
-  }, [selectedAllOrder?.id, refreshVersion])
+  }, [selectedAllOrder?.id, selectedAllOrder?.paid, refreshVersion])
   useEffect(() => {
     const loadAllItems = async () => {
       if (!supabase || !selectedAllOrder) { setAllItems([]); return }
@@ -169,7 +169,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     setHallBusy(true); setHallActionError('')
     const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'كاش (محفظة إلكترونية)'
-    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+    const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
     if (result.error) setHallActionError(result.error.message)
     else {
       setCashDialogOpen(false)
