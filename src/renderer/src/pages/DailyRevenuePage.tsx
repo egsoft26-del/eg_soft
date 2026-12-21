@@ -18,7 +18,8 @@ type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn:
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 const timeOnly = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
-const paymentKind = (method: string) => {
+const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | null => {
+  if (method === 'driver_commission') return null
   const value = method.toLowerCase()
   if (value === 'cash' || value.includes('نقد')) return 'cash'
   if (['visa', 'card', 'credit_card', 'debit_card', 'bank_card'].includes(value) || value.includes('فيزا') || value.includes('بطاق')) return 'visa'
@@ -170,7 +171,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
     for (const payment of payments) {
       const amount = Number(payment.amount || 0)
       if (!Number.isFinite(amount) || amount <= 0) continue
-      totals[paymentKind(payment.payment_method)] += amount
+      const kind = paymentKind(payment.payment_method)
+      if (kind) totals[kind] += amount
       paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
     }
     for (const order of orders) {
@@ -199,7 +201,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     return [...grouped.entries()].map(([id, driverOrders]) => ({
       id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrders,
       total: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-      openBalance: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0),
+      openBalance: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0) - Math.min(Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), Number(order.delivery_driver_commission_amount || 0))), 0),
       commissionTotal: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.delivery_driver_commission_amount || 0)), 0)
     })).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [orders, drivers])
@@ -247,7 +249,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
     for (const payment of historyPayments) {
       const amount = Number(payment.amount || 0)
       if (Number.isFinite(amount) && amount > 0) {
-        totals[paymentKind(payment.payment_method)] += amount
+        const kind = paymentKind(payment.payment_method)
+        if (kind) totals[kind] += amount
         paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
       }
     }
@@ -612,17 +615,17 @@ export default function DailyRevenuePage({ onBack }: Props) {
       </>}
       {activeTab === 'drivers' && <section className="daily-revenue-panel daily-driver-settlements">
         <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {businessDay?.business_day_number ?? '—'}</h2>
-        <p>الأوردرات اللي الطيار استلمها، مع توضيح قيمة كل أوردر والمبلغ المتبقي عليه، مجمعة حسب اسم الطيار.</p>
+        <p>الأوردرات اللي الطيار استلمها، والعمولة بتتخصم من المبلغ المطلوب من الطيار عند التصفية.</p>
         {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
           <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th><th>المتبقي</th></tr></thead><tbody>
-            {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)))}</td></tr>)}
+            {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0) - Math.min(Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), Number(order.delivery_driver_commission_amount || 0)))}</td></tr>)}
           </tbody></table></div>
           <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
         {settlingDriver && <div className="daily-driver-settle-overlay"><section className="daily-driver-settle-dialog" dir="rtl">
           <h3>تصفية حساب الطيار: {settlingDriver.name}</h3>
-          <p>المبلغ المتبقي لإقفال {settlingDriver.orders.filter(order => Number(order.paid_amount || 0) < Number(order.total || 0)).length} أوردر: <strong>{money(settlingDriver.openBalance)}</strong></p>
+          <p>إجمالي الأوردرات: {money(settlingDriver.total)} · عمولة الطيار: {money(settlingDriver.commissionTotal)} · المطلوب تسليمه للمطعم بعد خصم العمولة: <strong>{money(settlingDriver.openBalance)}</strong></p>
           <div className="daily-driver-settle-fields">
             <label>محفظة <input type="number" min="0" step="0.01" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:event.target.value}))}/></label>
             <label>نقدي <input type="number" min="0" step="0.01" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:event.target.value}))}/></label>
