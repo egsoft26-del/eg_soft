@@ -76,7 +76,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const loadOrders = async () => {
     if (!supabase) return
-    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at').order('created_at',{ascending:false}).limit(500)
+    const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+    if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
+    const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedInvoice(''); return }
+    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
     if (!result.error) { const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
@@ -87,6 +91,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : '')) }
   }
   useEffect(() => { void loadDining(); void loadOrders() }, [])
+  useEffect(() => { void loadOrders() }, [section])
   const refreshPos = async () => {
     if (diningLoading) return
     setDiningLoading(true)
