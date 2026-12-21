@@ -606,7 +606,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 return <button key={table.id} onClick={() => {
                   setSelectedTable(table.id)
                   const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
-                  if (!openOrder) onNewOrder(table.id, undefined, 'صالة')
+                  if (!openOrder && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasOpenOrder ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasOpenOrder ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
               </button>
@@ -615,11 +615,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="bottom-grid">
               <section className="panel payment-panel">
                 <div className="action-grid">
-                  <button className="action-tile green" disabled={!selectedHallOrder || hallBusy} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
-                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy} onClick={openCancelHallOrder}><Trash2/> إلغاء الطلب</button>
+                  <button className="action-tile green" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
+                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel')} onClick={openCancelHallOrder}><Trash2/> إلغاء الطلب</button>
                 </div>
               </section>
               <section className="panel detail-panel">
@@ -630,9 +630,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="totals"><div><small>المجموع</small><b>{money(selectedHallOrder?.subtotal || 0)}</b></div><div><small>الخدمة</small><b>{money(selectedHallOrder?.service_amount || 0)}</b></div><div><small>الضريبة</small><b>{money(selectedHallOrder?.tax_amount || 0)}</b></div><div><small>الخصم</small><b>{money(selectedHallOrder?.discount || 0)}</b></div><div className="grand-total"><small>الإجمالي</small><b>{money(selectedHallOrder?.total || 0)} ج.م</b></div></div>
               </section>
               <section className="panel movement-panel"><div className="action-grid">
-                <button className="action-tile" disabled={!selectedTable || !selectedHallOrder || hallBusy} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
-                <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => openTablePicker('move')}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={() => openTablePicker('merge')}><Merge/> دمج الطاولتين</button>
-                <button className="action-tile" disabled={!selectedHallOrder || hallBusy} onClick={()=>openItemDialog('transfer')}><ReceiptText/> نقل أصناف</button>
+                <button className="action-tile" disabled={!selectedTable || !selectedHallOrder || hallBusy || !canOpen('orders.edit')} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy || !canOpen('orders.edit')} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
+                <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('move')}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('merge')}><Merge/> دمج الطاولتين</button>
+                <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.transfer')} onClick={()=>openItemDialog('transfer')}><ReceiptText/> نقل أصناف</button>
               </div></section>
             </div>
           </div>
@@ -646,7 +646,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <label>نوع الطلب<select value={orderTypeFilter} onChange={e=>setOrderTypeFilter(e.target.value)}><option>الكل</option><option>صالة</option><option>دليفري</option><option>تيك أواي</option></select></label>
                   <label>اسم المطبخ<select defaultValue="الكل"><option>الكل</option></select></label>
                   
-                  <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button><button className="export-btn" onClick={exportOrders}>تصدير</button>
+                  <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button>{canOpen('orders.export') && <button className="export-btn" onClick={exportOrders}>تصدير</button>}
                 </div>
                 {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
               </section>
@@ -655,9 +655,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} className={selectedInvoice===o.invoice?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
               </section>
               <div className="all-order-bottom">
-                <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><Trash2/> إفراغ الطاولة</button><button onClick={()=>window.print()} disabled={!selectedAllOrder}><Printer/> طباعة الفاتورة</button></div></section>
+                <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إفراغ الطاولة</button><button onClick={()=>window.print()} disabled={!selectedAllOrder || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
                 <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
-                <section className="panel all-movement-panel"><div className="all-movement-actions"><button onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !selectedAllItemId}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة'}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllItems()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة'}><ReceiptText/> نقل أصناف</button></div></section>
+                <section className="panel all-movement-panel"><div className="all-movement-actions"><button disabled={!canOpen('orders.edit')} onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !selectedAllItemId || !canOpen('orders.edit')}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllItems()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>
           )
@@ -682,7 +682,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
             <div className="pos-dialog-actions">
               <button onClick={()=>setCancelDialogOpen(false)} disabled={hallBusy}>رجوع</button>
-              <button className="primary-btn" onClick={()=>void cancelHallOrder()} disabled={hallBusy || !cancelReason.trim() || hallItems.some(item=>cancelStockDecisions[item.id]===undefined)}>{hallBusy?'جارٍ إلغاء الأوردر...':'تأكيد إلغاء الطلب'}</button>
+              <button className="primary-btn" onClick={()=>void cancelHallOrder()} disabled={hallBusy || !canOpen('orders.cancel') || !cancelReason.trim() || hallItems.some(item=>cancelStockDecisions[item.id]===undefined)}>{hallBusy?'جارٍ إلغاء الأوردر...':'تأكيد إلغاء الطلب'}</button>
             </div>
           </section>
         </div>
@@ -723,7 +723,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 </button>
               })}
             </div>
-            <div className="pos-dialog-actions"><button onClick={()=>setTablePickerMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>tablePickerMode==='transfer'?void transferQueuedItems():void confirmTableAction()} disabled={!targetTableId || hallBusy}>تأكيد {tablePickerMode==='move'?'النقل':tablePickerMode==='merge'?'الدمج':'نقل الأصناف'}</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setTablePickerMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>tablePickerMode==='transfer'?void transferQueuedItems():void confirmTableAction()} disabled={!targetTableId || hallBusy || !canOpen('orders.transfer')}>تأكيد {tablePickerMode==='move'?'النقل':tablePickerMode==='merge'?'الدمج':'نقل الأصناف'}</button></div>
           </section>
         </div>
       )}
@@ -745,7 +745,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <b>{money(cashReceived.trim()===''?0:Number(cashReceived)-cashDue)} ج.م</b>
             </div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
-            <div className="pos-dialog-actions"><button onClick={()=>{setCashDialogOpen(false);setPaymentOrderId('')}} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || cashDue<=0 || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<cashDue))}>تأكيد السداد</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>{setCashDialogOpen(false);setPaymentOrderId('')}} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || !canOpen('orders.pay') || cashDue<=0 || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<cashDue))}>تأكيد السداد</button></div>
           </section>
         </div>
       )}
@@ -773,7 +773,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid))} ج.م</b>
             </div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
-            <div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
           </section>
         </div>
       )}
@@ -784,7 +784,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
-        <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>
+        {canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
