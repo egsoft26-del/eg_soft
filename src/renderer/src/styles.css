@@ -950,3 +950,43 @@ body:has(.pos-fixed-layout){overflow:hidden}
   .employee-attendance-month-report .employees-table td{padding:5px!important}
   .employee-attendance-month-report .employees-audit-panel{break-inside:avoid}
 }
+
+
+/* Daily revenue report */
+.daily-revenue-page{min-height:100vh;background:#f4f7fb;padding:22px 26px 32px;color:#26364b}
+.daily-revenue-header{max-width:1250px;margin:0 auto 18px;display:flex;align-items:center;gap:16px}
+.daily-revenue-header>div:nth-child(2){flex:1}
+.daily-revenue-header h1{display:flex;align-items:center;gap:9px;margin:0;font-size:21px}
+.daily-revenue-header h1 svg{color:#1478d4}
+.daily-revenue-header p{margin:4px 0 0;color:#7b8796;font-size:11px}
+.daily-revenue-back,.daily-revenue-tools button{display:flex;align-items:center;gap:7px;border:1px solid #dce4ed;border-radius:8px;background:#fff;color:#526176;padding:9px 13px;font-size:11px;white-space:nowrap}
+.daily-revenue-tools{display:flex;align-items:center;gap:7px}
+.daily-revenue-tools label{height:36px;display:flex;align-items:center;gap:7px;padding:0 9px;border:1px solid #dce4ed;border-radius:8px;background:#fff;color:#718096}
+.daily-revenue-tools input{width:125px;border:0;outline:0;background:transparent;color:#344256;font:inherit;font-size:11px}
+.daily-revenue-tools button{height:36px;color:#1478d4}
+.daily-revenue-tools button:disabled{opacity:.55;cursor:wait}
+.daily-revenue-content{max-width:1250px;margin:0 auto}
+.daily-revenue-total{display:flex;align-items:center;justify-content:space-between;padding:22px 25px;border-radius:12px;background:linear-gradient(110deg,#086bc8,#1688e8);color:#fff;box-shadow:0 8px 22px #0876d81c}
+.daily-revenue-total>div:first-child{display:flex;flex-direction:column;gap:7px}
+.daily-revenue-total small{font-size:11px;opacity:.85}
+.daily-revenue-total strong{font-size:30px;letter-spacing:.3px}
+.daily-revenue-total span{font-size:10px;opacity:.8}
+.daily-revenue-total-icon{width:58px;height:58px;border:1px solid #ffffff55;border-radius:12px;background:#ffffff19;display:grid;place-items:center}
+.daily-revenue-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.daily-revenue-cards article{padding:16px 18px;border:1px solid #e6ebf1;border-radius:10px;background:#fff;display:flex;flex-direction:column;gap:12px}
+.daily-revenue-cards article span{display:flex;align-items:center;gap:7px;color:#718096;font-size:11px}
+.daily-revenue-cards article span svg{color:#1478d4}
+.daily-revenue-cards article b{font-size:19px;color:#26364b}
+.daily-revenue-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:12px;align-items:start}
+.daily-revenue-panel{min-height:190px;padding:17px;background:#fff;border:1px solid #e6ebf1;border-radius:11px}
+.daily-revenue-panel h2{display:flex;align-items:center;gap:8px;margin:0 0 13px;font-size:13px;color:#334155}
+.daily-revenue-panel h2 svg{color:#1478d4}
+.daily-revenue-rows{display:flex;flex-direction:column}
+.daily-revenue-row{min-height:43px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 3px;border-bottom:1px solid #edf0f4;font-size:11px}
+.daily-revenue-row:last-child{border-bottom:0}
+.daily-revenue-row span{display:flex;align-items:center;gap:7px;color:#647286}
+.daily-revenue-row b{font-size:12px;color:#26364b;white-space:nowrap}
+.daily-revenue-empty,.daily-revenue-loading{padding:25px 8px;text-align:center;color:#8a95a4;font-size:11px}
+.daily-revenue-alert{max-width:1250px;margin:0 auto 12px;padding:10px 13px;border-radius:8px;background:#fff0f0;color:#b23a3a;font-size:11px}
+@media(max-width:850px){.daily-revenue-page{padding:14px}.daily-revenue-header{flex-wrap:wrap}.daily-revenue-header>div:nth-child(2){min-width:55%}.daily-revenue-tools{width:100%}.daily-revenue-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.daily-revenue-cards{grid-template-columns:1fr}.daily-revenue-total{padding:17px}.daily-revenue-total strong{font-size:24px}}
