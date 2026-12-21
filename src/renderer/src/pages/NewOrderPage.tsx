@@ -408,8 +408,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (insertedIds.length) await supabase.from('order_items').delete().in('id', insertedIds)
       if (!existingOrderId) await supabase.from('orders').delete().eq('id', orderId)
       if (stockResult.data?.needs_confirmation) {
-        const missing = (stockResult.data.missing || []) as StockMissing[]
-        const unique = Array.from(new Map(missing.filter(item=>item.product_id&&item.menu_ingredient_id).map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
+        const refreshed = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
+        const missing = (refreshed.data?.missing || []) as StockMissing[]
+        const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
         setStockMissing(unique); setShowStockConfirm(true)
       } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + stockResult.error?.message)
       setSaving(false); return
