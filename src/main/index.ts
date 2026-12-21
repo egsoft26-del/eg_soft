@@ -195,6 +195,13 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
 
 type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users'
 
+ipcMain.handle('egsoft:set-fullscreen', (event, enabled: boolean) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed()) return { ok: false }
+  win.setFullScreen(enabled === true)
+  return { ok: true }
+})
+
 ipcMain.handle('egsoft:close-other-windows', (event) => {
   const currentWindow = BrowserWindow.fromWebContents(event.sender)
   for (const win of BrowserWindow.getAllWindows()) {
