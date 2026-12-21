@@ -375,7 +375,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       '<h1>مطعم النخيل | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + '</h2>' +
       '<div class="meta">بداية اليوم: ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '—') +
       ' | تاريخ إصدار التقرير: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
-      '<div class="summary"><div class="box">إجمالي المبيعات<b>' + escapeHtml(money(report.totals.all)) +
+      '<div class="summary"><div class="box">إجمالي المبيعات<b>' + escapeHtml(money(report.totals.all)) + '</b></div><div class="box">عمولات الدليفري<b>' + escapeHtml(money(deliveryCommissionTotal)) + '</b></div><div class="box">صافي المبيعات بعد العمولة<b>' + escapeHtml(money(report.totals.all-deliveryCommissionTotal)) +
       '</b></div><div class="box">عدد الطلبات<b>' + escapeHtml(report.orderCount) +
       '</b></div><div class="box">المحصل نقدي<b>' + escapeHtml(money(report.totals.cash)) +
       '</b></div><div class="box">المحصل بطاقة / فيزا<b>' + escapeHtml(money(report.totals.visa)) +
