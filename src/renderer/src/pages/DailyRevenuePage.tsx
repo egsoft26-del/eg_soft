@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number; commissionTotal: number }
 type ArchivedDriverSettlement = { dayNumber: number; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number }> }
@@ -77,7 +77,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const currentDay = dayResult.data as BusinessDay
     setBusinessDay(currentDay)
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount').eq('business_day_id', currentDay.id).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
@@ -128,7 +128,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const days = (daysResult.data || []) as BusinessDay[]
     const dayIds = days.map(day => day.id)
     const ordersResult = dayIds.length ? await supabase.from('orders')
-      .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount')
+      .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount,delivery_fee')
       .in('business_day_id', dayIds).order('created_at', { ascending: true }) : { data: [], error: null }
     if (ordersResult.error) { setError('تعذر تحميل أوردرات الفترة: ' + ordersResult.error.message); setHistoryLoading(false); return }
     const validOrders = ((ordersResult.data || []) as Order[]).filter(order => order.status !== 'cancelled')
@@ -613,6 +613,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
             {historyOrders.map(order=><article className="history-order-card" key={order.id}>
               <header><strong>أوردر #{order.order_number ?? order.invoice_number ?? '—'}</strong><span>{dateTime(order.created_at)} · {order.order_type==='dine_in'?'الصالة':order.order_type==='takeaway'?'تيكاوي':order.order_type==='delivery'?'دليفري':'غير محدد'}</span><b>{money(Number(order.total||0))}</b></header>
               {order.customer_name && <p>العميل: {order.customer_name}</p>}
+              {Number(order.delivery_fee || 0) > 0 && <p>قيمة التوصيل: {money(Number(order.delivery_fee || 0))}</p>}
               {(historyItemsByOrder.get(order.id)||[]).map((item,index)=><div className="history-order-item" key={index}><span>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''} × {Number(item.quantity||0)}</span><b>{money(Number(item.line_total||0))}</b></div>)}
             </article>)}
             {!historyOrders.length && <div className="daily-revenue-empty">مفيش أوردرات في الفترة دي.</div>}
