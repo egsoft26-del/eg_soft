@@ -1174,3 +1174,8 @@ body:has(.pos-fixed-layout){overflow:hidden}
   background:#ecfdf3!important;border-color:#16a34a!important;color:#15803d!important;
 }
 .cancel-stock-choice.selected::before{content:'✓';font-weight:900;margin-inline-end:6px}
+
+
+/* App-wide error notification */
+.app-global-error{position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:10000;width:min(620px,calc(100vw - 32px));display:flex;align-items:center;gap:12px;padding:13px 16px;border:1px solid #efb7b7;border-right:4px solid #c83d3d;border-radius:10px;background:#fff;color:#8f2525;box-shadow:0 10px 35px #18283b2b;direction:rtl}
+.app-global-error strong{white-space:nowrap;font-size:12px}.app-global-error span{flex:1;font-size:12px;line-height:1.6;overflow-wrap:anywhere}.app-global-error button{width:26px;height:26px;border-radius:6px;background:#fff0f0;color:#9d2d2d;font-size:20px;line-height:1}
