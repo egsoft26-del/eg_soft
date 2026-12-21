@@ -145,11 +145,11 @@ export default function InventoryManagementPage({ onBack }: Props) {
   }, [printMode, pdfExport])
 
   const filteredItems = useMemo(() => items.filter(i => i.name.toLowerCase().includes(search.toLowerCase())), [items, search])
-  const lowStockCount = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).length
-  const shortageItems = items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar'))
-  const dayMovements = movements.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId)
-  const dayWasteRecords = wasteRecords.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId)
-  const filteredMovements = dayMovements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo))
+  const shortageItems = useMemo(() => items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar')), [items])
+  const lowStockCount = shortageItems.length
+  const dayMovements = useMemo(() => movements.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [movements, selectedBusinessDayId])
+  const dayWasteRecords = useMemo(() => wasteRecords.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [wasteRecords, selectedBusinessDayId])
+  const filteredMovements = useMemo(() => dayMovements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo)), [dayMovements, movementItemFilter, movementTypeFilter, movementFrom, movementTo])
   const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type === 'sale' ? 'خصم خامات أوردر' : type
 
   const selectedBusinessDay = businessDays.find(day => day.id === selectedBusinessDayId) || null
