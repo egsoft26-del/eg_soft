@@ -656,8 +656,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               {hallItems.map(item => (
                 <div className="item-action-line" key={item.id}>
                   <div><strong>{item.product_name}{item.variant_name ? ' - ' + item.variant_name : ''}</strong><small>الكمية: {item.quantity} · القيمة: {money(item.line_total)}</small></div>
-                  <button type="button" className={cancelStockDecisions[item.id]===true?'selected':''} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:true}))}>حرق الخامة</button>
-                  <button type="button" className={cancelStockDecisions[item.id]===false?'selected':''} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:false}))}>لم تُحرق</button>
+                  <button type="button" className={`cancel-stock-choice burn-choice ${cancelStockDecisions[item.id]===true?'selected':''} `} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:true}))}>حرق الخامة</button>
+                  <button type="button" className={`cancel-stock-choice safe-choice ${cancelStockDecisions[item.id]===false?'selected':''} `} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:false}))}>لم تُحرق</button>
                 </div>
               ))}
               {!hallItems.length && <small>الأوردر لا يحتوي على أصناف.</small>}
