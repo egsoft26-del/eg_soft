@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string }
+type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
@@ -15,7 +15,7 @@ type CustomerRow = { id:string; name:string; phone:string; landline:string|null;
 type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
 type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
 
-export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '' }: Props) {
+export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '', canOpen }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [variants, setVariants] = useState<Variant[]>([])
@@ -480,9 +480,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       <aside className="keypad-panel panel">
         <h3>لوحة الأرقام</h3>
         <div className="quantity-display"><small>الكمية المدخلة</small><b>{quantity}</b></div>
-        <div className="keypad">{['9','8','7','6','5','4','3','2','1','مسح','0','⌫'].map(k => <button key={k} onClick={() => setQuantity(k === 'مسح' ? '0' : k === '⌫' ? quantity.slice(0, -1) || '0' : quantity === '0' ? k : quantity + k)}>{k}</button>)}</div>
-        <div className="quick-qty">{['1+','2+','5+','10+'].map(k => <button key={k} onClick={() => setQuantity(String(Number(quantity) + Number(k[0])))}>{k}</button>)}</div>
-        {editingName && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!selected.some(item => item.name === editingName)}><Save/> حفظ تعديل الكمية</button>}
+        <div className="keypad">{['9','8','7','6','5','4','3','2','1','مسح','0','⌫'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(k === 'مسح' ? '0' : k === '⌫' ? quantity.slice(0, -1) || '0' : quantity === '0' ? k : quantity + k)}>{k}</button>)}</div>
+        <div className="quick-qty">{['1+','2+','5+','10+'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(String(Number(quantity) + Number(k[0])))}>{k}</button>)}</div>
+        {editingName && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected.some(item => item.name === editingName)}><Save/> حفظ تعديل الكمية</button>}
         <div className="selected-product">
           <small>الصنف المحدد</small>
           {editingName ? <p>{editingName}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
@@ -504,11 +504,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="keypad-cart">
           {selected.length ? selected.map(item => <div className={editingName === item.name ? 'selected-line editing' : 'selected-line'} key={item.name}>
             <span>{item.name} × {item.qty}</span>
-            <div><button title="تعديل الكمية" onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={() => removeItem(item.name)}><Trash2/></button></div>
+            <div><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => removeItem(item.name)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
-        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
+        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected.length || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
       <main className="product-area panel reference-product-area">
@@ -523,7 +523,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
                 </tr>)}
                 {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
                   <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
-                  <td><button title="تعديل الكمية" onClick={e=>{e.stopPropagation();editItem(item)}}><Pencil/></button><button title="مسح الصنف" onClick={e=>{e.stopPropagation();removeItem(item.name)}}><Trash2/></button></td>
+                  <td><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();editItem(item)}}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();removeItem(item.name)}}><Trash2/></button></td>
                 </tr>)}
               </tbody>
             </table>
@@ -534,7 +534,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
         <section className="new-order-products">
           <div className="reference-section-head"><div className="category-heading-with-check"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><label className="separate-item-check separate-category-check"><input type="checkbox" checked={separateNextItem} onChange={e=>setSeparateNextItem(e.target.checked)}/> إضافة كصنف مستقل</label></div><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.id} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="product-grid">{shown.map(p => <button key={p.id} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
         </section>
       </main>
 
@@ -543,7 +543,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
           <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
 
-          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
+          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} disabled={!!existingOrderId && !canOpen('orders.edit')} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
         </section>
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات العميل</b><small>{type==='صالة'?'بيانات الطاولة':'توصيل'}</small></div>
@@ -571,7 +571,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <label>قيمة التوصيل (ج.م)<input type="number" min="0" step="0.01" value={deliveryFeeDraft} onChange={e=>setDeliveryFeeDraft(e.target.value)} placeholder="0.00"/></label>
           <div className="pos-dialog-actions">
             <button type="button" onClick={()=>setShowDeliveryFeeDialog(false)}>رجوع للأوردر</button>
-            <button type="button" className="primary-btn" onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('قيمة التوصيل لازم تكون رقم صحيح أو صفر.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>
+            <button type="button" className="primary-btn" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('قيمة التوصيل لازم تكون رقم صحيح أو صفر.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>
           </div>
         </div>
       </div>}
@@ -587,7 +587,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </div>
           <div className="pos-dialog-actions">
             <button type="button" onClick={()=>setShowStockConfirm(false)} disabled={saving}>رجوع لمراجعة الأوردر</button>
-            <button type="button" className="primary-btn" onClick={()=>{setShowStockConfirm(false);void saveOrder(true)}} disabled={saving}>حفظ الأوردر بدون الخامات الناقصة</button>
+            <button type="button" className="primary-btn" onClick={()=>{setShowStockConfirm(false);void saveOrder(true)}} disabled={saving || !canOpen(existingOrderId ? 'orders.edit' : 'orders.create')}>حفظ الأوردر بدون الخامات الناقصة</button>
           </div>
         </div>
       </div>}
@@ -642,7 +642,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       {commentTarget && <div className="pos-dialog-backdrop" onClick={()=>{if(!commentSaving)setCommentTarget(null)}}><div className="pos-action-dialog item-comment-dialog" onClick={e=>e.stopPropagation()}>
         <h2>تعليق على الصنف</h2>
         <textarea autoFocus value={itemComment} onChange={e=>setItemComment(e.target.value)} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اكتب تعليق الصنف..." rows={4}/>
-        <div className="pos-dialog-actions"><button onClick={()=>setCommentTarget(null)} disabled={commentSaving}>إلغاء</button><button className="primary-btn" onClick={()=>void saveItemComment()} disabled={commentSaving}>{commentSaving?'جارٍ الحفظ...':'حفظ التعليق'}</button></div>
+        <div className="pos-dialog-actions"><button onClick={()=>setCommentTarget(null)} disabled={commentSaving}>إلغاء</button><button className="primary-btn" onClick={()=>void saveItemComment()} disabled={commentSaving || !canOpen('orders.comment')}>{commentSaving?'جارٍ الحفظ...':'حفظ التعليق'}</button></div>
       </div></div>}
 
   </div>
