@@ -25,7 +25,6 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
   const [error, setError] = useState('')
-  const [branchId, setBranchId] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
   const [history, setHistory] = useState<BusinessDay[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
@@ -43,7 +42,6 @@ export default function DailyRevenuePage({ onBack }: Props) {
       setError(branchResult.error?.message || 'لا يوجد فرع نشط'); setLoading(false); return
     }
     const activeBranchId = branchResult.data.id as string
-    setBranchId(activeBranchId)
     let dayResult = await supabase.from('business_days')
       .select('id,business_day_number,opened_at,closed_at,status,closing_report')
       .eq('branch_id', activeBranchId).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
