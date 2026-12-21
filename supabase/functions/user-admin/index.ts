@@ -63,6 +63,19 @@ Deno.serve(async (req: Request) => {
   }
   if (!canManage) return json({ error: "ليس لديك صلاحية إدارة المستخدمين." }, 403);
 
+  const { data: actorPermissions } = await admin
+    .from("app_user_permissions")
+    .select("permission_key")
+    .eq("user_id", authData.user.id);
+  const actorPermissionSet = new Set((actorPermissions || []).map((item) => item.permission_key));
+  const ownerOnlyGuard = (permissions: string[], targetUserId?: string) => {
+    if (actor.is_owner) return null;
+    if (targetUserId === authData.user.id) return "لا يمكنك تعديل حسابك أو صلاحياتك بنفسك.";
+    if (permissions.includes("users.manage")) return "منح صلاحية إدارة المستخدمين متاح للمالك الرئيسي فقط.";
+    if (permissions.some((permission) => !actorPermissionSet.has(permission))) return "لا يمكنك منح صلاحية لا تملكها.";
+    return null;
+  };
+
   try {
     const body = await req.json();
     const action = String(body.action || "");
@@ -93,6 +106,8 @@ Deno.serve(async (req: Request) => {
       if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(username)) return json({ error: "اسم المستخدم من 3 إلى 32 حرفًا أو رقمًا، ويسمح بالنقطة والشرطة فقط." }, 400);
       if (password.length < 8) return json({ error: "كلمة المرور يجب ألا تقل عن 8 أحرف." }, 400);
       if (!displayName) return json({ error: "اكتب اسم المستخدم الظاهر." }, 400);
+      const permissionGuard = ownerOnlyGuard(permissions);
+      if (permissionGuard) return json({ error: permissionGuard }, 403);
 
       const email = await usernameEmail(username);
       const { data: created, error: createError } = await admin.auth.admin.createUser({
@@ -136,6 +151,8 @@ Deno.serve(async (req: Request) => {
       if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(username)) return json({ error: "اسم المستخدم من 3 إلى 32 حرفًا أو رقمًا، ويسمح بالنقطة والشرطة فقط." }, 400);
       if (!displayName) return json({ error: "اكتب الاسم الظاهر." }, 400);
       if (password && password.length < 8) return json({ error: "كلمة المرور يجب ألا تقل عن 8 أحرف." }, 400);
+      const permissionGuard = ownerOnlyGuard(permissions, userId);
+      if (permissionGuard) return json({ error: permissionGuard }, 403);
 
       const authUpdate: Record<string, unknown> = {
         email: await usernameEmail(username),
@@ -168,6 +185,8 @@ Deno.serve(async (req: Request) => {
         .from("app_users").select("id,is_owner").eq("id", userId).maybeSingle();
       if (targetError || !target) return json({ error: "المستخدم غير موجود." }, 404);
       if (target.is_owner) return json({ error: "لا يمكن إيقاف حساب المالك الرئيسي." }, 403);
+      const permissionGuard = ownerOnlyGuard([], userId);
+      if (permissionGuard) return json({ error: permissionGuard }, 403);
 
       const { error: authUpdateError } = await admin.auth.admin.updateUserById(userId, {
         ban_duration: active ? "none" : "876000h",
