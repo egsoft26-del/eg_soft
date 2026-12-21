@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Save, Trash2, RefreshCw } from 'lucide-react'
+import { Save, Trash2, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type ChargeType = 'service' | 'tax'
