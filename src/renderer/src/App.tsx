@@ -11,6 +11,7 @@ import BillingSettingsPage from './pages/BillingSettingsPage'
 import EmployeesManagementPage from './pages/EmployeesManagementPage'
 import AttendanceManagementPage from './pages/AttendanceManagementPage'
 import DailyRevenuePage from './pages/DailyRevenuePage'
+import UsersPermissionsPage from './pages/UsersPermissionsPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -18,12 +19,16 @@ export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue'>('admin')
+  const [page, setPage] = useState<'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users'>('admin')
   const [section, setSection] = useState<PosSection>('hall')
   const [newOrderType, setNewOrderType] = useState<'صالة' | 'تيك أواي' | 'دليفري'>('دليفري')
   const [newOrderTableId, setNewOrderTableId] = useState('')
   const [existingOrderId, setExistingOrderId] = useState('')
   const [globalError, setGlobalError] = useState('')
+  const [accessLoading, setAccessLoading] = useState(true)
+  const [isOwner, setIsOwner] = useState(false)
+  const [permissionKeys, setPermissionKeys] = useState<string[]>([])
+  const canOpen = (permission: string) => isOwner || permissionKeys.includes(permission)
 
   useEffect(() => {
     const showError = (message: string) => {
@@ -55,10 +60,46 @@ export default function App() {
     return () => subscription.unsubscribe()
   }, [])
 
+  useEffect(() => {
+    if (!supabase || !session) {
+      setIsOwner(false); setPermissionKeys([]); setAccessLoading(false);
+      return;
+    }
+    let active = true;
+    setAccessLoading(true);
+    Promise.all([
+      supabase.from('app_users').select('is_owner,is_active').eq('id', session.user.id).maybeSingle(),
+      supabase.from('app_user_permissions').select('permission_key').eq('user_id', session.user.id),
+    ]).then(([profileResult, permissionsResult]) => {
+      if (!active) return;
+      if (profileResult.error || !profileResult.data || !profileResult.data.is_active) {
+        setGlobalError('الحساب غير مفعل أو لم يتم تسجيله في إدارة المستخدمين.');
+        setSession(null);
+        void supabase.auth.signOut();
+        setAccessLoading(false);
+        return;
+      }
+      if (permissionsResult.error) {
+        setGlobalError('تعذر تحميل صلاحيات المستخدم.');
+        setPermissionKeys([]);
+      } else {
+        setPermissionKeys((permissionsResult.data || []).map(row => row.permission_key));
+      }
+      setIsOwner(profileResult.data.is_owner === true);
+      setAccessLoading(false);
+    }).catch(error => {
+      if (!active) return;
+      setGlobalError(error instanceof Error ? error.message : 'تعذر التحقق من الصلاحيات.');
+      setAccessLoading(false);
+    });
+    return () => { active = false; };
+  }, [session?.user.id]);
+
   const logout = async () => { if (supabase) await supabase.auth.signOut() }
 
   if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
   if (!isSupabaseConfigured || !session) return <AuthPage />
+  if (accessLoading) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">
     {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
@@ -69,7 +110,7 @@ export default function App() {
     : page === 'inventory' ? <InventoryManagementPage onBack={() => setPage('admin')} />
       : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
       : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
-      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onLogout={() => void logout()} />
+      : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} canOpen={canOpen} onLogout={() => void logout()} />
       : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} />
       : <NewOrderPage initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} />}
   </div>
