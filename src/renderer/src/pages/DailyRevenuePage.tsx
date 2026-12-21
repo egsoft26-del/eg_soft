@@ -268,7 +268,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     partitionRows.sort((a,b) => b.amount-a.amount || a.name.localeCompare(b.name,'ar'))
     return { totals, partitionRows, orderCount: historyOrders.length }
   }, [historyPayments, historyOrders, historyItems, products, categories, partitions])
-  const historyDeliveryCommissionTotal = historyOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
+  const historyDeliveryCommissionTotal = historyDays.reduce((sum, day) => sum + Number(day.closing_report?.delivery_commissions_total || 0), 0) + historyOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
   const historyItemsByOrder = useMemo(() => {
     const map = new Map<string, Item[]>()
     for (const item of historyItems) map.set(item.order_id, [...(map.get(item.order_id) || []), item])
