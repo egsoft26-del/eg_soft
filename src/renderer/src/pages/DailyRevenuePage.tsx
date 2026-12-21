@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_type: string; status: string }
+type Order = { id: string; order_type: string; status: string; total: number | string; created_at: string }
 type Item = { order_id: string; product_id: string | null; line_total: number | string }
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
@@ -49,29 +49,25 @@ export default function DailyRevenuePage({ onBack }: Props) {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
     setLoading(true); setError('')
     const bounds = cairoDateBounds(date)
-    const paymentResult = await supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').gte('created_at', bounds.start).lt('created_at', bounds.end).order('created_at')
-    if (paymentResult.error) { setError('تعذر تحميل المدفوعات: ' + paymentResult.error.message); setLoading(false); return }
-    const paymentRows = (paymentResult.data || []) as Payment[]
-    const orderIds = [...new Set(paymentRows.map(p => p.order_id))]
     const [orderResult, partitionResult] = await Promise.all([
-      orderIds.length ? supabase.from('orders').select('id,order_type,status').in('id', orderIds) : Promise.resolve({ data: [], error: null }),
+      supabase.from('orders').select('id,order_type,status,total,created_at').gte('created_at', bounds.start).lt('created_at', bounds.end).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name')
     ])
     if (orderResult.error) { setError('تعذر تحميل الطلبات: ' + orderResult.error.message); setLoading(false); return }
     if (partitionResult.error) { setError('تعذر تحميل البارتشنات: ' + partitionResult.error.message); setLoading(false); return }
     const validOrders = ((orderResult.data || []) as Order[]).filter(o => o.status !== 'cancelled')
     const validIds = new Set(validOrders.map(o => o.id))
-    const validPayments = paymentRows.filter(p => validIds.has(p.order_id))
-    const [itemResult, productResult, categoryResult] = await Promise.all([
+    const [paymentResult, itemResult, productResult, categoryResult] = await Promise.all([
+      validIds.size ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
       validIds.size ? supabase.from('order_items').select('order_id,product_id,line_total').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
       supabase.from('products').select('id,category_id'),
       supabase.from('menu_categories').select('id,partition_id')
     ])
-    if (itemResult.error || productResult.error || categoryResult.error) {
-      setError('تعذر تحميل تفاصيل المبيعات: ' + (itemResult.error || productResult.error || categoryResult.error)?.message)
+    if (paymentResult.error || itemResult.error || productResult.error || categoryResult.error) {
+      setError('تعذر تحميل تفاصيل المبيعات: ' + (paymentResult.error || itemResult.error || productResult.error || categoryResult.error)?.message)
       setLoading(false); return
     }
-    setPayments(validPayments)
+    setPayments((paymentResult.data || []) as Payment[])
     setOrders(validOrders)
     setItems((itemResult.data || []) as Item[])
     setProducts((productResult.data || []) as Product[])
@@ -97,23 +93,25 @@ export default function DailyRevenuePage({ onBack }: Props) {
       weightsByOrder.set(item.order_id, orderWeights)
     }
     const partitionAmounts = new Map<string, number>()
+    for (const order of orders) {
+      const orderTotal = Math.max(0, Number(order.total || 0))
+      totals.all += orderTotal
+      if (order.order_type === 'dine_in') totals.dineIn += orderTotal
+      else if (order.order_type === 'takeaway') totals.takeaway += orderTotal
+      else if (order.order_type === 'delivery') totals.delivery += orderTotal
+      else totals.unknown += orderTotal
+      const weights = weightsByOrder.get(order.id)
+      const weightTotal = weights ? [...weights.values()].reduce((sum, v) => sum + v, 0) : 0
+      if (!weights || weightTotal <= 0) partitionAmounts.set('__unassigned__', (partitionAmounts.get('__unassigned__') || 0) + orderTotal)
+      else for (const [partitionId, weight] of weights) {
+        partitionAmounts.set(partitionId, (partitionAmounts.get(partitionId) || 0) + orderTotal * weight / weightTotal)
+      }
+    }
+    // Payment-method figures are collections recorded against these day's orders; they do not determine daily sales.
     for (const payment of payments) {
       const amount = Number(payment.amount || 0)
       if (!Number.isFinite(amount) || amount <= 0) continue
-      totals.all += amount
-      const kind = paymentKind(payment.payment_method)
-      totals[kind] += amount
-      const order = orderById.get(payment.order_id)
-      if (order?.order_type === 'dine_in') totals.dineIn += amount
-      else if (order?.order_type === 'takeaway') totals.takeaway += amount
-      else if (order?.order_type === 'delivery') totals.delivery += amount
-      else totals.unknown += amount
-      const weights = weightsByOrder.get(payment.order_id)
-      const weightTotal = weights ? [...weights.values()].reduce((sum, v) => sum + v, 0) : 0
-      if (!weights || weightTotal <= 0) partitionAmounts.set('__unassigned__', (partitionAmounts.get('__unassigned__') || 0) + amount)
-      else for (const [partitionId, weight] of weights) {
-        partitionAmounts.set(partitionId, (partitionAmounts.get(partitionId) || 0) + amount * weight / weightTotal)
-      }
+      totals[paymentKind(payment.payment_method)] += amount
     }
     const partitionRows = partitions
       .filter(p => p.is_active || (partitionAmounts.get(p.id) || 0) > 0)
@@ -121,35 +119,35 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const unassigned = partitionAmounts.get('__unassigned__') || 0
     if (unassigned > 0) partitionRows.push({ id: '__unassigned__', name: 'بدون بارتشن', amount: unassigned })
     partitionRows.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'ar'))
-    return { totals, partitionRows, paymentCount: payments.length, orderCount: new Set(payments.map(p => p.order_id)).size }
+    return { totals, partitionRows, paymentCount: payments.length, orderCount: orders.length }
   }, [payments, orders, items, products, categories, partitions])
 
   return <div className="daily-revenue-page" dir="rtl">
     <header className="daily-revenue-header">
       <button className="daily-revenue-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
-      <div><h1><Wallet size={22}/> الإيراد اليومي</h1><p>تجميع المدفوعات الفعلية وتقسيمها حسب طريقة الدفع والبارتشن ونوع الطلب</p></div>
+      <div><h1><Wallet size={22}/> الإيراد اليومي</h1><p>تجميع كل الطلبات المسجلة خلال اليوم، سواء مدفوعة أو غير مدفوعة</p></div>
       <div className="daily-revenue-tools"><label><CalendarDays size={16}/><input type="date" value={date} onChange={e=>setDate(e.target.value)}/></label><button onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> تحديث</button></div>
     </header>
     {error && <div className="daily-revenue-alert">{error}</div>}
     <main className="daily-revenue-content">
       <section className="daily-revenue-total">
-        <div><small>إجمالي الإيراد المحصل في اليوم</small><strong>{money(report.totals.all)}</strong><span>{report.orderCount} طلب · {report.paymentCount} عملية سداد</span></div>
+        <div><small>إجمالي مبيعات الطلبات المسجلة اليوم</small><strong>{money(report.totals.all)}</strong><span>{report.orderCount} طلب خلال اليوم · المدفوع وغير المدفوع</span></div>
         <div className="daily-revenue-total-icon"><Wallet size={30}/></div>
       </section>
       <section className="daily-revenue-cards">
-        <article><span><Banknote size={18}/> كاش</span><b>{money(report.totals.cash)}</b></article>
-        <article><span><CreditCard size={18}/> فيزا / بطاقة</span><b>{money(report.totals.visa)}</b></article>
-        <article><span><Wallet size={18}/> طرق دفع أخرى</span><b>{money(report.totals.other)}</b></article>
+        <article><span><Banknote size={18}/> المحصل كاش</span><b>{money(report.totals.cash)}</b></article>
+        <article><span><CreditCard size={18}/> المحصل فيزا / بطاقة</span><b>{money(report.totals.visa)}</b></article>
+        <article><span><Wallet size={18}/> المحصل بطرق أخرى</span><b>{money(report.totals.other)}</b></article>
       </section>
       <section className="daily-revenue-grid">
         <article className="daily-revenue-panel">
-          <h2><Layers3 size={18}/> الإيراد حسب البارتشن</h2>
+          <h2><Layers3 size={18}/> قيمة المبيعات حسب البارتشن</h2>
           {loading ? <div className="daily-revenue-empty">جارٍ تحميل الإيراد...</div> : report.partitionRows.length ? <div className="daily-revenue-rows">
             {report.partitionRows.map(partition=><div className="daily-revenue-row" key={partition.id}><span>{partition.name}</span><b>{money(partition.amount)}</b></div>)}
           </div> : <div className="daily-revenue-empty">لا توجد مبيعات مسجلة في هذا اليوم</div>}
         </article>
         <article className="daily-revenue-panel">
-          <h2><Store size={18}/> الإيراد حسب نوع الطلب</h2>
+          <h2><Store size={18}/> قيمة المبيعات حسب نوع الطلب</h2>
           <div className="daily-revenue-rows">
             <div className="daily-revenue-row"><span><Utensils size={15}/> الصالة</span><b>{money(report.totals.dineIn)}</b></div>
             <div className="daily-revenue-row"><span><ShoppingBag size={15}/> تيكاوي</span><b>{money(report.totals.takeaway)}</b></div>
