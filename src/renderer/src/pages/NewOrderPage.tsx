@@ -102,10 +102,16 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }, [type, existingOrderId, deliveryCustomerReady])
 
   useEffect(() => {
-    const lookupCustomers = async () => {
-      if (!supabase || !restaurantId || !showDeliveryCustomerModal) return
-      const digits = phone.replace(/\D/g, '')
-      if (digits.length < 3) { setCustomerMatches([]); return }
+    let active = true
+    let timer: ReturnType<typeof window.setTimeout> | undefined
+    const digits = phone.replace(/\D/g, '')
+    setCustomerLookupLoading(false)
+    if (!supabase || !restaurantId || !showDeliveryCustomerModal || digits.length < 3) {
+      if (digits.length < 3) setCustomerMatches([])
+      return () => { active = false }
+    }
+    timer = window.setTimeout(async () => {
+      if (!active) return
       setCustomerLookupLoading(true)
       const result = await supabase.from('customers')
         .select('id,name,phone,landline,secondary_phone')
@@ -113,10 +119,14 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         .ilike('phone', `${digits}%`)
         .order('name')
         .limit(8)
+      if (!active) return
       if (!result.error) setCustomerMatches((result.data || []) as CustomerRow[])
       setCustomerLookupLoading(false)
+    }, 350)
+    return () => {
+      active = false
+      if (timer !== undefined) window.clearTimeout(timer)
     }
-    void lookupCustomers()
   }, [phone, restaurantId, showDeliveryCustomerModal])
 
   const chooseSavedCustomer = async (row: CustomerRow) => {
