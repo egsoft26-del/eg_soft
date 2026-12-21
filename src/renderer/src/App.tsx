@@ -103,15 +103,16 @@ export default function App() {
 
   return <div className="app-shell" dir="rtl">
     {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
-    {page === 'revenue' ? <DailyRevenuePage onBack={() => setPage('admin')} />
-    : page === 'attendance' ? <AttendanceManagementPage onBack={() => setPage('admin')} />
-    : page === 'employees' ? <EmployeesManagementPage onBack={() => setPage('admin')} />
-    : page === 'billing' ? <BillingSettingsPage onBack={() => setPage('admin')} onOpenMenu={() => setPage('menu')} />
-    : page === 'inventory' ? <InventoryManagementPage onBack={() => setPage('admin')} />
-      : page === 'printers' ? <PrinterManagementPage onBack={() => setPage('admin')} />
-      : page === 'menu' ? <MenuManagementPage onBack={() => setPage('admin')} />
+    {page === 'revenue' ? (canOpen('revenue.view') ? <DailyRevenuePage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الإيراد اليومي.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'users' ? (canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'attendance' ? (canOpen('attendance.view') ? <AttendanceManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الحضور والانصراف.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'employees' ? (canOpen('employees.view') ? <EmployeesManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة الموظفين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'billing' ? (canOpen('billing.view') ? <BillingSettingsPage onBack={() => setPage('admin')} onOpenMenu={() => setPage('menu')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إعدادات الحسابات.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'inventory' ? (canOpen('inventory.view') ? <InventoryManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح المخزن.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+      : page === 'printers' ? (canOpen('printers.view') ? <PrinterManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الطابعات والطاولات.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+      : page === 'menu' ? (canOpen('menu.view') ? <MenuManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة المنيو.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} canOpen={canOpen} onLogout={() => void logout()} />
-      : page === 'pos' ? <PosPage section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} />
-      : <NewOrderPage initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} />}
+      : page === 'pos' ? (canOpen('pos.view') ? <PosPage canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+      : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
   </div>
 }
