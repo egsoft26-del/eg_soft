@@ -12,8 +12,10 @@ const dateLabel=(value:string)=>new Date(value+'T12:00:00').toLocaleDateString('
 const actionLabel=(action:string)=>{
   if(action==='check_in')return 'تسجيل حضور'
   if(action==='check_out')return 'تسجيل انصراف'
+  if(action==='check_in_after_absence')return 'تسجيل حضور بعد تسجيل الغياب تلقائيًا'
   if(action==='close_previous_and_check_in')return 'إغلاق اليوم السابق كغياب تسجيل انصراف وبدء يوم جديد'
-  return 'تسجيل انصراف بدون تسجيل حضور'
+  if(action==='missing_checkin')return 'تسجيل انصراف بدون تسجيل حضور'
+  return 'تسجيل حركة'
 }
 
 export default function AttendanceManagementPage({onBack}:Props){
@@ -82,6 +84,8 @@ export default function AttendanceManagementPage({onBack}:Props){
         setMessage('تم تسجيل انصراف '+data.employee_name+' بدون تسجيل حضور، وتم اعتماد اليوم كغياب تسجيل حضور.')
       }else if(data.action==='check_in_after_missing_checkout'){
         setMessage('تم إغلاق يوم '+(data.previous_work_date||'السابق')+' كغياب تسجيل انصراف، وبدء حضور جديد للموظف '+data.employee_name+'.')
+      }else if(data.action==='check_in_after_absence'){
+        setMessage('تم تعديل سجل الغياب إلى حضور للموظف '+data.employee_name+' الساعة '+time(data.check_in_at)+'. يمكنك تسجيل الانصراف لاحقًا.')
       }else if(data.action==='check_out'){
         setMessage('تم تسجيل انصراف '+data.employee_name+' — ساعات العمل '+duration(data.actual_minutes)+' — إضافي '+duration(data.overtime_minutes)+' — عجز '+duration(data.shortage_minutes))
       }else{
