@@ -7,6 +7,7 @@ type Payment = { id: string; order_id: string; payment_method: string; amount: n
 type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number }
+type ArchivedDriverSettlement = { dayNumber: number; openedAt: string; driverName: string; total: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number }> }
 type Item = { order_id: string; product_id: string | null; product_name?: string; variant_name?: string | null; quantity?: number | string; unit_price?: number | string; line_total: number | string }
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
@@ -197,6 +198,18 @@ export default function DailyRevenuePage({ onBack }: Props) {
       total: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0)
     })).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [orders, drivers])
+
+  const archivedDriverSettlements = useMemo<ArchivedDriverSettlement[]>(() => historyDays.flatMap(day => {
+    const raw = day.closing_report?.driver_settlements
+    if (!Array.isArray(raw)) return []
+    return raw.map((entry: any) => ({
+      dayNumber: day.business_day_number, openedAt: day.opened_at, driverName: String(entry.driver_name || 'طيار'),
+      total: Number(entry.total || 0), orders: Array.isArray(entry.orders) ? entry.orders.map((order: any) => ({
+        order_number: order.order_number ?? null, received_at: String(order.received_at || day.opened_at),
+        customer_name: order.customer_name ?? null, customer_address: order.customer_address ?? null, total: Number(order.total || 0)
+      })) : []
+    }))
+  }), [historyDays])
 
   const historyReport = useMemo(() => {
     const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
@@ -397,6 +410,21 @@ export default function DailyRevenuePage({ onBack }: Props) {
     else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
+  const buildArchivedDriverHtml = (entry: ArchivedDriverSettlement) => {
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>\"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' } as Record<string, string>)[char] || char)
+    const rows = entry.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? '—') + '</td><td>' + escapeHtml(timeOnly(order.received_at)) + '</td><td>' + escapeHtml(order.customer_name || '—') + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.total)) + '</td></tr>').join('')
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>مطعم النخيل | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(entry.driverName) + '</h2><p>يوم التشغيل رقم ' + escapeHtml(entry.dayNumber) + ' · ' + escapeHtml(dateTime(entry.openedAt)) + '</p><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(entry.total)) + ' ج.م</div></body></html>'
+  }
+  const printArchivedDriverSettlement = async (entry: ArchivedDriverSettlement) => {
+    const result = await window.egsoft.printDocument(buildArchivedDriverHtml(entry))
+    if (!result.ok) setError(result.message)
+  }
+  const exportArchivedDriverSettlementPdf = async (entry: ArchivedDriverSettlement) => {
+    const result = await window.egsoft.exportPdf(buildArchivedDriverHtml(entry), 'EGSOFT-Driver-' + entry.dayNumber + '-' + entry.driverName.replace(/[^a-zA-Z0-9ء-ي]+/g, '-'))
+    if (!result.ok && !result.canceled) setError(result.message)
+    else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
+  }
+
   const closeDay = async () => {
     if (!supabase || !businessDay || closing) return
     if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
@@ -543,6 +571,21 @@ export default function DailyRevenuePage({ onBack }: Props) {
           </tbody></table></div>
           <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
+        <div className="daily-driver-archive">
+          <h2><History size={17}/> أرشيف إقفالات الطيارين</h2>
+          <div className="revenue-history-filters">
+            <label>من تاريخ <input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
+            <label>إلى تاريخ <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
+            <button onClick={()=>void searchHistory()} disabled={historyLoading}><Search size={15}/>{historyLoading ? 'جارٍ البحث...' : 'بحث في الكشوف السابقة'}</button>
+          </div>
+          {historySearched ? archivedDriverSettlements.length ? archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayNumber + '-' + entry.driverName + '-' + index}>
+            <header><strong>{entry.driverName}</strong><span>يوم تشغيل {entry.dayNumber} · {dateTime(entry.openedAt)}</span></header>
+            <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
+              {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td></tr>)}
+            </tbody></table></div>
+            <footer><strong>إجمالي الطيار: {money(entry.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printArchivedDriverSettlement(entry)}><Printer size={15}/> طباعة الكشف</button><button onClick={()=>void exportArchivedDriverSettlementPdf(entry)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+          </article>) : <div className="daily-revenue-empty">مفيش كشوف طيارين محفوظة في الفترة دي.</div> : <div className="daily-revenue-empty">اختار فترة واضغط بحث لعرض كشوف الطيارين السابقة.</div>}
+        </div>
       </section>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>
