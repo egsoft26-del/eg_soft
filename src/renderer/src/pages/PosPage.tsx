@@ -61,6 +61,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [queuedItems, setQueuedItems] = useState<Array<{item:PosOrderItem;quantity:number}>>([])
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelStockDecisions, setCancelStockDecisions] = useState<Record<string,boolean>>({})
+  const [cancelReason, setCancelReason] = useState('')
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -245,11 +246,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const openCancelHallOrder = () => {
     if (!selectedHallOrder || hallBusy) return
     setCancelStockDecisions({})
+    setCancelReason('')
     setHallActionError('')
     setCancelDialogOpen(true)
   }
   const cancelHallOrder = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
+    if (!cancelReason.trim()) {
+      setHallActionError('اكتب سبب إلغاء الأوردر الأول')
+      return
+    }
     if (hallItems.some(item => cancelStockDecisions[item.id] === undefined)) {
       setHallActionError('اختار حرق الخامة أو لم تُحرق لكل صنف في الأوردر')
       return
@@ -257,12 +263,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!window.confirm('تأكيد إلغاء الأوردر وتسجيل حركة الخامات حسب اختياراتك؟')) return
     setHallBusy(true); setHallActionError('')
     const decisions = hallItems.map(item => ({order_item_id:item.id,burn:cancelStockDecisions[item.id]}))
-    const result = await supabase.rpc('cancel_hall_order_with_stock',{p_order_id:selectedHallOrder.id,p_item_decisions:decisions})
+    const result = await supabase.rpc('cancel_hall_order_with_stock',{p_order_id:selectedHallOrder.id,p_item_decisions:decisions,p_cancel_reason:cancelReason.trim()})
     if (result.error) {
       setHallActionError(result.error.message)
     } else {
       setCancelDialogOpen(false)
       setCancelStockDecisions({})
+      setCancelReason('')
       setSelectedTable('')
       await loadOrders()
       await loadDining()
@@ -652,6 +659,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           <section className="pos-action-dialog item-action-dialog" role="dialog" aria-modal="true" aria-labelledby="cancel-order-title">
             <h2 id="cancel-order-title">إلغاء الأوردر وتحديد حالة الخامات</h2>
             <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice} · حدد حالة الخامة لكل صنف</p>
+            <label className="cancel-reason-field">سبب إلغاء الأوردر<input type="text" value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="اكتب سبب الإلغاء" disabled={hallBusy} /></label>
             <div className="item-action-list">
               {hallItems.map(item => (
                 <div className="item-action-line" key={item.id}>
@@ -665,7 +673,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
             <div className="pos-dialog-actions">
               <button onClick={()=>setCancelDialogOpen(false)} disabled={hallBusy}>رجوع</button>
-              <button className="primary-btn" onClick={()=>void cancelHallOrder()} disabled={hallBusy || hallItems.some(item=>cancelStockDecisions[item.id]===undefined)}>{hallBusy?'جارٍ إلغاء الأوردر...':'تأكيد إلغاء الطلب'}</button>
+              <button className="primary-btn" onClick={()=>void cancelHallOrder()} disabled={hallBusy || !cancelReason.trim() || hallItems.some(item=>cancelStockDecisions[item.id]===undefined)}>{hallBusy?'جارٍ إلغاء الأوردر...':'تأكيد إلغاء الطلب'}</button>
             </div>
           </section>
         </div>
