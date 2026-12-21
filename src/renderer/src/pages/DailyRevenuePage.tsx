@@ -413,8 +413,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
     if ([wallet, cash, card].some(value => !Number.isFinite(value) || value < 0)) {
       setError('راجع مبالغ طرق السداد، لازم تكون أرقام صحيحة ومش سالبة.'); return
     }
-    if (Math.abs(total - due) > 0.01) {
-      setError('مجموع المحفظة والنقدي والفيزا لازم يساوي المتبقي على الطيار: ' + money(due)); return
+    if (total + 0.01 < due) {
+      setError('مجموع المحفظة والنقدي والفيزا مينفعش يكون أقل من المتبقي على الطيار: ' + money(due)); return
     }
     if (!window.confirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
     setSavingDriverSettlement(true); setError('')
