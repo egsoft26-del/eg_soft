@@ -4,9 +4,9 @@ import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
-type DriverSettlement = { id: string; name: string; orders: Order[]; total: number }
+type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number }
 type ArchivedDriverSettlement = { dayNumber: number; openedAt: string; driverName: string; total: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number }> }
 type Item = { order_id: string; product_id: string | null; product_name?: string; variant_name?: string | null; quantity?: number | string; unit_price?: number | string; line_total: number | string }
 type Product = { id: string; category_id: string | null }
@@ -47,6 +47,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [drivers, setDrivers] = useState<DeliveryDriver[]>([])
+  const [settlingDriver, setSettlingDriver] = useState<DriverSettlement | null>(null)
+  const [driverPaymentAmounts, setDriverPaymentAmounts] = useState({ wallet: '0', cash: '0', card: '0' })
+  const [savingDriverSettlement, setSavingDriverSettlement] = useState(false)
 
   const load = useCallback(async () => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
@@ -68,7 +71,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const currentDay = dayResult.data as BusinessDay
     setBusinessDay(currentDay)
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at').eq('business_day_id', currentDay.id).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
@@ -195,7 +198,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
     }
     return [...grouped.entries()].map(([id, driverOrders]) => ({
       id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrders,
-      total: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0)
+      total: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
+      openBalance: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0)
     })).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [orders, drivers])
 
@@ -393,6 +397,45 @@ export default function DailyRevenuePage({ onBack }: Props) {
     else if (result.ok) window.alert('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
   }
 
+  const openDriverSettlement = (driver: DriverSettlement) => {
+    setSettlingDriver(driver)
+    setDriverPaymentAmounts({ wallet: '0', cash: '0', card: '0' })
+    setError('')
+  }
+
+  const saveDriverSettlement = async () => {
+    if (!supabase || !businessDay || !settlingDriver || savingDriverSettlement) return
+    const wallet = Number(driverPaymentAmounts.wallet || 0)
+    const cash = Number(driverPaymentAmounts.cash || 0)
+    const card = Number(driverPaymentAmounts.card || 0)
+    const total = Math.round((wallet + cash + card) * 100) / 100
+    const due = Math.round(settlingDriver.openBalance * 100) / 100
+    if ([wallet, cash, card].some(value => !Number.isFinite(value) || value < 0)) {
+      setError('راجع مبالغ طرق السداد، لازم تكون أرقام صحيحة ومش سالبة.'); return
+    }
+    if (Math.abs(total - due) > 0.01) {
+      setError('مجموع المحفظة والنقدي والفيزا لازم يساوي المتبقي على الطيار: ' + money(due)); return
+    }
+    if (!window.confirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
+    setSavingDriverSettlement(true); setError('')
+    const result = await supabase.rpc('settle_delivery_driver', {
+      p_business_day_id: businessDay.id,
+      p_driver_id: settlingDriver.id,
+      p_wallet_amount: wallet,
+      p_cash_amount: cash,
+      p_card_amount: card
+    })
+    if (result.error) {
+      setError('تعذر تصفية حساب الطيار: ' + result.error.message)
+      setSavingDriverSettlement(false); return
+    }
+    const closedCount = Number((result.data as { orders_closed?: number } | null)?.orders_closed || 0)
+    setSettlingDriver(null)
+    setSavingDriverSettlement(false)
+    await load()
+    window.alert('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.')
+  }
+
   const buildDriverSettlementHtml = (driver: DriverSettlement) => {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char] || char)
     const rows = driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_name || '—') + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(Number(order.total || 0))) + '</td></tr>').join('')
@@ -566,11 +609,23 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <p>الأوردرات اللي الطيار استلمها وتم تسجيلها بدون سداد، مجمعة حسب اسم كل طيار.</p>
         {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
           <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
-          <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
-            {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(Number(order.total || 0))}</td></tr>)}
+          <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>المتبقي</th></tr></thead><tbody>
+            {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(Number(order.total || 0))}</td><td>{money(Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)))}</td></tr>)}
           </tbody></table></div>
-          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
+        {settlingDriver && <div className="daily-driver-settle-overlay"><section className="daily-driver-settle-dialog" dir="rtl">
+          <h3>تصفية حساب الطيار: {settlingDriver.name}</h3>
+          <p>المبلغ المتبقي لإقفال {settlingDriver.orders.filter(order => Number(order.paid_amount || 0) < Number(order.total || 0)).length} أوردر: <strong>{money(settlingDriver.openBalance)}</strong></p>
+          <div className="daily-driver-settle-fields">
+            <label>محفظة <input type="number" min="0" step="0.01" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:event.target.value}))}/></label>
+            <label>نقدي <input type="number" min="0" step="0.01" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:event.target.value}))}/></label>
+            <label>فيزا <input type="number" min="0" step="0.01" value={driverPaymentAmounts.card} onChange={event=>setDriverPaymentAmounts(current=>({...current,card:event.target.value}))}/></label>
+          </div>
+          <div className="daily-driver-settle-total">إجمالي السداد: {money(Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0))} من {money(settlingDriver.openBalance)}</div>
+          <p>تقدر تستخدم طريقة واحدة أو تقسّم المبلغ بين المحفظة والنقدي والفيزا. المبالغ هتتوزع على الأوردرات المفتوحة بالترتيب.</p>
+          <div className="daily-driver-settle-actions"><button onClick={()=>void saveDriverSettlement()} disabled={savingDriverSettlement}>{savingDriverSettlement ? 'جارٍ التصفية...' : 'تأكيد التصفية وإقفال الأوردرات'}</button><button onClick={()=>setSettlingDriver(null)} disabled={savingDriverSettlement}>إلغاء</button></div>
+        </section></div>}
         <div className="daily-driver-archive">
           <h2><History size={17}/> أرشيف إقفالات الطيارين</h2>
           <div className="revenue-history-filters">
