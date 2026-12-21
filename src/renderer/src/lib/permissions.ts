@@ -1,0 +1,70 @@
+export type PermissionItem = { key: string; label: string };
+export type PermissionGroup = { title: string; items: PermissionItem[] };
+
+export const permissionGroups: PermissionGroup[] = [
+  { title: "الشاشات الرئيسية", items: [
+    { key: "pos.view", label: "فتح شاشة نقاط البيع" },
+    { key: "menu.view", label: "فتح إدارة المنيو" },
+    { key: "printers.view", label: "فتح الطابعات والطاولات" },
+    { key: "inventory.view", label: "فتح إدارة المخزن" },
+    { key: "billing.view", label: "فتح إعدادات الحسابات" },
+    { key: "revenue.view", label: "فتح الإيراد اليومي" },
+    { key: "employees.view", label: "فتح إدارة الموظفين" },
+    { key: "attendance.view", label: "فتح الحضور والانصراف" },
+    { key: "users.manage", label: "إدارة المستخدمين والصلاحيات" },
+  ]},
+  { title: "نقاط البيع والطلبات", items: [
+    { key: "pos.hall", label: "استخدام تابة الصالة" },
+    { key: "pos.takeaway", label: "استخدام تابة التيكاوي" },
+    { key: "pos.delivery", label: "استخدام تابة الدليفري" },
+    { key: "pos.all", label: "استخدام تابة الكل" },
+    { key: "orders.create", label: "إنشاء أوردر جديد" },
+    { key: "orders.edit", label: "تعديل الأوردر والأصناف" },
+    { key: "orders.cancel", label: "إلغاء الأوردر" },
+    { key: "orders.discount", label: "عمل خصم" },
+    { key: "orders.transfer", label: "نقل أوردر أو صنف" },
+    { key: "orders.pay", label: "سداد الأوردر" },
+    { key: "orders.print", label: "طباعة الأوردر أو الفاتورة" },
+    { key: "orders.assign_driver", label: "تعيين طيار للأوردر" },
+    { key: "orders.receive_driver", label: "تسجيل استلام الطيار" },
+    { key: "orders.comment", label: "إضافة تعليق على الصنف" },
+  ]},
+  { title: "إدارة المنيو", items: [
+    { key: "menu.categories.manage", label: "إضافة وتعديل وحذف الأقسام" },
+    { key: "menu.products.create", label: "إضافة صنف" },
+    { key: "menu.products.edit", label: "تعديل صنف" },
+    { key: "menu.products.delete", label: "حذف صنف" },
+    { key: "menu.recipes.manage", label: "إدارة الوصفات والخامات" },
+    { key: "menu.ingredients.manage", label: "إدارة خامات المنيو" },
+    { key: "menu.partitions.manage", label: "إدارة البارتشنات" },
+    { key: "menu.charges.manage", label: "إدارة الضريبة والخدمة" },
+  ]},
+  { title: "الطابعات والطاولات", items: [
+    { key: "printers.manage", label: "إضافة وتعديل وحذف الطابعات" },
+    { key: "halls.manage", label: "إدارة الصالات" },
+    { key: "tables.manage", label: "إدارة المناطق والطاولات" },
+  ]},
+  { title: "المخزن", items: [
+    { key: "inventory.items.manage", label: "إضافة وتعديل وحذف الخامات" },
+    { key: "inventory.purchases.manage", label: "إدارة الوارد والطلبيات" },
+    { key: "inventory.stocktake", label: "الجرد وتسوية المخزون" },
+    { key: "inventory.waste.manage", label: "تسجيل وإدارة الهالك" },
+    { key: "inventory.movements.view", label: "عرض حركة المخزن" },
+    { key: "inventory.print", label: "طباعة تقارير المخزن" },
+  ]},
+  { title: "الحسابات والإيراد", items: [
+    { key: "billing.update", label: "تعديل إعدادات الحسابات" },
+    { key: "revenue.close_day", label: "إقفال يوم التشغيل" },
+    { key: "revenue.driver_settlement", label: "تصفية حساب الطيارين" },
+    { key: "revenue.print", label: "طباعة أو تصدير تقارير الإيراد" },
+  ]},
+  { title: "الموظفون والحضور", items: [
+    { key: "employees.create", label: "إضافة موظف أو طيار" },
+    { key: "employees.edit", label: "تعديل بيانات الموظفين" },
+    { key: "employees.delete", label: "حذف موظف" },
+    { key: "employees.drivers.manage", label: "إدارة الطيارين والعمولات" },
+    { key: "attendance.manage", label: "تسجيل وتعديل الحضور والانصراف" },
+  ]},
+];
+
+export const allPermissionKeys = permissionGroups.flatMap(group => group.items.map(item => item.key));
