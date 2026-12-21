@@ -228,10 +228,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         : await supabase.from('order_items').update({quantity:remaining,line_total:Number((remaining*row.item.unit_price).toFixed(2))}).eq('id',row.item.id)
       if (result.error) { setHallActionError(result.error.message); setHallBusy(false); return }
     }
-    const rows=await supabase.from('order_items').select('line_total').eq('order_id',selectedHallOrder.id)
+    const rows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',selectedHallOrder.id)
     if (rows.error) { setHallActionError(rows.error.message); setHallBusy(false); return }
     const subtotal=(rows.data||[]).reduce((sum,row)=>sum+Number(row.line_total),0)
-    const service=Number((subtotal*(selectedHallOrder.service_enabled?selectedHallOrder.service_rate:0)/100).toFixed(2)), tax=Number((subtotal*(selectedHallOrder.tax_enabled?selectedHallOrder.tax_rate:0)/100).toFixed(2))
+    const service=Number((rows.data||[]).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2)), tax=Number((rows.data||[]).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
     const gross=Number((subtotal+service+tax).toFixed(2))
     const discount=Math.min(selectedHallOrder.discount,gross)
     const total=Number((gross-discount).toFixed(2))
@@ -280,12 +280,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (sourceChange.error) { setHallActionError(sourceChange.error.message); setHallBusy(false); return }
     }
     for (const orderId of [selectedHallOrder.id,destinationId]) {
-      const itemRows=await supabase.from('order_items').select('line_total').eq('order_id',orderId)
+      const itemRows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',orderId)
       if (itemRows.error) { setHallActionError(itemRows.error.message); setHallBusy(false); return }
       const subtotal=(itemRows.data||[]).reduce((sum,row)=>sum+Number(row.line_total),0)
       const old=orders.find(order=>order.id===orderId)
-      const billing=old || selectedHallOrder
-      const service=Number((subtotal*(billing.service_enabled?billing.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(billing.tax_enabled?billing.tax_rate:0)/100).toFixed(2))
+      const service=Number((itemRows.data||[]).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2)),tax=Number((itemRows.data||[]).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
       const discount=Math.min(old?.discount || 0,subtotal+service+tax)
       const total=Number((subtotal+service+tax-discount).toFixed(2))
       const paid=old?.paid || 0
@@ -317,10 +316,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (moveItems.error) { setHallActionError(moveItems.error.message); setHallBusy(false); return }
     const movePayments = await supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
     if (movePayments.error) { setHallActionError(movePayments.error.message); setHallBusy(false); return }
-    const allItems = await supabase.from('order_items').select('line_total').eq('order_id',targetOrder.id)
+    const allItems = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',targetOrder.id)
     if (allItems.error) { setHallActionError(allItems.error.message); setHallBusy(false); return }
     const subtotal = (allItems.data || []).reduce((sum,row)=>sum+Number(row.line_total),0)
-    const service = Number((subtotal*(targetOrder.service_enabled?targetOrder.service_rate:0)/100).toFixed(2)), tax = Number((subtotal*(targetOrder.tax_enabled?targetOrder.tax_rate:0)/100).toFixed(2))
+    const service = Number((allItems.data || []).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2)), tax = Number((allItems.data || []).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
     const paymentRows = await supabase.from('order_payments').select('amount').eq('order_id',targetOrder.id)
     if (paymentRows.error) { setHallActionError(paymentRows.error.message); setHallBusy(false); return }
     const paid = (paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
@@ -421,11 +420,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if(!window.confirm('حذف الصنف المحدد من الفاتورة؟'))return
     const del=await supabase.from('order_items').delete().eq('id',item.id)
     if(del.error){setHallActionError(del.error.message);return}
-    const rows=await supabase.from('order_items').select('line_total').eq('order_id',selectedAllOrder.id)
+    const rows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',selectedAllOrder.id)
     const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
     const base=await supabase.from('orders').select('service_amount,tax_amount,discount').eq('id',selectedAllOrder.id).single()
     if(!base.error){
-      const service=Number((subtotal*(selectedAllOrder.service_enabled?selectedAllOrder.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(selectedAllOrder.tax_enabled?selectedAllOrder.tax_rate:0)/100).toFixed(2))
+      const service=Number((rows.data||[]).reduce((n,r)=>n+Number(r.service_amount||0),0).toFixed(2)),tax=Number((rows.data||[]).reduce((n,r)=>n+Number(r.tax_amount||0),0).toFixed(2))
       const gross=Number((subtotal+service+tax).toFixed(2))
       if(gross<selectedAllOrder.paid){setHallActionError('لا يمكن حذف الصنف لأن المبلغ المدفوع أكبر من الإجمالي الجديد');return}
       const discount=Math.min(Number(base.data.discount),gross-selectedAllOrder.paid)
@@ -456,12 +455,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if(moved.error){setHallActionError(moved.error.message);return}
     const payments=await supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedAllOrder.id)
     if(payments.error){setHallActionError(payments.error.message);return}
-    const rows=await supabase.from('order_items').select('line_total').eq('order_id',targetOrder.id)
+    const rows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',targetOrder.id)
     const paymentRows=await supabase.from('order_payments').select('amount').eq('order_id',targetOrder.id)
     const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
     const paid=(paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
     const discount=targetOrder.discount+selectedAllOrder.discount
-    const service=Number((subtotal*(targetOrder.service_enabled?targetOrder.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(targetOrder.tax_enabled?targetOrder.tax_rate:0)/100).toFixed(2))
+    const service=Number((rows.data||[]).reduce((n,r)=>n+Number(r.service_amount||0),0).toFixed(2)),tax=Number((rows.data||[]).reduce((n,r)=>n+Number(r.tax_amount||0),0).toFixed(2))
     const total=Number((subtotal+service+tax-discount).toFixed(2))
     const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,paid_amount:paid,status:paid>=total?'paid':paid>0?'confirmed':'open'}).eq('id',targetOrder.id)
     if(update.error){setHallActionError(update.error.message);return}
@@ -480,9 +479,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const moved=await supabase.from('order_items').update({order_id:target.id}).eq('order_id',selectedAllOrder.id)
     if(moved.error){setHallActionError(moved.error.message);return}
     for(const order of [target,selectedAllOrder]){
-      const rows=await supabase.from('order_items').select('line_total').eq('order_id',order.id)
+      const rows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',order.id)
       const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
-      const service=Number((subtotal*(order.service_enabled?order.service_rate:0)/100).toFixed(2)),tax=Number((subtotal*(order.tax_enabled?order.tax_rate:0)/100).toFixed(2))
+      const service=Number((rows.data||[]).reduce((n,r)=>n+Number(r.service_amount||0),0).toFixed(2)),tax=Number((rows.data||[]).reduce((n,r)=>n+Number(r.tax_amount||0),0).toFixed(2))
       const discount=order.id===target.id?target.discount:selectedAllOrder.discount
       const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,total:Number((subtotal+service+tax-discount).toFixed(2)),status:order.id===selectedAllOrder.id?'cancelled':order.status}).eq('id',order.id)
       if(update.error){setHallActionError(update.error.message);return}
