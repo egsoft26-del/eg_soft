@@ -10,7 +10,7 @@ type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
 type Partition = { id: string; name: string; is_active: boolean; sort_order: number }
 type BusinessDay = { id: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
-type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn: number; takeaway: number; delivery: number; unknown: number }
+type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
 
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
@@ -127,7 +127,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   }
 
   const report = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -154,10 +154,19 @@ export default function DailyRevenuePage({ onBack }: Props) {
         partitionAmounts.set(partitionId, (partitionAmounts.get(partitionId) || 0) + orderTotal * weight / weightTotal)
       }
     }
+    const paidByOrder = new Map<string, number>()
     for (const payment of payments) {
       const amount = Number(payment.amount || 0)
       if (!Number.isFinite(amount) || amount <= 0) continue
       totals[paymentKind(payment.payment_method)] += amount
+      paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
+    }
+    for (const order of orders) {
+      const unpaid = Math.max(0, Number(order.total || 0) - (paidByOrder.get(order.id) || 0))
+      totals.unpaidTotal += unpaid
+      if (order.order_type === 'dine_in') totals.unpaidDineIn += unpaid
+      else if (order.order_type === 'takeaway') totals.unpaidTakeaway += unpaid
+      else if (order.order_type === 'delivery') totals.unpaidDelivery += unpaid
     }
     const partitionRows = partitions
       .filter(p => p.is_active || (partitionAmounts.get(p.id) || 0) > 0)
@@ -169,7 +178,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   }, [payments, orders, items, products, categories, partitions])
 
   const historyReport = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -193,9 +202,20 @@ export default function DailyRevenuePage({ onBack }: Props) {
       if (!weights || weightTotal <= 0) partitionAmounts.set('__unassigned__', (partitionAmounts.get('__unassigned__') || 0) + total)
       else for (const [id, weight] of weights) partitionAmounts.set(id, (partitionAmounts.get(id) || 0) + total * weight / weightTotal)
     }
+    const paidByOrder = new Map<string, number>()
     for (const payment of historyPayments) {
       const amount = Number(payment.amount || 0)
-      if (Number.isFinite(amount) && amount > 0) totals[paymentKind(payment.payment_method)] += amount
+      if (Number.isFinite(amount) && amount > 0) {
+        totals[paymentKind(payment.payment_method)] += amount
+        paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
+      }
+    }
+    for (const order of historyOrders) {
+      const unpaid = Math.max(0, Number(order.total || 0) - (paidByOrder.get(order.id) || 0))
+      totals.unpaidTotal += unpaid
+      if (order.order_type === 'dine_in') totals.unpaidDineIn += unpaid
+      else if (order.order_type === 'takeaway') totals.unpaidTakeaway += unpaid
+      else if (order.order_type === 'delivery') totals.unpaidDelivery += unpaid
     }
     const partitionRows = partitions.filter(p => p.is_active || (partitionAmounts.get(p.id) || 0) > 0)
       .map(p => ({ id: p.id, name: p.name, amount: partitionAmounts.get(p.id) || 0 }))
@@ -383,6 +403,11 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(report.totals.visa)}</b></article>
         <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(report.totals.wallet)}</b></article>
       </section>
+      <section className="daily-revenue-cards">
+        <article><span><Utensils size={18}/> المتبقي على طاولات الصالة</span><b>{money(report.totals.unpaidDineIn)}</b></article>
+        <article><span><ShoppingBag size={18}/> المتبقي على التيكاوي</span><b>{money(report.totals.unpaidTakeaway)}</b></article>
+        <article><span><Bike size={18}/> المتبقي على الدليفري</span><b>{money(report.totals.unpaidDelivery)}</b></article>
+      </section>
       <section className="daily-revenue-grid">
         <article className="daily-revenue-panel">
           <h2><Layers3 size={18}/> قيمة المبيعات حسب البارتشن</h2>
@@ -429,6 +454,11 @@ export default function DailyRevenuePage({ onBack }: Props) {
             <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(historyReport.totals.cash)}</b></article>
             <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(historyReport.totals.visa)}</b></article>
             <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(historyReport.totals.wallet)}</b></article>
+          </section>
+          <section className="daily-revenue-cards">
+            <article><span><Utensils size={18}/> المتبقي على طاولات الصالة</span><b>{money(historyReport.totals.unpaidDineIn)}</b></article>
+            <article><span><ShoppingBag size={18}/> المتبقي على التيكاوي</span><b>{money(historyReport.totals.unpaidTakeaway)}</b></article>
+            <article><span><Bike size={18}/> المتبقي على الدليفري</span><b>{money(historyReport.totals.unpaidDelivery)}</b></article>
           </section>
           <section className="daily-revenue-grid">
             <article className="daily-revenue-panel"><h2><Layers3 size={18}/> المبيعات حسب البارتشن</h2>
