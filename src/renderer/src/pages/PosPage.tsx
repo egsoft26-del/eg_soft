@@ -21,7 +21,7 @@ type DiningTableCard = { id: string; number: number; hallName: string; name: str
 
 
 type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null }
-type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; notes?:string|null }
+type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null }
 
 
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -118,7 +118,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     const loadItems = async () => {
       if (!supabase || !selectedHallOrder) { setHallItems([]); setSelectedHallItemId(''); return }
-      const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,printer_id,notes').eq('order_id',selectedHallOrder.id).order('created_at')
+      const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,printer_id,notes').eq('order_id',selectedHallOrder.id).order('created_at')
       if (!result.error) setHallItems((result.data || []) as PosOrderItem[])
     }
     void loadItems()
@@ -269,6 +269,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         order_id:destinationId,product_id:row.item.product_id || null,variant_id:row.item.variant_id || null,
         product_name:row.item.product_name,variant_name:row.item.variant_name || null,quantity:row.quantity,
         unit_price:row.item.unit_price,line_total:Number((row.quantity*row.item.unit_price).toFixed(2)),
+        service_rate:Number(row.item.service_rate||0),tax_rate:Number(row.item.tax_rate||0),
         printer_id:row.item.printer_id || null,notes:row.item.notes || null
       })
       if (targetInsert.error) { setHallActionError(targetInsert.error.message); setHallBusy(false); return }
