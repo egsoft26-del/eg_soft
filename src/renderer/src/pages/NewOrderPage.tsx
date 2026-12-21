@@ -9,7 +9,7 @@ type Product = { id: string; name: string; base_price: number; category_id: stri
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
 type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; service_rate:number; service_amount:number; tax_rate:number; tax_amount:number; notes:string|null }
-type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string; order_type:string; status:string; paid_amount:number }
+type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; delivery_fee:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string; order_type:string; status:string; paid_amount:number }
 type ChargeRule = { id:string; charge_type:'service'|'tax'; scope_type:'all'|'order_type'|'partition'|'category'|'product'; scope_id:string|null; order_type:string|null; is_enabled:boolean; rate:number }
 type CustomerRow = { id:string; name:string; phone:string; landline:string|null; secondary_phone:string|null }
 type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
@@ -32,6 +32,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [tables, setTables] = useState<DiningTable[]>([])
   const [tableId, setTableId] = useState('')
   const [saving, setSaving] = useState(false)
+  const [deliveryFee, setDeliveryFee] = useState(0)
+  const [deliveryFeeDraft, setDeliveryFeeDraft] = useState('0')
+  const [deliveryFeeConfirmed, setDeliveryFeeConfirmed] = useState(false)
+  const [showDeliveryFeeDialog, setShowDeliveryFeeDialog] = useState(false)
   const [stockMissing, setStockMissing] = useState<StockMissing[]>([])
   const [showStockConfirm, setShowStockConfirm] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -255,12 +259,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const loadExistingOrder = async () => {
       if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
       const [orderResult, itemsResult] = await Promise.all([
-        supabase.from('orders').select('invoice_number,order_number,subtotal,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at,order_type,status,paid_amount').eq('id',existingOrderId).single(),
+        supabase.from('orders').select('invoice_number,order_number,subtotal,delivery_fee,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at,order_type,status,paid_amount').eq('id',existingOrderId).single(),
         supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,notes').eq('order_id',existingOrderId).order('created_at')
       ])
       if (!orderResult.error && orderResult.data) setExistingOrder({
         invoice_number:Number(orderResult.data.invoice_number),order_number:Number(orderResult.data.order_number),
-        subtotal:Number(orderResult.data.subtotal),discount:Number(orderResult.data.discount),
+        subtotal:Number(orderResult.data.subtotal),delivery_fee:Number(orderResult.data.delivery_fee || 0),discount:Number(orderResult.data.discount),
         service_amount:Number(orderResult.data.service_amount),tax_amount:Number(orderResult.data.tax_amount),
         total:Number(orderResult.data.total),service_enabled:orderResult.data.service_enabled,service_rate:Number(orderResult.data.service_rate),
         tax_enabled:orderResult.data.tax_enabled,tax_rate:Number(orderResult.data.tax_rate),created_at:orderResult.data.created_at,
@@ -348,7 +352,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const requestCancelOrder = () => { if (!saving && !customerSaveLoading) setShowCancelOrderConfirm(true) }
   const confirmCancelOrder = () => { setShowCancelOrderConfirm(false); onBack() }
 
-  const saveOrder = async (confirmedWithoutMissing = false) => {
+  const saveOrder = async (confirmedWithoutMissing = false, confirmedDeliveryFee?: number) => {
     if (saving) return
     if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
     if (!supabase || !restaurantId || !branchId) return
@@ -358,6 +362,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (existingOrder.status === 'cancelled') { setSaveError('لا يمكن إضافة أصناف إلى أوردر ملغي.'); return }
       if (existingOrder.order_type === 'dine_in' && existingOrder.status === 'paid') { setSaveError('الطاولة اتقفلت واتسددت، وممنوع تعديل الأوردر.'); return }
     }
+    if (!existingOrderId && type === 'دليفري' && !deliveryFeeConfirmed && confirmedDeliveryFee === undefined) {
+      setDeliveryFeeDraft(String(deliveryFee || 0))
+      setShowDeliveryFeeDialog(true)
+      return
+    }
+    const deliveryFeeAmount = existingOrderId ? Number(existingOrder?.delivery_fee || 0) : Number(confirmedDeliveryFee ?? deliveryFee)
     setSaving(true); setSaveError('')
     if (!confirmedWithoutMissing) {
       const preview = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
@@ -371,7 +381,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const subtotal = Number(total.toFixed(2))
     const service = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)),0)
     const tax = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0)
-    const grandTotal = Number((subtotal + service + tax).toFixed(2))
+    const grandTotal = Number((subtotal + service + tax + deliveryFeeAmount).toFixed(2))
     const orderType = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
     let orderId = existingOrderId
     if (!orderId) {
@@ -384,7 +394,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         customer_address_id: type === 'دليفري' ? customerAddressId || null : null,
         customer_landline: type === 'دليفري' ? landline.trim() || null : null,
         customer_secondary_phone: type === 'دليفري' ? secondaryPhone.trim() || null : null,
-        subtotal, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open',
+        subtotal, delivery_fee: deliveryFeeAmount, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open',
         service_enabled:false,service_rate:0,tax_enabled:false,tax_rate:0
       }).select('id').single()
       if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
@@ -433,7 +443,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const updatedServiceRate = 0
     const updatedTaxEnabled = updatedTax > 0
     const updatedTaxRate = 0
-    const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax-discount).toFixed(2))
+    const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax+deliveryFeeAmount-discount).toFixed(2))
     if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
       setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل'); setSaving(false); return
     }
@@ -497,7 +507,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <div><button title="تعديل الكمية" onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" onClick={() => removeItem(item.name)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
-        <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{fullOrderTotal.toFixed(2)} ج.م</b></div>
+        <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
         {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !selected.length || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
@@ -519,7 +529,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             </table>
             {!existingOrderItems.length && !selected.length && <div className="empty-order-items">اختر المنتجات من المربعات بالأسفل لإضافتها إلى الطلب</div>}
           </div>
-          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>الخدمة <b>{selectedService.toFixed(2)}</b></span><span>الضريبة <b>{selectedTax.toFixed(2)}</b></span><strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total + total + selectedService + selectedTax : total + selectedService + selectedTax).toFixed(2)} ج.م</b></strong></div>
+          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>الخدمة <b>{selectedService.toFixed(2)}</b></span><span>الضريبة <b>{selectedTax.toFixed(2)}</b></span>{type === 'دليفري' && <span>التوصيل <b>{(existingOrderId ? Number(existingOrder?.delivery_fee || 0) : deliveryFee).toFixed(2)}</b></span>}<strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total + total + selectedService + selectedTax : total + selectedService + selectedTax + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></strong></div>
         </section>
 
         <section className="new-order-products">
@@ -533,7 +543,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
           <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
 
-          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} onClick={()=>{setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
+          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
         </section>
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات العميل</b><small>{type==='صالة'?'بيانات الطاولة':'توصيل'}</small></div>
@@ -554,6 +564,17 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         </section>
       </aside>
     </div>
+      {showDeliveryFeeDialog && type === 'دليفري' && !existingOrderId && <div className="pos-dialog-backdrop" onClick={()=>{if(!saving)setShowDeliveryFeeDialog(false)}}>
+        <div className="pos-action-dialog delivery-fee-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
+          <h2>تحديد قيمة التوصيل</h2>
+          <p>اكتب قيمة التوصيل للأوردر بالجنيه.</p>
+          <label>قيمة التوصيل (ج.م)<input type="number" min="0" step="0.01" value={deliveryFeeDraft} onChange={e=>setDeliveryFeeDraft(e.target.value)} placeholder="0.00"/></label>
+          <div className="pos-dialog-actions">
+            <button type="button" onClick={()=>setShowDeliveryFeeDialog(false)}>رجوع للأوردر</button>
+            <button type="button" className="primary-btn" onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('قيمة التوصيل لازم تكون رقم صحيح أو صفر.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>
+          </div>
+        </div>
+      </div>}
       {showStockConfirm && <div className="pos-dialog-backdrop" onClick={()=>{if(!saving)setShowStockConfirm(false)}}>
         <div className="pos-action-dialog stock-shortage-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
           <h2>فيه خامات ناقصة في المخزن</h2>
