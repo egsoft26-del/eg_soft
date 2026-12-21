@@ -33,6 +33,10 @@ export default function App() {
   const canOpen = (permission: string) => isOwner || permissionKeys.includes(permission)
 
   useEffect(() => {
+    void window.egsoft.setFullscreen(page === 'pos' || page === 'new-order')
+  }, [page])
+
+  useEffect(() => {
     const showError = (message: string) => {
       if (!message.trim()) return
       setGlobalError(message)
