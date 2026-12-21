@@ -1048,3 +1048,13 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .menu-charge-rules td button{display:inline-flex;align-items:center;gap:4px;margin-left:6px;border:1px solid #dce4ed;background:#fff;border-radius:5px;padding:5px 8px;cursor:pointer}
 .menu-charge-rules>p,.menu-charge-error,.menu-charge-success{font-size:11px;color:#788596}
 .menu-charge-error{color:#c0392b}.menu-charge-success{color:#16834a}
+
+/* Delivery customer form: visible focus feedback and reliable click target */
+.delivery-customer-dialog{position:relative;z-index:1;animation:delivery-dialog-enter .2s ease-out both}
+.delivery-customer-form input,.delivery-customer-form textarea,.delivery-customer-form select{position:relative;z-index:2;outline:none;cursor:text;transition:border-color .16s ease,box-shadow .16s ease,background-color .16s ease}
+.delivery-customer-form input:focus,.delivery-customer-form textarea:focus,.delivery-customer-form select:focus{border-color:#1478d4;box-shadow:0 0 0 3px #1478d426;background:#fff;animation:delivery-field-focus .18s ease-out}
+.delivery-customer-form input::placeholder,.delivery-customer-form textarea::placeholder{color:#a0a9b6}
+.delivery-customer-form label{cursor:text}
+@keyframes delivery-dialog-enter{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes delivery-field-focus{0%{box-shadow:0 0 0 0 #1478d400}100%{box-shadow:0 0 0 3px #1478d426}}
+@media(prefers-reduced-motion:reduce){.delivery-customer-dialog,.delivery-customer-form input,.delivery-customer-form textarea,.delivery-customer-form select{animation:none;transition:none}}
