@@ -248,7 +248,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'
     } as Record<string, string>)[char] || char)
     const rows: Array<Array<{value: string | number; type: 'String' | 'Number'}>> = []
-    rows.push(['رقم الأوردر','التاريخ والوقت','نوع الطلب','اسم العميل','الصنف','الإضافة / الحجم','الكمية','سعر الوحدة','إجمالي الصنف','إجمالي الأوردر'].map(value => ({value,type:'String'})))
+    rows.push(['رقم الأوردر','التاريخ والوقت','نوع الطلب','اسم العميل','الصنف','الإضافة / الحجم','الكمية','سعر الوحدة','إجمالي الصنف','إجمالي الأوردر'].map(value => ({value,type:'String' as const})))
     for (const order of historyOrders) {
       const lines = historyItemsByOrder.get(order.id) || []
       const orderType = order.order_type === 'dine_in' ? 'الصالة' : order.order_type === 'takeaway' ? 'تيكاوي' : order.order_type === 'delivery' ? 'دليفري' : 'غير محدد'
