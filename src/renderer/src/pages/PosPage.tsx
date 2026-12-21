@@ -45,6 +45,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cashDialogOpen, setCashDialogOpen] = useState(false)
   const [hallPaymentMethod, setHallPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
+  const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
@@ -133,19 +134,30 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!remaining) return
     setHallPaymentMethod(method)
     setCashDue(remaining)
+    setCashReceived('')
     setHallActionError('')
     setCashDialogOpen(true)
   }
   const confirmCashPayment = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
-    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
-    if (remaining <= 0) return
+    const due = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
+    const received = cashReceived.trim()==='' ? due : Number(cashReceived)
+    if (!Number.isFinite(received) || received < 0) {
+      setHallActionError('اكتب مبلغًا صحيحًا استلمه العميل')
+      return
+    }
+    const change = Number((received-due).toFixed(2))
+    if (change < 0) {
+      setHallActionError('المبلغ المستلم أقل من المطلوب، لا يمكن إغلاق الطاولة')
+      return
+    }
     setHallBusy(true); setHallActionError('')
     const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'كاش (محفظة إلكترونية)'
-    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel})
+    const result = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
     if (result.error) setHallActionError(result.error.message)
     else {
       setCashDialogOpen(false)
+      setCashReceived('')
       setSelectedTable('')
       await loadOrders()
       await loadDining()
@@ -616,11 +628,23 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       )}
       {section === 'hall' && cashDialogOpen && (
         <div className="pos-dialog-backdrop" role="presentation">
-          <section className="pos-action-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title">
+          <section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title">
             <h2 id="cash-dialog-title">سداد الأوردر</h2>
-            <label>طريقة الدفع<select value={hallPaymentMethod} onChange={e=>setHallPaymentMethod(e.target.value as 'cash'|'card'|'wallet')} disabled={hallBusy}><option value="cash">نقدي</option><option value="card">فيزا</option><option value="wallet">كاش (محفظة إلكترونية)</option></select></label>
-            <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
-            <div className="pos-dialog-actions"><button onClick={()=>setCashDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || cashDue<=0}>تأكيد السداد</button></div>
+            <div className="hall-payment-methods">
+              <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><CreditCard/><b>نقدي</b></button>
+              <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
+              <button type="button" className={hallPaymentMethod==='wallet'?'selected':''} onClick={()=>setHallPaymentMethod('wallet')} disabled={hallBusy}><CreditCard/><b>محفظة إلكترونية</b></button>
+            </div>
+            <div className="hall-payment-fields">
+              <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
+              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+            </div>
+            <div className={cashReceived.trim()!=='' && Number(cashReceived)-cashDue<0?'hall-payment-balance negative':'hall-payment-balance'}>
+              <span>الباقي / الزيادة</span>
+              <b>{money(cashReceived.trim()===''?0:Number(cashReceived)-cashDue)} ج.م</b>
+            </div>
+            {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
+            <div className="pos-dialog-actions"><button onClick={()=>setCashDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCashPayment()} disabled={hallBusy || cashDue<=0 || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<cashDue))}>سداد وإغلاق الطاولة</button></div>
           </section>
         </div>
       )}
