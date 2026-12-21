@@ -14,7 +14,9 @@ import DailyRevenuePage from './pages/DailyRevenuePage'
 import UsersPermissionsPage from './pages/UsersPermissionsPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
-export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'\ntype AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users'\nconst appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users']
+export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
+type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users'
+const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users']
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
