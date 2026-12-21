@@ -25,6 +25,7 @@ export const permissionGroups: PermissionGroup[] = [
     { key: "orders.transfer", label: "نقل أوردر أو صنف" },
     { key: "orders.pay", label: "سداد الأوردر" },
     { key: "orders.print", label: "طباعة الأوردر أو الفاتورة" },
+    { key: "orders.export", label: "تصدير كشف الفواتير" },
     { key: "orders.assign_driver", label: "تعيين طيار للأوردر" },
     { key: "orders.receive_driver", label: "تسجيل استلام الطيار" },
     { key: "orders.comment", label: "إضافة تعليق على الصنف" },
