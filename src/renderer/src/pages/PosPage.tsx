@@ -581,7 +581,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
       <header className="topbar">
-        <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+        <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EGSOFT</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="global-search"><Search size={17}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
         <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
         <div className="clock"><Clock3 size={15}/> 22:58</div>
@@ -779,7 +779,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       )}
       {section === 'hall' && (
       <aside className="right-rail">
-        <div className="rail-brand"><div className="rail-user">EG</div><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+        <div className="rail-brand"><div className="rail-user">EG</div><div><b>EGSOFT</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
         <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
