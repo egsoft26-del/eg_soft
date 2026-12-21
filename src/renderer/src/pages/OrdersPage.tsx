@@ -58,7 +58,7 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
   const filtered = useMemo(() => orders.filter(o => {
     const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
     const term = search.trim()
-    return status && (!term || String(o.invoice_number).includes(term) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
+    return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
   }), [orders, filter, search])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
   const collect = async () => {
@@ -76,7 +76,7 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
       {error && <p className="form-error">{error}</p>}
       <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
         {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
-          <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status)}</span></td>
+          <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status)}</span></td>
         </tr>)}
       </tbody></table>{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
