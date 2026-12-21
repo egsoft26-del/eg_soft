@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 type OrderKind = 'دليفري' | 'تيك أواي'
 type Order = {
   id: string; invoice_number: number; order_number: number; order_type: string; created_at: string
-  total: number; paid_amount: number; discount: number; service_amount:number; tax_amount:number; status: string
+  subtotal:number; total: number; paid_amount: number; discount: number; service_amount:number; tax_amount:number; status: string
   customer_name: string | null; customer_phone: string | null; customer_address: string | null
 }
 type OrderItem = { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price: number; line_total: number }
@@ -18,6 +18,9 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
   const [selectedId, setSelectedId] = useState('')
   const [filter, setFilter] = useState('الكل')
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet'>('cash')
+  const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
+  const [discountValue, setDiscountValue] = useState('')
+  const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
@@ -33,7 +36,7 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
     const result = await supabase.from('orders')
-      .select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address')
+      .select('id,invoice_number,order_number,order_type,created_at,subtotal,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address')
       .eq('business_day_id', openDay.data.id)
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
@@ -108,16 +111,13 @@ export default function OrdersPage({ kind, onAddItems, search }: { kind: OrderKi
       <section className="panel kind-payment-panel">
         <div className="kind-payment-amount"><small>إجمالي المطلوب</small><b>{money(Number(selected.total))} <small>ج.م</small></b></div>
         <div className="kind-payment-stats"><div><small>المدفوع</small><b>{money(Number(selected.paid_amount))} ج.م</b></div><div><small>المتبقي</small><b className="remaining-amount">{money(remaining)} ج.م</b></div></div>
-        <div className="kind-payment-methods">
-          <button className={paymentMethod==='cash'?'selected':''} onClick={()=>setPaymentMethod('cash')}><Banknote/> نقدي</button>
-          <button className={paymentMethod==='card'?'selected':''} onClick={()=>setPaymentMethod('card')}><CreditCard/> بطاقة</button>
-          <button className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')}><Smartphone/> محفظة</button>
-        </div>
         <button className="primary-btn collect-btn" disabled={selected.status==='cancelled' || remaining<=0 || busy} onClick={()=>void collect()}><CreditCard/> {busy ? 'جارٍ التحصيل...' : 'تحصيل المتبقي ' + money(remaining) + ' ج.م'}</button>
+        <button className="filter-btn kind-print-btn" disabled={selected.status==='cancelled' || busy} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setError('');setDiscountDialogOpen(true)}}>٪ خصم على الفاتورة</button>
         <button className="filter-btn kind-print-btn" disabled={selected.status==='cancelled'} onClick={()=>onAddItems(selected.id,kind)}><span>＋</span> إضافة أصناف للأوردر</button>
         <button className="filter-btn kind-print-btn" onClick={()=>window.print()}><Printer/> طباعة الفاتورة</button>
       </section>
     </div>}
+    {discountDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-discount-dialog-title"><h2 id="kind-discount-dialog-title">خصم على الفاتورة</h2><p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number}</p><label>نوع الخصم<select value={discountKind} onChange={e=>setDiscountKind(e.target.value as 'amount'|'percent')} disabled={busy}><option value="amount">مبلغ ثابت بالجنيه</option><option value="percent">نسبة مئوية %</option></select></label><label>قيمة الخصم<input type="number" min="0" step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={busy}/></label><div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent'?Number(selected.subtotal)*Number(discountValue||0)/100:Number(discountValue||0))} ج.م</b></div>{error && <p className="form-error">{error}</p>}<div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)} disabled={busy}>إلغاء</button><button className="primary-btn" disabled={busy || !discountValue.trim()} onClick={async()=>{if(!supabase||!selected)return;const value=Number(discountValue);if(!Number.isFinite(value)||value<0||(discountKind==='percent'&&value>100)){setError('قيمة الخصم غير صحيحة');return}const gross=Number((Number(selected.subtotal)+Number(selected.service_amount)+Number(selected.tax_amount)).toFixed(2));const discount=Number((discountKind==='percent'?Number(selected.subtotal)*value/100:value).toFixed(2));if(discount>gross){setError('الخصم أكبر من إجمالي الفاتورة');return}const total=Number((gross-discount).toFixed(2));if(total<Number(selected.paid_amount)){setError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع');return}setBusy(true);setError('');const result=await supabase.from('orders').update({discount,total,updated_at:new Date().toISOString()}).eq('id',selected.id);if(result.error)setError(result.error.message);else{setDiscountDialogOpen(false);await loadOrders()}setBusy(false)}}>تطبيق الخصم</button></div></section></div>}
     {paymentDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-cash-dialog-title"><h2 id="kind-cash-dialog-title">سداد الأوردر</h2><p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number}</p><div className="hall-payment-methods"><button type="button" className={paymentMethod==='cash'?'selected':''} onClick={()=>setPaymentMethod('cash')} disabled={busy}><Banknote/><b>نقدي</b></button><button type="button" className={paymentMethod==='card'?'selected':''} onClick={()=>setPaymentMethod('card')} disabled={busy}><CreditCard/><b>فيزا</b></button><button type="button" className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')} disabled={busy}><Smartphone/><b>محفظة إلكترونية</b></button></div><div className="hall-payment-fields"><label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly/></label><label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={busy}/></label></div><div className={cashReceived.trim()!=='' && Number(cashReceived)-cashDue<0?'hall-payment-balance negative':'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-cashDue)} ج.م</b></div>{error && <p className="form-error">{error}</p>}<div className="pos-dialog-actions"><button onClick={()=>setPaymentDialogOpen(false)} disabled={busy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCollect()} disabled={busy || cashDue<=0 || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<cashDue))}>تأكيد السداد</button></div></section></div>}
   </section>
 }
