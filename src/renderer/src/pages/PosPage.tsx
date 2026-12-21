@@ -637,7 +637,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
           </div>
         ) : (
-          section === 'delivery' ? <DeliveryPage onAddItems={(orderId,kind)=>onNewOrder(undefined,orderId,kind)} search={invoiceSearch} /> : section === 'takeaway' ? <TakeawayPage onAddItems={(orderId,kind)=>onNewOrder(undefined,orderId,kind)} search={invoiceSearch} /> : (
+          section === 'delivery' ? <DeliveryPage onAddItems={(orderId,kind)=>onNewOrder(undefined,orderId,kind)} search={invoiceSearch} canOpen={canOpen} /> : section === 'takeaway' ? <TakeawayPage onAddItems={(orderId,kind)=>onNewOrder(undefined,orderId,kind)} search={invoiceSearch} canOpen={canOpen} /> : (
             <div className="all-orders-page">
               <section className="panel all-filter-panel">
                 <div className="all-filter-row">
@@ -706,7 +706,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 {!queuedItems.length && <small>لم يتم اختيار أصناف بعد</small>}
               </div>
             </div>
-            <div className="pos-dialog-actions"><button onClick={()=>setItemDialogMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void commitHallItemAction()} disabled={!queuedItems.length || hallBusy}>{itemDialogMode==='transfer'?'اختيار الطاولة':'حذف المحدد'}</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setItemDialogMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void commitHallItemAction()} disabled={!queuedItems.length || hallBusy || (itemDialogMode==='transfer' ? !canOpen('orders.transfer') : !canOpen('orders.edit'))}>{itemDialogMode==='transfer'?'اختيار الطاولة':'حذف المحدد'}</button></div>
           </section>
         </div>
       )}
