@@ -135,7 +135,7 @@ export default function App() {
             </div>}
         {page === 'new-order' && (
           (existingOrderId ? canOpen('orders.edit') : canOpen('orders.create'))
-            ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} />
+            ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={(refresh) => { setExistingOrderId(''); setPage('pos'); if (refresh) window.setTimeout(() => window.dispatchEvent(new Event('egsoft:order-saved')), 350) }} />
             : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>
         )}
       </> : null}
