@@ -76,7 +76,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     items: items.filter(item => item.order_id === order.id)
   })).filter(order => order.items.length > 0).map(order => {
     const departmentItems = order.items.filter(item => item.kds_partition_id !== null)
-    const isFullyPrepared = departmentItems.length > 0 && departmentItems.every(item => item.kds_status === 'ready' || item.kds_status === 'delivered')
+    const isFullyPrepared = departmentItems.length > 0 && departmentItems.every(item => item.kds_status === 'delivered')
     const completedAt = isFullyPrepared
       ? Math.max(...departmentItems.map(item => Date.parse(item.kds_ready_at || item.kds_delivered_at || order.created_at)))
       : 0
@@ -113,10 +113,28 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const completeReception = async (orderId: string) => {
     if (!supabase) return
     setBusyId(orderId); setError('')
-    const result = await supabase.from('orders').update({ kds_completed_at: new Date().toISOString() }).eq('id', orderId).is('kds_completed_at', null)
-    if (result.error) setError(result.error.message)
-    else await load()
-    setBusyId('')
+    try {
+      // التحقق من أحدث حالة للأصناف قبل إغلاق الأوردر، وليس الاعتماد على بيانات الشاشة فقط.
+      const itemsResult = await supabase.from('order_items')
+        .select('id,kds_status,kds_partition_id')
+        .eq('order_id', orderId)
+      if (itemsResult.error) throw itemsResult.error
+      const departmentItems = (itemsResult.data || []).filter(item => item.kds_partition_id !== null)
+      if (!departmentItems.length) throw new Error('لا يمكن إغلاق الأوردر قبل استلام أصناف الأقسام')
+      if (departmentItems.some(item => item.kds_status !== 'delivered')) {
+        throw new Error('لا يمكن إغلاق الأوردر: لسه فيه أصناف لم يتم تجهيزها وتسليمها من الأقسام')
+      }
+      const result = await supabase.from('orders')
+        .update({ kds_completed_at: new Date().toISOString() })
+        .eq('id', orderId)
+        .is('kds_completed_at', null)
+      if (result.error) throw result.error
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر إغلاق الأوردر')
+    } finally {
+      setBusyId('')
+    }
   }
 
   const tableLabel = (id: string | null) => {
@@ -144,7 +162,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
             <div className="kds-item-copy"><b>{item.quantity} × {item.product_name}</b>{item.variant_name && <span>{item.variant_name}</span>}{item.notes && <em>ملاحظة: {item.notes}</em>}</div>
             {station?.station_type === 'reception' && <span className={'kds-item-status ' + (item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'ready' : 'preparing')}>{item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'مجهز' : 'يتم التجهيز'}</span>}
           </div>)}</div>
-          {station?.station_type === 'department' ? <button className="kds-handoff-btn" disabled={busyId === order.id} onClick={() => void handoffDepartment(order.id)}>تسليم القسم للريسيبشن</button> : <button className="kds-handoff-btn reception" disabled={busyId === order.id} onClick={() => void completeReception(order.id)}>تأكيد استلام الأوردر وإغلاقه</button>}
+          {station?.station_type === 'department' ? <button className="kds-handoff-btn" disabled={busyId === order.id} onClick={() => void handoffDepartment(order.id)}>تسليم القسم للريسيبشن</button> : <button className="kds-handoff-btn reception" disabled={!order.isFullyPrepared || busyId === order.id} onClick={() => void completeReception(order.id)}>تأكيد استلام الأوردر وإغلاقه</button>}
         </article>
       })}
     </section>}
