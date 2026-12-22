@@ -38,7 +38,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       .select('id,name,ip_address,port,paper_width,copies,is_active')
       .in('id', printerIds),
     supabase.from('orders')
-      .select('invoice_number,order_number,order_type,customer_name,table_id')
+      .select('invoice_number,order_number,order_type,customer_name,table_id,created_at')
       .eq('id', orderId)
       .single(),
   ])
@@ -60,39 +60,66 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       throw new Error('راجع إعدادات الاتصال والطباعة للطابعة: ' + printer.name)
     }
     const paperWidth = Number(printer.paper_width)
-    const bodyWidth = paperWidth === 58 ? 384 : 512
+    const is58 = paperWidth === 58
+    const width = is58 ? 384 : 512
+    const pad = Math.round(width * 4 / 80)
     const rows = printerItems.map(item => `
-      <div class="item">
-        <div class="item-main"><b>${esc(item.product_name)}${item.variant_name ? ' - ' + esc(item.variant_name) : ''}</b><strong>× ${esc(item.quantity)}</strong></div>
-        ${item.notes ? '<p class="note">ملاحظات: ' + esc(item.notes) + '</p>' : ''}
-      </div>`).join('')
+      <article class="item">
+        <div class="item-main">
+          <strong class="item-name">${esc(item.product_name)}${item.variant_name ? ' - ' + esc(item.variant_name) : ''}</strong>
+          <strong class="quantity">× ${esc(item.quantity)}</strong>
+        </div>
+        ${item.notes ? '<div class="note">ملاحظات: ' + esc(item.notes) + '</div>' : ''}
+      </article>`).join('')
+    const createdAt = new Date(orderResult.data.created_at)
     const html = `<!doctype html>
 <html lang="ar" dir="rtl">
-<head><meta charset="utf-8"><style>
+<head>
+<meta charset="utf-8">
+<style>
 @page{size:${paperWidth}mm auto;margin:0}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;width:${bodyWidth}px;min-width:${bodyWidth}px;max-width:${bodyWidth}px;background:#fff;color:#000}
-body{font-family:Tahoma,Arial,sans-serif;font-size:12px;line-height:1.5;padding:3mm 2mm}
-header{text-align:center;border-bottom:1px dashed #000;padding-bottom:7px;margin-bottom:8px}
-header h1{font-size:17px;margin:0 0 4px}
-header p{margin:2px 0;font-size:11px}
-.meta{display:flex;justify-content:space-between;gap:5px;margin:3px 0;font-size:11px}
-.item{padding:8px 0;border-bottom:1px dashed #777;break-inside:avoid}
-.item-main{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;font-size:14px}
-.item-main b{font-weight:800;overflow-wrap:anywhere}
-.item-main strong{white-space:nowrap;font-size:15px}
-.note{margin:4px 0 0;font-size:11px}
-footer{text-align:center;margin-top:9px;font-size:10px}
-</style></head>
+html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl}
+.receipt{width:${width}px;max-width:${width}px;padding:14px ${pad}px 20px;font-size:${is58 ? 11 : 14}px;line-height:1.45}
+.head{text-align:center;margin-bottom:8px}
+.head strong{display:block;font-size:1.4em;font-weight:900}
+.head .subtitle{font-size:1.05em;font-weight:bold;margin-top:3px}
+.rule{border-top:1px dashed #000;margin:9px 0}
+.meta{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin:4px 0;width:100%}
+.label{flex:1 1 auto;min-width:0;text-align:right}
+.value{flex:0 0 auto;max-width:65%;text-align:left;font-weight:bold;overflow-wrap:anywhere}
+.num{direction:ltr;unicode-bidi:isolate;font-family:Consolas,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.items-title{text-align:center;font-size:1.12em;font-weight:900;margin:7px 0}
+.item{padding:9px 0;border-bottom:1px dashed #777;break-inside:avoid}
+.item-main{display:flex;justify-content:space-between;align-items:flex-start;gap:9px}
+.item-name{flex:1;min-width:0;font-size:1.12em;font-weight:900;overflow-wrap:anywhere}
+.quantity{flex:0 0 auto;font-size:1.2em;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
+.note{margin-top:5px;padding-right:7px;font-size:1em;font-weight:bold;overflow-wrap:anywhere}
+.footer{text-align:center;margin-top:12px;font-size:.9em;font-weight:bold}
+</style>
+</head>
 <body>
-<header><h1>طلب تحضير</h1><p>${esc(printer.name)}</p></header>
-<div class="meta"><span>فاتورة: SH${esc(orderResult.data.invoice_number)}</span><span>طلب: ${esc(orderResult.data.order_number)}</span></div>
-<div class="meta"><span>النوع: ${typeLabel}</span><span>${new Date().toLocaleString('ar-EG')}</span></div>
-${tableLabel ? '<div class="meta"><span>الطاولة: ' + esc(tableLabel) + '</span></div>' : ''}
-${orderResult.data.customer_name ? '<div class="meta"><span>العميل: ' + esc(orderResult.data.customer_name) + '</span></div>' : ''}
-${rows}
-<footer>EGSOFT</footer>
-</body></html>`
+<main class="receipt">
+  <header class="head">
+    <strong>EGSOFT</strong>
+    <div class="subtitle">فاتورة تحضير</div>
+    <div>${esc(printer.name)}</div>
+  </header>
+  <div class="rule"></div>
+  <div class="meta"><span class="label">رقم الفاتورة</span><b class="value num">SH${esc(orderResult.data.invoice_number)}</b></div>
+  <div class="meta"><span class="label">رقم الأوردر</span><b class="value num">${esc(orderResult.data.order_number)}</b></div>
+  <div class="meta"><span class="label">نوع الطلب</span><b class="value">${typeLabel}</b></div>
+  ${tableLabel ? '<div class="meta"><span class="label">الطاولة</span><b class="value">' + esc(tableLabel) + '</b></div>' : ''}
+  ${orderResult.data.customer_name ? '<div class="meta"><span class="label">العميل</span><b class="value">' + esc(orderResult.data.customer_name) + '</b></div>' : ''}
+  <div class="meta"><span class="label">التاريخ</span><b class="value">${createdAt.toLocaleDateString('ar-EG')}</b></div>
+  <div class="meta"><span class="label">الوقت</span><b class="value">${createdAt.toLocaleTimeString('ar-EG')}</b></div>
+  <div class="rule"></div>
+  <div class="items-title">الأصناف المطلوبة</div>
+  ${rows}
+  <footer class="footer">يرجى تجهيز الأصناف</footer>
+</main>
+</body>
+</html>`
     const result = await window.egsoft.printReceipt({
       html,
       ipAddress: printer.ip_address,
