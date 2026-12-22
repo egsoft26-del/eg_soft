@@ -442,7 +442,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const saveOrder = async (confirmedWithoutMissing = false, confirmedDeliveryFee?: number) => {
     if (saving) return
-    if (!selected.length) { setSaveError('لا يمكن حفظ طلب فارغ. أضف صنفًا واحدًا على الأقل.'); return }
+    if (!selected.length && !wifiSession) { setSaveError('أضف صنفًا أو شغّل خدمة الواي فاي قبل الحفظ.'); return }
     if (!supabase || !restaurantId || !branchId) return
     if (type === 'صالة' && !tableId) { setSaveError('اختار الطاولة الأول.'); return }
     if (!existingOrderId && type === 'دليفري' && (!deliveryCustomerReady || !customerId || !customerAddressId)) { setShowDeliveryCustomerModal(true); setSaveError('احفظ بيانات العميل والعنوان الأول.'); return }
@@ -457,7 +457,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const deliveryFeeAmount = existingOrderId ? Number(existingOrder?.delivery_fee || 0) : Number(confirmedDeliveryFee ?? deliveryFee)
     setSaving(true); setSaveError('')
-    if (!confirmedWithoutMissing) {
+    if (!confirmedWithoutMissing && selected.length) {
       const preview = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
       if (preview.error) { setSaveError('تعذر مراجعة المخزون والوصفات: ' + preview.error.message); setSaving(false); return }
       const missing = (preview.data?.missing || []) as StockMissing[]
@@ -499,17 +499,17 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       printer_id: (variants.find(variant => variant.id === item.variantId)?.printer_id || products.find(product => product.id === item.productId)?.printer_id || null),
       quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2)), service_rate:getRate(item,'service'), service_amount:Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)), tax_rate:getRate(item,'tax'), tax_amount:Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)), notes: item.notes?.trim() || null
     }))
-    const savedLines = await supabase.from('order_items').insert(lines).select('id')
+    const savedLines = selected.length ? await supabase.from('order_items').insert(lines).select('id') : { data:[], error:null }
     if (savedLines.error) {
       if (!existingOrderId) await supabase.from('orders').delete().eq('id', orderId)
       setSaveError('تعذر حفظ أصناف الطلب: ' + savedLines.error.message)
       setSaving(false); return
     }
-    const stockResult = await supabase.rpc('apply_order_recipe_stock', {
+    const stockResult = selected.length ? await supabase.rpc('apply_order_recipe_stock', {
       p_order_id: orderId,
       p_order_item_ids: (savedLines.data || []).map(row => row.id),
       p_exclusions: confirmedWithoutMissing ? stockMissing.map(item => ({ product_id:item.product_id, variant_id:item.variant_id, menu_ingredient_id:item.menu_ingredient_id })) : []
-    })
+    }) : { data:null, error:null }
     if (stockResult.error || stockResult.data?.needs_confirmation) {
       const insertedIds = (savedLines.data || []).map(row => row.id)
       if (insertedIds.length) await supabase.from('order_items').delete().in('id', insertedIds)
@@ -556,7 +556,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     let printError = ''
     try {
-      await printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
+      if ((savedLines.data || []).length) await printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
     } catch (error) {
       printError = error instanceof Error ? error.message : String(error)
     }
@@ -619,7 +619,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + wifiCharge + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
-        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected.length || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
+        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || (!selected.length && !wifiSession) || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
       <main className="product-area panel reference-product-area">
