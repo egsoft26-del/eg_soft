@@ -408,6 +408,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const lines = selected.map(item => ({
       order_id: orderId, product_id: item.productId, variant_id:item.variantId || null, product_name: item.name, variant_name:item.variantName || null,
+      kds_partition_id: categoryPartitionIds[products.find(product => product.id === item.productId)?.category_id || ''] || null,
       printer_id: (variants.find(variant => variant.id === item.variantId)?.printer_id || products.find(product => product.id === item.productId)?.printer_id || null),
       quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2)), service_rate:getRate(item,'service'), service_amount:Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)), tax_rate:getRate(item,'tax'), tax_amount:Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)), notes: item.notes?.trim() || null
     }))
