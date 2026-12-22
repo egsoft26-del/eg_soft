@@ -305,7 +305,7 @@ export default function MenuManagementPage({ onBack }: Props) {
       <button className={tab === 'wifi' ? 'active' : ''} onClick={() => setTab('wifi')}><Wifi size={15}/> خدمة الواي فاي</button>
     </nav>
     <div className="menu-workspace-content">
-      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey}/> : <WiFiManagementPage key={reloadKey}/ >}
+      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey}/> : <WiFiManagementPage key={reloadKey}/>}
     </div>
   </div>
 }
