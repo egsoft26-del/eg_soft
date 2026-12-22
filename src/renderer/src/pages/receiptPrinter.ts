@@ -121,14 +121,11 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
 </main>
 </body>
 </html>`
-    const result = await window.egsoft.printReceipt({
-      html,
-      ipAddress: printer.ip_address,
-      port: Number(printer.port),
-      paperWidth,
-      copies: Number(printer.copies || 1),
+    const result = await window.egsoft.enqueueReceiptPrint({
+      id: 'prep:' + orderId + ':' + printerId + ':' + printerItems.map(item => item.id).sort().join(',') + ':' + (isAddition ? 'addition' : 'new'),
+      args: { html, ipAddress: printer.ip_address, port: Number(printer.port), paperWidth, copies: Number(printer.copies || 1) },
     })
-    if (!result.ok) throw new Error('فشل الطباعة على ' + printer.name + ': ' + result.message)
+    if (!result.ok) throw new Error(result.message || 'تعذر إضافة تذكرة التحضير لقائمة الطباعة')
   }
   return { printed: groups.size }
 }
@@ -408,18 +405,16 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 </body>
 </html>`
 
-  const result = await window.egsoft.printReceipt({
-    html,
-    ipAddress: printer.data.ip_address,
-    port: printer.data.port,
-    paperWidth: Number(printer.data.paper_width),
-    copies: Number(printer.data.copies),
+  const result = await window.egsoft.enqueueReceiptPrint({
+    id: 'receipt:' + orderId,
+    args: {
+      html,
+      ipAddress: printer.data.ip_address,
+      port: printer.data.port,
+      paperWidth: Number(printer.data.paper_width),
+      copies: Number(printer.data.copies),
+    },
   })
 
-  if (!result.ok) throw new Error(result.message)
-
-  await supabase
-    .from('orders')
-    .update({ printed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq('id', orderId)
+  if (!result.ok) throw new Error(result.message || 'تعذر إضافة الفاتورة لقائمة الطباعة')
 }
