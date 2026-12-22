@@ -58,7 +58,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   const o = order.data
   const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string; layout_sections?: {id:string;enabled:boolean;font_size:number;align:'right'|'center'|'left';bold:boolean}[] }
   const is58 = Number(printer.data.paper_width) === 58
-  const width = is58 ? 360 : 576
+  const width = is58 ? 384 : 512
   const pad = Math.round(width * 4 / 80)
 
   const type =
