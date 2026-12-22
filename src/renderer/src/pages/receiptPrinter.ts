@@ -38,7 +38,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       .select('id,name,ip_address,port,paper_width,copies,is_active')
       .in('id', printerIds),
     supabase.from('orders')
-      .select('invoice_number,order_number,order_type,customer_name')
+      .select('invoice_number,order_number,order_type,customer_name,table_id')
       .eq('id', orderId)
       .single(),
   ])
@@ -46,6 +46,12 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
   if (orderResult.error || !orderResult.data) throw new Error(orderResult.error?.message || 'بيانات الأوردر غير متاحة للطباعة')
   const printerMap = new Map((printersResult.data || []).map(printer => [printer.id, printer]))
   const typeLabel = orderResult.data.order_type === 'dine_in' ? 'صالة' : orderResult.data.order_type === 'takeaway' ? 'تيك أواي' : 'دليفري'
+  let tableLabel = ''
+  if (orderResult.data.table_id) {
+    const tableResult = await supabase.from('dining_tables').select('table_number,table_name').eq('id', orderResult.data.table_id).maybeSingle()
+    if (tableResult.error) throw new Error('تعذر تحميل بيانات الطاولة: ' + tableResult.error.message)
+    if (tableResult.data) tableLabel = tableResult.data.table_name || 'طاولة ' + tableResult.data.table_number
+  }
 
   for (const [printerId, printerItems] of groups) {
     const printer = printerMap.get(printerId)
@@ -82,6 +88,7 @@ footer{text-align:center;margin-top:9px;font-size:10px}
 <header><h1>طلب تحضير</h1><p>${esc(printer.name)}</p></header>
 <div class="meta"><span>فاتورة: SH${esc(orderResult.data.invoice_number)}</span><span>طلب: ${esc(orderResult.data.order_number)}</span></div>
 <div class="meta"><span>النوع: ${typeLabel}</span><span>${new Date().toLocaleString('ar-EG')}</span></div>
+${tableLabel ? '<div class="meta"><span>الطاولة: ' + esc(tableLabel) + '</span></div>' : ''}
 ${orderResult.data.customer_name ? '<div class="meta"><span>العميل: ' + esc(orderResult.data.customer_name) + '</span></div>' : ''}
 ${rows}
 <footer>EGSOFT</footer>
