@@ -12,7 +12,7 @@ type Order = {
 type DeliveryDriver = { id:string; name:string; phone:string|null; employee_type:'driver'|'external_driver'; branch_id:string|null; delivery_commission_per_order:number }
 type OrderItem = { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price: number; line_total: number }
 const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const statusLabel = (status: string, cancelReviewStatus?: string | null) => cancelReviewStatus ? 'بانتظار المسؤول' : status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
+const statusLabel = (status: string, cancelReviewStatus?: string | null) => ['awaiting_response','pending_review'].includes(cancelReviewStatus || '') ? 'بانتظار المسؤول' : status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
 
 export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string; canOpen: (permission:string)=>boolean }) {
   const [orders, setOrders] = useState<Order[]>([])
