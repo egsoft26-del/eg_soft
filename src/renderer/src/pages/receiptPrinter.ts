@@ -60,7 +60,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       throw new Error('راجع إعدادات الاتصال والطباعة للطابعة: ' + printer.name)
     }
     const paperWidth = Number(printer.paper_width)
-    const bodyWidth = paperWidth === 58 ? '48mm' : '72mm'
+    const bodyWidth = paperWidth === 58 ? 384 : 512
     const rows = printerItems.map(item => `
       <div class="item">
         <div class="item-main"><b>${esc(item.product_name)}${item.variant_name ? ' - ' + esc(item.variant_name) : ''}</b><strong>× ${esc(item.quantity)}</strong></div>
@@ -71,7 +71,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
 <head><meta charset="utf-8"><style>
 @page{size:${paperWidth}mm auto;margin:0}
 *{box-sizing:border-box}
-html,body{margin:0;padding:0;width:${bodyWidth};background:#fff;color:#000}
+html,body{margin:0;padding:0;width:${bodyWidth}px;min-width:${bodyWidth}px;max-width:${bodyWidth}px;background:#fff;color:#000}
 body{font-family:Tahoma,Arial,sans-serif;font-size:12px;line-height:1.5;padding:3mm 2mm}
 header{text-align:center;border-bottom:1px dashed #000;padding-bottom:7px;margin-bottom:8px}
 header h1{font-size:17px;margin:0 0 4px}
