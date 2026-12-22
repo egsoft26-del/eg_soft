@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { printModernReceipt } from './receiptPrinter'
+import { printModernReceipt, printAssignedOrderItems } from './receiptPrinter'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
-type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number }
+type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number; printer_id: string | null }
 type DiningTable = { id: string; table_number: number; table_name: string | null }
-type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean }
+type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean; printer_id:string|null }
 type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; service_rate:number; service_amount:number; tax_rate:number; tax_amount:number; notes:string|null }
 type ExistingOrderSummary = { invoice_number:number; order_number:number; subtotal:number; delivery_fee:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string; order_type:string; status:string; paid_amount:number }
 type ChargeRule = { id:string; charge_type:'service'|'tax'; scope_type:'all'|'order_type'|'partition'|'category'|'product'; scope_id:string|null; order_type:string|null; is_enabled:boolean; rate:number }
@@ -79,9 +79,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       const [rest, cats, items, branch, variantRows] = await Promise.all([
         supabase.from('restaurants').select('id').limit(1).maybeSingle(),
         supabase.from('menu_categories').select('id,name,is_active,sort_order,partition_id').eq('is_active', true).order('sort_order'),
-        supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order').eq('is_active', true).order('sort_order'),
+        supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order,printer_id').eq('is_active', true).order('sort_order'),
         supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle(),
-        supabase.from('product_variants').select('id,product_id,name,price_delta,price_override,is_active').eq('is_active',true).order('sort_order')
+        supabase.from('product_variants').select('id,product_id,name,price_delta,price_override,is_active,printer_id').eq('is_active',true).order('sort_order')
       ])
       if (rest.data?.id) {
         setRestaurantId(rest.data.id)
@@ -408,6 +408,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const lines = selected.map(item => ({
       order_id: orderId, product_id: item.productId, variant_id:item.variantId || null, product_name: item.name, variant_name:item.variantName || null,
+      printer_id: (variants.find(variant => variant.id === item.variantId)?.printer_id || products.find(product => product.id === item.productId)?.printer_id || null),
       quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2)), service_rate:getRate(item,'service'), service_amount:Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)), tax_rate:getRate(item,'tax'), tax_amount:Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)), notes: item.notes?.trim() || null
     }))
     const savedLines = await supabase.from('order_items').insert(lines).select('id')
@@ -462,16 +463,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }).eq('id',orderId)
     if (updated.error) { setSaveError(updated.error.message); setSaving(false); return }
     let printError = ''
+    try {
+      await printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id))
+    } catch (error) {
+      printError = error instanceof Error ? error.message : String(error)
+    }
     const savedOrderType = currentOrder?.data?.order_type || orderType
     if (savedOrderType === 'takeaway' || savedOrderType === 'delivery') {
       try {
         await printModernReceipt(orderId)
       } catch (error) {
-        printError = error instanceof Error ? error.message : String(error)
+        const receiptError = error instanceof Error ? error.message : String(error)
+        printError = printError ? printError + '؛ وطباعة فاتورة العميل: ' + receiptError : receiptError
       }
     }
     window.alert(printError
-      ? (existingOrderId ? 'تم حفظ التعديلات على الأوردر' : 'تم حفظ الأوردر') + '، لكن تعذرت الطباعة تلقائيًا: ' + printError
+      ? (existingOrderId ? 'تم حفظ التعديلات على الأوردر' : 'تم حفظ الأوردر') + '، لكن توجد مشكلة في الطباعة: ' + printError
       : (existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح'))
     onBack()
   }
