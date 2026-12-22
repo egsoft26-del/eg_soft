@@ -11,7 +11,7 @@
 .kind-orders-list{min-height:270px;padding:15px}
 .kind-orders-list .orders-table tbody tr{cursor:pointer}
 .orders-table tbody tr.selected-order-row{background:#edf6ff;box-shadow:inset -3px 0 #1478d4}
-.kind-order-bottom{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:12px;align-items:stretch}
+.kind-order-bottom{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;align-items:stretch}
 .kind-detail-panel,.kind-payment-panel{padding:14px}
 .kind-customer{display:flex;gap:18px;flex-wrap:wrap;padding:11px 2px;border-bottom:1px solid #edf0f4;color:#687386;font-size:10px}
 .kind-customer span{display:flex;align-items:center;gap:5px}
@@ -32,7 +32,7 @@
 .collect-btn{width:100%;margin:3px 0 8px}
 .collect-btn:disabled{opacity:.45;cursor:not-allowed}
 .kind-print-btn{width:100%;height:38px;justify-content:center}
-@media(max-width:1250px){.kind-order-bottom{grid-template-columns:minmax(0,1fr) 260px}}
+@media(max-width:1250px){.kind-order-bottom{grid-template-columns:minmax(0,1fr) 300px}}
 
 .brand-logo{width:48px;height:48px;object-fit:contain;display:block;background:#fff;border-radius:8px}
 
