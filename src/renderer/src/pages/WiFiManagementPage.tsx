@@ -27,8 +27,16 @@ export default function WiFiManagementPage() {
     let current = found.data as Settings | null
     if (!current) {
       const created = await supabase.from('wifi_settings').insert({ restaurant_id: rest.data.id }).select('id,is_enabled,charging_mode,billing_scope').single()
-      if (created.error || !created.data) { setError(created.error?.message || 'تعذر إنشاء إعدادات الواي فاي'); setLoading(false); return }
-      current = created.data as Settings
+      if (created.error?.code === '23505') {
+        // Another screen/session may have created the unique restaurant settings after our first read.
+        const retry = await supabase.from('wifi_settings').select('id,is_enabled,charging_mode,billing_scope').eq('restaurant_id', rest.data.id).single()
+        if (retry.error || !retry.data) { setError(retry.error?.message || 'تعذر تحميل إعدادات الواي فاي الموجودة'); setLoading(false); return }
+        current = retry.data as Settings
+      } else if (created.error || !created.data) {
+        setError(created.error?.message || 'تعذر إنشاء إعدادات الواي فاي'); setLoading(false); return
+      } else {
+        current = created.data as Settings
+      }
     }
     setSettings(current)
     const rows = await supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id', current.id).order('sort_order')
