@@ -72,7 +72,10 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
     const height = await printWindow.webContents.executeJavaScript('Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 200)')
     printWindow.setContentSize(width, Math.min(12000, Math.ceil(height + 8)))
     await new Promise(resolve => setTimeout(resolve, 250))
-    const image = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: Math.min(12000, Math.ceil(height + 8)) })
+    const capturedImage = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: Math.min(12000, Math.ceil(height + 8)) })
+    // Normalize the captured bitmap to the printer's exact dot width. Electron may
+    // capture at a different device scale factor, which can make the right edge clip.
+    const image = capturedImage.resize({ width, quality: 'best' })
     const size = image.getSize()
     const bitmap = image.toBitmap()
     const bytesPerRow = Math.ceil(size.width / 8)
