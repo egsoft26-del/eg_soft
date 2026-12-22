@@ -30,7 +30,7 @@ export default function KdsScreenPage({ stationId, canReviewCancellation }: { st
     const currentStation = stationResult.data as Station
     setStation(currentStation)
     if (!currentStation.is_active) { setOrders([]); setItems([]); setLoading(false); return }
-    const orderResult = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,table_id,status,kds_completed_at,cancel_reason,cancel_requested_at,cancel_review_status').eq('branch_id', currentStation.branch_id).neq('status', 'cancelled').is('kds_completed_at', null).order('created_at', { ascending: true }).limit(100)
+    const orderResult = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,table_id,status,kds_completed_at,cancel_reason,cancel_requested_at,cancel_review_status').eq('branch_id', currentStation.branch_id).neq('status', 'cancelled').is('kds_completed_at', null).order('cancel_review_status', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true }).limit(100)
     if (orderResult.error) { setError(orderResult.error.message); setLoading(false); return }
     const orderRows = (orderResult.data || []) as OrderRow[]
     const ids = orderRows.map(row => row.id)
