@@ -1407,3 +1407,4 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .kds-cancel-reviewed{flex-shrink:0;padding:4px 6px;border-radius:5px;font-size:9px;font-weight:700;white-space:nowrap}
 .kds-cancel-reviewed.burned{background:#7f1d1d;color:#fee2e2}
 .kds-cancel-reviewed.not-burned{background:#14532d;color:#dcfce7}
+.kds-cancel-waiting{flex-shrink:0;padding:4px 6px;border-radius:5px;background:#334155;color:#cbd5e1;font-size:9px;font-weight:700;white-space:nowrap}
