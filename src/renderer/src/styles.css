@@ -1069,6 +1069,8 @@ body:has(.pos-fixed-layout){overflow:hidden}
 
 
 /* Hall payment dialog */
+.hall-payment-dialog{max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain;}
+
 .hall-payment-dialog{width:min(520px,calc(100vw - 32px));}
 .hall-payment-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 18px;}
 .hall-payment-methods button{min-height:82px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;border:1px solid #dce4ed;border-radius:10px;background:#fff;color:#344256;font:inherit;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s;}
