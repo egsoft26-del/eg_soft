@@ -121,6 +121,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
   }
   useEffect(() => { const timer=window.setInterval(()=>setCancelClock(Date.now()),1000); return ()=>window.clearInterval(timer) }, [])
+  useEffect(() => {
+    if (!supabase) return
+    const channel = supabase.channel('pos-order-status-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void loadOrders() })
+      .subscribe()
+    return () => { void supabase.removeChannel(channel) }
+  }, [])
   useEffect(() => { void loadDining(); void loadOrders() }, [])
   useEffect(() => { void loadOrders() }, [section])
   const refreshPos = async () => {
