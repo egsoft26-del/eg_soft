@@ -7,7 +7,7 @@ type Payment = { id: string; order_id: string; payment_method: string; amount: n
 type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number; commissionTotal: number }
-type ArchivedDriverSettlement = { dayNumber: number; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number }> }
+type ArchivedDriverSettlement = { dayNumber: number; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
 type Item = { order_id: string; product_id: string | null; product_name?: string; variant_name?: string | null; quantity?: number | string; unit_price?: number | string; line_total: number | string }
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
@@ -18,9 +18,10 @@ type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn:
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 const timeOnly = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
-const driverOrderRemaining = (order: Order) => {
+const driverOrderRemaining = (order: Order, commissionPaid = 0) => {
+  if (order.status === 'cancelled') return 0
   const unpaid = Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0))
-  const commission = Math.min(unpaid, Math.max(0, Number(order.delivery_driver_commission_amount || 0)))
+  const commission = Math.min(unpaid, Math.max(0, Number(order.delivery_driver_commission_amount || 0) - commissionPaid))
   return Math.max(0, unpaid - commission)
 }
 const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | null => {
@@ -48,6 +49,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const [historyItems, setHistoryItems] = useState<Item[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [orders, setOrders] = useState<Order[]>([])
+  const [driverOrders, setDriverOrders] = useState<Order[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [categories, setCategories] = useState<Category[]>([])
@@ -84,24 +86,29 @@ export default function DailyRevenuePage({ onBack }: Props) {
       setError('تعذر تحميل بيانات الإيراد: ' + (orderResult.error || partitionResult.error)?.message)
       setLoading(false); return
     }
-    const validOrders = ((orderResult.data || []) as Order[]).filter(o => o.status !== 'cancelled')
-    const driverIds = [...new Set(validOrders.filter(o => o.delivery_driver_id).map(o => o.delivery_driver_id as string))]
+    const allOrders = (orderResult.data || []) as Order[]
+    const validOrders = allOrders.filter(o => o.status !== 'cancelled')
+    const receivedDriverOrders = allOrders.filter(o => o.order_type === 'delivery' && o.delivery_driver_received && o.delivery_driver_id)
+    const driverIds = [...new Set(receivedDriverOrders.map(o => o.delivery_driver_id as string))]
     const driverResult = driverIds.length ? await supabase.from('employees').select('id,name,employee_type').in('id', driverIds) : { data: [], error: null }
     if (driverResult.error) { setError('تعذر تحميل أسماء الطيارين: ' + driverResult.error.message); setLoading(false); return }
     setDrivers((driverResult.data || []) as DeliveryDriver[])
     const validIds = new Set(validOrders.map(o => o.id))
-    const [paymentResult, itemResult, productResult, categoryResult] = await Promise.all([
+    const cancelledDriverIds = receivedDriverOrders.filter(o => o.status === 'cancelled').map(o => o.id)
+    const [paymentResult, cancelledCommissionResult, itemResult, productResult, categoryResult] = await Promise.all([
       validIds.size ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
+      cancelledDriverIds.length ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', cancelledDriverIds).eq('payment_method', 'driver_commission') : Promise.resolve({ data: [], error: null }),
       validIds.size ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
       supabase.from('products').select('id,category_id'),
       supabase.from('menu_categories').select('id,partition_id')
     ])
-    if (paymentResult.error || itemResult.error || productResult.error || categoryResult.error) {
-      setError('تعذر تحميل تفاصيل المبيعات: ' + (paymentResult.error || itemResult.error || productResult.error || categoryResult.error)?.message)
+    if (paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error) {
+      setError('تعذر تحميل تفاصيل المبيعات: ' + (paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error)?.message)
       setLoading(false); return
     }
     setOrders(validOrders)
-    setPayments((paymentResult.data || []) as Payment[])
+    setDriverOrders(receivedDriverOrders)
+    setPayments([...(paymentResult.data || []), ...(cancelledCommissionResult.data || [])] as Payment[])
     setItems((itemResult.data || []) as Item[])
     setProducts((productResult.data || []) as Product[])
     setCategories((categoryResult.data || []) as Category[])
@@ -196,20 +203,29 @@ export default function DailyRevenuePage({ onBack }: Props) {
     return { totals, partitionRows, orderCount: orders.length }
   }, [payments, orders, items, products, categories, partitions])
 
+  const driverCommissionPaidByOrder = useMemo(() => {
+    const result = new Map<string, number>()
+    for (const payment of payments) {
+      if (payment.payment_method !== 'driver_commission') continue
+      result.set(payment.order_id, (result.get(payment.order_id) || 0) + Number(payment.amount || 0))
+    }
+    return result
+  }, [payments])
+
   const driverSettlements = useMemo<DriverSettlement[]>(() => {
     const driverById = new Map(drivers.map(driver => [driver.id, driver]))
     const grouped = new Map<string, Order[]>()
-    for (const order of orders) {
-      if (order.order_type !== 'delivery' || !order.delivery_driver_received || !order.delivery_driver_id) continue
+    for (const order of driverOrders) {
+      if (!order.delivery_driver_id) continue
       grouped.set(order.delivery_driver_id, [...(grouped.get(order.delivery_driver_id) || []), order])
     }
-    return [...grouped.entries()].map(([id, driverOrders]) => ({
-      id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrders,
-      total: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-      openBalance: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0) - Math.min(Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), Number(order.delivery_driver_commission_amount || 0))), 0),
-      commissionTotal: driverOrders.reduce((sum, order) => sum + Math.max(0, Number(order.delivery_driver_commission_amount || 0)), 0)
+    return [...grouped.entries()].map(([id, driverOrdersForDriver]) => ({
+      id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrdersForDriver,
+      total: driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
+      openBalance: driverOrdersForDriver.reduce((sum, order) => sum + driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0), 0),
+      commissionTotal: driverOrdersForDriver.reduce((sum, order) => sum + Math.max(0, Number(order.delivery_driver_commission_amount || 0) - (driverCommissionPaidByOrder.get(order.id) || 0)), 0)
     })).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
-  }, [orders, drivers])
+  }, [driverOrders, drivers, driverCommissionPaidByOrder])
 
   const deliveryCommissionTotal = driverSettlements.reduce((sum, driver) => sum + driver.commissionTotal, 0)
 
@@ -220,7 +236,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       dayNumber: day.business_day_number, openedAt: day.opened_at, driverName: String(entry.driver_name || 'طيار'),
       total: Number(entry.total || 0), commissionTotal: Number(entry.commission_total || 0), orders: Array.isArray(entry.orders) ? entry.orders.map((order: any) => ({
         order_number: order.order_number ?? null, received_at: String(order.received_at || day.opened_at),
-        customer_name: order.customer_name ?? null, customer_address: order.customer_address ?? null, total: Number(order.total || 0), commission: Number(order.commission || 0)
+        customer_name: order.customer_name ?? null, customer_address: order.customer_address ?? null, total: Number(order.total || 0), commission: Number(order.commission || 0), status: String(order.status || 'open')
       })) : []
     }))
   }), [historyDays])
@@ -378,7 +394,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const partitionRows = report.partitionRows.map(row =>
       '<tr><td>' + escapeHtml(row.name) + '</td><td>' + escapeHtml(money(row.amount)) + '</td></tr>'
     ).join('')
-    const driverRows = driverSettlements.map(driver => '<section class="order"><h3>' + escapeHtml(driver.name) + ' — ' + escapeHtml(driver.orders.length) + ' أوردر</h3><table><thead><tr><th>رقم الأوردر</th><th>وقت الاستلام</th><th>العنوان</th><th>القيمة</th><th>العمولة</th></tr></thead><tbody>' + driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(Number(order.total || 0))) + '</td><td>' + escapeHtml(money(Number(order.delivery_driver_commission_amount || 0))) + '</td></tr>').join('') + '</tbody></table><strong>إجمالي الطيار: ' + escapeHtml(money(driver.total)) + ' · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' · المطلوب بعد العمولة: ' + escapeHtml(money(driver.openBalance)) + '</strong></section>').join('')
+    const driverRows = driverSettlements.map(driver => '<section class="order"><h3>' + escapeHtml(driver.name) + ' — ' + escapeHtml(driver.orders.length) + ' أوردر</h3><table><thead><tr><th>رقم الأوردر</th><th>وقت الاستلام</th><th>العنوان</th><th>القيمة</th><th>العمولة</th></tr></thead><tbody>' + driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.status === 'cancelled' ? 0 : Number(order.total || 0))) + '</td><td>' + escapeHtml(money(Number(order.delivery_driver_commission_amount || 0))) + '</td></tr>').join('') + '</tbody></table><strong>إجمالي الطيار: ' + escapeHtml(money(driver.total)) + ' · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' · المطلوب بعد العمولة: ' + escapeHtml(money(driver.openBalance)) + '</strong></section>').join('')
     return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير إقفال يوم التشغيل</title><style>' +
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1,h2{margin:0 0 12px}h1{text-align:center;font-size:22px}.meta{text-align:center;color:#555;margin-bottom:22px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}.box{border:1px solid #bbb;padding:10px;border-radius:6px}.box b{display:block;font-size:16px;margin-top:6px}table{width:100%;border-collapse:collapse;margin:8px 0 18px}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
       '<h1>مطعم النخيل | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + '</h2>' +
@@ -508,7 +524,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       net_sales_after_delivery_commissions: report.totals.all - deliveryCommissionTotal,
       driver_settlements: driverSettlements.map(driver => ({
         driver_id: driver.id, driver_name: driver.name, order_count: driver.orders.length, total: driver.total, commission_total: driver.commissionTotal,
-        orders: driver.orders.map(order => ({ order_id: order.id, order_number: order.order_number, received_at: order.delivery_driver_received_at || order.created_at, customer_name: order.customer_name, customer_address: order.customer_address, total: Number(order.total || 0), commission: Number(order.delivery_driver_commission_amount || 0) }))
+        orders: driver.orders.map(order => ({ order_id: order.id, order_number: order.order_number, received_at: order.delivery_driver_received_at || order.created_at, customer_name: order.customer_name, customer_address: order.customer_address, total: order.status === 'cancelled' ? 0 : Number(order.total || 0), commission: Number(order.delivery_driver_commission_amount || 0), status: order.status }))
       }))
     }
     const result = await supabase.rpc('close_business_day', {
@@ -642,7 +658,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
         {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
           <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th><th>المتبقي</th></tr></thead><tbody>
-            {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(driverOrderRemaining(order))}</td></tr>)}
+            {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.status === 'cancelled' ? 0 : Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0))}</td></tr>)}
           </tbody></table></div>
           <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
@@ -673,7 +689,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
           {historySearched ? archivedDriverSettlements.length ? archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayNumber + '-' + entry.driverName + '-' + index}>
             <header><strong>{entry.driverName}</strong><span>يوم تشغيل {entry.dayNumber} · {dateTime(entry.openedAt)}</span></header>
             <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
-              {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td></tr>)}
+              {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td></tr>)}
             </tbody></table></div>
             <footer><strong>إجمالي الطيار: {money(entry.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printArchivedDriverSettlement(entry)}><Printer size={15}/> طباعة الكشف</button><button onClick={()=>void exportArchivedDriverSettlementPdf(entry)}><FileDown size={15}/> تصدير PDF</button></div></footer>
           </article>) : <div className="daily-revenue-empty">مفيش كشوف طيارين محفوظة في الفترة دي.</div> : <div className="daily-revenue-empty">اختار فترة واضغط بحث لعرض كشوف الطيارين السابقة.</div>}
