@@ -1,0 +1,100 @@
+import { useEffect, useState } from 'react'
+import { ArrowRight, Monitor, Plus, Power, ExternalLink } from 'lucide-react'
+import { supabase } from '../lib/supabase'
+
+type Partition = { id: string; name: string }
+type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; is_active: boolean; sort_order: number }
+type Props = { onBack: () => void }
+
+export default function KdsManagementPage({ onBack }: Props) {
+  const [restaurantId, setRestaurantId] = useState('')
+  const [branchId, setBranchId] = useState('')
+  const [partitions, setPartitions] = useState<Partition[]>([])
+  const [stations, setStations] = useState<Station[]>([])
+  const [name, setName] = useState('')
+  const [stationType, setStationType] = useState<'department' | 'reception'>('department')
+  const [partitionId, setPartitionId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const load = async () => {
+    if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
+    setBusy(true); setError('')
+    const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+    if (branch.error || !branch.data) { setError(branch.error?.message || 'لا يوجد فرع نشط'); setBusy(false); return }
+    setBranchId(branch.data.id); setRestaurantId(branch.data.restaurant_id)
+    const [parts, rows] = await Promise.all([
+      supabase.from('menu_partitions').select('id,name').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).order('sort_order').order('name'),
+      supabase.from('kds_stations').select('id,name,station_type,partition_id,is_active,sort_order').eq('branch_id', branch.data.id).order('sort_order').order('created_at')
+    ])
+    if (parts.error) setError(parts.error.message); else { setPartitions((parts.data || []) as Partition[]); setPartitionId(old => old || parts.data?.[0]?.id || '') }
+    if (rows.error) setError(rows.error.message); else setStations((rows.data || []) as Station[])
+    setBusy(false)
+  }
+
+  useEffect(() => { void load() }, [])
+
+  const addStation = async () => {
+    if (!supabase || !restaurantId || !branchId) return
+    if (!name.trim()) { setError('اكتب اسم الشاشة'); return }
+    if (stationType === 'department' && !partitionId) { setError('اختار القسم المسؤول عن الشاشة'); return }
+    setBusy(true); setError(''); setNotice('')
+    const result = await supabase.from('kds_stations').insert({
+      restaurant_id: restaurantId, branch_id: branchId, name: name.trim(),
+      station_type: stationType, partition_id: stationType === 'department' ? partitionId : null,
+      sort_order: stations.length
+    })
+    if (result.error) setError('تعذر إضافة الشاشة: ' + result.error.message)
+    else { setName(''); setNotice('تمت إضافة الشاشة'); await load() }
+    setBusy(false)
+  }
+
+  const toggleStation = async (station: Station) => {
+    if (!supabase) return
+    setBusy(true); setError('')
+    const result = await supabase.from('kds_stations').update({ is_active: !station.is_active, updated_at: new Date().toISOString() }).eq('id', station.id)
+    if (result.error) setError(result.error.message)
+    else await load()
+    setBusy(false)
+  }
+
+  const openStation = async (station: Station) => {
+    const result = await window.egsoft.openWindow('kds-screen:' + station.id)
+    if (!result.ok) setError(result.message || 'تعذر فتح شاشة القسم')
+  }
+
+  const partitionName = (id: string | null) => partitions.find(part => part.id === id)?.name || 'غير محدد'
+
+  return <div className="kds-admin-page" dir="rtl">
+    <header className="kds-admin-header">
+      <button type="button" className="kds-back-btn" onClick={onBack}><ArrowRight size={18}/> رجوع للإدارة</button>
+      <div><h1>إدارة شاشات التشغيل</h1><p>أضف شاشة لكل قسم أو أكثر، وافتح كل شاشة في نافذة مستقلة.</p></div>
+    </header>
+    <section className="kds-admin-panel">
+      <h2><Plus size={19}/> إضافة شاشة جديدة</h2>
+      <div className="kds-station-form">
+        <label>اسم الشاشة<input value={name} onChange={e => setName(e.target.value)} placeholder="مثال: شاشة المطبخ الرئيسية" /></label>
+        <label>نوع الشاشة<select value={stationType} onChange={e => setStationType(e.target.value as 'department' | 'reception')}><option value="department">شاشة قسم تشغيل</option><option value="reception">شاشة الريسيبشن / الاستلام</option></select></label>
+        {stationType === 'department' && <label>القسم المسؤول<select value={partitionId} onChange={e => setPartitionId(e.target.value)}><option value="">اختار القسم</option>{partitions.map(part => <option key={part.id} value={part.id}>{part.name}</option>)}</select></label>}
+        <button type="button" className="kds-primary-btn" disabled={busy} onClick={() => void addStation()}><Plus size={17}/> إضافة الشاشة</button>
+      </div>
+      {stationType === 'department' && partitions.length === 0 && <p className="kds-warning">لا توجد أقسام منيو نشطة. أضف الأقسام أولاً من إدارة المنيو.</p>}
+    </section>
+    {error && <div className="kds-error">{error}</div>}
+    {notice && <div className="kds-notice">{notice}</div>}
+    <section className="kds-admin-panel">
+      <div className="kds-list-heading"><h2><Monitor size={19}/> الشاشات المسجلة</h2><button type="button" onClick={() => void load()} disabled={busy}>تحديث</button></div>
+      {stations.length === 0 ? <div className="kds-empty">لسه مفيش شاشات مضافة. ابدأ بإضافة شاشة مطبخ أو بار أو ريسيبشن.</div> : <div className="kds-station-list">
+        {stations.map(station => <article className={'kds-station-row' + (!station.is_active ? ' is-disabled' : '')} key={station.id}>
+          <div className="kds-station-icon"><Monitor size={22}/></div>
+          <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام وتسليم الطلبات' : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small></div>
+          <div className="kds-station-actions">
+            <button type="button" className="kds-open-btn" disabled={!station.is_active} onClick={() => void openStation(station)}><ExternalLink size={16}/> فتح الشاشة</button>
+            <button type="button" className="kds-toggle-btn" disabled={busy} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button>
+          </div>
+        </article>)}
+      </div>}
+    </section>
+  </div>
+}
