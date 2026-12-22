@@ -313,9 +313,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }, [existingOrderId])
   useEffect(() => {
     if (!supabase || type !== 'صالة' || !tableId) { setWifiSession(null); return }
+    const client = supabase
     let active = true
     const loadSession = async () => {
-      let sessionQuery = supabase.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
+      let sessionQuery = client.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
       sessionQuery = existingOrderId ? sessionQuery.eq('order_id',existingOrderId).in('status',['running','stopped']) : sessionQuery.eq('table_id',tableId).eq('status','running')
       const result = await sessionQuery.maybeSingle()
       if (active && !result.error && result.data) {
