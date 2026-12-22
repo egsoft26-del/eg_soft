@@ -142,17 +142,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   useEffect(() => {
     let active = true
-    let timer: ReturnType<typeof window.setTimeout> | undefined
+    let timer: number | undefined
     const digits = phone.replace(/\D/g, '')
+    const client = supabase
     setCustomerLookupLoading(false)
-    if (!supabase || !restaurantId || !showDeliveryCustomerModal || digits.length < 3) {
+    if (!client || !restaurantId || !showDeliveryCustomerModal || digits.length < 3) {
       if (digits.length < 3) setCustomerMatches([])
       return () => { active = false }
     }
     timer = window.setTimeout(async () => {
       if (!active) return
       setCustomerLookupLoading(true)
-      const result = await supabase.from('customers')
+      const result = await client.from('customers')
         .select('id,name,phone,landline,secondary_phone')
         .eq('restaurant_id', restaurantId)
         .ilike('phone', `${digits}%`)
@@ -291,11 +292,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }
 
   useEffect(() => {
+    const client = supabase
     const loadExistingOrder = async () => {
-      if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
+      if (!client || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
       const [orderResult, itemsResult] = await Promise.all([
-        supabase.from('orders').select('invoice_number,order_number,wifi_amount,subtotal,delivery_fee,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at,order_type,status,paid_amount').eq('id',existingOrderId).single(),
-        supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,notes').eq('order_id',existingOrderId).order('created_at')
+        client.from('orders').select('invoice_number,order_number,wifi_amount,subtotal,delivery_fee,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at,order_type,status,paid_amount').eq('id',existingOrderId).single(),
+        client.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,notes').eq('order_id',existingOrderId).order('created_at')
       ])
       if (!orderResult.error && orderResult.data) setExistingOrder({
         invoice_number:Number(orderResult.data.invoice_number),order_number:Number(orderResult.data.order_number),wifi_amount:Number(orderResult.data.wifi_amount || 0),
@@ -688,7 +690,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
           <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
 
-          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} disabled={!!existingOrderId && !canOpen('orders.edit')} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
+          <div className="reference-type-switch">{(['صالة','تيك أواي','دليفري'] as Array<typeof type>).map(t=><button key={t} className={type===t?'active':''} disabled={!!existingOrderId && !canOpen('orders.edit')} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
         </section>
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات العميل</b><small>{type==='صالة'?'بيانات الطاولة':'توصيل'}</small></div>
@@ -706,7 +708,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           {(wifiSettings?.is_enabled || wifiSession) && type==='صالة' && <section className="reference-side-section wifi-order-section">
             <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? 'الخدمة تعمل' : 'غير مفعلة للطاولة'}</small></div>
             {!wifiSession ? <div className="wifi-order-start">
-              {wifiSettings.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(e.target.value)||1))}/></label>}
+              {wifiSettings?.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(e.target.value)||1))}/></label>}
               <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'حفظ وتشغيل الواي فاي'}</button>
             </div> : <div className="wifi-order-running">
               <div><small>الوقت المستهلك</small><b>{formatWifiTime(wifiElapsedMinutes)}</b></div>
