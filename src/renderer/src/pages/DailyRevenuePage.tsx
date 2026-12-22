@@ -222,7 +222,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     return [...grouped.entries()].map(([id, driverOrdersForDriver]) => ({
       id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrdersForDriver,
       total: driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-      openBalance: driverOrdersForDriver.reduce((sum, order) => sum + driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0), 0),
+      openBalance: Math.max(0, driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0) - driverOrdersForDriver.reduce((sum, order) => sum + Math.max(0, Number(order.delivery_driver_commission_amount || 0) - (driverCommissionPaidByOrder.get(order.id) || 0)), 0)),
       commissionTotal: driverOrdersForDriver.reduce((sum, order) => sum + Math.max(0, Number(order.delivery_driver_commission_amount || 0) - (driverCommissionPaidByOrder.get(order.id) || 0)), 0)
     })).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [driverOrders, drivers, driverCommissionPaidByOrder])
