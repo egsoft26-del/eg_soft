@@ -293,7 +293,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     void loadExistingOrder()
   }, [existingOrderId])
   useEffect(() => {
-    if (!supabase || type !== 'صالة' || !tableId || !wifiSettings?.is_enabled) { setWifiSession(null); return }
+    if (!supabase || type !== 'صالة' || !tableId) { setWifiSession(null); return }
     let active = true
     const loadSession = async () => {
       const result = await supabase.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').eq('table_id',tableId).eq('status','running').order('started_at',{ascending:false}).limit(1).maybeSingle()
@@ -304,7 +304,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     void loadSession()
     return () => { active = false }
-  }, [tableId, type, wifiSettings?.id, wifiSettings?.is_enabled])
+  }, [tableId, type, wifiSettings?.id])
 
   useEffect(() => {
     if (!wifiSession) return
@@ -669,7 +669,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </>}
           {type==='صالة' && <label>الطاولة<select value={tableId} onChange={e=>setTableId(e.target.value)}><option value="">اختر الطاولة</option>{tables.map(t=><option key={t.id} value={t.id}>طاولة {t.table_number}{t.table_name ? ' - ' + t.table_name : ''}</option>)}</select></label>}
         </section>
-          {wifiSettings?.is_enabled && type==='صالة' && <section className="reference-side-section wifi-order-section">
+          {(wifiSettings?.is_enabled || wifiSession) && type==='صالة' && <section className="reference-side-section wifi-order-section">
             <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? 'الخدمة تعمل' : 'غير مفعلة للطاولة'}</small></div>
             {!wifiSession ? <div className="wifi-order-start">
               {wifiSettings.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(e.target.value)||1))}/></label>}
@@ -680,7 +680,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
               <strong>{wifiCharge.toFixed(2)} ج.م</strong>
               {wifiSession.status==='running' && <button type="button" className="wifi-stop-btn" disabled={wifiBusy} onClick={()=>void stopWifi()}>{wifiBusy?'جارٍ الإيقاف...':'إيقاف الخدمة'}</button>}
             </div>}
-            {wifiSettings.charging_mode==='free' && <small className="wifi-order-free">الخدمة مجانية حسب إعدادات الإدارة</small>}
+            {wifiSettings?.charging_mode==='free' && <small className="wifi-order-free">الخدمة مجانية حسب إعدادات الإدارة</small>}
           </section>}
         <section className="reference-side-section reference-categories">
           <div className="reference-section-head"><b>الأقسام</b><small>{categories.length} أقسام</small></div>
