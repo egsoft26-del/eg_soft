@@ -3,7 +3,7 @@ import { ArrowRight, Monitor, Plus, Power, ExternalLink } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Partition = { id: string; name: string }
-type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; is_active: boolean; sort_order: number }
+type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; is_active: boolean; sort_order: number; grid_columns: number; grid_rows: number }
 type Props = { onBack: () => void }
 
 export default function KdsManagementPage({ onBack }: Props) {
@@ -11,6 +11,7 @@ export default function KdsManagementPage({ onBack }: Props) {
   const [branchId, setBranchId] = useState('')
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [stations, setStations] = useState<Station[]>([])
+  const [gridDrafts, setGridDrafts] = useState<Record<string, { columns: number; rows: number }>>({})
   const [name, setName] = useState('')
   const [stationType, setStationType] = useState<'department' | 'reception'>('department')
   const [partitionId, setPartitionId] = useState('')
@@ -26,10 +27,10 @@ export default function KdsManagementPage({ onBack }: Props) {
     setBranchId(branch.data.id); setRestaurantId(branch.data.restaurant_id)
     const [parts, rows] = await Promise.all([
       supabase.from('menu_partitions').select('id,name').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).order('sort_order').order('name'),
-      supabase.from('kds_stations').select('id,name,station_type,partition_id,is_active,sort_order').eq('branch_id', branch.data.id).order('sort_order').order('created_at')
+      supabase.from('kds_stations').select('id,name,station_type,partition_id,is_active,sort_order,grid_columns,grid_rows').eq('branch_id', branch.data.id).order('sort_order').order('created_at')
     ])
     if (parts.error) setError(parts.error.message); else { setPartitions((parts.data || []) as Partition[]); setPartitionId(old => old || parts.data?.[0]?.id || '') }
-    if (rows.error) setError(rows.error.message); else setStations((rows.data || []) as Station[])
+    if (rows.error) setError(rows.error.message); else { const loaded = (rows.data || []) as Station[]; setStations(loaded); setGridDrafts(Object.fromEntries(loaded.map(row => [row.id, { columns: row.grid_columns || 3, rows: row.grid_rows || 2 }]))); }
     setBusy(false)
   }
 
@@ -56,6 +57,16 @@ export default function KdsManagementPage({ onBack }: Props) {
     const result = await supabase.from('kds_stations').update({ is_active: !station.is_active, updated_at: new Date().toISOString() }).eq('id', station.id)
     if (result.error) setError(result.error.message)
     else await load()
+    setBusy(false)
+  }
+
+  const saveGrid = async (station: Station) => {
+    if (!supabase) return
+    const draft = gridDrafts[station.id] || { columns: 3, rows: 2 }
+    setBusy(true); setError(''); setNotice('')
+    const result = await supabase.from('kds_stations').update({ grid_columns: draft.columns, grid_rows: draft.rows, updated_at: new Date().toISOString() }).eq('id', station.id)
+    if (result.error) setError('تعذر حفظ توزيع الأوردرات: ' + result.error.message)
+    else { setNotice('تم حفظ عدد الأوردرات الظاهرة للشاشة'); await load() }
     setBusy(false)
   }
 
@@ -88,7 +99,7 @@ export default function KdsManagementPage({ onBack }: Props) {
       {stations.length === 0 ? <div className="kds-empty">لسه مفيش شاشات مضافة. ابدأ بإضافة شاشة مطبخ أو بار أو ريسيبشن.</div> : <div className="kds-station-list">
         {stations.map(station => <article className={'kds-station-row' + (!station.is_active ? ' is-disabled' : '')} key={station.id}>
           <div className="kds-station-icon"><Monitor size={22}/></div>
-          <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام وتسليم الطلبات' : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small></div>
+          <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام وتسليم الطلبات' : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small><div className="kds-grid-settings"><label>بالطول (صفوف)<input type="number" min="1" max="6" value={gridDrafts[station.id]?.rows ?? 2} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2 }), rows: Math.min(6, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><label>بالعرض (أعمدة)<input type="number" min="1" max="8" value={gridDrafts[station.id]?.columns ?? 3} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2 }), columns: Math.min(8, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><button type="button" disabled={busy} onClick={() => void saveGrid(station)}>حفظ التوزيع</button><small>هيظهر { (gridDrafts[station.id]?.rows ?? 2) * (gridDrafts[station.id]?.columns ?? 3) } أوردر كحد أقصى</small></div></div>
           <div className="kds-station-actions">
             <button type="button" className="kds-open-btn" disabled={!station.is_active} onClick={() => void openStation(station)}><ExternalLink size={16}/> فتح الشاشة</button>
             <button type="button" className="kds-toggle-btn" disabled={busy} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button>
