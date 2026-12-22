@@ -1461,3 +1461,43 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .wifi-stop-btn:disabled{opacity:.5;cursor:not-allowed}
 
 .wifi-tier-empty{margin:10px 0;padding:10px;border:1px dashed #d8e1eb;border-radius:7px;color:#8793a3;font-size:10px}
+
+
+/* App-wide interaction feedback: clear press and focus states without changing layouts */
+button,
+[role="button"],
+a,
+[onclick] {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms ease, filter 120ms ease, box-shadow 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+button:not(:disabled):active,
+[role="button"]:active,
+a:active,
+[onclick]:active {
+  transform: scale(.97);
+  filter: brightness(.94);
+}
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible {
+  outline: 2px solid #1478d4;
+  outline-offset: 2px;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #1478d4;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 3px #1478d41c;
+}
+button:disabled {
+  transform: none;
+  filter: none;
+  cursor: not-allowed;
+}
+@media (prefers-reduced-motion: reduce) {
+  button, [role="button"], a, [onclick] {
+    transition: none;
+  }
+}
