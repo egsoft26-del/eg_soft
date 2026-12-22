@@ -62,7 +62,7 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
     return { ok: false, message: 'إعدادات الطابعة غير صحيحة.' }
   }
   const copies = Math.min(5, Math.max(1, Math.floor(args.copies || 1)))
-  const width = args.paperWidth === 58 ? 384 : 576
+  const width = args.paperWidth === 58 ? 384 : 512
   const printWindow = new BrowserWindow({
     show: false, width, height: 1200, useContentSize: true,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
