@@ -21,6 +21,7 @@ type Props = {
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
 type PosWifiSession = { id:string; table_id:string; started_at:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number }
+type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
 type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null }
@@ -36,6 +37,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [selectedInvoice, setSelectedInvoice] = useState('')
   const [orders, setOrders] = useState<PosOrder[]>([])
   const [wifiSessions, setWifiSessions] = useState<PosWifiSession[]>([])
+  const [wifiTiers, setWifiTiers] = useState<PosWifiTier[]>([])
+  const [wifiNow, setWifiNow] = useState(Date.now())
   const [hallItems, setHallItems] = useState<PosOrderItem[]>([])
   const [allItems, setAllItems] = useState<PosOrderItem[]>([])
   const [selectedAllItemId, setSelectedAllItemId] = useState('')
@@ -94,6 +97,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
     const activeWifi = await supabase.from('wifi_sessions').select('id,table_id,started_at,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running')
     if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[])
+    const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    if (restaurant.data?.id) {
+      const settings = await supabase.from('wifi_settings').select('id').eq('restaurant_id',restaurant.data.id).maybeSingle()
+      if (settings.data?.id) {
+        const tiers = await supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',settings.data.id).order('sort_order')
+        if (!tiers.error) setWifiTiers((tiers.data || []) as PosWifiTier[])
+      }
+    }
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedInvoice(''); return }
     const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
@@ -139,6 +150,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setRefreshVersion(value => value + 1)
   }
   useEffect(() => {
+    const timer=window.setInterval(()=>setWifiNow(Date.now()),1000)
+    return ()=>window.clearInterval(timer)
+  },[])
+  useEffect(() => {
     setDiningTables(old => {
       const updated = old.map(t => {
         const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
@@ -150,6 +165,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [orders, wifiSessions, diningTables.length])
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
+  const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor((wifiNow-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
+  const selectedWifiLines = selectedWifiSession ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
@@ -609,6 +626,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}{selectedHallOrder?.cancel_review_status==='awaiting_response' && <div className="hall-cancel-status">طلب الإلغاء مرسل للمسؤول — متبقي {Math.floor(cancelSecondsRemaining/60)}:{String(cancelSecondsRemaining%60).padStart(2,'0')}، وبعد انتهاء المهلة هيتنقل تلقائيًا لقائمة المراجعة</div>}<div className="hall-items-scroll">
                   <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
                   {hallItems.map(item => <div className={selectedHallItemId===item.id?'item-row selected-order-row':'item-row'} key={item.id} onClick={()=>setSelectedHallItemId(item.id)}><span>{item.product_name}</span><span>{item.quantity}</span><span>{money(item.unit_price)}</span><span>{money(item.line_total)}</span></div>)}
+                   {selectedWifiSession && selectedWifiLines.map(line=><div className="item-row wifi-order-item-row" key={'wifi-'+line.id}><span>{line.name}</span><span>{line.minutes} دقيقة</span><span>{money(line.minutePrice)} / دقيقة</span><span>{money(line.amount*(selectedWifiSession.billing_scope==='device'?selectedWifiSession.device_count:1))}</span></div>)}
                 </div>
                 {selectedWifiSession && <div className="hall-wifi-session-summary"><b>خدمة الواي فاي{selectedHallOrder ? ' — مرتبطة بالأوردر' : ' — الطاولة عليها خدمة فقط'}</b><span>الحالة: تعمل</span><span>بدأت: {new Date(selectedWifiSession.started_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</span><span>نظام الحساب: {selectedWifiSession.billing_scope==='device'?'حسب عدد الأجهزة':'على الطاولة بالكامل'}</span>{selectedWifiSession.billing_scope==='device' && <span>عدد الأجهزة: {selectedWifiSession.device_count}</span>}</div>}
                 <div className="totals"><div><small>المجموع</small><b>{money(selectedHallOrder?.subtotal || 0)}</b></div><div><small>الخدمة</small><b>{money(selectedHallOrder?.service_amount || 0)}</b></div><div><small>الضريبة</small><b>{money(selectedHallOrder?.tax_amount || 0)}</b></div><div><small>الخصم</small><b>{money(selectedHallOrder?.discount || 0)}</b></div><div className="grand-total"><small>الإجمالي</small><b>{money(selectedHallOrder?.total || 0)} ج.م</b></div></div>
