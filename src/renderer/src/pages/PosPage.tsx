@@ -142,14 +142,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   useEffect(() => {
     if (!supabase) return
+    let refreshTimer: number | undefined
+    const scheduleRefresh = () => {
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
+      refreshTimer = window.setTimeout(() => { void loadOrders() }, 250)
+    }
     const channel = supabase.channel('pos-order-status-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void loadOrders() })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wifi_sessions' }, () => { void loadOrders() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wifi_sessions' }, scheduleRefresh)
       .subscribe()
-    return () => { void supabase.removeChannel(channel) }
+    return () => {
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
+      void supabase.removeChannel(channel)
+    }
   }, [])
   useEffect(() => { void loadDining(); void loadOrders() }, [])
-  useEffect(() => { void loadOrders() }, [section])
   const refreshPos = async () => {
     if (diningLoading) return
     setDiningLoading(true)
