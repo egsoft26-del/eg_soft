@@ -90,13 +90,31 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
 
   const handoffDepartment = async (orderId: string) => {
     if (!supabase || !station?.partition_id) return
-    const orderItems = items.filter(item => item.order_id === orderId)
-    if (!orderItems.length || orderItems.some(item => item.kds_status !== 'ready')) return
     setBusyId(orderId); setError('')
-    const result = await supabase.from('order_items').update({ kds_status: 'delivered', kds_delivered_at: new Date().toISOString() }).eq('order_id', orderId).eq('kds_partition_id', station.partition_id).eq('kds_status', 'ready')
-    if (result.error) setError(result.error.message)
-    else await load()
-    setBusyId('')
+    try {
+      const currentItems = await supabase.from('order_items')
+        .select('id,kds_status')
+        .eq('order_id', orderId)
+        .eq('kds_partition_id', station.partition_id)
+      if (currentItems.error) throw currentItems.error
+      const departmentItems = currentItems.data || []
+      if (!departmentItems.length) throw new Error('لا توجد أصناف مسندة لهذا القسم في الأوردر')
+      const notReady = departmentItems.filter(item => item.kds_status !== 'ready')
+      if (notReady.length) throw new Error('لازم كل أصناف القسم تكون جاهزة قبل التسليم')
+      const result = await supabase.from('order_items')
+        .update({ kds_status: 'delivered', kds_delivered_at: new Date().toISOString() })
+        .eq('order_id', orderId)
+        .eq('kds_partition_id', station.partition_id)
+        .eq('kds_status', 'ready')
+        .select('id')
+      if (result.error) throw result.error
+      if (!result.data?.length) throw new Error('لم يتم تحديث أي صنف. حدّث الشاشة وحاول مرة أخرى')
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'حصل خطأ أثناء تسليم الأوردر للريسيبشن')
+    } finally {
+      setBusyId('')
+    }
   }
 
   const completeReception = async (orderId: string) => {
