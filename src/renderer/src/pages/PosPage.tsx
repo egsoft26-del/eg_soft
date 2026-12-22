@@ -181,12 +181,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
       refreshTimer = window.setTimeout(() => { void loadOrders() }, 250)
     }
+    const handleOrderSaved = () => { void loadOrders() }
+    window.addEventListener('egsoft:order-saved', handleOrderSaved)
     const channel = client.channel('pos-order-status-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wifi_sessions' }, scheduleRefresh)
       .subscribe()
     return () => {
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
+      window.removeEventListener('egsoft:order-saved', handleOrderSaved)
       void client.removeChannel(channel)
     }
   }, [])
