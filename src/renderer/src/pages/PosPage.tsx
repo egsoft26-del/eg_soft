@@ -653,7 +653,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <section className="tables-panel panel">
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
-              {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
+              {diningLoading && !diningTables.length ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
                 const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
                 const tableWifi = wifiSessions.some(session => session.table_id===table.id)
                 const hasOpenOrder = !!tableOrder
