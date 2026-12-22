@@ -312,7 +312,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     return () => window.clearInterval(timer)
   }, [wifiSession?.id])
 
-  const wifiElapsedMinutes = wifiSession ? Math.max(0, Math.ceil(((wifiSession.ended_at ? new Date(wifiSession.ended_at).getTime() : wifiNow) - new Date(wifiSession.started_at).getTime()) / 60000)) : 0
+  const wifiElapsedMinutes = wifiSession ? Math.max(0, Math.floor(((wifiSession.ended_at ? new Date(wifiSession.ended_at).getTime() : wifiNow) - new Date(wifiSession.started_at).getTime()) / 60000)) : 0
   const wifiUnitAmount = wifiSettings?.charging_mode === 'free' ? 0 : wifiTiers.reduce((sum,tier) => sum + (wifiElapsedMinutes >= Number(tier.from_minute) && !tier.is_free ? Number(tier.price) : 0), 0)
   const wifiCharge = wifiSession ? Number((wifiUnitAmount * (wifiSession.billing_scope === 'device' ? wifiDeviceCount : 1)).toFixed(2)) : Number(existingOrder?.wifi_amount || 0)
   const formatWifiTime = (minutes:number) => Math.floor(minutes/60).toString().padStart(2,'0') + ':' + (minutes%60).toString().padStart(2,'0')
@@ -334,7 +334,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (!supabase || !wifiSession || wifiSession.status !== 'running' || wifiBusy) return
     setWifiBusy(true)
     const endedAt = new Date().toISOString()
-    const finalMinutes = Math.max(0,Math.ceil((new Date(endedAt).getTime()-new Date(wifiSession.started_at).getTime())/60000))
+    const finalMinutes = Math.max(0,Math.floor((new Date(endedAt).getTime()-new Date(wifiSession.started_at).getTime())/60000))
     const unitAmount = wifiSettings?.charging_mode === 'free' ? 0 : wifiTiers.reduce((sum,tier)=>sum+(finalMinutes>=Number(tier.from_minute)&&!tier.is_free?Number(tier.price):0),0)
     const finalAmount = Number((unitAmount*(wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2))
     const stopped = await supabase.from('wifi_sessions').update({status:'stopped',ended_at:endedAt,device_count:wifiDeviceCount,charged_amount:finalAmount}).eq('id',wifiSession.id).eq('status','running')
