@@ -647,7 +647,8 @@ body:has(.pos-fixed-layout){overflow:hidden}
 }
 
 /* Delivery/takeaway payment panel: compact controls, no scrolling */
-.pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) 300px}
+.pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) 360px}
+@media(max-width:1250px){.pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) 320px}}
 .pos-fixed-workspace .kind-payment-panel{padding:7px;gap:4px;overflow:hidden;justify-content:space-between}
 .pos-fixed-workspace .kind-payment-panel>*{flex:0 0 auto;min-width:0}
 .pos-fixed-workspace .kind-payment-amount{padding:5px 8px;min-height:38px;gap:0;border-radius:8px}
