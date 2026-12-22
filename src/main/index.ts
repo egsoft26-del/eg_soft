@@ -202,7 +202,7 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
   }
 })
 
-type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users'
+type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen'
 
 ipcMain.handle('egsoft:set-fullscreen', (event, enabled: boolean) => {
   const win = BrowserWindow.fromWebContents(event.sender)
@@ -219,14 +219,16 @@ ipcMain.handle('egsoft:close-other-windows', (event) => {
   return { ok: true }
 })
 
-ipcMain.handle('egsoft:open-window', (_event, page: AppWindowPage) => {
-  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users']
-  if (!allowedPages.includes(page)) return { ok: false, message: 'الشاشة المطلوبة غير متاحة.' }
-  createWindow(page)
+ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
+  const stationMatch = /^kds-screen:([0-9a-f-]{36})$/i.exec(requestedPage)
+  if (stationMatch) { createWindow('kds-screen', stationMatch[1]); return { ok: true } }
+  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds']
+  if (!allowedPages.includes(requestedPage as AppWindowPage)) return { ok: false, message: 'الشاشة المطلوبة غير متاحة.' }
+  createWindow(requestedPage as AppWindowPage)
   return { ok: true }
 })
 
-function createWindow(page?: AppWindowPage) {
+function createWindow(page?: AppWindowPage, stationId?: string) {
   const win = new BrowserWindow({
     width: 1600,
     height: 1000,
@@ -234,7 +236,7 @@ function createWindow(page?: AppWindowPage) {
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#f5f7fb',
-    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات' }[page]) : 'مطعم النخيل | EG SOFT POS',
+    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'مطعم النخيل | EG SOFT POS',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -256,9 +258,10 @@ function createWindow(page?: AppWindowPage) {
   if (process.env.ELECTRON_RENDERER_URL) {
     const targetUrl = new URL(process.env.ELECTRON_RENDERER_URL)
     if (page) targetUrl.searchParams.set('egsoftWindow', page)
+    if (stationId) targetUrl.searchParams.set('egsoftStation', stationId)
     void win.loadURL(targetUrl.toString())
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), page ? { query: { egsoftWindow: page } } : undefined)
+    void win.loadFile(join(__dirname, '../renderer/index.html'), page ? { query: { egsoftWindow: page, ...(stationId ? { egsoftStation: stationId } : {}) } } : undefined)
   }
 }
 
