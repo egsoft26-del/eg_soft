@@ -673,7 +673,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? 'الخدمة تعمل' : 'غير مفعلة للطاولة'}</small></div>
             {!wifiSession ? <div className="wifi-order-start">
               {wifiSettings.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(e.target.value)||1))}/></label>}
-              <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'تشغيل الواي فاي وبدء الوقت'}</button>
+              <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'حفظ وتشغيل الواي فاي'}</button>
             </div> : <div className="wifi-order-running">
               <div><small>الوقت المستهلك</small><b>{formatWifiTime(wifiElapsedMinutes)}</b></div>
               {wifiSession.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>void changeWifiDevices(Number(e.target.value))}/></label>}
