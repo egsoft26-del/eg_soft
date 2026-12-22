@@ -1390,5 +1390,4 @@ body:has(.pos-fixed-layout){overflow:hidden}
 /* KDS order elapsed timer and configurable overdue alert */
 .kds-order-timer{display:inline-flex;align-items:center;justify-content:center;min-width:54px;padding:3px 7px;border-radius:6px;background:#334155;color:#fff;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;direction:ltr}
 .kds-order-card.is-overdue{animation:kds-order-frame-blink 1s steps(2,start) infinite}
-.kds-order-card.is-overdue .kds-order-timer{background:#dc2626;color:#fff}
 @keyframes kds-order-frame-blink{0%,49%{border-color:#ef4444;box-shadow:inset 0 0 0 2px rgba(239,68,68,.65),0 0 16px rgba(239,68,68,.45)}50%,100%{border-color:#39475b;box-shadow:0 7px 20px rgba(0,0,0,.18)}}
