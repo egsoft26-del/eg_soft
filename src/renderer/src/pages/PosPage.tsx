@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid,
   ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight,
@@ -30,6 +30,7 @@ type PosOrderItem = { id:string; product_name:string; quantity:number; unit_pric
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
+  const ordersLoadSequence = useRef(0)
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
   const [selectedTable, setSelectedTable] = useState('')
   const [diningLoading, setDiningLoading] = useState(false)
@@ -95,10 +96,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const loadOrders = async () => {
     const client = supabase
     if (!client) return
+    const requestId = ++ordersLoadSequence.current
     const [branch, restaurant] = await Promise.all([
       client.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
       client.from('restaurants').select('id').limit(1).maybeSingle()
     ])
+    if (requestId !== ordersLoadSequence.current) return
     if (branch.error || !branch.data?.id) {
       setOrders([]); setSelectedInvoice(''); setPaymentMethodsByOrder({}); setPaymentMethodLabelsByOrder({})
       return
@@ -107,22 +110,19 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running'),
       client.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     ])
+    if (requestId !== ordersLoadSequence.current) return
     if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[])
     if (!openDay.data?.id) {
       setOrders([]); setSelectedInvoice(''); setPaymentMethodsByOrder({}); setPaymentMethodLabelsByOrder({})
       return
     }
-    const [settings, result] = await Promise.all([
-      restaurant.data?.id
-        ? client.from('wifi_settings').select('id,charging_mode').eq('restaurant_id',restaurant.data.id).maybeSingle()
-        : Promise.resolve(null),
-      client.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
-    ])
-    if (settings?.data?.id) {
-      setWifiChargingMode(settings.data.charging_mode === 'free' ? 'free' : 'paid')
-      const tiers = await client.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',settings.data.id).order('sort_order')
-      if (!tiers.error) setWifiTiers((tiers.data || []) as PosWifiTier[])
-    }
+
+    // Load the orders first so table occupancy is not blocked by Wi-Fi settings or payment lookups.
+    const settingsPromise = restaurant.data?.id
+      ? client.from('wifi_settings').select('id,charging_mode').eq('restaurant_id',restaurant.data.id).maybeSingle()
+      : Promise.resolve(null)
+    const result = await client.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
+    if (requestId !== ordersLoadSequence.current) return
     if (result.error) return
     const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
@@ -134,8 +134,17 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     } as PosOrder))
     setOrders(loaded)
     setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
+
+    const settings = await settingsPromise
+    if (requestId !== ordersLoadSequence.current) return
+    if (settings?.data?.id) {
+      setWifiChargingMode(settings.data.charging_mode === 'free' ? 'free' : 'paid')
+    }
     const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
-    const [stoppedWifi, payments] = await Promise.all([
+    const [tiers, stoppedWifi, payments] = await Promise.all([
+      settings?.data?.id
+        ? client.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',settings.data.id).order('sort_order')
+        : Promise.resolve(null),
       openOrderIds.length
         ? client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id',branch.data.id).eq('status','stopped').in('order_id',openOrderIds)
         : Promise.resolve(null),
@@ -143,6 +152,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         ? client.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
         : Promise.resolve(null)
     ])
+    if (requestId !== ordersLoadSequence.current) return
+    if (tiers && !tiers.error) setWifiTiers((tiers.data || []) as PosWifiTier[])
     if (!activeWifi.error) {
       const sessions = [...(activeWifi.data || []), ...(stoppedWifi && !stoppedWifi.error ? stoppedWifi.data || [] : [])]
       setWifiSessions(sessions as PosWifiSession[])
