@@ -54,7 +54,7 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
 
 type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
 
-ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) => {
+async function printReceiptNow(args: ReceiptPrintArgs) {
   if (!args || typeof args.html !== 'string' || !args.html.trim() || isIP(args.ipAddress) === 0) {
     return { ok: false, message: 'بيانات الفاتورة أو عنوان الطابعة غير صحيح.' }
   }
@@ -115,6 +115,105 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
   } finally {
     if (!printWindow.isDestroyed()) printWindow.close()
+  }
+}
+
+ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) => printReceiptNow(args))
+
+type QueuedReceiptJob = {
+  id: string
+  args: ReceiptPrintArgs
+  attempts: number
+  nextAttemptAt: number
+  createdAt: number
+}
+
+let printQueue: QueuedReceiptJob[] = []
+let printQueueLoaded = false
+let printQueueRunning = false
+let printQueueRetryTimer: ReturnType<typeof setTimeout> | undefined
+
+async function loadPrintQueue() {
+  if (printQueueLoaded) return
+  const { readFile } = await import('node:fs/promises')
+  try {
+    const raw = await readFile(join(app.getPath('userData'), 'pending-printer-jobs.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    printQueue = Array.isArray(parsed) ? parsed.filter((job: QueuedReceiptJob) =>
+      job && typeof job.id === 'string' && job.args && typeof job.args.html === 'string'
+    ) : []
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    printQueue = []
+  }
+  printQueueLoaded = true
+}
+
+async function persistPrintQueue() {
+  const { mkdir, writeFile, rename } = await import('node:fs/promises')
+  const folder = app.getPath('userData')
+  const file = join(folder, 'pending-printer-jobs.json')
+  const temp = file + '.tmp'
+  await mkdir(folder, { recursive: true })
+  await writeFile(temp, JSON.stringify(printQueue), 'utf8')
+  await rename(temp, file)
+}
+
+function schedulePrintQueueRetry(delay: number) {
+  if (printQueueRetryTimer) clearTimeout(printQueueRetryTimer)
+  printQueueRetryTimer = setTimeout(() => {
+    printQueueRetryTimer = undefined
+    void processPrintQueue()
+  }, delay)
+}
+
+async function processPrintQueue() {
+  if (printQueueRunning) return
+  printQueueRunning = true
+  try {
+    await loadPrintQueue()
+    while (printQueue.length) {
+      const job = printQueue[0]
+      const wait = job.nextAttemptAt - Date.now()
+      if (wait > 0) {
+        schedulePrintQueueRetry(wait)
+        return
+      }
+      const result = await printReceiptNow(job.args)
+      if (!result.ok) throw new Error(result.message || 'Printer unavailable')
+      printQueue.shift()
+      await persistPrintQueue()
+    }
+  } catch {
+    const job = printQueue[0]
+    if (job) {
+      job.attempts += 1
+      job.nextAttemptAt = Date.now() + Math.min(60000, 3000 * Math.pow(2, Math.min(job.attempts - 1, 5)))
+      try { await persistPrintQueue() } catch { /* Keep the in-memory job and retry. */ }
+      schedulePrintQueueRetry(Math.max(1000, job.nextAttemptAt - Date.now()))
+    }
+  } finally {
+    printQueueRunning = false
+  }
+}
+
+ipcMain.handle('egsoft:enqueue-receipt-print', async (_event, job: { id: string; args: ReceiptPrintArgs }) => {
+  if (!job || typeof job.id !== 'string' || !job.id.trim() || job.id.length > 500 ||
+      !job.args || typeof job.args.html !== 'string' || !job.args.html.trim() ||
+      isIP(job.args.ipAddress) === 0 || !Number.isInteger(job.args.port) ||
+      job.args.port < 1 || job.args.port > 65535 || ![58, 80].includes(job.args.paperWidth)) {
+    return { ok: false, message: 'بيانات مهمة الطباعة غير صحيحة.' }
+  }
+  try {
+    await loadPrintQueue()
+    if (!printQueue.some(item => item.id === job.id)) {
+      printQueue.push({ id: job.id, args: job.args, attempts: 0, nextAttemptAt: Date.now(), createdAt: Date.now() })
+      await persistPrintQueue()
+    }
+    void processPrintQueue()
+    return { ok: true, queued: true, message: 'تمت إضافة الفاتورة لقائمة الطباعة.' }
+  } catch {
+    return { ok: false, message: 'تعذر حفظ مهمة الطباعة محليًا.' }
   }
 })
 
@@ -266,6 +365,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
 }
 
 app.whenReady().then(() => {
+  void processPrintQueue()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
