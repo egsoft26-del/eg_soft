@@ -170,7 +170,14 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (active) applySetup(data)
     }
     void loadMenu()
-    return () => { active = false }
+    const refreshTimer = window.setInterval(() => {
+      newOrderSetupCache = null
+      void loadMenu()
+    }, 10 * 60 * 1000)
+    return () => {
+      active = false
+      window.clearInterval(refreshTimer)
+    }
   }, [])
   useEffect(() => {
     if (type === 'دليفري' && !existingOrderId && !deliveryCustomerReady) setShowDeliveryCustomerModal(true)
