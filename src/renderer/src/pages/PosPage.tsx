@@ -428,15 +428,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const now = new Date()
       const paperWidth = Number(printer.data.paper_width) === 58 ? 384 : 576
       const rows = (receiptItems.data || []).map(item => `
-        <tr><td class="item-cell"><strong>${escapeReceipt(item.product_name || 'صنف')}</strong>
+        <tr class="item-name-row"><td colspan="4"><strong>${escapeReceipt(item.product_name || 'صنف')}</strong>
           ${item.variant_name ? '<small class="sub">'+escapeReceipt(item.variant_name)+'</small>' : ''}
           ${item.notes ? '<small class="note">ملاحظة: '+escapeReceipt(item.notes)+'</small>' : ''}
-        </td><td class="qty">${item.quantity}</td><td>${money(Number(item.unit_price))}</td><td class="amount">${money(Number(item.line_total))}</td></tr>`).join('')
+        </td></tr>
+        <tr class="item-data-row"><td>الكمية: <b>${item.quantity}</b></td><td colspan="2">السعر: <b>${money(Number(item.unit_price))}</b></td><td class="amount">الإجمالي: <b>${money(Number(item.line_total))}</b></td></tr>`).join('')
       const receiptHtml = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
         @page{size:${printer.data.paper_width}mm auto;margin:0}
         *{box-sizing:border-box}
         html,body{margin:0;padding:0;width:${paperWidth}px;background:#fff;color:#111;font-family:Tahoma,Arial,sans-serif}
-        body{padding:20px 18px;font-size:17px;line-height:1.55}
+        body{padding:14px 10px;font-size:17px;line-height:1.55}
         .center{text-align:center}.brand{font-size:29px;font-weight:900;letter-spacing:.4px;margin:0 0 3px}
         .brand-en{font-size:13px;font-weight:700;letter-spacing:2px}.receipt-title{font-size:19px;font-weight:800;margin-top:9px}
         .muted{font-size:13px;color:#444}.rule{border-top:2px dashed #333;margin:13px 0}
@@ -444,12 +445,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         .meta b{font-weight:800;text-align:left;max-width:62%;overflow-wrap:anywhere}
         table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;margin-top:5px}
         th{font-size:12px;font-weight:900;padding:7px 2px;border-top:1px solid #222;border-bottom:2px solid #222}
-        td{padding:9px 2px;vertical-align:top;border-bottom:1px dotted #777;text-align:right}
-        th:first-child,td:first-child{width:43%}th:nth-child(2),td:nth-child(2){width:10%;text-align:center}
-        th:nth-child(3),td:nth-child(3){width:22%;text-align:center}th:last-child,td:last-child{width:25%;text-align:left}
-        .item-cell strong{display:block;font-size:14px;font-weight:900;overflow-wrap:anywhere}
-        .sub,.note{display:block;font-size:11px;color:#333;margin-top:2px;overflow-wrap:anywhere}
-        .note{font-weight:600}.qty{text-align:center;font-weight:800}.amount{font-weight:800}
+        td{padding:7px 3px;vertical-align:top;border-bottom:1px dotted #777;text-align:right;overflow-wrap:anywhere}
+        .item-name-row td{padding:10px 4px 4px;border-bottom:0}
+        .item-name-row strong{display:block;font-size:17px;line-height:1.5;font-weight:900;white-space:normal;overflow-wrap:anywhere}
+        .item-data-row td{font-size:12px;padding:4px 3px 9px;border-bottom:1px dashed #333}
+        .item-data-row td:first-child{width:25%}.item-data-row td:nth-child(2){width:30%}.item-data-row td:last-child{width:45%;text-align:left}
+        .sub,.note{display:block;font-size:12px;color:#333;margin-top:3px;overflow-wrap:anywhere}
+        .note{font-weight:600}.amount{font-weight:800}
         .summary{margin-top:5px}.summary .meta{font-size:14px;margin:6px 0}
         .grand{border:2px solid #111;padding:9px 8px;margin-top:12px;font-size:21px;font-weight:900;display:flex;justify-content:space-between;gap:8px}
         .footer{border-top:1px dashed #333;margin-top:17px;padding-top:11px;text-align:center;font-size:13px;font-weight:700}
