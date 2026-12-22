@@ -598,15 +598,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="bottom-grid">
               <section className="panel payment-panel">
                 <div className="action-grid">
-                  <button className="action-tile green" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
+                  <button className="action-tile green" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
                   <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel') || selectedHallOrder.cancel_review_status==='pending_review' || selectedHallOrder.cancel_review_status==='reviewed' || (selectedHallOrder.cancel_review_status==='awaiting_response' && cancelSecondsRemaining>0)} onClick={selectedHallOrder?.cancel_review_status==='awaiting_response'?()=>void finishCancelPendingReview():openCancelHallOrder}><Trash2/> {selectedHallOrder?.cancel_review_status==='pending_review'?'معلّق للمراجعة':selectedHallOrder?.cancel_review_status==='awaiting_response'?(cancelSecondsRemaining>0?'انتظار رد المسؤول '+Math.floor(cancelSecondsRemaining/60)+':'+String(cancelSecondsRemaining%60).padStart(2,'0'):'إلغاء بعد انتهاء المهلة'):'إلغاء الطلب'}</button>
                 </div>
               </section>
               <section className="panel detail-panel">
-                {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}<div className="hall-items-scroll">
+                {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}{selectedHallOrder?.cancel_review_status==='awaiting_response' && <div className="hall-cancel-status">طلب الإلغاء مرسل للمسؤول — متبقي {Math.floor(cancelSecondsRemaining/60)}:{String(cancelSecondsRemaining%60).padStart(2,'0')}</div>}{selectedHallOrder?.cancel_review_status==='pending_review' && <div className="hall-cancel-status pending">تم الإلغاء من الكاشير بعد انتهاء المهلة — معلّق للمراجعة، ولم يتم اعتماد الهالك أو إرجاع الخامات بعد.</div>}<div className="hall-items-scroll">
                   <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
                   {hallItems.map(item => <div className={selectedHallItemId===item.id?'item-row selected-order-row':'item-row'} key={item.id} onClick={()=>setSelectedHallItemId(item.id)}><span>{item.product_name}</span><span>{item.quantity}</span><span>{money(item.unit_price)}</span><span>{money(item.line_total)}</span></div>)}
                 </div>
