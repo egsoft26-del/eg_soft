@@ -313,7 +313,19 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }, [wifiSession?.id])
 
   const wifiElapsedMinutes = wifiSession ? Math.max(0, Math.floor(((wifiSession.ended_at ? new Date(wifiSession.ended_at).getTime() : wifiNow) - new Date(wifiSession.started_at).getTime()) / 60000)) : 0
-  const wifiUnitAmount = wifiSettings?.charging_mode === 'free' ? 0 : wifiTiers.reduce((sum,tier) => sum + (wifiElapsedMinutes >= Number(tier.from_minute) && !tier.is_free ? Number(tier.price) : 0), 0)
+  const wifiTierLines = wifiSettings?.charging_mode === 'free' ? [] : wifiTiers
+    .map((tier, index) => {
+      const from = Math.max(0, Number(tier.from_minute) || 0)
+      const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
+      const to = configuredTo === null ? wifiElapsedMinutes : configuredTo
+      const usedMinutes = Math.max(0, Math.min(wifiElapsedMinutes, to) - from)
+      const duration = configuredTo === null ? 0 : Math.max(0, configuredTo - from)
+      const minutePrice = duration > 0 ? Number(tier.price) / duration : 0
+      const amount = tier.is_free ? 0 : usedMinutes * minutePrice
+      return { id:tier.id, name:'واي فاي — الشريحة ' + (index + 1), usedMinutes, minutePrice, amount:Number(amount.toFixed(2)), isFree:tier.is_free }
+    })
+    .filter(line => line.usedMinutes > 0)
+  const wifiUnitAmount = wifiTierLines.reduce((sum,line)=>sum+line.amount,0)
   const wifiCharge = wifiSession ? Number((wifiUnitAmount * (wifiSession.billing_scope === 'device' ? wifiDeviceCount : 1)).toFixed(2)) : Number(existingOrder?.wifi_amount || 0)
   const formatWifiTime = (minutes:number) => Math.floor(minutes/60).toString().padStart(2,'0') + ':' + (minutes%60).toString().padStart(2,'0')
 
@@ -635,6 +647,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
                 {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
                   <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
                   <td><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();editItem(item)}}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();removeItem(item.name)}}><Trash2/></button></td>
+                </tr>)}
+                {wifiSession && wifiTierLines.map((line,index)=><tr key={'wifi-tier-'+line.id} className="wifi-order-item-row">
+                  <td>{existingOrderItems.length + selected.length + index + 1}</td><td>{line.name}</td><td className="order-item-comment-cell">{line.usedMinutes} دقيقة مستخدمة{line.isFree?' — مجانية':''}</td><td>{line.minutePrice.toFixed(4)} / دقيقة</td><td>{line.usedMinutes}</td><td>{(line.amount * (wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2)}</td><td>—</td>
                 </tr>)}
               </tbody>
             </table>
