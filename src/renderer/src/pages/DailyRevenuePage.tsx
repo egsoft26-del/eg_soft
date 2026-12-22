@@ -219,12 +219,22 @@ export default function DailyRevenuePage({ onBack }: Props) {
       if (!order.delivery_driver_id) continue
       grouped.set(order.delivery_driver_id, [...(grouped.get(order.delivery_driver_id) || []), order])
     }
-    return [...grouped.entries()].map(([id, driverOrdersForDriver]) => ({
-      id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrdersForDriver,
-      total: driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-      openBalance: Math.max(0, driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0) - driverOrdersForDriver.reduce((sum, order) => sum + Math.max(0, Number(order.delivery_driver_commission_amount || 0) - (driverCommissionPaidByOrder.get(order.id) || 0)), 0)),
-      commissionTotal: driverOrdersForDriver.reduce((sum, order) => sum + Math.max(0, Number(order.delivery_driver_commission_amount || 0) - (driverCommissionPaidByOrder.get(order.id) || 0)), 0)
-    })).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+    return [...grouped.entries()].map(([id, driverOrdersForDriver]) => {
+      const commissionTotal = driverOrdersForDriver.reduce((sum, order) => {
+        const outstanding = Math.max(0, Number(order.delivery_driver_commission_amount || 0) - (driverCommissionPaidByOrder.get(order.id) || 0))
+        if (order.status === 'cancelled') return sum + outstanding
+        if (Number(order.paid_amount || 0) >= Number(order.total || 0)) return sum
+        return sum + Math.min(Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), outstanding)
+      }, 0)
+      const totalDue = driverOrdersForDriver.filter(order => order.status !== 'cancelled')
+        .reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0)
+      return {
+        id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrdersForDriver,
+        total: driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
+        openBalance: Math.max(0, totalDue - commissionTotal),
+        commissionTotal
+      }
+    }).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [driverOrders, drivers, driverCommissionPaidByOrder])
 
   const deliveryCommissionTotal = driverSettlements.reduce((sum, driver) => sum + driver.commissionTotal, 0)
