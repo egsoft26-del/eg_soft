@@ -139,12 +139,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setRefreshVersion(value => value + 1)
   }
   useEffect(() => {
-    setDiningTables(old => old.map(t => {
-      const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
-      const wifi = wifiSessions.some(session => session.table_id===t.id)
-      return {...t,occupied:!!active || wifi,amount:active ? active.total : 0}
-    }))
-  }, [orders, wifiSessions])
+    setDiningTables(old => {
+      const updated = old.map(t => {
+        const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
+        const wifi = wifiSessions.some(session => session.table_id===t.id)
+        return {...t,occupied:!!active || wifi,amount:active ? active.total : 0}
+      })
+      return updated.every((table,index) => table.occupied===old[index]?.occupied && table.amount===old[index]?.amount) ? old : updated
+    })
+  }, [orders, wifiSessions, diningTables.length])
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
