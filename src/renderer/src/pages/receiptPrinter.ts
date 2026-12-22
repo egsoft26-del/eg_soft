@@ -23,8 +23,9 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   const paid=Number(o.paid_amount||0), total=Number(o.total||0)
   const methods=[...new Set((payments.data||[]).map(p=>({cash:'كاش',card:'فيزا',wallet:'محفظة إلكترونية'} as Record<string,string>)[p.payment_method]||p.payment_method))]
   const rows=(items.data||[]).map(i=>`<tr><td class="item">${esc(i.product_name)}${i.variant_name?' - '+esc(i.variant_name):''}${i.notes?`<small>ملاحظة: ${esc(i.notes)}</small>`:''}</td><td class="num">${esc(i.quantity)}</td><td class="num">${money(Number(i.unit_price))}</td><td class="num">${money(Number(i.line_total))}</td></tr>`).join('')
-  const meta=(label:string,value:unknown)=>`<div class="meta"><span class="label">${label}</span><b class="value">${esc(value||'—')}</b></div>`
-  const pad=Math.round(width*4/80), inner=width-pad*2
+  const meta=(label:string,value:unknown,numeric=false)=>`<div class="meta"><span class="label">${label}</span><b class="value${numeric?' num':''}">${esc(value||'—')}</b></div>`
+  const pad=Math.round(width*4/80)
+  const qtyWidth=width===576?44:30, unitWidth=width===576?82:54, totalWidth=width===576?92:62
   const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
   @page{size:${Number(printer.data.paper_width)===58?'58mm':'80mm'} auto;margin:0}
   *{box-sizing:border-box}
@@ -32,29 +33,26 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   body{overflow:visible}
   .receipt{width:${width}px;max-width:${width}px;padding:14px ${pad}px 20px;overflow:visible;font-size:${Number(printer.data.paper_width)===58?10:14}px;line-height:1.45}
   .head{text-align:center;margin-bottom:8px;overflow-wrap:anywhere}.head strong{font-size:1.45em}.small{font-size:.82em;overflow-wrap:anywhere}
-  .meta{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;margin:4px 0;align-items:start}
-  .label{min-width:0;overflow-wrap:anywhere}
-  .value{direction:ltr;unicode-bidi:isolate;text-align:left;font-family:Consolas,monospace;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:bold}
+  .meta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:6px;margin:4px 0;align-items:start;width:100%;max-width:100%}
+  .label{min-width:0;overflow-wrap:anywhere;white-space:normal}
+  .value{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;font-weight:bold}
+  .num{direction:ltr;unicode-bidi:isolate;text-align:left;white-space:nowrap;font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
   .rule{border-top:1px dashed #000;margin:9px 0}
   table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed}
   th,td{padding:5px 2px;vertical-align:top;border-bottom:1px solid #777}
   th{font-size:.82em}
-  th:nth-child(1),td:nth-child(1){width:50%}
-  th:nth-child(2),td:nth-child(2){width:10%}
-  th:nth-child(3),td:nth-child(3){width:18%}
-  th:nth-child(4),td:nth-child(4){width:22%}
-  .item{min-width:0;overflow-wrap:anywhere;font-weight:bold;text-align:right}
-  .item small{display:block;font-size:.78em;font-weight:normal;padding-right:6px;overflow-wrap:anywhere}
+  .item{min-width:0;overflow-wrap:anywhere;white-space:normal;font-weight:bold;text-align:right}
+  .item small{display:block;font-size:.78em;font-weight:normal;padding-right:6px;overflow-wrap:anywhere;white-space:normal}
   .num{direction:ltr;unicode-bidi:isolate;text-align:center;white-space:nowrap;font-family:Consolas,monospace;font-variant-numeric:tabular-nums;font-size:.9em}
-  .totals{border:1px solid #000;padding:7px;margin-top:9px}
+  .totals{width:100%;max-width:100%;border:1px solid #000;padding:7px;margin-top:9px}
   .grand{font-size:1.35em;font-weight:bold;border-top:2px solid #000;margin-top:7px;padding-top:7px}
   .footer{text-align:center;margin-top:12px;font-size:.95em;overflow-wrap:anywhere}
   .qr{width:22mm;height:22mm;max-width:100%;border:1px solid #000;margin:8px auto 0}
   </style></head><body><main class="receipt"><header class="head"><strong>${esc(restaurant.data.name||'المطعم')}</strong><div>${esc(branch.data?.name||'')}</div><div class="small">${esc(branch.data?.address||'')}</div><div class="small">${esc(branch.data?.phone||'')}</div></header>
   <div class="rule"></div>${meta('نوع الطلب',type)}${tableLabel?meta('الطاولة',tableLabel):''}${meta('رقم الفاتورة','SH'+o.invoice_number)}${meta('رقم الطلب',o.order_number)}${meta('التاريخ',new Date(o.created_at).toLocaleDateString('ar-EG'))}${meta('الوقت',new Date(o.created_at).toLocaleTimeString('ar-EG'))}${meta('الكاشير', '—')}${o.customer_name?meta('العميل',o.customer_name):''}${o.customer_phone?meta('الهاتف',o.customer_phone):''}${o.customer_address?meta('العنوان',o.customer_address):''}
-  <div class="rule"></div><table><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>
-  <section class="totals">${meta('المجموع',money(Number(o.subtotal)))}${Number(o.delivery_fee)>0?meta('التوصيل',money(Number(o.delivery_fee))):''}${meta('الخصم',money(Number(o.discount)))}${meta('Service',money(Number(o.service_amount)))}${meta('ضريبة القيمة المضافة',money(Number(o.tax_amount)))}<div class="meta grand"><span class="label">الإجمالي</span><b class="value">${money(total)}</b></div></section>
-  <div class="rule"></div>${meta('طريقة الدفع',methods.join(' + ')||'غير مسدد')}${meta('المدفوع',money(paid))}${meta('الباقي',money(Math.max(0,total-paid)))}
+  <div class="rule"></div><table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>
+  <section class="totals">${meta('المجموع',money(Number(o.subtotal)),true)}${Number(o.delivery_fee)>0?meta('التوصيل',money(Number(o.delivery_fee)),true):''}${meta('الخصم',money(Number(o.discount)),true)}${meta('Service',money(Number(o.service_amount)),true)}${meta('ضريبة القيمة المضافة',money(Number(o.tax_amount)),true)}<div class="meta grand"><span class="label">الإجمالي</span><b class="value num">${money(total)}</b></div></section>
+  <div class="rule"></div>${meta('طريقة الدفع',methods.join(' + ')||'غير مسدد')}${meta('المدفوع',money(paid),true)}${meta('الباقي',money(Math.max(0,total-paid)),true)}
   <footer class="footer">شكراً لزيارتكم<div class="small">الرقم الضريبي: —</div><div class="qr"></div></footer></main></body></html>`
   const result=await window.egsoft.printReceipt({html,ipAddress:printer.data.ip_address,port:printer.data.port,paperWidth:Number(printer.data.paper_width),copies:Number(printer.data.copies)})
   if(!result.ok) throw new Error(result.message)
