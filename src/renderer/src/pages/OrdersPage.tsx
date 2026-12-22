@@ -12,7 +12,7 @@ type Order = {
 type DeliveryDriver = { id:string; name:string; phone:string|null; employee_type:'driver'|'external_driver'; branch_id:string|null; delivery_commission_per_order:number }
 type OrderItem = { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price: number; line_total: number }
 const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
+const statusLabel = (status: string, cancelReviewStatus?: string | null) => cancelReviewStatus ? 'بانتظار المسؤول' : status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
 
 export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string; canOpen: (permission:string)=>boolean }) {
   const [orders, setOrders] = useState<Order[]>([])
@@ -93,19 +93,19 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   }, [selectedId])
 
   const filtered = useMemo(() => orders.filter(o => {
-    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
+    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' && !o.cancel_review_status : o.status === 'paid')
     const term = search.trim()
     return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
   }), [orders, filter, search])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
-  const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && !selected?.delivery_driver_received
+  const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && !selected?.delivery_driver_received && !selected?.cancel_review_status
   const driverDiscountNumber = Number(driverDiscountValue || 0)
   const driverDiscountAmount = driverDiscountKind === 'percent'
     ? Number(((Number(selected?.subtotal || 0) * driverDiscountNumber) / 100).toFixed(2))
     : Number(driverDiscountNumber.toFixed(2))
   const handoffDue = selected ? Math.max(0, Number((Number(selected.total) - (driverReceivedUnpaid ? driverDiscountAmount : 0) - Number(selected.paid_amount)).toFixed(2))) : 0
   const collect = () => {
-    if (!selected || selected.status === 'cancelled' || (remaining <= 0 && !canMarkDriverReceived) || busy) return
+    if (!selected || selected.status === 'cancelled' || selected.cancel_review_status || (remaining <= 0 && !canMarkDriverReceived) || busy) return
     setSelectedDriverId(selected.delivery_driver_id || '')
     setDriverReceivedUnpaid(Boolean(selected.delivery_driver_received))
     setDriverDiscountValue('')
@@ -115,7 +115,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     setPaymentDialogOpen(true)
   }
   const confirmCollect = async () => {
-    if (!supabase || !selected || selected.status === 'cancelled' || busy) return
+    if (!supabase || !selected || selected.status === 'cancelled' || selected.cancel_review_status || busy) return
     if (kind === 'دليفري' && !selectedDriverId) { setError('اختار اسم الطيار المسؤول عن توصيل الأوردر'); return }
     if (kind === 'دليفري' && selected.delivery_driver_received &&
       (selected.delivery_driver_id !== selectedDriverId || !driverReceivedUnpaid)) {
@@ -155,7 +155,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       {error && <p className="form-error">{error}</p>}
       <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
         {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
-          <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status)}</span>{kind==='دليفري' && o.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {deliveryDrivers.find(driver=>driver.id===o.delivery_driver_id)?.name || 'الطيار'}</small>}</td>
+          <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status,o.cancel_review_status)}</span>{kind==='دليفري' && o.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {deliveryDrivers.find(driver=>driver.id===o.delivery_driver_id)?.name || 'الطيار'}</small>}</td>
         </tr>)}
       </tbody></table>{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
@@ -173,9 +173,9 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
         <div className="kind-payment-amount"><small>إجمالي المطلوب</small><b>{money(Number(selected.total))} <small>ج.م</small></b></div>
         <div className="kind-payment-stats"><div><small>المدفوع</small><b>{money(Number(selected.paid_amount))} ج.م</b></div><div><small>المتبقي</small><b className="remaining-amount">{money(remaining)} ج.م</b></div></div>
         <div className="kind-payment-actions">
-          <button className="kind-action-square primary-square" disabled={selected.status==='cancelled' || (remaining<=0 && !canMarkDriverReceived) || busy || (remaining<=0 ? !canOpen('orders.receive_driver') : !canOpen('orders.pay'))} onClick={()=>void collect()}><CreditCard/><span>{busy ? 'جارٍ التحصيل...' : remaining<=0 ? 'استلام الطيار' : 'تحصيل المتبقي'}</span></button>
-          <button className="kind-action-square" disabled={selected.status==='cancelled' || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
-          <button className="kind-action-square" disabled={selected.status==='cancelled' || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button>
+          <button className="kind-action-square primary-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || (remaining<=0 && !canMarkDriverReceived) || busy || (remaining<=0 ? !canOpen('orders.receive_driver') : !canOpen('orders.pay'))} onClick={()=>void collect()}><CreditCard/><span>{busy ? 'جارٍ التحصيل...' : remaining<=0 ? 'استلام الطيار' : 'تحصيل المتبقي'}</span></button>
+          <button className="kind-action-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
+          <button className="kind-action-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button>
           <button className="kind-action-square" disabled={!canOpen('orders.print')} onClick={()=>void printSelectedReceipt()}><Printer/><span>طباعة الفاتورة</span></button>
           <button className="kind-action-square danger-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || busy || !canOpen('orders.cancel')} onClick={()=>{setCancelReason('');setError('');setCancelDialogOpen(true)}}><Trash2/><span>{selected.cancel_review_status ? 'بانتظار المسؤول' : 'إلغاء الأوردر'}</span></button>
         </div>
