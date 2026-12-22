@@ -67,7 +67,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [queuedItems, setQueuedItems] = useState<Array<{item:PosOrderItem;quantity:number}>>([])
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
-  const [cancelClock, setCancelClock] = useState(Date.now())
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -120,7 +119,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       } else { setPaymentMethodsByOrder({}); setPaymentMethodLabelsByOrder({}) }
     }
   }
-  useEffect(() => { const timer=window.setInterval(()=>setCancelClock(Date.now()),1000); return ()=>window.clearInterval(timer) }, [])
   useEffect(() => {
     if (!supabase) return
     const channel = supabase.channel('pos-order-status-live')
@@ -165,7 +163,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     void loadItems()
   }, [selectedHallOrder?.id, refreshVersion])
-  const cancelSecondsRemaining = selectedHallOrder?.cancel_requested_at ? Math.max(0,180-Math.floor((cancelClock-Date.parse(selectedHallOrder.cancel_requested_at))/1000)) : 0
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
 
 
@@ -644,7 +641,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <h2 id="cancel-order-title">طلب إلغاء الأوردر</h2>
             <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice} · هيظهر الطلب فورًا على شاشة المسؤول</p>
             <label className="cancel-reason-field" onClick={e=>e.stopPropagation()}>سبب إلغاء الأوردر<input type="text" autoFocus value={cancelReason} onChange={e=>setCancelReason(e.target.value)} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onKeyUp={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()} placeholder="اكتب سبب الإلغاء" disabled={hallBusy} /></label>
-            <p className="cancel-review-help">المسؤول هيحدد لكل صنف هل اتحرق ولا لسه متعملش. لو مفيش رد خلال 3 دقايق، تقدر تكمل الإلغاء، وهيفضل معلّق للمراجعة لحد ما المسؤول يحدد الحالات.</p>
+            <p className="cancel-review-help">الأوردر هيختفي فورًا من الصالة، وهيفضل ظاهر للمسؤول لمراجعة حالة كل صنف قبل تنفيذ الإلغاء.</p>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
             <div className="pos-dialog-actions">
               <button onClick={()=>setCancelDialogOpen(false)} disabled={hallBusy}>رجوع</button>
