@@ -83,6 +83,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [wifiNow, setWifiNow] = useState(Date.now())
   const [wifiBusy, setWifiBusy] = useState(false)
   useEffect(() => {
+    let active = true
     const loadMenu = async () => {
       if (!supabase) return
       const [rest, cats, items, branch, variantRows] = await Promise.all([
@@ -92,34 +93,49 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle(),
         supabase.from('product_variants').select('id,product_id,name,price_delta,price_override,is_active,printer_id').eq('is_active',true).order('sort_order')
       ])
-      if (rest.data?.id) {
-        setRestaurantId(rest.data.id)
-        const [rules, wifi] = await Promise.all([
-          supabase.from('restaurant_charge_rules').select('id,charge_type,scope_type,scope_id,order_type,is_enabled,rate').eq('restaurant_id',rest.data.id),
-          supabase.from('wifi_settings').select('id,is_enabled,charging_mode,billing_scope').eq('restaurant_id',rest.data.id).maybeSingle()
-        ])
-        if (!rules.error) setChargeRules((rules.data || []) as ChargeRule[])
-        if (!wifi.error && wifi.data) {
-          setWifiSettings(wifi.data as WifiSettings)
-          const tiers = await supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',wifi.data.id).order('sort_order')
-          if (!tiers.error) setWifiTiers((tiers.data || []) as WifiTier[])
+      if (!active) return
+
+      const [rules, wifi] = rest.data?.id ? await Promise.all([
+        supabase.from('restaurant_charge_rules').select('id,charge_type,scope_type,scope_id,order_type,is_enabled,rate').eq('restaurant_id',rest.data.id),
+        supabase.from('wifi_settings').select('id,is_enabled,charging_mode,billing_scope').eq('restaurant_id',rest.data.id).maybeSingle()
+      ]) : [null, null]
+
+      const [tiers, halls] = await Promise.all([
+        wifi?.data?.id
+          ? supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',wifi.data.id).order('sort_order')
+          : Promise.resolve(null),
+        branch.data?.id
+          ? supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
+          : Promise.resolve(null)
+      ])
+      if (!active) return
+
+      if (rest.data?.id) setRestaurantId(rest.data.id)
+      if (rules && !rules.error) setChargeRules((rules.data || []) as ChargeRule[])
+      if (wifi && !wifi.error && wifi.data) setWifiSettings(wifi.data as WifiSettings)
+      if (tiers && !tiers.error) setWifiTiers((tiers.data || []) as WifiTier[])
+
+      if (branch.data?.id) setBranchId(branch.data.id)
+      if (halls?.data?.length) {
+        const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
+        if (active && !tableRows.error && tableRows.data) {
+          setTables(tableRows.data as DiningTable[])
+          setTableId(initialTableId || tableRows.data[0]?.id || '')
         }
       }
-      if (branch.data?.id) {
-        setBranchId(branch.data.id)
-        const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
-        if (halls.data?.length) {
-          const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
-          if (!tableRows.error && tableRows.data) { setTables(tableRows.data as DiningTable[]); setTableId(initialTableId || tableRows.data[0]?.id || '') }
-        }
+
+      if (!cats.error && cats.data) {
+        const loadedCategories = cats.data as (Category & {partition_id:string})[]
+        setCategories(loadedCategories)
+        setCategoryPartitionIds(Object.fromEntries(loadedCategories.map(row=>[row.id,row.partition_id])))
+        setCategory(old => old || loadedCategories[0]?.id || '')
       }
-      if (!cats.error && cats.data) { const loadedCategories = cats.data as (Category & {partition_id:string})[]; setCategories(loadedCategories); setCategoryPartitionIds(Object.fromEntries(loadedCategories.map(row=>[row.id,row.partition_id]))); setCategory(old => old || loadedCategories[0]?.id || '') }
       if (!items.error && items.data) setProducts(items.data as Product[])
       if (!variantRows.error && variantRows.data) setVariants(variantRows.data as Variant[])
     }
     void loadMenu()
-  }, [])
-  useEffect(() => {
+    return () => { active = false }
+  }, [])  useEffect(() => {
     if (type === 'دليفري' && !existingOrderId && !deliveryCustomerReady) setShowDeliveryCustomerModal(true)
   }, [type, existingOrderId, deliveryCustomerReady])
 
