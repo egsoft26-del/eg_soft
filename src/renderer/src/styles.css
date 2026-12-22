@@ -649,7 +649,15 @@ body:has(.pos-fixed-layout){overflow:hidden}
 /* Delivery/takeaway payment panel: compact controls, no scrolling */
 .pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) 360px}
 @media(max-width:1250px){.pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) 320px}}
-.pos-fixed-workspace .kind-payment-panel{padding:7px;gap:4px;overflow:hidden;justify-content:space-between}
+.pos-fixed-workspace .kind-payment-panel{padding:7px;gap:4px;overflow:hidden;justify-content:flex-start}
+.pos-fixed-workspace .kind-payment-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:100%;margin-top:2px}
+.pos-fixed-workspace .kind-action-square{width:100%;aspect-ratio:1/1;min-width:0;padding:5px 3px;border:1px solid #e7ebf0;border-radius:9px;background:#fff;color:#687386;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:9px;line-height:1.35;text-align:center}
+.pos-fixed-workspace .kind-action-square svg{width:19px;height:19px;flex:0 0 auto}
+.pos-fixed-workspace .kind-action-square span{overflow-wrap:anywhere}
+.pos-fixed-workspace .kind-action-square.primary-square{background:#1478d4;border-color:#1478d4;color:#fff}
+.pos-fixed-workspace .kind-action-square.danger-square{color:#c35c5c;border-color:#efcccc;background:#fffafa}
+.pos-fixed-workspace .kind-action-square:disabled{opacity:.4;cursor:not-allowed}
+@media(max-width:1250px){.pos-fixed-workspace .kind-payment-actions{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.pos-fixed-workspace .kind-action-square{font-size:8px;border-radius:7px}}
 .pos-fixed-workspace .kind-payment-panel>*{flex:0 0 auto;min-width:0}
 .pos-fixed-workspace .kind-payment-amount{padding:5px 8px;min-height:38px;gap:0;border-radius:8px}
 .pos-fixed-workspace .kind-payment-amount>small{font-size:9px;line-height:1.2}
