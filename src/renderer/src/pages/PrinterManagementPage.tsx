@@ -64,6 +64,67 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
     const r=await supabase.from('printers').update({is_active:!p.is_active}).eq('id',p.id)
     if(r.error) setError(r.error.message); else await load()
   }
+  const testReceipt = async (p: PrinterRow) => {
+    setTesting(p.id); setError(''); setNotice('')
+    try {
+      if (p.paper_width !== 80) throw new Error('الفاتورة التجريبية دي مخصصة لرول 80 مم. غيّر عرض الطابعة إلى 80 مم الأول.')
+      if (!window.egsoft?.printReceipt) throw new Error('خاصية الطباعة الحرارية غير متاحة. حدّث التطبيق وأعد تشغيله.')
+      const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
+        @page{size:80mm auto;margin:0}
+        *{box-sizing:border-box}
+        html,body{margin:0;padding:0;width:576px;min-width:576px;max-width:576px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif}
+        body{overflow:visible}
+        .receipt{width:576px;padding:18px 28px 22px;overflow:visible;font-size:17px;line-height:1.5}
+        .center{text-align:center}.title{font-size:24px;font-weight:bold}.sub{font-size:14px}
+        .line{border-top:2px dashed #000;margin:12px 0}
+        .meta{display:grid;grid-template-columns:1fr auto;gap:8px;margin:5px 0}
+        .label{min-width:0;overflow-wrap:anywhere}.value{direction:ltr;unicode-bidi:isolate;white-space:nowrap;font-variant-numeric:tabular-nums}
+        table{width:100%;border-collapse:collapse;table-layout:fixed}
+        th,td{padding:5px 2px;border-bottom:1px solid #777;vertical-align:top}
+        th{font-size:14px}th:nth-child(1){width:250px}th:nth-child(2){width:55px}th:nth-child(3){width:90px}th:nth-child(4){width:95px}
+        td:nth-child(n+2){direction:ltr;unicode-bidi:isolate;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
+        .item{min-width:0;overflow-wrap:anywhere;font-weight:bold}.note{font-size:12px;font-weight:normal;padding-right:8px}
+        .totals{border:2px solid #000;padding:10px;margin-top:12px}.grand{font-size:23px;font-weight:bold;border-top:2px solid #000;padding-top:8px;margin-top:8px}
+        .qr{width:110px;height:110px;border:2px solid #000;margin:12px auto}
+      </style></head><body><main class="receipt">
+        <header class="center"><div class="title">مطعم النموذج</div><div>فرع المهندسين</div><div class="sub">15 شارع النيل - الجيزة</div><div class="sub">ت: 0101 234 5678</div></header>
+        <div class="line"></div>
+        <div class="meta"><span class="label">نوع الطلب</span><b class="value">صالة</b></div>
+        <div class="meta"><span class="label">الطاولة</span><b class="value">7</b></div>
+        <div class="meta"><span class="label">رقم الطلب</span><b class="value">1042</b></div>
+        <div class="meta"><span class="label">التاريخ</span><b class="value">22/12/2026</b></div>
+        <div class="meta"><span class="label">الوقت</span><b class="value">14:35</b></div>
+        <div class="meta"><span class="label">الكاشير</span><b>محمود</b></div>
+        <div class="line"></div>
+        <table><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>
+          <tr><td class="item">شوربة عدس<div class="note">ملاحظة: بدون إضافات</div></td><td>1</td><td>45.00</td><td>45.00</td></tr>
+          <tr><td class="item">حمام محشي</td><td>2</td><td>190.00</td><td>380.00</td></tr>
+          <tr><td class="item">مشاوي مشكلة</td><td>1</td><td>320.00</td><td>320.00</td></tr>
+          <tr><td class="item">أرز بالشعرية</td><td>2</td><td>35.00</td><td>70.00</td></tr>
+          <tr><td class="item">سلطة بلدي</td><td>1</td><td>40.00</td><td>40.00</td></tr>
+          <tr><td class="item">بيبسي</td><td>3</td><td>20.00</td><td>60.00</td></tr>
+          <tr><td class="item">أم علي</td><td>2</td><td>55.00</td><td>110.00</td></tr>
+        </tbody></table>
+        <section class="totals">
+          <div class="meta"><span class="label">المجموع</span><b class="value">1,025.00</b></div>
+          <div class="meta"><span class="label">الخصم</span><b class="value">25.00</b></div>
+          <div class="meta"><span class="label">Service</span><b class="value">100.00</b></div>
+          <div class="meta"><span class="label">ضريبة القيمة المضافة</span><b class="value">154.00</b></div>
+          <div class="meta grand"><span class="label">الإجمالي</span><b class="value">1,254.00</b></div>
+        </section>
+        <div class="line"></div>
+        <div class="meta"><span class="label">طريقة الدفع</span><b>كاش</b></div>
+        <div class="meta"><span class="label">المدفوع</span><b class="value">1,300.00</b></div>
+        <div class="meta"><span class="label">الباقي</span><b class="value">46.00</b></div>
+        <div class="line"></div><footer class="center">شكراً لزيارتكم<div class="sub">الرقم الضريبي: —</div><div class="qr"></div></footer>
+      </main></body></html>`
+      const result=await window.egsoft.printReceipt({html,ipAddress:p.ip_address,port:p.port,paperWidth:p.paper_width,copies:p.copies})
+      if(!result.ok) throw new Error(result.message || 'فشل إرسال الفاتورة التجريبية')
+      setNotice('تم إرسال الفاتورة التجريبية إلى '+p.name+'. راجع نافذة المحاكي.')
+    } catch(e) { setError(e instanceof Error ? e.message : 'تعذر إرسال الفاتورة التجريبية') }
+    finally { setTesting(null) }
+  }
+
   const test = async (p: PrinterRow) => {
     setTesting(p.id); setError(''); setNotice('')
     try {
@@ -110,7 +171,7 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
     {rows.length ? <div className="printer-list">{rows.map(p=><article className="printer-card" key={p.id}>
       <div className="printer-card-icon"><Printer size={23}/></div>
       <div className="printer-card-main"><div className="printer-card-name"><b>{p.name}</b><span className={p.is_active?'printer-status on':'printer-status off'}>{p.is_active?'مفعلة':'متوقفة'}</span></div><p>{typeLabels[p.printer_type]} · {p.paper_width} مم · {p.copies} نسخة</p><div className="printer-endpoint" dir="ltr"><Wifi size={13}/>{p.ip_address}:{p.port}</div>{p.notes&&<small>{p.notes}</small>}</div>
-      <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={testing===p.id}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button title="تعديل" onClick={()=>edit(p)}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)}><Trash2 size={15}/></button></div>
+      <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={testing===p.id}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button className="printer-test" onClick={()=>void testReceipt(p)} disabled={testing===p.id}><Printer size={15}/>فاتورة تجريبية 80 مم</button><button title="تعديل" onClick={()=>edit(p)}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)}><Trash2 size={15}/></button></div>
     </article>)}</div> : <div className="printer-empty"><Printer size={35}/><b>لسه مفيش طابعات متسجلة</b><p>اضغط «إضافة طابعة» وسجل عنوان IP الموجود على نفس شبكة الكمبيوتر.</p></div>}
     <div className="printer-footnote">ملحوظة: اختبار الطباعة بيرسل ورقة تجريبية نصية للطابعة. لازم الطابعة تكون داعمة للطباعة الشبكية المباشرة ESC/POS على المنفذ المحدد؛ بعض الموديلات بتحتاج إعداد مختلف.</div>
     </>}
