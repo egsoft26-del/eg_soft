@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, ChefHat, Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number }
+type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type OrderRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; table_id: string | null; status: string; kds_completed_at: string | null }
-type ItemRow = { id: string; order_id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null; kds_status: string; kds_partition_id: string | null; kds_started_at: string | null; kds_ready_at: string | null }
+type ItemRow = { id: string; order_id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null; kds_status: string; kds_partition_id: string | null; kds_started_at: string | null; kds_ready_at: string | null; kds_delivered_at: string | null }
 type TableRow = { id: string; table_number: number; table_name: string | null }
 
 const orderTypeLabel = (type: string) => type === 'dine_in' ? 'صالة' : type === 'takeaway' ? 'تيك أواي' : 'دليفري'
 const statusLabel = (status: string) => status === 'pending' ? 'جديد' : status === 'preparing' ? 'جاري التحضير' : status === 'ready' ? 'جاهز' : 'تم التسليم'
+const formatElapsed = (totalSeconds: number) => { const hours = Math.floor(totalSeconds / 3600); const minutes = Math.floor((totalSeconds % 3600) / 60); const seconds = totalSeconds % 60; return hours > 0 ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` }
 
 export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const [station, setStation] = useState<Station | null>(null)
@@ -23,7 +24,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const load = useCallback(async () => {
     if (!supabase || !stationId) { setError('بيانات الشاشة غير مكتملة'); setLoading(false); return }
     setError('')
-    const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,branch_id,is_active,grid_columns,grid_rows').eq('id', stationId).maybeSingle()
+    const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
     if (stationResult.error || !stationResult.data) { setError(stationResult.error?.message || 'الشاشة غير موجودة'); setLoading(false); return }
     const currentStation = stationResult.data as Station
     setStation(currentStation)
@@ -34,7 +35,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     const ids = orderRows.map(row => row.id)
     if (!ids.length) { setOrders([]); setItems([]); setTables([]); setLoading(false); return }
     const [itemResult, tableResult] = await Promise.all([
-      supabase.from('order_items').select('id,order_id,product_name,variant_name,quantity,notes,kds_status,kds_partition_id,kds_started_at,kds_ready_at').in('order_id', ids).order('created_at'),
+      supabase.from('order_items').select('id,order_id,product_name,variant_name,quantity,notes,kds_status,kds_partition_id,kds_started_at,kds_ready_at,kds_delivered_at').in('order_id', ids).order('created_at'),
       supabase.from('dining_tables').select('id,table_number,table_name').in('id', orderRows.map(row => row.table_id).filter((id): id is string => Boolean(id)))
     ])
     if (itemResult.error) { setError(itemResult.error.message); setLoading(false); return }
@@ -60,14 +61,20 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void load() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, () => { void load() })
       .subscribe()
-    const clockTimer = window.setInterval(() => setClock(Date.now()), 15000)
+    const clockTimer = window.setInterval(() => setClock(Date.now()), 1000)
     return () => { window.clearInterval(clockTimer); void supabase.removeChannel(channel) }
   }, [stationId, load])
 
   const visibleOrders = useMemo(() => orders.map(order => ({
     ...order,
     items: items.filter(item => item.order_id === order.id)
-  })).filter(order => order.items.length > 0).slice(0, Math.max(1, (station?.grid_columns || 3) * (station?.grid_rows || 2))), [orders, items, station?.grid_columns, station?.grid_rows])
+  })).filter(order => order.items.length > 0).map(order => {
+    const receivedAt = station?.station_type === 'reception'
+      ? order.items.reduce((latest, item) => item.kds_delivered_at && Date.parse(item.kds_delivered_at) > latest ? Date.parse(item.kds_delivered_at) : latest, 0) || Date.parse(order.created_at)
+      : Date.parse(order.created_at)
+    const elapsedSeconds = Math.max(0, Math.floor((clock - receivedAt) / 1000))
+    return { ...order, elapsedSeconds, overdue: elapsedSeconds >= (station?.alert_after_minutes || 10) * 60 }
+  }).slice(0, Math.max(1, (station?.grid_columns || 3) * (station?.grid_rows || 2))), [orders, items, station?.grid_columns, station?.grid_rows, station?.station_type, station?.alert_after_minutes, clock])
 
   const updateItem = async (item: ItemRow, status: 'preparing' | 'ready') => {
     if (!supabase) return
@@ -120,9 +127,9 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     {visibleOrders.length === 0 ? <div className="kds-screen-empty"><Utensils size={48}/><h2>{station?.station_type === 'reception' ? 'مفيش طلبات جاهزة للاستلام' : 'مفيش طلبات جديدة للقسم'}</h2><p>الطلبات الجديدة هتظهر هنا تلقائيًا.</p></div> : <section className="kds-order-grid" style={{ '--kds-columns': station?.grid_columns || 3, '--kds-rows': station?.grid_rows || 2 } as React.CSSProperties}>
       {visibleOrders.map(order => {
         const ready = order.items.every(item => item.kds_status === 'ready')
-        return <article className="kds-order-card" key={order.id}>
+        return <article className={'kds-order-card' + (order.overdue ? ' is-overdue' : '')} key={order.id}>
           <header className="kds-order-card-header"><div><small>أوردر #{order.order_number}</small><strong>فاتورة #{order.invoice_number}</strong></div><span className="kds-order-type">{orderTypeLabel(order.order_type)}</span></header>
-          <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span></div>
+          <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><strong className="kds-order-timer" dir="ltr">{formatElapsed(order.elapsedSeconds)}</strong></div>
           <div className="kds-order-items">{order.items.map(item => <div className="kds-order-item" key={item.id}>
             <div className="kds-item-copy"><b>{item.quantity} × {item.product_name}</b>{item.variant_name && <span>{item.variant_name}</span>}{item.notes && <em>ملاحظة: {item.notes}</em>}</div>
             {station?.station_type === 'department' ? <div className="kds-item-action"><span className={'kds-item-status ' + item.kds_status}>{statusLabel(item.kds_status)}</span>{item.kds_status === 'pending' && <button disabled={busyId === item.id} onClick={() => void updateItem(item, 'preparing')}><ChefHat size={15}/> بدء التحضير</button>}{item.kds_status === 'preparing' && <button disabled={busyId === item.id} onClick={() => void updateItem(item, 'ready')}><Check size={15}/> جاهز</button>}{item.kds_status === 'ready' && <span className="kds-ready-check"><Check size={17}/> جاهز</span>}</div> : <span className="kds-ready-check"><Check size={17}/> جاهز</span>}
