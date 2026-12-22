@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Plus, Pencil, Trash2, Printer, Wifi, RefreshCw, Power, X, TestTube2, CheckCircle2, AlertCircle, Armchair } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import DiningManagementPage from './DiningManagementPage'
+import ReceiptDesignSettings from './ReceiptDesignSettings'
 
 type PrinterType = 'cashier' | 'kitchen' | 'bar' | 'delivery' | 'other'
 type PrinterRow = {
@@ -14,7 +15,7 @@ const blank = (): Draft => ({ name: '', printer_type: 'cashier', ip_address: '',
 const typeLabels: Record<PrinterType,string> = { cashier: 'كاشير / فواتير', kitchen: 'المطبخ', bar: 'البار / المشروبات', delivery: 'الدليفري', other: 'أخرى' }
 
 export default function PrinterManagementPage({ onBack }: { onBack: () => void }) {
-  const [activeTab, setActiveTab] = useState<'printers' | 'dining'>('printers')
+  const [activeTab, setActiveTab] = useState<'printers' | 'dining' | 'receipts'>('printers')
   const [rows,setRows] = useState<PrinterRow[]>([])
   const [restaurantId,setRestaurantId] = useState('')
   const [draft,setDraft] = useState<Draft>(blank())
@@ -145,8 +146,9 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
     <div className="printer-section-tabs">
       <button className={activeTab === 'printers' ? 'active' : ''} onClick={() => setActiveTab('printers')}><Printer size={16}/> إدارة الطابعات</button>
       <button className={activeTab === 'dining' ? 'active' : ''} onClick={() => setActiveTab('dining')}><Armchair size={16}/> إدارة الصالات والطاولات</button>
+      <button className={activeTab === 'receipts' ? 'active' : ''} onClick={() => setActiveTab('receipts')}><Printer size={16}/> تصميم الإيصالات</button>
     </div>
-    {activeTab === 'dining' ? <DiningManagementPage /> : <>
+    {activeTab === 'dining' ? <DiningManagementPage /> : activeTab === 'receipts' ? <ReceiptDesignSettings /> : <>
     {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة. تأكد من ملف .env.</div>}
     {error && <div className="printer-alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="printer-notice"><CheckCircle2 size={16}/>{notice}</div>}
