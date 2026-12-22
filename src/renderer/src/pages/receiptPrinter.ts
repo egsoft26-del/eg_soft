@@ -18,7 +18,7 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   if(order.error||!order.data) throw new Error(order.error?.message||'بيانات الفاتورة غير متاحة')
   if(items.error) throw new Error(items.error.message)
   if(payments.error) throw new Error(payments.error.message)
-  const o=order.data, width=Number(printer.data.paper_width)===58?384:576
+  const o=order.data, width=Number(printer.data.paper_width)===58?360:576
   const type=o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري'
   const paid=Number(o.paid_amount||0), total=Number(o.total||0)
   const methods=[...new Set((payments.data||[]).map(p=>({cash:'كاش',card:'فيزا',wallet:'محفظة إلكترونية'} as Record<string,string>)[p.payment_method]||p.payment_method))]
