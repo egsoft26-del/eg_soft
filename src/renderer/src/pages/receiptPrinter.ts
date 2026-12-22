@@ -11,7 +11,7 @@ const esc = (v: unknown) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c)
   )
 
-export async function printAssignedOrderItems(orderId: string, orderItemIds: string[]) {
+export async function printAssignedOrderItems(orderId: string, orderItemIds: string[], isAddition = false) {
   if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
   if (!orderItemIds.length) return { printed: 0 }
 
@@ -89,7 +89,7 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
 .label{flex:1 1 auto;min-width:0;text-align:right}
 .value{flex:0 0 auto;max-width:65%;text-align:left;font-weight:bold;overflow-wrap:anywhere}
 .num{direction:ltr;unicode-bidi:isolate;font-family:Consolas,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
-.items-title{text-align:center;font-size:1.12em;font-weight:900;margin:7px 0}
+.items-title{text-align:center;font-size:1.12em;font-weight:900;margin:7px 0}.addition-banner{text-align:center;border:2px solid #000;padding:8px 5px;margin:8px 0;font-size:1.15em;font-weight:900}
 .item{padding:9px 0;border-bottom:1px dashed #777;break-inside:avoid}
 .item-main{display:flex;justify-content:space-between;align-items:flex-start;gap:9px}
 .item-name{flex:1;min-width:0;font-size:1.12em;font-weight:900;overflow-wrap:anywhere}
@@ -114,7 +114,8 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
   <div class="meta"><span class="label">التاريخ</span><b class="value">${createdAt.toLocaleDateString('ar-EG')}</b></div>
   <div class="meta"><span class="label">الوقت</span><b class="value">${createdAt.toLocaleTimeString('ar-EG')}</b></div>
   <div class="rule"></div>
-  <div class="items-title">الأصناف المطلوبة</div>
+  ${isAddition ? '<div class="addition-banner">إضافة أصناف على أوردر قائم</div>' : '<div class="items-title">طلب تحضير جديد</div>'}
+  ${isAddition ? '<div class="items-title">الأصناف المضافة حاليًا</div>' : '<div class="items-title">الأصناف المطلوبة</div>'}
   ${rows}
   <footer class="footer">يرجى تجهيز الأصناف</footer>
 </main>
