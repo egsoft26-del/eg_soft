@@ -8,6 +8,7 @@ import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
+import { printModernReceipt } from './receiptPrinter'
 
 type Props = {
   section: PosSection
@@ -416,78 +417,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(false)
   }
   const printHallReceipt = async () => {
-    if (!supabase || !selectedHallOrder || hallBusy) return
+    if (!selectedHallOrder || hallBusy) return
     setHallBusy(true); setHallActionError('')
     try {
-      const restaurant = await supabase.from('restaurants').select('id,name').limit(1).maybeSingle()
-      if (restaurant.error || !restaurant.data?.id) throw new Error(restaurant.error?.message || 'بيانات المطعم غير متاحة')
-      const printer = await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurant.data.id).eq('printer_type','cashier').eq('is_active',true).order('created_at').limit(1).maybeSingle()
-      if (printer.error || !printer.data) throw new Error(printer.error?.message || 'لا توجد طابعة كاشير مفعلة.')
-      const receiptItems = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,notes').eq('order_id',selectedHallOrder.id).order('created_at')
-      if (receiptItems.error) throw new Error(receiptItems.error.message)
-      const now = new Date()
-      const paperWidth = Number(printer.data.paper_width) === 58 ? 384 : 576
-      const rows = (receiptItems.data || []).map(item => `
-        <tr class="item-name-row"><td colspan="4"><strong>${escapeReceipt(item.product_name || 'صنف')}</strong>
-          ${item.variant_name ? '<small class="sub">'+escapeReceipt(item.variant_name)+'</small>' : ''}
-          ${item.notes ? '<small class="note">ملاحظة: '+escapeReceipt(item.notes)+'</small>' : ''}
-        </td></tr>
-        <tr class="item-data-row"><td>الكمية: <b>${item.quantity}</b></td><td colspan="2">السعر: <b>${money(Number(item.unit_price))}</b></td><td class="amount">الإجمالي: <b>${money(Number(item.line_total))}</b></td></tr>`).join('')
-      const receiptHtml = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
-        @page{size:${printer.data.paper_width}mm auto;margin:0}
-        *{box-sizing:border-box}
-        html,body{margin:0;padding:0;width:${paperWidth}px;background:#fff;color:#111;font-family:Tahoma,Arial,sans-serif}
-        body{padding:14px 10px;font-size:17px;line-height:1.55}
-        .center{text-align:center}.brand{font-size:29px;font-weight:900;letter-spacing:.4px;margin:0 0 3px}
-        .brand-en{font-size:13px;font-weight:700;letter-spacing:2px}.receipt-title{font-size:19px;font-weight:800;margin-top:9px}
-        .muted{font-size:13px;color:#444}.rule{border-top:2px dashed #333;margin:13px 0}
-        .meta{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;font-size:14px;margin:5px 0}
-        .meta b{font-weight:800;text-align:left;max-width:62%;overflow-wrap:anywhere}
-        table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;margin-top:5px}
-        th{font-size:12px;font-weight:900;padding:7px 2px;border-top:1px solid #222;border-bottom:2px solid #222}
-        td{padding:7px 3px;vertical-align:top;border-bottom:1px dotted #777;text-align:right;overflow-wrap:anywhere}
-        .item-name-row td{padding:10px 4px 4px;border-bottom:0}
-        .item-name-row strong{display:block;font-size:17px;line-height:1.5;font-weight:900;white-space:normal;overflow-wrap:anywhere}
-        .item-data-row td{font-size:12px;padding:4px 3px 9px;border-bottom:1px dashed #333}
-        .item-data-row td:first-child{width:25%}.item-data-row td:nth-child(2){width:30%}.item-data-row td:last-child{width:45%;text-align:left}
-        .sub,.note{display:block;font-size:12px;color:#333;margin-top:3px;overflow-wrap:anywhere}
-        .note{font-weight:600}.amount{font-weight:800}
-        .summary{margin-top:5px}.summary .meta{font-size:14px;margin:6px 0}
-        .grand{border:2px solid #111;padding:9px 8px;margin-top:12px;font-size:21px;font-weight:900;display:flex;justify-content:space-between;gap:8px}
-        .footer{border-top:1px dashed #333;margin-top:17px;padding-top:11px;text-align:center;font-size:13px;font-weight:700}
-        .footer small{display:block;font-size:11px;font-weight:400;margin-top:4px}
-        </style></head><body>
-        <header class="center"><div class="brand">${escapeReceipt(restaurant.data.name || 'مطعم النخيل')}</div><div class="brand-en">EGSOFT</div><div class="receipt-title">فاتورة عميل</div></header>
-        <div class="rule"></div>
-        <div class="meta"><span>رقم الفاتورة</span><b>SH${selectedHallOrder.invoice}</b></div>
-        <div class="meta"><span>رقم الأوردر</span><b>${selectedHallOrder.order}</b></div>
-        <div class="meta"><span>الطاولة</span><b>${selected.number} - ${escapeReceipt(selected.hallName)}</b></div>
-        <div class="meta"><span>التاريخ</span><b>${new Date(selectedHallOrder.created_at).toLocaleDateString('ar-EG')}</b></div>
-        <div class="meta"><span>الوقت</span><b>${new Date(selectedHallOrder.created_at).toLocaleTimeString('ar-EG')}</b></div>
-        <div class="rule"></div>
-        <table><thead><tr><th>الصنف</th><th>ك</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>
-        <div class="rule"></div>
-        <section class="summary">
-          <div class="meta"><span>مجموع الأصناف</span><b>${money(selectedHallOrder.subtotal)} ج.م</b></div>
-          ${selectedHallOrder.service_amount > 0 ? '<div class="meta"><span>الخدمة</span><b>'+money(selectedHallOrder.service_amount)+' ج.م</b></div>' : ''}
-          ${selectedHallOrder.tax_amount > 0 ? '<div class="meta"><span>الضريبة</span><b>'+money(selectedHallOrder.tax_amount)+' ج.م</b></div>' : ''}
-          ${selectedHallOrder.discount > 0 ? '<div class="meta"><span>الخصم</span><b>- '+money(selectedHallOrder.discount)+' ج.م</b></div>' : ''}
-        </section>
-        <div class="grand"><span>الإجمالي</span><span>${money(selectedHallOrder.total)} ج.م</span></div>
-        <footer class="footer">شكراً لزيارتكم
-          <small>تاريخ الطباعة: ${now.toLocaleDateString('ar-EG')} - ${now.toLocaleTimeString('ar-EG')}</small>
-          <small>EGSOFT Restaurant Management</small>
-        </footer></body></html>`
-      const result = await window.egsoft.printReceipt({html:receiptHtml,ipAddress:printer.data.ip_address,port:printer.data.port,paperWidth:Number(printer.data.paper_width),copies:Number(printer.data.copies)})
-      if (!result.ok) throw new Error(result.message)
-      const marked = await supabase.from('orders').update({printed_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-      if (marked.error) setHallActionError('تم إرسال الفاتورة للطابعة لكن تعذر تسجيل وقت الطباعة: '+marked.error.message)
-      else await loadOrders()
-    } catch (error) {
+      await printModernReceipt(selectedHallOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
+      await loadOrders()
+    } catch(error) {
       setHallActionError(error instanceof Error ? error.message : String(error))
-    } finally {
-      setHallBusy(false)
-    }
+    } finally { setHallBusy(false) }
   }
   const escapeReceipt = (value: string) => {
     const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
