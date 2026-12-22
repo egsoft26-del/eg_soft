@@ -3,7 +3,7 @@ import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPi
 import { supabase } from '../lib/supabase'
 import { printModernReceipt, printAssignedOrderItems } from './receiptPrinter'
 
-type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
+type Props = { onBack: (refresh?: boolean) => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number; printer_id: string | null }
@@ -627,7 +627,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       void printModernReceipt(orderId).catch(() => undefined)
     }
     window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
-    onBack()
+    onBack(true)
   }
 
   return <div className="new-order-page" dir="rtl">
