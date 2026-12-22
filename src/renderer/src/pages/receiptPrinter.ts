@@ -56,7 +56,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   if (payments.error) throw new Error(payments.error.message)
 
   const o = order.data
-  const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string }
+  const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string; layout_sections?: {id:string;enabled:boolean;font_size:number;align:'right'|'center'|'left';bold:boolean}[] }
   const is58 = Number(printer.data.paper_width) === 58
   const width = is58 ? 360 : 576
   const pad = Math.round(width * 4 / 80)
@@ -116,6 +116,24 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     </div>`
 
   const createdAt = new Date(o.created_at)
+  const defaultLayout = [
+    {id:'header',enabled:true,font_size:14,align:'center' as const,bold:true},
+    {id:'order',enabled:true,font_size:12,align:'right' as const,bold:false},
+    {id:'items',enabled:true,font_size:12,align:'right' as const,bold:false},
+    {id:'totals',enabled:true,font_size:13,align:'right' as const,bold:false},
+    {id:'payment',enabled:true,font_size:12,align:'right' as const,bold:false},
+    {id:'footer',enabled:true,font_size:12,align:'center' as const,bold:false},
+  ]
+  const layout = Array.isArray(receiptConfig.layout_sections) ? receiptConfig.layout_sections : defaultLayout
+  const sections: Record<string,string> = {
+    header: `<header class="head"><strong>${esc(receiptConfig.place_name || restaurant.data.name || 'المطعم')}</strong>${receiptConfig.place_number ? `<div>${esc(receiptConfig.place_number)}</div>` : ''}${(receiptConfig.branch_name || branch.data?.name) ? `<div>${esc(receiptConfig.branch_name || branch.data?.name)}</div>` : ''}${(receiptConfig.address || branch.data?.address) ? `<div class="small">${esc(receiptConfig.address || branch.data?.address)}</div>` : ''}${(receiptConfig.phone || branch.data?.phone) ? `<div class="small">${esc(receiptConfig.phone || branch.data?.phone)}</div>` : ''}</header><div class="rule"></div>`,
+    order: `<section>${meta('نوع الطلب', type)}${tableLabel ? meta('الطاولة', tableLabel) : ''}${meta('رقم الفاتورة', 'SH' + o.invoice_number)}${meta('رقم الطلب', o.order_number)}${meta('التاريخ', createdAt.toLocaleDateString('ar-EG'))}${meta('الوقت', createdAt.toLocaleTimeString('ar-EG'))}${meta('الكاشير', '—')}${o.customer_name ? meta('العميل', o.customer_name) : ''}${o.customer_phone ? meta('الهاتف', o.customer_phone) : ''}${o.customer_address ? meta('العنوان', o.customer_address) : ''}</section><div class="rule"></div>`,
+    items: `<table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>`,
+    totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
+    payment: `<section>${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}${meta('المدفوع', money(paid), true)}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
+    footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${(receiptConfig.footer_lines || []).filter(Boolean).map(line => `<div class="small">${esc(line)}</div>`).join('')}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="small">QR: ${esc(receiptConfig.qr_value)}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? `<div class="small">Barcode: ${esc(receiptConfig.barcode_value)}</div>` : ''}</footer>`
+  }
+  const renderedSections = layout.filter(section => section.enabled && sections[section.id]).map(section => `<div style="font-size:${Math.max(8,Math.min(24,Number(section.font_size)||12))}px;text-align:${section.align};font-weight:${section.bold?'bold':'normal'}">${sections[section.id]}</div>`).join('')
 
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -255,66 +273,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 </head>
 <body>
   <main class="receipt">
-    <header class="head">
-      <strong>${esc(receiptConfig.place_name || restaurant.data.name || 'المطعم')}</strong>
-      ${receiptConfig.place_number ? `<div>${esc(receiptConfig.place_number)}</div>` : ''}
-      ${(receiptConfig.branch_name || branch.data?.name) ? `<div>${esc(receiptConfig.branch_name || branch.data?.name)}</div>` : ''}
-      ${(receiptConfig.address || branch.data?.address) ? `<div class="small">${esc(receiptConfig.address || branch.data?.address)}</div>` : ''}
-      ${(receiptConfig.phone || branch.data?.phone) ? `<div class="small">${esc(receiptConfig.phone || branch.data?.phone)}</div>` : ''}
-    </header>
-
-    <div class="rule"></div>
-    ${meta('نوع الطلب', type)}
-    ${tableLabel ? meta('الطاولة', tableLabel) : ''}
-    ${meta('رقم الفاتورة', 'SH' + o.invoice_number)}
-    ${meta('رقم الطلب', o.order_number)}
-    ${meta('التاريخ', createdAt.toLocaleDateString('ar-EG'))}
-    ${meta('الوقت', createdAt.toLocaleTimeString('ar-EG'))}
-    ${meta('الكاشير', '—')}
-    ${o.customer_name ? meta('العميل', o.customer_name) : ''}
-    ${o.customer_phone ? meta('الهاتف', o.customer_phone) : ''}
-    ${o.customer_address ? meta('العنوان', o.customer_address) : ''}
-
-    <div class="rule"></div>
-    <table>
-      <colgroup>
-        <col>
-        <col style="width:${qtyWidth}px">
-        <col style="width:${unitWidth}px">
-        <col style="width:${totalWidth}px">
-      </colgroup>
-      <thead>
-        <tr>
-          <th>الصنف</th>
-          <th>الكمية</th>
-          <th>سعر</th>
-          <th>الإجمالي</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>
-
-    <section class="totals">
-      ${meta('المجموع', money(Number(o.subtotal)), true)}
-      ${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}
-      ${meta('الخصم', money(Number(o.discount)), true)}
-      ${meta('الخدمة', money(Number(o.service_amount)), true)}
-      ${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}
-      ${meta('الإجمالي', money(total), true, 'grand')}
-    </section>
-
-    <div class="rule"></div>
-    ${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}
-    ${meta('المدفوع', money(paid), true)}
-    ${meta('الباقي', money(Math.max(0, total - paid)), true)}
-
-    <footer class="footer">
-      شكراً لزيارتكم
-      ${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}
-      ${(receiptConfig.footer_lines || []).filter(Boolean).map(line => `<div class="small">${esc(line)}</div>`).join('')}
-      ${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="small">QR: ${esc(receiptConfig.qr_value)}</div>` : ''}
-      ${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? `<div class="small">Barcode: ${esc(receiptConfig.barcode_value)}</div>` : ''}
-    </footer>
+    ${renderedSections}
   </main>
 </body>
 </html>`
