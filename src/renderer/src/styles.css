@@ -1241,3 +1241,9 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .admin-menu-row>.admin-menu-item,.admin-menu-row>.admin-menu-static{flex:1;min-width:0}
 .admin-open-window{width:34px;height:34px;flex:0 0 34px;border:1px solid #e6edf5;border-radius:8px;background:#fff;color:#7d8b9d;display:grid;place-items:center;cursor:pointer}
 .admin-open-window:hover{background:#edf5ff;border-color:#cfe4f8;color:#1474cf}
+
+
+/* Ensure printer form fields receive mouse and keyboard input */
+.printer-form{position:relative;z-index:20;pointer-events:auto}
+.printer-form-grid,.printer-form-grid label{position:relative;z-index:21;pointer-events:auto}
+.printer-form-grid input,.printer-form-grid select{position:relative;z-index:22;pointer-events:auto;user-select:text;-webkit-user-select:text}
