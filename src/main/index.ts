@@ -80,12 +80,18 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
     const bitmap = image.toBitmap()
     const bytesPerRow = Math.ceil(size.width / 8)
     const raster = Buffer.alloc(bytesPerRow * size.height)
+    // Shift the receipt slightly to the right to compensate for the printer's
+    // physical printable-area offset, balancing the right and left side margins.
+    const horizontalShift = 8
     for (let y = 0; y < size.height; y++) {
-      for (let x = 0; x < size.width; x++) {
+      for (let x = 0; x < size.width - horizontalShift; x++) {
         const pixel = (y * size.width + x) * 4
         const blue = bitmap[pixel], green = bitmap[pixel + 1], red = bitmap[pixel + 2]
         const luminance = (red * 299 + green * 587 + blue * 114) / 1000
-        if (luminance < 170) raster[y * bytesPerRow + Math.floor(x / 8)] |= (0x80 >> (x % 8))
+        if (luminance < 170) {
+          const targetX = x + horizontalShift
+          raster[y * bytesPerRow + Math.floor(targetX / 8)] |= (0x80 >> (targetX % 8))
+        }
       }
     }
     const xL = bytesPerRow & 0xff, xH = (bytesPerRow >> 8) & 0xff
