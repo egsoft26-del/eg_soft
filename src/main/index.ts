@@ -82,7 +82,7 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
     const raster = Buffer.alloc(bytesPerRow * size.height)
     // Shift the receipt slightly to the right to compensate for the printer's
     // physical printable-area offset, balancing the right and left side margins.
-    const horizontalShift = 8
+    const horizontalShift = 16
     for (let y = 0; y < size.height; y++) {
       for (let x = 0; x < size.width - horizontalShift; x++) {
         const pixel = (y * size.width + x) * 4
