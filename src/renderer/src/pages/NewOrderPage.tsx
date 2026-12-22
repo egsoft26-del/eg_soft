@@ -534,21 +534,13 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const deliveryFeeAmount = existingOrderId ? Number(existingOrder?.delivery_fee || 0) : Number(confirmedDeliveryFee ?? deliveryFee)
     setSaving(true); setSaveError('')
-    if (!confirmedWithoutMissing && selected.length) {
-      const preview = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
-      if (preview.error) { setSaveError('تعذر مراجعة المخزون والوصفات: ' + preview.error.message); setSaving(false); return }
-      const missing = (preview.data?.missing || []) as StockMissing[]
-      if (missing.length) {
-        const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
-        setStockMissing(unique); setShowStockConfirm(true); setSaving(false); return
-      }
-    }
     const subtotal = Number(total.toFixed(2))
     const service = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)),0)
     const tax = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0)
     const grandTotal = Number((subtotal + service + tax + deliveryFeeAmount + wifiCharge).toFixed(2))
     const orderType = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
     let orderId = existingOrderId
+    let currentOrderData: { discount:number; paid_amount:number; order_type:string; status:string } | null = null
     if (!orderId) {
       const created = await supabase.from('orders').insert({
         restaurant_id: restaurantId, branch_id: branchId, order_type: orderType,
@@ -565,9 +557,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (created.error || !created.data) { setSaveError(created.error?.message || 'تعذر إنشاء الطلب'); setSaving(false); return }
       orderId = created.data.id
     } else {
-      const existing = await supabase.from('orders').select('id,status,order_type').eq('id',orderId).single()
+      const existing = await supabase.from('orders').select('id,status,order_type,discount,paid_amount').eq('id',orderId).single()
       if (existing.error || !existing.data || existing.data.status === 'cancelled' || (existing.data.order_type === 'dine_in' && existing.data.status === 'paid')) {
         setSaveError(existing.error?.message || 'الطلب غير متاح لإضافة أصناف'); setSaving(false); return
+      }
+      currentOrderData = {
+        discount:Number(existing.data.discount || 0),
+        paid_amount:Number(existing.data.paid_amount || 0),
+        order_type:existing.data.order_type,
+        status:existing.data.status
       }
     }
     const lines = selected.map(item => ({
@@ -592,67 +590,43 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (insertedIds.length) await supabase.from('order_items').delete().in('id', insertedIds)
       if (!existingOrderId) await supabase.from('orders').delete().eq('id', orderId)
       if (stockResult.data?.needs_confirmation) {
-        const refreshed = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
-        const missing = (refreshed.data?.missing || []) as StockMissing[]
+        const missing = (stockResult.data?.missing || []) as StockMissing[]
         const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
         setStockMissing(unique); setShowStockConfirm(true)
       } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + stockResult.error?.message)
       setSaving(false); return
     }
-    const [allLines, existingTotals] = await Promise.all([
-      supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',orderId),
-      supabase.from('orders').select('discount,paid_amount,order_type,status').eq('id',orderId).single()
-    ])
-    if (allLines.error || existingTotals.error || !existingTotals.data) {
-      setSaveError(allLines.error?.message || existingTotals.error?.message || 'تعذر مراجعة إجمالي الأوردر')
-      setSaving(false)
-      return
-    }
-    const updatedSubtotal = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.line_total),0).toFixed(2))
-    const discount = Number(existingTotals.data.discount || 0)
-    const updatedService = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2))
-    const updatedTax = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
-    const updatedServiceEnabled = updatedService > 0
-    const updatedServiceRate = 0
-    const updatedTaxEnabled = updatedTax > 0
-    const updatedTaxRate = 0
+
+    const previousLines = existingOrderId ? existingOrderItems : []
+    const updatedSubtotal = Number((previousLines.reduce((sum,row)=>sum+Number(row.line_total),0) + lines.reduce((sum,row)=>sum+Number(row.line_total),0)).toFixed(2))
+    const updatedService = Number((previousLines.reduce((sum,row)=>sum+Number(row.service_amount||0),0) + lines.reduce((sum,row)=>sum+Number(row.service_amount||0),0)).toFixed(2))
+    const updatedTax = Number((previousLines.reduce((sum,row)=>sum+Number(row.tax_amount||0),0) + lines.reduce((sum,row)=>sum+Number(row.tax_amount||0),0)).toFixed(2))
+    const discount = currentOrderData?.discount ?? 0
     const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax+deliveryFeeAmount+wifiCharge-discount).toFixed(2))
-    if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
+    if (currentOrderData && updatedTotal < currentOrderData.paid_amount) {
       setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل'); setSaving(false); return
     }
-    const currentOrder = existingTotals
-    if ((currentOrder.data.order_type === 'dine_in' && currentOrder.data.status === 'paid') || currentOrder.data.status === 'cancelled') {
-      setSaveError('لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.')
-      setSaving(false)
-      return
+    if (existingOrderId && currentOrderData) {
+      const nextStatus = updatedTotal > currentOrderData.paid_amount ? 'open' : currentOrderData.status
+      const updated = await supabase.from('orders').update({
+        subtotal:updatedSubtotal,delivery_fee:deliveryFeeAmount,wifi_amount:wifiCharge,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
+        service_enabled:updatedService > 0,service_rate:0,tax_enabled:updatedTax > 0,tax_rate:0,
+        ...(nextStatus ? {status:nextStatus} : {}),updated_at:new Date().toISOString()
+      }).eq('id',orderId)
+      if (updated.error) { setSaveError(updated.error.message); setSaving(false); return }
     }
-    const nextStatus = updatedTotal > Number(currentOrder.data.paid_amount) ? 'open' : currentOrder.data.status
-    const updated = await supabase.from('orders').update({
-      subtotal:updatedSubtotal,delivery_fee:deliveryFeeAmount,wifi_amount:wifiCharge,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
-      service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,
-      ...(nextStatus ? {status:nextStatus} : {}),updated_at:new Date().toISOString()
-    }).eq('id',orderId)
-    if (updated.error) { setSaveError(updated.error.message); setSaving(false); return }
     if (wifiSession) {
       const linked = await supabase.from('wifi_sessions').update({order_id:orderId,charged_amount:wifiCharge}).eq('id',wifiSession.id)
       if (linked.error) { setSaveError('تم حفظ الطلب لكن تعذر ربط جلسة الواي فاي: '+linked.error.message); setSaving(false); return }
     }
-    const savedOrderType = currentOrder.data.order_type || orderType
-    const printTasks: Promise<string>[] = []
+    const savedOrderType = currentOrderData?.order_type || orderType
     if ((savedLines.data || []).length) {
-      printTasks.push(printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
-        .then(() => '')
-        .catch(error => error instanceof Error ? error.message : String(error)))
+      void printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId)).catch(() => undefined)
     }
     if (savedOrderType === 'takeaway' || savedOrderType === 'delivery') {
-      printTasks.push(printModernReceipt(orderId)
-        .then(() => '')
-        .catch(error => error instanceof Error ? error.message : String(error)))
+      void printModernReceipt(orderId).catch(() => undefined)
     }
-    const printError = (await Promise.all(printTasks)).filter(Boolean).join('؛ ')
-    window.alert(printError
-      ? (existingOrderId ? 'تم حفظ التعديلات على الأوردر' : 'تم حفظ الأوردر') + '، لكن توجد مشكلة في تجهيز مهمة الطباعة: ' + printError
-      : (existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح'))
+    window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
     onBack()
   }
 
