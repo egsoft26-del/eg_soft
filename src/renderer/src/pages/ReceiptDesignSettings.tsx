@@ -54,6 +54,31 @@ export default function ReceiptDesignSettings() {
   const moveLayout=(from:number,to:number)=>setCustomer(old=>{const next=[...old.layout_sections];if(to<0||to>=next.length)return old;const [item]=next.splice(from,1);next.splice(to,0,item);return {...old,layout_sections:next}})
   const updateLayout=(id:string,patch:Partial<LayoutSection>)=>setCustomer(old=>({...old,layout_sections:old.layout_sections.map(s=>s.id===id?{...s,...patch}:s)}))
   const [draggedSection,setDraggedSection]=useState<number|null>(null)
+  const [testPrinting,setTestPrinting]=useState(false)
+  const testPrint=async()=>{
+    if(!supabase)return
+    setTestPrinting(true);setError('');setMessage('')
+    try{
+      const printer=await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurantId).eq('printer_type','cashier').eq('is_active',true).order('created_at').limit(1).maybeSingle()
+      if(printer.error||!printer.data)throw new Error(printer.error?.message||'لا توجد طابعة كاشير مفعلة')
+      const width=Number(printer.data.paper_width)===58?360:576
+      const safe=(value:unknown)=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]||ch))
+      const content:Record<string,string>={
+        header:`<header style="text-align:center"><b style="font-size:1.4em">${safe(customer.place_name||'اسم المطعم')}</b><div>${safe(customer.place_number)}</div><div>${safe(customer.branch_name)}</div><div>${safe(customer.address)}</div><div>${safe(customer.phone)}</div></header><hr>`,
+        order:`<div>نوع الطلب: صالة</div><div>رقم الفاتورة: TEST-001</div><div>التاريخ: ${new Date().toLocaleDateString('ar-EG')}</div><div>الوقت: ${new Date().toLocaleTimeString('ar-EG')}</div><hr>`,
+        items:`<table style="width:100%;border-collapse:collapse"><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></table><hr>`,
+        totals:`<div>المجموع: 115.00</div><div>الخصم: 0.00</div><div style="font-size:1.2em;font-weight:bold;border-top:1px solid;padding-top:5px">الإجمالي: 115.00 ج.م</div><hr>`,
+        payment:`<div>طريقة الدفع: كاش</div><div>المدفوع: 115.00</div><div>الباقي: 0.00</div>`,
+        footer:`<footer style="text-align:center;margin-top:12px">شكراً لزيارتكم${customer.tax_number?`<div>الرقم الضريبي: ${safe(customer.tax_number)}</div>`:''}${customer.footer_lines.filter(Boolean).map(line=>`<div>${safe(line)}</div>`).join('')}${customer.qr_enabled&&customer.qr_value?`<div>QR: ${safe(customer.qr_value)}</div>`:''}${customer.barcode_enabled&&customer.barcode_value?`<div>Barcode: ${safe(customer.barcode_value)}</div>`:''}</footer>`
+      }
+      const sections=customer.layout_sections.filter(section=>section.enabled&&content[section.id]).map(section=>`<div style="font-size:${Math.max(8,Math.min(24,section.font_size))}px;text-align:${section.align};font-weight:${section.bold?'bold':'normal'}">${content[section.id]}</div>`).join('')
+      const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>@page{size:${Number(printer.data.paper_width)===58?'58mm':'80mm'} auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl}.receipt{width:${width}px;padding:14px ${Math.round(width*4/80)}px 20px;line-height:1.45}table{direction:rtl}th,td{padding:5px 3px;border-bottom:1px solid #777;text-align:center}th:first-child,td:first-child{text-align:right}hr{border:0;border-top:1px dashed #000;margin:9px 0}</style></head><body><main class="receipt">${sections}</main></body></html>`
+      const result=await window.egsoft.printReceipt({html,ipAddress:printer.data.ip_address,port:printer.data.port,paperWidth:Number(printer.data.paper_width),copies:1})
+      if(!result.ok)throw new Error(result.message)
+      setMessage('تم إرسال الفاتورة التجريبية للطابعة بنجاح')
+    }catch(err){setError(err instanceof Error?err.message:'تعذرت طباعة الفاتورة التجريبية')}
+    finally{setTestPrinting(false)}
+  }
   const addDepartment=()=>setDepartments(old=>[...old,{id:crypto.randomUUID(),name:'قسم جديد',number:'',printer_id:'',copies:'1',footer:''}])
   const updateDepartment=(id:string,key:keyof Department,value:string)=>setDepartments(old=>old.map(d=>d.id===id?{...d,[key]:value}:d))
   return <section className="receipt-design-page" dir="rtl">
@@ -89,6 +114,19 @@ export default function ReceiptDesignSettings() {
           <label className="receipt-layout-toggle"><input type="checkbox" checked={section.bold} onChange={e=>updateLayout(section.id,{bold:e.target.checked})}/> عريض</label>
           <button type="button" disabled={index===0} onClick={()=>moveLayout(index,index-1)} title="تحريك لأعلى">↑</button><button type="button" disabled={index===customer.layout_sections.length-1} onClick={()=>moveLayout(index,index+1)} title="تحريك لأسفل">↓</button>
         </div>)}
+      </div>
+      <div className="receipt-live-preview-wrap">
+        <div className="receipt-design-subhead"><div><b>معاينة شكل الفاتورة</b><small>المعاينة بتتحدث تلقائيًا مع أي تغيير في التصميم.</small></div><button type="button" onClick={()=>void testPrint()} disabled={testPrinting||!restaurantId}><Eye size={14}/>{testPrinting?'جاري إرسال الطباعة...':'طباعة تجريبية'}</button></div>
+        <div className="receipt-live-paper" dir="rtl">
+          {customer.layout_sections.filter(s=>s.enabled).map(s=><div key={s.id} style={{fontSize:s.font_size,textAlign:s.align,fontWeight:s.bold?'bold':'normal'}}>
+            {s.id==='header'&&<div><b>{customer.place_name||'اسم المطعم'}</b>{customer.place_number&&<div>{customer.place_number}</div>}{customer.branch_name&&<div>{customer.branch_name}</div>}{customer.address&&<div>{customer.address}</div>}{customer.phone&&<div>{customer.phone}</div>}</div>}
+            {s.id==='order'&&<div className="receipt-live-meta"><div>نوع الطلب <b>صالة</b></div><div>رقم الفاتورة <b>TEST-001</b></div><div>التاريخ <b>{new Date().toLocaleDateString('ar-EG')}</b></div><div>الوقت <b>{new Date().toLocaleTimeString('ar-EG')}</b></div></div>}
+            {s.id==='items'&&<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></tbody></table>}
+            {s.id==='totals'&&<div className="receipt-live-meta"><div>المجموع <b>115.00</b></div><div>الخصم <b>0.00</b></div><div className="receipt-live-grand">الإجمالي <b>115.00 ج.م</b></div></div>}
+            {s.id==='payment'&&<div className="receipt-live-meta"><div>طريقة الدفع <b>كاش</b></div><div>المدفوع <b>115.00</b></div><div>الباقي <b>0.00</b></div></div>}
+            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{customer.tax_number&&<div>الرقم الضريبي: {customer.tax_number}</div>}{customer.footer_lines.filter(Boolean).map((line,i)=><div key={i}>{line}</div>)}{customer.qr_enabled&&customer.qr_value&&<div>QR: {customer.qr_value}</div>}{customer.barcode_enabled&&customer.barcode_value&&<div>Barcode: {customer.barcode_value}</div>}</div>}
+          </div>)}
+        </div>
       </div>
       <div className="receipt-design-preview"><Eye size={16}/><div><b>{customer.place_name||'اسم المكان'} {customer.place_number&&' - '+customer.place_number}</b><span>{customer.branch_name}</span><span>{customer.address}</span><span>{customer.phone}</span><span>{customer.tax_number&&'الرقم الضريبي: '+customer.tax_number}</span>{customer.footer_lines.filter(Boolean).map((line,i)=><span key={i}>{line}</span>)}<small>{customer.qr_enabled?'QR مفعّل · ':''}{customer.barcode_enabled?'Barcode مفعّل':''}</small></div></div>
     </section>
