@@ -22,11 +22,10 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   const type=o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري'
   const paid=Number(o.paid_amount||0), total=Number(o.total||0)
   const methods=[...new Set((payments.data||[]).map(p=>({cash:'كاش',card:'فيزا',wallet:'محفظة إلكترونية'} as Record<string,string>)[p.payment_method]||p.payment_method))]
-  const rows=(items.data||[]).map(i=>`<tr><td class="item">${esc(i.product_name)}${i.variant_name?' - '+esc(i.variant_name):''}${i.notes?`<small>ملاحظة: ${esc(i.notes)}</small>`:''}</td><td class="num">${esc(i.quantity)}</td><td class="num">${money(Number(i.unit_price))}</td><td class="num">${money(Number(i.line_total))}</td></tr>`).join('')
+  const rows=(items.data||[]).map(i=>width===360?`<tr class="item-name-row"><td class="item" colspan="4">${esc(i.product_name)}${i.variant_name?' - '+esc(i.variant_name):''}${i.notes?`<small>ملاحظة: ${esc(i.notes)}</small>`:''}</td></tr><tr class="numbers-row"><td></td><td class="num">${esc(i.quantity)}</td><td class="num">${money(Number(i.unit_price))}</td><td class="num">${money(Number(i.line_total))}</td></tr>`:`<tr><td class="item">${esc(i.product_name)}${i.variant_name?' - '+esc(i.variant_name):''}${i.notes?`<small>ملاحظة: ${esc(i.notes)}</small>`:''}</td><td class="num">${esc(i.quantity)}</td><td class="num">${money(Number(i.unit_price))}</td><td class="num">${money(Number(i.line_total))}</td></tr>`).join('')
   const meta=(label:string,value:unknown,numeric=false)=>`<div class="meta"><span class="label">${label}</span><b class="value${numeric?' num':''}">${esc(value||'—')}</b></div>`
   const pad=Math.round(width*4/80)
   const qtyWidth=width===576?44:30, unitWidth=width===576?82:54, totalWidth=width===576?92:62
-  const itemWidth=width-(pad*2)-qtyWidth-unitWidth-totalWidth
   const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
   @page{size:${Number(printer.data.paper_width)===58?'58mm':'80mm'} auto;margin:0}
   *{box-sizing:border-box}
@@ -42,7 +41,7 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed;direction:rtl}
   th,td{padding:5px 2px;vertical-align:top;border-bottom:1px solid #777}
   th{font-size:.82em}
-  .item{width:${itemWidth}px;min-width:0;overflow-wrap:anywhere;word-break:normal;white-space:normal;font-weight:bold;text-align:right}
+  .item{min-width:0;overflow-wrap:anywhere;word-break:normal;white-space:normal;font-weight:bold;text-align:right}.item-name-row td{width:100%;text-align:right;padding:7px 3px}.numbers-row td:first-child{border-bottom:1px solid #777}
   .item small{display:block;font-size:.78em;font-weight:normal;padding-right:6px;overflow-wrap:anywhere;white-space:normal}
   .num{direction:ltr;unicode-bidi:isolate;text-align:center;white-space:nowrap;font-family:Consolas,monospace;font-variant-numeric:tabular-nums;font-size:.9em}
   .totals{width:100%;max-width:100%;border:1px solid #000;padding:7px;margin-top:9px}
