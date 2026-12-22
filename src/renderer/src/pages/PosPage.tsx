@@ -88,7 +88,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const hallOrder = new Map(halls.map((h, index) => [h.id, index]))
       const rows = (tablesResult.data || []).map(t => ({ id:t.id, hallId:t.hall_id, number:t.table_number, hallName:hallNames.get(t.hall_id) || '', name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 })).sort((x, y) => (hallOrder.get(x.hallId) ?? 0) - (hallOrder.get(y.hallId) ?? 0) || x.number - y.number)
       setDiningTables(rows)
-      setSelectedTable('')
+      setSelectedTable(current => rows.some(table => table.id === current) ? current : '')
     }
     setDiningLoading(false)
   }
