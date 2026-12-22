@@ -52,11 +52,9 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       setItems(allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered'))
       setOrders(orderRows.filter(order => allItems.some(item => item.order_id === order.id && item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered')))
     } else {
-      const grouped = new Map<string, ItemRow[]>()
-      allItems.forEach(item => grouped.set(item.order_id, [...(grouped.get(item.order_id) || []), item]))
-      const readyOrderIds = new Set(Array.from(grouped.entries()).filter(([, lines]) => lines.length > 0 && lines.every(line => line.kds_status === 'delivered')).map(([id]) => id))
-      setItems(allItems.filter(item => readyOrderIds.has(item.order_id)))
-      setOrders(orderRows.filter(order => readyOrderIds.has(order.id)))
+      // الريسيبشن يعرض الأوردر فور إنشائه، ويتابع حالة كل صنف حتى يكتمل.
+      setItems(allItems)
+      setOrders(orderRows)
     }
     setTables((tableResult.data || []) as TableRow[])
     setLoading(false)
@@ -77,11 +75,19 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     ...order,
     items: items.filter(item => item.order_id === order.id)
   })).filter(order => order.items.length > 0).map(order => {
-    const receivedAt = station?.station_type === 'reception'
-      ? order.items.reduce((latest, item) => item.kds_delivered_at && Date.parse(item.kds_delivered_at) > latest ? Date.parse(item.kds_delivered_at) : latest, 0) || Date.parse(order.created_at)
-      : Date.parse(order.created_at)
-    const elapsedSeconds = Math.max(0, Math.floor((clock - receivedAt) / 1000))
-    return { ...order, elapsedSeconds, overdue: elapsedSeconds >= (station?.alert_after_minutes || 10) * 60 }
+    const departmentItems = order.items.filter(item => item.kds_partition_id !== null)
+    const isFullyPrepared = departmentItems.length > 0 && departmentItems.every(item => item.kds_status === 'ready' || item.kds_status === 'delivered')
+    const completedAt = isFullyPrepared
+      ? Math.max(...departmentItems.map(item => Date.parse(item.kds_ready_at || item.kds_delivered_at || order.created_at)))
+      : 0
+    const elapsedSeconds = Math.max(0, Math.floor((clock - Date.parse(order.created_at)) / 1000))
+    return { ...order, isFullyPrepared, completedAt, elapsedSeconds, overdue: elapsedSeconds >= (station?.alert_after_minutes || 10) * 60 }
+  }).sort((a, b) => {
+    if (station?.station_type === 'reception') {
+      if (a.isFullyPrepared !== b.isFullyPrepared) return a.isFullyPrepared ? -1 : 1
+      if (a.isFullyPrepared && b.isFullyPrepared) return b.completedAt - a.completedAt
+    }
+    return Date.parse(a.created_at) - Date.parse(b.created_at)
   }).slice(0, Math.max(1, (station?.grid_columns || 3) * (station?.grid_rows || 2))), [orders, items, station?.grid_columns, station?.grid_rows, station?.station_type, station?.alert_after_minutes, clock])
 
   const updateItem = async (item: ItemRow) => {
@@ -155,7 +161,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
           <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><strong className="kds-order-timer" dir="ltr">{formatElapsed(order.elapsedSeconds)}</strong></div>
           <div className="kds-order-items">{order.items.map(item => <div className="kds-order-item" key={item.id}>
             <div className="kds-item-copy"><b>{item.quantity} × {item.product_name}</b>{item.variant_name && <span>{item.variant_name}</span>}{item.notes && <em>ملاحظة: {item.notes}</em>}</div>
-            {station?.station_type === 'department' ? <div className="kds-item-action"><span className={'kds-item-status ' + item.kds_status}>{statusLabel(item.kds_status)}</span>{item.kds_status === 'preparing' && <button disabled={busyId === item.id} onClick={() => void updateItem(item)}><Check size={15}/> جاهز</button>}{item.kds_status === 'ready' && <span className="kds-ready-check"><Check size={17}/> جاهز</span>}</div> : <span className="kds-ready-check"><Check size={17}/> جاهز</span>}
+            {station?.station_type === 'department' ? <div className="kds-item-action"><span className={'kds-item-status ' + item.kds_status}>{statusLabel(item.kds_status)}</span>{item.kds_status === 'preparing' && <button disabled={busyId === item.id} onClick={() => void updateItem(item)}><Check size={15}/> جاهز</button>}{item.kds_status === 'ready' && <span className="kds-ready-check"><Check size={17}/> جاهز</span>}</div> : <span className={'kds-item-status ' + (item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'ready' : 'preparing')}>{item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'مجهز' : 'يتم التجهيز'}</span>}
           </div>)}</div>
           {station?.station_type === 'department' ? <button className="kds-handoff-btn" disabled={!ready || busyId === order.id} onClick={() => void handoffDepartment(order.id)}>تسليم القسم للريسيبشن</button> : <button className="kds-handoff-btn reception" disabled={busyId === order.id} onClick={() => void completeReception(order.id)}>تأكيد استلام الأوردر وإغلاقه</button>}
         </article>
