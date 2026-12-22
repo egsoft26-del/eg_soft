@@ -45,7 +45,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     } else {
       const grouped = new Map<string, ItemRow[]>()
       allItems.forEach(item => grouped.set(item.order_id, [...(grouped.get(item.order_id) || []), item]))
-      const readyOrderIds = new Set(Array.from(grouped.entries()).filter(([, lines]) => lines.length > 0 && lines.every(line => line.kds_status === 'ready' || line.kds_status === 'delivered')).map(([id]) => id))
+      const readyOrderIds = new Set(Array.from(grouped.entries()).filter(([, lines]) => lines.length > 0 && lines.every(line => line.kds_status === 'delivered')).map(([id]) => id))
       setItems(allItems.filter(item => readyOrderIds.has(item.order_id)))
       setOrders(orderRows.filter(order => readyOrderIds.has(order.id)))
     }
