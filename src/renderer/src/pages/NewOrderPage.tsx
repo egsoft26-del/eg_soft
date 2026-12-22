@@ -630,23 +630,21 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       const linked = await supabase.from('wifi_sessions').update({order_id:orderId,charged_amount:wifiCharge}).eq('id',wifiSession.id)
       if (linked.error) { setSaveError('تم حفظ الطلب لكن تعذر ربط جلسة الواي فاي: '+linked.error.message); setSaving(false); return }
     }
-    let printError = ''
-    try {
-      if ((savedLines.data || []).length) await printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
-    } catch (error) {
-      printError = error instanceof Error ? error.message : String(error)
+    const savedOrderType = currentOrder.data.order_type || orderType
+    const printTasks: Promise<string>[] = []
+    if ((savedLines.data || []).length) {
+      printTasks.push(printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
+        .then(() => '')
+        .catch(error => error instanceof Error ? error.message : String(error)))
     }
-    const savedOrderType = currentOrder?.data?.order_type || orderType
     if (savedOrderType === 'takeaway' || savedOrderType === 'delivery') {
-      try {
-        await printModernReceipt(orderId)
-      } catch (error) {
-        const receiptError = error instanceof Error ? error.message : String(error)
-        printError = printError ? printError + '؛ وطباعة فاتورة العميل: ' + receiptError : receiptError
-      }
+      printTasks.push(printModernReceipt(orderId)
+        .then(() => '')
+        .catch(error => error instanceof Error ? error.message : String(error)))
     }
+    const printError = (await Promise.all(printTasks)).filter(Boolean).join('؛ ')
     window.alert(printError
-      ? (existingOrderId ? 'تم حفظ التعديلات على الأوردر' : 'تم حفظ الأوردر') + '، لكن توجد مشكلة في الطباعة: ' + printError
+      ? (existingOrderId ? 'تم حفظ التعديلات على الأوردر' : 'تم حفظ الأوردر') + '، لكن توجد مشكلة في تجهيز مهمة الطباعة: ' + printError
       : (existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح'))
     onBack()
   }
