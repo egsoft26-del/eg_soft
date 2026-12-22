@@ -26,6 +26,7 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   const meta=(label:string,value:unknown,numeric=false)=>`<div class="meta"><span class="label">${label}</span><b class="value${numeric?' num':''}">${esc(value||'—')}</b></div>`
   const pad=Math.round(width*4/80)
   const qtyWidth=width===576?44:30, unitWidth=width===576?82:54, totalWidth=width===576?92:62
+  const itemWidth=width-(pad*2)-qtyWidth-unitWidth-totalWidth
   const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
   @page{size:${Number(printer.data.paper_width)===58?'58mm':'80mm'} auto;margin:0}
   *{box-sizing:border-box}
@@ -38,10 +39,10 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   .value{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal;font-weight:bold}
   .num{direction:ltr;unicode-bidi:isolate;text-align:left;white-space:nowrap;font-family:Consolas,monospace;font-variant-numeric:tabular-nums}
   .rule{border-top:1px dashed #000;margin:9px 0}
-  table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed}
+  table{width:100%;max-width:100%;border-collapse:collapse;table-layout:fixed;direction:rtl}
   th,td{padding:5px 2px;vertical-align:top;border-bottom:1px solid #777}
   th{font-size:.82em}
-  .item{min-width:0;overflow-wrap:anywhere;white-space:normal;font-weight:bold;text-align:right}
+  .item{width:${itemWidth}px;min-width:0;overflow-wrap:anywhere;word-break:normal;white-space:normal;font-weight:bold;text-align:right}
   .item small{display:block;font-size:.78em;font-weight:normal;padding-right:6px;overflow-wrap:anywhere;white-space:normal}
   .num{direction:ltr;unicode-bidi:isolate;text-align:center;white-space:nowrap;font-family:Consolas,monospace;font-variant-numeric:tabular-nums;font-size:.9em}
   .totals{width:100%;max-width:100%;border:1px solid #000;padding:7px;margin-top:9px}
@@ -50,7 +51,7 @@ export async function printModernReceipt(orderId:string, tableLabel?:string) {
   .qr{width:22mm;height:22mm;max-width:100%;border:1px solid #000;margin:8px auto 0}
   </style></head><body><main class="receipt"><header class="head"><strong>${esc(restaurant.data.name||'المطعم')}</strong><div>${esc(branch.data?.name||'')}</div><div class="small">${esc(branch.data?.address||'')}</div><div class="small">${esc(branch.data?.phone||'')}</div></header>
   <div class="rule"></div>${meta('نوع الطلب',type)}${tableLabel?meta('الطاولة',tableLabel):''}${meta('رقم الفاتورة','SH'+o.invoice_number)}${meta('رقم الطلب',o.order_number)}${meta('التاريخ',new Date(o.created_at).toLocaleDateString('ar-EG'))}${meta('الوقت',new Date(o.created_at).toLocaleTimeString('ar-EG'))}${meta('الكاشير', '—')}${o.customer_name?meta('العميل',o.customer_name):''}${o.customer_phone?meta('الهاتف',o.customer_phone):''}${o.customer_address?meta('العنوان',o.customer_address):''}
-  <div class="rule"></div><table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="rule"></div><table><colgroup><col style="width:${itemWidth}px"><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>
   <section class="totals">${meta('المجموع',money(Number(o.subtotal)),true)}${Number(o.delivery_fee)>0?meta('التوصيل',money(Number(o.delivery_fee)),true):''}${meta('الخصم',money(Number(o.discount)),true)}${meta('Service',money(Number(o.service_amount)),true)}${meta('ضريبة القيمة المضافة',money(Number(o.tax_amount)),true)}<div class="meta grand"><span class="label">الإجمالي</span><b class="value num">${money(total)}</b></div></section>
   <div class="rule"></div>${meta('طريقة الدفع',methods.join(' + ')||'غير مسدد')}${meta('المدفوع',money(paid),true)}${meta('الباقي',money(Math.max(0,total-paid)),true)}
   <footer class="footer">شكراً لزيارتكم<div class="small">الرقم الضريبي: —</div><div class="qr"></div></footer></main></body></html>`
