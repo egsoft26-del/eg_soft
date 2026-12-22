@@ -84,6 +84,12 @@ export default function KdsScreenPage({ stationId, canReviewCancellation }: { st
     const elapsedSeconds = Math.max(0, Math.floor((clock - Date.parse(order.created_at)) / 1000))
     return { ...order, isFullyPrepared, completedAt, elapsedSeconds, overdue: elapsedSeconds >= (station?.alert_after_minutes || 10) * 60 }
   }).sort((a, b) => {
+    const aCancellation = ['awaiting_response','pending_review'].includes(a.cancel_review_status || '')
+    const bCancellation = ['awaiting_response','pending_review'].includes(b.cancel_review_status || '')
+    if (aCancellation !== bCancellation) return aCancellation ? -1 : 1
+    if (aCancellation && bCancellation) {
+      return Date.parse(a.cancel_requested_at || a.created_at) - Date.parse(b.cancel_requested_at || b.created_at)
+    }
     if (station?.station_type === 'reception') {
       if (a.isFullyPrepared !== b.isFullyPrepared) return a.isFullyPrepared ? -1 : 1
       if (a.isFullyPrepared && b.isFullyPrepared) return b.completedAt - a.completedAt
