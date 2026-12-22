@@ -1,19 +1,19 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import PosPage from './pages/PosPage'
-import NewOrderPage from './pages/NewOrderPage'
-import AdminPage from './pages/AdminPage'
-import MenuManagementPage from './pages/MenuManagementPage'
-import AuthPage from './pages/AuthPage'
-import PrinterManagementPage from './pages/PrinterManagementPage'
-import InventoryManagementPage from './pages/InventoryManagementPage'
-import BillingSettingsPage from './pages/BillingSettingsPage'
-import EmployeesManagementPage from './pages/EmployeesManagementPage'
-import AttendanceManagementPage from './pages/AttendanceManagementPage'
-import DailyRevenuePage from './pages/DailyRevenuePage'
-import UsersPermissionsPage from './pages/UsersPermissionsPage'
-import KdsManagementPage from './pages/KdsManagementPage'
-import KdsScreenPage from './pages/KdsScreenPage'
+const PosPage = lazy(() => import('./pages/PosPage'))
+const NewOrderPage = lazy(() => import('./pages/NewOrderPage'))
+const AdminPage = lazy(() => import('./pages/AdminPage'))
+const MenuManagementPage = lazy(() => import('./pages/MenuManagementPage'))
+const AuthPage = lazy(() => import('./pages/AuthPage'))
+const PrinterManagementPage = lazy(() => import('./pages/PrinterManagementPage'))
+const InventoryManagementPage = lazy(() => import('./pages/InventoryManagementPage'))
+const BillingSettingsPage = lazy(() => import('./pages/BillingSettingsPage'))
+const EmployeesManagementPage = lazy(() => import('./pages/EmployeesManagementPage'))
+const AttendanceManagementPage = lazy(() => import('./pages/AttendanceManagementPage'))
+const DailyRevenuePage = lazy(() => import('./pages/DailyRevenuePage'))
+const UsersPermissionsPage = lazy(() => import('./pages/UsersPermissionsPage'))
+const KdsManagementPage = lazy(() => import('./pages/KdsManagementPage'))
+const KdsScreenPage = lazy(() => import('./pages/KdsScreenPage'))
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -111,10 +111,10 @@ export default function App() {
   }
 
   if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
-  if (!isSupabaseConfigured || !session) return <AuthPage />
+  if (!isSupabaseConfigured || !session) return <Suspense fallback={<div className="auth-loading" dir="rtl">جارٍ تحميل الشاشة...</div>}><AuthPage /></Suspense>
   if (accessLoading) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
-  return <div className="app-shell" dir="rtl">
+  return <Suspense fallback={<div className="auth-loading" dir="rtl">جارٍ تحميل الشاشة...</div>}><div className="app-shell" dir="rtl">
     {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
     {page === 'revenue' ? (canOpen('revenue.view') ? <DailyRevenuePage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الإيراد اليومي.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'users' ? (canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
@@ -129,5 +129,5 @@ export default function App() {
     : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
       : page === 'pos' ? (canOpen('pos.view') ? <PosPage canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
-  </div>
+  </div></Suspense>
 }
