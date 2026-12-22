@@ -180,6 +180,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
   }, [])
   useEffect(() => { void loadDining(); void loadOrders() }, [])
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      void loadDining()
+      void loadOrders()
+    }, 10 * 60 * 1000)
+    return () => window.clearInterval(timer)
+  }, [])
   const refreshPos = async () => {
     if (diningLoading) return
     setDiningLoading(true)
