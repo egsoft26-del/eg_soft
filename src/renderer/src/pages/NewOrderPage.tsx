@@ -18,6 +18,19 @@ type WifiTier = { id:string; from_minute:number; to_minute:number|null; price:nu
 type WifiSettings = { id:string; is_enabled:boolean; charging_mode:'free'|'paid'; billing_scope:'table'|'device' }
 type WifiSession = { id:string; started_at:string; ended_at:string|null; device_count:number; billing_scope:'table'|'device'; status:string }
 type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
+type NewOrderSetupCache = {
+  loadedAt: number
+  restaurantId: string
+  branchId: string
+  categories: Array<Category & { partition_id: string }>
+  products: Product[]
+  variants: Variant[]
+  tables: DiningTable[]
+  chargeRules: ChargeRule[]
+  wifiSettings: WifiSettings | null
+  wifiTiers: WifiTier[]
+}
+let newOrderSetupCache: NewOrderSetupCache | null = null
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '', canOpen }: Props) {
   const [categories, setCategories] = useState<Category[]>([])
@@ -84,8 +97,27 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [wifiBusy, setWifiBusy] = useState(false)
   useEffect(() => {
     let active = true
+    const applySetup = (data: NewOrderSetupCache) => {
+      setRestaurantId(data.restaurantId)
+      setBranchId(data.branchId)
+      setChargeRules(data.chargeRules)
+      setWifiSettings(data.wifiSettings)
+      setWifiTiers(data.wifiTiers)
+      setTables(data.tables)
+      setTableId(initialTableId || data.tables[0]?.id || '')
+      setCategories(data.categories)
+      setCategoryPartitionIds(Object.fromEntries(data.categories.map(row => [row.id, row.partition_id])))
+      setCategory(old => old || data.categories[0]?.id || '')
+      setProducts(data.products)
+      setVariants(data.variants)
+    }
     const loadMenu = async () => {
       if (!supabase) return
+      const cached = newOrderSetupCache
+      if (cached && Date.now() - cached.loadedAt < 10 * 60 * 1000) {
+        applySetup(cached)
+        return
+      }
       const [rest, cats, items, branch, variantRows] = await Promise.all([
         supabase.from('restaurants').select('id').limit(1).maybeSingle(),
         supabase.from('menu_categories').select('id,name,is_active,sort_order,partition_id').eq('is_active', true).order('sort_order'),
@@ -110,28 +142,32 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       ])
       if (!active) return
 
-      if (rest.data?.id) setRestaurantId(rest.data.id)
-      if (rules && !rules.error) setChargeRules((rules.data || []) as ChargeRule[])
-      if (wifi && !wifi.error && wifi.data) setWifiSettings(wifi.data as WifiSettings)
-      if (tiers && !tiers.error) setWifiTiers((tiers.data || []) as WifiTier[])
-
-      if (branch.data?.id) setBranchId(branch.data.id)
-      if (halls?.data?.length) {
+      let loadedTables: DiningTable[] = []
+      let tablesError = false
+      if (branch.data?.id && halls?.data?.length) {
         const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
-        if (active && !tableRows.error && tableRows.data) {
-          setTables(tableRows.data as DiningTable[])
-          setTableId(initialTableId || tableRows.data[0]?.id || '')
-        }
+        if (!active) return
+        if (!tableRows.error && tableRows.data) loadedTables = tableRows.data as DiningTable[]
+        else tablesError = true
       }
 
-      if (!cats.error && cats.data) {
-        const loadedCategories = cats.data as (Category & {partition_id:string})[]
-        setCategories(loadedCategories)
-        setCategoryPartitionIds(Object.fromEntries(loadedCategories.map(row=>[row.id,row.partition_id])))
-        setCategory(old => old || loadedCategories[0]?.id || '')
+      const data: NewOrderSetupCache = {
+        loadedAt: Date.now(),
+        restaurantId: rest.data?.id || '',
+        branchId: branch.data?.id || '',
+        categories: (!cats.error ? cats.data || [] : []) as Array<Category & { partition_id: string }>,
+        products: (!items.error ? items.data || [] : []) as Product[],
+        variants: (!variantRows.error ? variantRows.data || [] : []) as Variant[],
+        tables: loadedTables,
+        chargeRules: rules && !rules.error ? (rules.data || []) as ChargeRule[] : [],
+        wifiSettings: wifi && !wifi.error && wifi.data ? wifi.data as WifiSettings : null,
+        wifiTiers: tiers && !tiers.error ? (tiers.data || []) as WifiTier[] : [],
       }
-      if (!items.error && items.data) setProducts(items.data as Product[])
-      if (!variantRows.error && variantRows.data) setVariants(variantRows.data as Variant[])
+      const cacheable = !rest.error && !cats.error && !items.error && !branch.error && !variantRows.error &&
+        (!rules || !rules.error) && (!wifi || !wifi.error) && (!tiers || !tiers.error) &&
+        (!halls || !halls.error) && !tablesError
+      if (cacheable) newOrderSetupCache = data
+      if (active) applySetup(data)
     }
     void loadMenu()
     return () => { active = false }
@@ -556,11 +592,17 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + stockResult.error?.message)
       setSaving(false); return
     }
-    const allLines = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',orderId)
-    if (allLines.error) { setSaveError(allLines.error.message); setSaving(false); return }
+    const [allLines, existingTotals] = await Promise.all([
+      supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',orderId),
+      supabase.from('orders').select('discount,paid_amount,order_type,status').eq('id',orderId).single()
+    ])
+    if (allLines.error || existingTotals.error || !existingTotals.data) {
+      setSaveError(allLines.error?.message || existingTotals.error?.message || 'تعذر مراجعة إجمالي الأوردر')
+      setSaving(false)
+      return
+    }
     const updatedSubtotal = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.line_total),0).toFixed(2))
-    const existingTotals = await supabase.from('orders').select('discount,paid_amount').eq('id',orderId).single()
-    const discount = Number(existingTotals?.data?.discount || 0)
+    const discount = Number(existingTotals.data.discount || 0)
     const updatedService = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2))
     const updatedTax = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
     const updatedServiceEnabled = updatedService > 0
@@ -571,13 +613,13 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
       setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل'); setSaving(false); return
     }
-    const currentOrder = existingTotals?.data ? await supabase.from('orders').select('order_type,status,paid_amount').eq('id',orderId).single() : null
-    if (currentOrder?.error || (currentOrder?.data?.order_type === 'dine_in' && currentOrder.data.status === 'paid') || currentOrder?.data?.status === 'cancelled') {
-      setSaveError(currentOrder?.error?.message || 'لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.')
+    const currentOrder = existingTotals
+    if ((currentOrder.data.order_type === 'dine_in' && currentOrder.data.status === 'paid') || currentOrder.data.status === 'cancelled') {
+      setSaveError('لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.')
       setSaving(false)
       return
     }
-    const nextStatus = currentOrder?.data && updatedTotal > Number(currentOrder.data.paid_amount) ? 'open' : currentOrder?.data?.status
+    const nextStatus = updatedTotal > Number(currentOrder.data.paid_amount) ? 'open' : currentOrder.data.status
     const updated = await supabase.from('orders').update({
       subtotal:updatedSubtotal,delivery_fee:deliveryFeeAmount,wifi_amount:wifiCharge,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
       service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,
