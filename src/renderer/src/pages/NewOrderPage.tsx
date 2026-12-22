@@ -135,7 +135,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     void loadMenu()
     return () => { active = false }
-  }, [])  useEffect(() => {
+  }, [])
+  useEffect(() => {
     if (type === 'دليفري' && !existingOrderId && !deliveryCustomerReady) setShowDeliveryCustomerModal(true)
   }, [type, existingOrderId, deliveryCustomerReady])
 
