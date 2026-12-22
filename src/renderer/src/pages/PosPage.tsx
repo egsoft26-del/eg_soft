@@ -20,7 +20,7 @@ type Props = {
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
-type PosWifiSession = { id:string; table_id:string; started_at:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number }
+type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number }
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
 type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
@@ -96,7 +96,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!supabase) return
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
-    const activeWifi = await supabase.from('wifi_sessions').select('id,table_id,started_at,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running')
+    const activeWifi = await supabase.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running')
     if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[])
     const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
     if (restaurant.data?.id) {
@@ -117,7 +117,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',
       table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
-    } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''));
+    } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
+      const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
+      if (openOrderIds.length) {
+        const stoppedWifi = await supabase.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id',branch.data.id).eq('status','stopped').in('order_id',openOrderIds)
+        if (!stoppedWifi.error) setWifiSessions([...(activeWifi.data || []),...(stoppedWifi.data || [])] as PosWifiSession[])
+      } else if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[]);
       if (loaded.length) {
         const payments = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
         if (!payments.error) {
@@ -167,7 +172,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [orders, wifiSessions, diningTables.length])
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
-  const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor((wifiNow-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
+  const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
   const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
   const selectedWifiCharge = selectedWifiSession ? Number((selectedWifiLines.reduce((sum,line)=>sum+line.amount,0)*(selectedWifiSession.billing_scope==='device'?selectedWifiSession.device_count:1)).toFixed(2)) : Number(selectedHallOrder?.wifi_amount||0)
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
