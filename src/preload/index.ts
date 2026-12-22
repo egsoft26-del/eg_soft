@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   appName: 'EGSOFT',
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
+  enqueueReceiptPrint: (job: { id: string; args: ReceiptPrintArgs }): Promise<{ ok: boolean; queued?: boolean; message: string }> => ipcRenderer.invoke('egsoft:enqueue-receipt-print', job),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
   exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName),
   exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName)
