@@ -1391,3 +1391,19 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .kds-order-timer{display:inline-flex;align-items:center;justify-content:center;min-width:54px;padding:3px 7px;border-radius:6px;background:#334155;color:#fff;font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;direction:ltr}
 .kds-order-card.is-overdue{animation:kds-order-frame-blink 1s steps(2,start) infinite}
 @keyframes kds-order-frame-blink{0%,49%{border-color:#ef4444;box-shadow:inset 0 0 0 2px rgba(239,68,68,.65),0 0 16px rgba(239,68,68,.45)}50%,100%{border-color:#39475b;box-shadow:0 7px 20px rgba(0,0,0,.18)}}
+
+/* Order cancellation review states */
+.hall-cancel-status{margin:0 0 6px;padding:7px 10px;border-radius:7px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:11px;font-weight:700}
+.hall-cancel-status.pending{background:#fef2f2;border-color:#fca5a5;color:#991b1b}
+.cancel-review-help{margin:8px 0;padding:10px;border-radius:8px;background:#fff7ed;color:#92400e;font-size:12px;line-height:1.7}
+.kds-cancel-request{display:flex;flex-direction:column;gap:2px;flex:0 0 auto;margin:0 9px 5px;padding:6px 8px;border:1px solid #b45309;background:#422006;color:#fde68a;border-radius:6px;font-size:10px}
+.kds-cancel-request span{color:#fff7ed}
+.kds-cancel-request small{color:#fcd34d;font-size:9px}
+.kds-cancel-review-actions{display:flex;gap:4px;flex-shrink:0}
+.kds-cancel-review-actions button{height:26px;padding:0 7px;border:0;border-radius:5px;font-size:9px;font-weight:700;white-space:nowrap;cursor:pointer}
+.kds-cancel-review-actions button:first-child{background:#7f1d1d;color:#fee2e2}
+.kds-cancel-review-actions button:last-child{background:#14532d;color:#dcfce7}
+.kds-cancel-review-actions button:disabled{opacity:.45;cursor:not-allowed}
+.kds-cancel-reviewed{flex-shrink:0;padding:4px 6px;border-radius:5px;font-size:9px;font-weight:700;white-space:nowrap}
+.kds-cancel-reviewed.burned{background:#7f1d1d;color:#fee2e2}
+.kds-cancel-reviewed.not-burned{background:#14532d;color:#dcfce7}
