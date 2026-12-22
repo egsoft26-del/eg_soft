@@ -138,11 +138,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   useEffect(() => {
     setDiningTables(old => old.map(t => {
-      const active = orders.find(o => o.table_id===t.id && (o.status==='مفتوحة' || o.status==='معلقة للمراجعة'))
+      const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
       return {...t,occupied:!!active,amount:active ? active.total : 0}
     }))
   }, [orders])
-  const selectedHallOrder = orders.find(o => o.table_id===selectedTable && (o.status==='مفتوحة' || o.status==='معلقة للمراجعة'))
+  const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
@@ -270,14 +270,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const result = await supabase.rpc('request_hall_order_cancellation',{p_order_id:selectedHallOrder.id,p_cancel_reason:cancelReason.trim()})
     if (result.error) setHallActionError(result.error.message)
     else { setCancelDialogOpen(false); setCancelReason(''); await loadOrders(); setRefreshVersion(v=>v+1) }
-    setHallBusy(false)
-  }
-  const finishCancelPendingReview = async () => {
-    if (!supabase || !selectedHallOrder || hallBusy || selectedHallOrder.cancel_review_status!=='awaiting_response' || cancelSecondsRemaining>0) return
-    setHallBusy(true); setHallActionError('')
-    const result = await supabase.rpc('mark_hall_order_cancellation_pending_review',{p_order_id:selectedHallOrder.id})
-    if (result.error) setHallActionError(result.error.message)
-    else { await loadOrders(); setRefreshVersion(v=>v+1) }
     setHallBusy(false)
   }
   const openItemDialog = (mode:'transfer'|'delete') => {
@@ -583,12 +575,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
-                const tableOrder = orders.find(order => order.table_id === table.id && (order.status === 'مفتوحة' || order.status === 'معلقة للمراجعة'))
+                const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
                 const hasOpenOrder = !!tableOrder
                 const isPrinted = !!tableOrder?.printed_at
                 return <button key={table.id} onClick={() => {
                   setSelectedTable(table.id)
-                  const openOrder = orders.find(order => order.table_id === table.id && (order.status === 'مفتوحة' || order.status === 'معلقة للمراجعة'))
+                  const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
                   if (!openOrder && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasOpenOrder ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasOpenOrder ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
@@ -602,11 +594,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
-                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel') || selectedHallOrder.cancel_review_status==='pending_review' || selectedHallOrder.cancel_review_status==='reviewed' || (selectedHallOrder.cancel_review_status==='awaiting_response' && cancelSecondsRemaining>0)} onClick={selectedHallOrder?.cancel_review_status==='awaiting_response'?()=>void finishCancelPendingReview():openCancelHallOrder}><Trash2/> {selectedHallOrder?.cancel_review_status==='pending_review'?'معلّق للمراجعة':selectedHallOrder?.cancel_review_status==='awaiting_response'?(cancelSecondsRemaining>0?'انتظار رد المسؤول '+Math.floor(cancelSecondsRemaining/60)+':'+String(cancelSecondsRemaining%60).padStart(2,'0'):'إلغاء بعد انتهاء المهلة'):'إلغاء الطلب'}</button>
+                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel') || !!selectedHallOrder.cancel_review_status} onClick={openCancelHallOrder}><Trash2/> {selectedHallOrder?.cancel_review_status==='awaiting_response'?'بانتظار رد المسؤول':'إلغاء الطلب'}</button>
                 </div>
               </section>
               <section className="panel detail-panel">
-                {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}{selectedHallOrder?.cancel_review_status==='awaiting_response' && <div className="hall-cancel-status">طلب الإلغاء مرسل للمسؤول — متبقي {Math.floor(cancelSecondsRemaining/60)}:{String(cancelSecondsRemaining%60).padStart(2,'0')}</div>}{selectedHallOrder?.cancel_review_status==='pending_review' && <div className="hall-cancel-status pending">تم الإلغاء من الكاشير بعد انتهاء المهلة — معلّق للمراجعة، ولم يتم اعتماد الهالك أو إرجاع الخامات بعد.</div>}<div className="hall-items-scroll">
+                {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}{selectedHallOrder?.cancel_review_status==='awaiting_response' && <div className="hall-cancel-status">طلب الإلغاء مرسل للمسؤول — متبقي {Math.floor(cancelSecondsRemaining/60)}:{String(cancelSecondsRemaining%60).padStart(2,'0')}، وبعد انتهاء المهلة هيتنقل تلقائيًا لقائمة المراجعة</div>}<div className="hall-items-scroll">
                   <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
                   {hallItems.map(item => <div className={selectedHallItemId===item.id?'item-row selected-order-row':'item-row'} key={item.id} onClick={()=>setSelectedHallItemId(item.id)}><span>{item.product_name}</span><span>{item.quantity}</span><span>{money(item.unit_price)}</span><span>{money(item.line_total)}</span></div>)}
                 </div>
