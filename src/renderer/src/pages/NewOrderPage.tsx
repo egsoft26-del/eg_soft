@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { printModernReceipt } from './receiptPrinter'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
 
@@ -460,7 +461,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       ...(nextStatus ? {status:nextStatus} : {}),updated_at:new Date().toISOString()
     }).eq('id',orderId)
     if (updated.error) { setSaveError(updated.error.message); setSaving(false); return }
-    window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
+    let printError = ''
+    const savedOrderType = currentOrder?.data?.order_type || orderType
+    if (savedOrderType === 'takeaway' || savedOrderType === 'delivery') {
+      try {
+        await printModernReceipt(orderId)
+      } catch (error) {
+        printError = error instanceof Error ? error.message : String(error)
+      }
+    }
+    window.alert(printError
+      ? (existingOrderId ? 'تم حفظ التعديلات على الأوردر' : 'تم حفظ الأوردر') + '، لكن تعذرت الطباعة تلقائيًا: ' + printError
+      : (existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح'))
     onBack()
   }
 
