@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Check, ChefHat, Clock3, RefreshCw, Utensils } from 'lucide-react'
+import { supabase } from '../lib/supabase'
+
+type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; branch_id: string; is_active: boolean }
+type OrderRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; table_id: string | null; status: string; kds_completed_at: string | null }
+type ItemRow = { id: string; order_id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null; kds_status: string; kds_partition_id: string | null; kds_started_at: string | null; kds_ready_at: string | null }
+type TableRow = { id: string; table_number: number; table_name: string | null }
+
+const orderTypeLabel = (type: string) => type === 'dine_in' ? 'صالة' : type === 'takeaway' ? 'تيك أواي' : 'دليفري'
+const statusLabel = (status: string) => status === 'pending' ? 'جديد' : status === 'preparing' ? 'جاري التحضير' : status === 'ready' ? 'جاهز' : 'تم التسليم'
+
+export default function KdsScreenPage({ stationId }: { stationId: string }) {
+  const [station, setStation] = useState<Station | null>(null)
+  const [orders, setOrders] = useState<OrderRow[]>([])
+  const [items, setItems] = useState<ItemRow[]>([])
+  const [tables, setTables] = useState<TableRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [busyId, setBusyId] = useState('')
+  const [error, setError] = useState('')
+  const [clock, setClock] = useState(Date.now())
+
+  const load = useCallback(async () => {
+    if (!supabase || !stationId) { setError('بيانات الشاشة غير مكتملة'); setLoading(false); return }
+    setError('')
+    const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,branch_id,is_active').eq('id', stationId).maybeSingle()
+    if (stationResult.error || !stationResult.data) { setError(stationResult.error?.message || 'الشاشة غير موجودة'); setLoading(false); return }
+    const currentStation = stationResult.data as Station
+    setStation(currentStation)
+    if (!currentStation.is_active) { setOrders([]); setItems([]); setLoading(false); return }
+    const orderResult = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,table_id,status,kds_completed_at').eq('branch_id', currentStation.branch_id).in('status', ['open','confirmed']).is('kds_completed_at', null).order('created_at', { ascending: true }).limit(100)
+    if (orderResult.error) { setError(orderResult.error.message); setLoading(false); return }
+    const orderRows = (orderResult.data || []) as OrderRow[]
+    const ids = orderRows.map(row => row.id)
+    if (!ids.length) { setOrders([]); setItems([]); setTables([]); setLoading(false); return }
+    const [itemResult, tableResult] = await Promise.all([
+      supabase.from('order_items').select('id,order_id,product_name,variant_name,quantity,notes,kds_status,kds_partition_id,kds_started_at,kds_ready_at').in('order_id', ids).order('created_at'),
+      supabase.from('dining_tables').select('id,table_number,table_name').in('id', orderRows.map(row => row.table_id).filter((id): id is string => Boolean(id)))
+    ])
+    if (itemResult.error) { setError(itemResult.error.message); setLoading(false); return }
+    const allItems = (itemResult.data || []) as ItemRow[]
+    if (currentStation.station_type === 'department') {
+      setItems(allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered'))
+      setOrders(orderRows.filter(order => allItems.some(item => item.order_id === order.id && item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered')))
+    } else {
+      const grouped = new Map<string, ItemRow[]>()
+      allItems.forEach(item => grouped.set(item.order_id, [...(grouped.get(item.order_id) || []), item]))
+      const readyOrderIds = new Set(Array.from(grouped.entries()).filter(([, lines]) => lines.length > 0 && lines.every(line => line.kds_status === 'ready' || line.kds_status === 'delivered')).map(([id]) => id))
+      setItems(allItems.filter(item => readyOrderIds.has(item.order_id)))
+      setOrders(orderRows.filter(order => readyOrderIds.has(order.id)))
+    }
+    setTables((tableResult.data || []) as TableRow[])
+    setLoading(false)
+  }, [stationId])
+
+  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (!supabase) return
+    const channel = supabase.channel('kds-live-' + stationId)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void load() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, () => { void load() })
+      .subscribe()
+    const clockTimer = window.setInterval(() => setClock(Date.now()), 15000)
+    return () => { window.clearInterval(clockTimer); void supabase.removeChannel(channel) }
+  }, [stationId, load])
+
+  const visibleOrders = useMemo(() => orders.map(order => ({
+    ...order,
+    items: items.filter(item => item.order_id === order.id)
+  })).filter(order => order.items.length > 0), [orders, items])
+
+  const updateItem = async (item: ItemRow, status: 'preparing' | 'ready') => {
+    if (!supabase) return
+    setBusyId(item.id); setError('')
+    const update = status === 'preparing'
+      ? { kds_status: status, kds_started_at: item.kds_started_at || new Date().toISOString() }
+      : { kds_status: status, kds_ready_at: new Date().toISOString() }
+    const result = await supabase.from('order_items').update(update).eq('id', item.id)
+    if (result.error) setError(result.error.message)
+    else await load()
+    setBusyId('')
+  }
+
+  const handoffDepartment = async (orderId: string) => {
+    if (!supabase || !station?.partition_id) return
+    const orderItems = items.filter(item => item.order_id === orderId)
+    if (!orderItems.length || orderItems.some(item => item.kds_status !== 'ready')) return
+    setBusyId(orderId); setError('')
+    const result = await supabase.from('order_items').update({ kds_status: 'delivered', kds_delivered_at: new Date().toISOString() }).eq('order_id', orderId).eq('kds_partition_id', station.partition_id).eq('kds_status', 'ready')
+    if (result.error) setError(result.error.message)
+    else await load()
+    setBusyId('')
+  }
+
+  const completeReception = async (orderId: string) => {
+    if (!supabase) return
+    setBusyId(orderId); setError('')
+    const result = await supabase.from('orders').update({ kds_completed_at: new Date().toISOString() }).eq('id', orderId).is('kds_completed_at', null)
+    if (result.error) setError(result.error.message)
+    else await load()
+    setBusyId('')
+  }
+
+  const tableLabel = (id: string | null) => {
+    if (!id) return ''
+    const table = tables.find(row => row.id === id)
+    return table ? 'ترابيزة ' + table.table_number : ''
+  }
+
+  if (loading && !station) return <div className="kds-screen-loading">جارٍ تحميل الشاشة...</div>
+  if (error && !station) return <div className="kds-screen-loading">{error}</div>
+  if (station && !station.is_active) return <div className="kds-screen-loading">الشاشة متوقفة من الإدارة.</div>
+
+  return <main className="kds-screen" dir="rtl">
+    <header className="kds-screen-header">
+      <div className="kds-screen-brand"><span className="kds-live-dot"/><div><h1>{station?.name || 'شاشة التشغيل'}</h1><p>{station?.station_type === 'reception' ? 'استلام الطلبات الجاهزة' : 'طلبات القسم قيد التجهيز'}</p></div></div>
+      <div className="kds-screen-tools"><span><Clock3 size={16}/>{new Date(clock).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><button type="button" onClick={() => void load()}><RefreshCw size={17}/> تحديث</button></div>
+    </header>
+    {error && <div className="kds-screen-error">{error}</div>}
+    {visibleOrders.length === 0 ? <div className="kds-screen-empty"><Utensils size={48}/><h2>{station?.station_type === 'reception' ? 'مفيش طلبات جاهزة للاستلام' : 'مفيش طلبات جديدة للقسم'}</h2><p>الطلبات الجديدة هتظهر هنا تلقائيًا.</p></div> : <section className="kds-order-grid">
+      {visibleOrders.map(order => {
+        const ready = order.items.every(item => item.kds_status === 'ready')
+        return <article className="kds-order-card" key={order.id}>
+          <header className="kds-order-card-header"><div><small>أوردر #{order.order_number}</small><strong>فاتورة #{order.invoice_number}</strong></div><span className="kds-order-type">{orderTypeLabel(order.order_type)}</span></header>
+          <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span></div>
+          <div className="kds-order-items">{order.items.map(item => <div className="kds-order-item" key={item.id}>
+            <div className="kds-item-copy"><b>{item.quantity} × {item.product_name}</b>{item.variant_name && <span>{item.variant_name}</span>}{item.notes && <em>ملاحظة: {item.notes}</em>}</div>
+            {station?.station_type === 'department' ? <div className="kds-item-action"><span className={'kds-item-status ' + item.kds_status}>{statusLabel(item.kds_status)}</span>{item.kds_status === 'pending' && <button disabled={busyId === item.id} onClick={() => void updateItem(item, 'preparing')}><ChefHat size={15}/> بدء التحضير</button>}{item.kds_status === 'preparing' && <button disabled={busyId === item.id} onClick={() => void updateItem(item, 'ready')}><Check size={15}/> جاهز</button>}{item.kds_status === 'ready' && <span className="kds-ready-check"><Check size={17}/> جاهز</span>}</div> : <span className="kds-ready-check"><Check size={17}/> جاهز</span>}
+          </div>)}</div>
+          {station?.station_type === 'department' ? <button className="kds-handoff-btn" disabled={!ready || busyId === order.id} onClick={() => void handoffDepartment(order.id)}>تسليم القسم للريسيبشن</button> : <button className="kds-handoff-btn reception" disabled={busyId === order.id} onClick={() => void completeReception(order.id)}>تأكيد استلام الأوردر وإغلاقه</button>}
+        </article>
+      })}
+    </section>}
+  </main>
+}
