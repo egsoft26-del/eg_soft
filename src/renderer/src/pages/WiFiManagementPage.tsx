@@ -5,11 +5,7 @@ import { supabase } from '../lib/supabase'
 type Tier = { id?: string; from_minute: number; to_minute: number | null; price: number; is_free: boolean; sort_order: number }
 type Settings = { id: string; is_enabled: boolean; charging_mode: 'free' | 'paid'; billing_scope: 'table' | 'device' }
 
-const defaultTiers: Tier[] = [
-  { from_minute: 0, to_minute: 180, price: 30, is_free: false, sort_order: 0 },
-  { from_minute: 180, to_minute: 360, price: 20, is_free: false, sort_order: 1 },
-  { from_minute: 360, to_minute: null, price: 0, is_free: true, sort_order: 2 }
-]
+const defaultTiers: Tier[] = []
 
 export default function WiFiManagementPage() {
   const [restaurantId, setRestaurantId] = useState('')
@@ -84,6 +80,7 @@ export default function WiFiManagementPage() {
         </div>
         {settings.charging_mode==='paid' && <div className="wifi-tiers">
           <div className="wifi-tiers-head"><div><b>شرائح الوقت والأسعار</b><small>السعر المحدد للشريحة يضاف عند دخولها، والشريحة المجانية لا تضيف أي مبلغ.</small></div><button onClick={addTier}><Plus size={15}/> إضافة شريحة</button></div>
+          {!tiers.length && <p className="wifi-tier-empty">أضف شرائح الوقت والأسعار التي تريدها. تقدر تخلي أي شريحة مجانية.</p>}
           {tiers.map((tier,index)=><div className="wifi-tier-row" key={tier.id || index}>
             <label>من دقيقة<input type="number" min="0" value={tier.from_minute} onChange={e=>updateTier(index,{from_minute:Number(e.target.value)})}/></label>
             <label>إلى دقيقة<input type="number" min={tier.from_minute+1} placeholder="مفتوح" value={tier.to_minute ?? ''} onChange={e=>updateTier(index,{to_minute:e.target.value===''?null:Number(e.target.value)})}/></label>
