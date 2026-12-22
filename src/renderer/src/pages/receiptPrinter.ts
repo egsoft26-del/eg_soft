@@ -11,6 +11,93 @@ const esc = (v: unknown) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c)
   )
 
+export async function printAssignedOrderItems(orderId: string, orderItemIds: string[]) {
+  if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
+  if (!orderItemIds.length) return { printed: 0 }
+
+  const itemsResult = await supabase
+    .from('order_items')
+    .select('id,printer_id,product_name,variant_name,quantity,notes')
+    .eq('order_id', orderId)
+    .in('id', orderItemIds)
+    .order('created_at')
+  if (itemsResult.error) throw new Error('تعذر تحميل أصناف الطباعة: ' + itemsResult.error.message)
+
+  const groups = new Map<string, typeof itemsResult.data>()
+  for (const item of itemsResult.data || []) {
+    if (!item.printer_id) continue
+    const group = groups.get(item.printer_id) || []
+    group.push(item)
+    groups.set(item.printer_id, group)
+  }
+  if (!groups.size) return { printed: 0 }
+
+  const printerIds = Array.from(groups.keys())
+  const [printersResult, orderResult] = await Promise.all([
+    supabase.from('printers')
+      .select('id,name,ip_address,port,paper_width,copies,is_active')
+      .in('id', printerIds),
+    supabase.from('orders')
+      .select('invoice_number,order_number,order_type,customer_name')
+      .eq('id', orderId)
+      .single(),
+  ])
+  if (printersResult.error) throw new Error('تعذر تحميل الطابعات المسؤولة: ' + printersResult.error.message)
+  if (orderResult.error || !orderResult.data) throw new Error(orderResult.error?.message || 'بيانات الأوردر غير متاحة للطباعة')
+  const printerMap = new Map((printersResult.data || []).map(printer => [printer.id, printer]))
+  const typeLabel = orderResult.data.order_type === 'dine_in' ? 'صالة' : orderResult.data.order_type === 'takeaway' ? 'تيك أواي' : 'دليفري'
+
+  for (const [printerId, printerItems] of groups) {
+    const printer = printerMap.get(printerId)
+    if (!printer || !printer.is_active) throw new Error('الطابعة المسؤولة عن بعض الأصناف غير موجودة أو غير مفعلة.')
+    if (!printer.ip_address || !printer.port || ![58, 80].includes(Number(printer.paper_width))) {
+      throw new Error('راجع إعدادات الاتصال والطباعة للطابعة: ' + printer.name)
+    }
+    const paperWidth = Number(printer.paper_width)
+    const bodyWidth = paperWidth === 58 ? '48mm' : '72mm'
+    const rows = printerItems.map(item => `
+      <div class="item">
+        <div class="item-main"><b>${esc(item.product_name)}${item.variant_name ? ' - ' + esc(item.variant_name) : ''}</b><strong>× ${esc(item.quantity)}</strong></div>
+        ${item.notes ? '<p class="note">ملاحظات: ' + esc(item.notes) + '</p>' : ''}
+      </div>`).join('')
+    const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><style>
+@page{size:${paperWidth}mm auto;margin:0}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:${bodyWidth};background:#fff;color:#000}
+body{font-family:Tahoma,Arial,sans-serif;font-size:12px;line-height:1.5;padding:3mm 2mm}
+header{text-align:center;border-bottom:1px dashed #000;padding-bottom:7px;margin-bottom:8px}
+header h1{font-size:17px;margin:0 0 4px}
+header p{margin:2px 0;font-size:11px}
+.meta{display:flex;justify-content:space-between;gap:5px;margin:3px 0;font-size:11px}
+.item{padding:8px 0;border-bottom:1px dashed #777;break-inside:avoid}
+.item-main{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;font-size:14px}
+.item-main b{font-weight:800;overflow-wrap:anywhere}
+.item-main strong{white-space:nowrap;font-size:15px}
+.note{margin:4px 0 0;font-size:11px}
+footer{text-align:center;margin-top:9px;font-size:10px}
+</style></head>
+<body>
+<header><h1>طلب تحضير</h1><p>${esc(printer.name)}</p></header>
+<div class="meta"><span>فاتورة: SH${esc(orderResult.data.invoice_number)}</span><span>طلب: ${esc(orderResult.data.order_number)}</span></div>
+<div class="meta"><span>النوع: ${typeLabel}</span><span>${new Date().toLocaleString('ar-EG')}</span></div>
+${orderResult.data.customer_name ? '<div class="meta"><span>العميل: ' + esc(orderResult.data.customer_name) + '</span></div>' : ''}
+${rows}
+<footer>EGSOFT</footer>
+</body></html>`
+    const result = await window.egsoft.printReceipt({
+      html,
+      ipAddress: printer.ip_address,
+      port: Number(printer.port),
+      paperWidth,
+      copies: Number(printer.copies || 1),
+    })
+    if (!result.ok) throw new Error('فشل الطباعة على ' + printer.name + ': ' + result.message)
+  }
+  return { printed: groups.size }
+}
+
 export async function printModernReceipt(orderId: string, tableLabel?: string) {
   if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
 
