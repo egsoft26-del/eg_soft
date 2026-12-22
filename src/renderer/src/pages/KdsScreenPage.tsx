@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, ChefHat, Clock3, RefreshCw, Utensils } from 'lucide-react'
+import { Check, Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
@@ -39,8 +39,16 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       supabase.from('dining_tables').select('id,table_number,table_name').in('id', orderRows.map(row => row.table_id).filter((id): id is string => Boolean(id)))
     ])
     if (itemResult.error) { setError(itemResult.error.message); setLoading(false); return }
-    const allItems = (itemResult.data || []) as ItemRow[]
+    let allItems = (itemResult.data || []) as ItemRow[]
     if (currentStation.station_type === 'department') {
+      // دخول الصنف على شاشة القسم يعني بدء التحضير تلقائيًا.
+      const pendingIds = allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status === 'pending').map(item => item.id)
+      if (pendingIds.length) {
+        const startedAt = new Date().toISOString()
+        const startResult = await supabase.from('order_items').update({ kds_status: 'preparing', kds_started_at: startedAt }).in('id', pendingIds).eq('kds_status', 'pending')
+        if (startResult.error) { setError(startResult.error.message); setLoading(false); return }
+        allItems = allItems.map(item => pendingIds.includes(item.id) && item.kds_status === 'pending' ? { ...item, kds_status: 'preparing', kds_started_at: startedAt } : item)
+      }
       setItems(allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered'))
       setOrders(orderRows.filter(order => allItems.some(item => item.order_id === order.id && item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered')))
     } else {
@@ -76,13 +84,10 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     return { ...order, elapsedSeconds, overdue: elapsedSeconds >= (station?.alert_after_minutes || 10) * 60 }
   }).slice(0, Math.max(1, (station?.grid_columns || 3) * (station?.grid_rows || 2))), [orders, items, station?.grid_columns, station?.grid_rows, station?.station_type, station?.alert_after_minutes, clock])
 
-  const updateItem = async (item: ItemRow, status: 'preparing' | 'ready') => {
+  const updateItem = async (item: ItemRow) => {
     if (!supabase) return
     setBusyId(item.id); setError('')
-    const update = status === 'preparing'
-      ? { kds_status: status, kds_started_at: item.kds_started_at || new Date().toISOString() }
-      : { kds_status: status, kds_ready_at: new Date().toISOString() }
-    const result = await supabase.from('order_items').update(update).eq('id', item.id)
+    const result = await supabase.from('order_items').update({ kds_status: 'ready', kds_ready_at: new Date().toISOString() }).eq('id', item.id)
     if (result.error) setError(result.error.message)
     else await load()
     setBusyId('')
@@ -150,7 +155,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
           <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><strong className="kds-order-timer" dir="ltr">{formatElapsed(order.elapsedSeconds)}</strong></div>
           <div className="kds-order-items">{order.items.map(item => <div className="kds-order-item" key={item.id}>
             <div className="kds-item-copy"><b>{item.quantity} × {item.product_name}</b>{item.variant_name && <span>{item.variant_name}</span>}{item.notes && <em>ملاحظة: {item.notes}</em>}</div>
-            {station?.station_type === 'department' ? <div className="kds-item-action"><span className={'kds-item-status ' + item.kds_status}>{statusLabel(item.kds_status)}</span>{item.kds_status === 'pending' && <button disabled={busyId === item.id} onClick={() => void updateItem(item, 'preparing')}><ChefHat size={15}/> بدء التحضير</button>}{item.kds_status === 'preparing' && <button disabled={busyId === item.id} onClick={() => void updateItem(item, 'ready')}><Check size={15}/> جاهز</button>}{item.kds_status === 'ready' && <span className="kds-ready-check"><Check size={17}/> جاهز</span>}</div> : <span className="kds-ready-check"><Check size={17}/> جاهز</span>}
+            {station?.station_type === 'department' ? <div className="kds-item-action"><span className={'kds-item-status ' + item.kds_status}>{statusLabel(item.kds_status)}</span>{item.kds_status === 'preparing' && <button disabled={busyId === item.id} onClick={() => void updateItem(item)}><Check size={15}/> جاهز</button>}{item.kds_status === 'ready' && <span className="kds-ready-check"><Check size={17}/> جاهز</span>}</div> : <span className="kds-ready-check"><Check size={17}/> جاهز</span>}
           </div>)}</div>
           {station?.station_type === 'department' ? <button className="kds-handoff-btn" disabled={!ready || busyId === order.id} onClick={() => void handoffDepartment(order.id)}>تسليم القسم للريسيبشن</button> : <button className="kds-handoff-btn reception" disabled={busyId === order.id} onClick={() => void completeReception(order.id)}>تأكيد استلام الأوردر وإغلاقه</button>}
         </article>
