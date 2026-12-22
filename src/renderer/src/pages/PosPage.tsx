@@ -66,7 +66,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [itemQuantities, setItemQuantities] = useState<Record<string,string>>({})
   const [queuedItems, setQueuedItems] = useState<Array<{item:PosOrderItem;quantity:number}>>([])
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
-  const [cancelStockDecisions, setCancelStockDecisions] = useState<Record<string,boolean>>({})
   const [cancelReason, setCancelReason] = useState('')
   const [cancelClock, setCancelClock] = useState(Date.now())
   const loadDining = async () => {
@@ -263,7 +262,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(true); setHallActionError('')
     const result = await supabase.rpc('request_hall_order_cancellation',{p_order_id:selectedHallOrder.id,p_cancel_reason:cancelReason.trim()})
     if (result.error) setHallActionError(result.error.message)
-    else { setCancelDialogOpen(false); setCancelReason(''); await loadOrders(); await loadDining(); setRefreshVersion(v=>v+1) }
+    else { setCancelDialogOpen(false); setCancelReason(''); await loadOrders(); setRefreshVersion(v=>v+1) }
     setHallBusy(false)
   }
   const finishCancelPendingReview = async () => {
@@ -271,7 +270,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(true); setHallActionError('')
     const result = await supabase.rpc('mark_hall_order_cancellation_pending_review',{p_order_id:selectedHallOrder.id})
     if (result.error) setHallActionError(result.error.message)
-    else { await loadOrders(); await loadDining(); setRefreshVersion(v=>v+1) }
+    else { await loadOrders(); setRefreshVersion(v=>v+1) }
     setHallBusy(false)
   }
   const openItemDialog = (mode:'transfer'|'delete') => {
@@ -577,7 +576,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
-                const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
+                const tableOrder = orders.find(order => order.table_id === table.id && (order.status === 'مفتوحة' || order.status === 'معلقة للمراجعة'))
                 const hasOpenOrder = !!tableOrder
                 const isPrinted = !!tableOrder?.printed_at
                 return <button key={table.id} onClick={() => {
