@@ -22,7 +22,7 @@ type Props = {
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
 
 
-type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null }
+type PosOrder = { id:string; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null }
 
 
@@ -68,6 +68,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelStockDecisions, setCancelStockDecisions] = useState<Record<string,boolean>>({})
   const [cancelReason, setCancelReason] = useState('')
+  const [cancelClock, setCancelClock] = useState(Date.now())
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -94,14 +95,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedInvoice(''); return }
-    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
+    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
     if (!result.error) { const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
-      status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':'مفتوحة',
-      table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at
+      status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':o.status==='cancel_pending_review'?'معلقة للمراجعة':'مفتوحة',
+      table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''));
       if (loaded.length) {
         const payments = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
@@ -120,6 +121,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       } else { setPaymentMethodsByOrder({}); setPaymentMethodLabelsByOrder({}) }
     }
   }
+  useEffect(() => { const timer=window.setInterval(()=>setCancelClock(Date.now()),1000); return ()=>window.clearInterval(timer) }, [])
   useEffect(() => { void loadDining(); void loadOrders() }, [])
   useEffect(() => { void loadOrders() }, [section])
   const refreshPos = async () => {
@@ -130,11 +132,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   useEffect(() => {
     setDiningTables(old => old.map(t => {
-      const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
+      const active = orders.find(o => o.table_id===t.id && (o.status==='مفتوحة' || o.status==='معلقة للمراجعة'))
       return {...t,occupied:!!active,amount:active ? active.total : 0}
     }))
   }, [orders])
-  const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
+  const selectedHallOrder = orders.find(o => o.table_id===selectedTable && (o.status==='مفتوحة' || o.status==='معلقة للمراجعة'))
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
@@ -157,6 +159,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     void loadItems()
   }, [selectedHallOrder?.id, refreshVersion])
+  const cancelSecondsRemaining = selectedHallOrder?.cancel_requested_at ? Math.max(0,180-Math.floor((cancelClock-Date.parse(selectedHallOrder.cancel_requested_at))/1000)) : 0
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
 
 
@@ -250,37 +253,25 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(false)
   }
   const openCancelHallOrder = () => {
-    if (!selectedHallOrder || hallBusy) return
-    setCancelStockDecisions({})
-    setCancelReason('')
-    setHallActionError('')
-    setCancelDialogOpen(true)
+    if (!selectedHallOrder || hallBusy || selectedHallOrder.cancel_review_status) return
+    setCancelReason(''); setHallActionError(''); setCancelDialogOpen(true)
   }
   const cancelHallOrder = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
-    if (!cancelReason.trim()) {
-      setHallActionError('اكتب سبب إلغاء الأوردر الأول')
-      return
-    }
-    if (hallItems.some(item => cancelStockDecisions[item.id] === undefined)) {
-      setHallActionError('اختار حرق الخامة أو لم تُحرق لكل صنف في الأوردر')
-      return
-    }
-    if (!window.confirm('تأكيد إلغاء الأوردر وتسجيل حركة الخامات حسب اختياراتك؟')) return
+    if (!cancelReason.trim()) { setHallActionError('اكتب سبب إلغاء الأوردر الأول'); return }
+    if (!window.confirm('إرسال طلب إلغاء الأوردر للمسؤول؟ هيظهر على شاشة القسم، وهيحدد حالة كل صنف قبل تنفيذ الإلغاء.')) return
     setHallBusy(true); setHallActionError('')
-    const decisions = hallItems.map(item => ({order_item_id:item.id,burn:cancelStockDecisions[item.id]}))
-    const result = await supabase.rpc('cancel_hall_order_with_stock',{p_order_id:selectedHallOrder.id,p_item_decisions:decisions,p_cancel_reason:cancelReason.trim()})
-    if (result.error) {
-      setHallActionError(result.error.message)
-    } else {
-      setCancelDialogOpen(false)
-      setCancelStockDecisions({})
-      setCancelReason('')
-      setSelectedTable('')
-      await loadOrders()
-      await loadDining()
-      setRefreshVersion(v=>v+1)
-    }
+    const result = await supabase.rpc('request_hall_order_cancellation',{p_order_id:selectedHallOrder.id,p_cancel_reason:cancelReason.trim()})
+    if (result.error) setHallActionError(result.error.message)
+    else { setCancelDialogOpen(false); setCancelReason(''); await loadOrders(); await loadDining(); setRefreshVersion(v=>v+1) }
+    setHallBusy(false)
+  }
+  const finishCancelPendingReview = async () => {
+    if (!supabase || !selectedHallOrder || hallBusy || selectedHallOrder.cancel_review_status!=='awaiting_response' || cancelSecondsRemaining>0) return
+    setHallBusy(true); setHallActionError('')
+    const result = await supabase.rpc('mark_hall_order_cancellation_pending_review',{p_order_id:selectedHallOrder.id})
+    if (result.error) setHallActionError(result.error.message)
+    else { await loadOrders(); await loadDining(); setRefreshVersion(v=>v+1) }
     setHallBusy(false)
   }
   const openItemDialog = (mode:'transfer'|'delete') => {
@@ -591,7 +582,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 const isPrinted = !!tableOrder?.printed_at
                 return <button key={table.id} onClick={() => {
                   setSelectedTable(table.id)
-                  const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
+                  const openOrder = orders.find(order => order.table_id === table.id && (order.status === 'مفتوحة' || order.status === 'معلقة للمراجعة'))
                   if (!openOrder && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasOpenOrder ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasOpenOrder ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
@@ -605,7 +596,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
-                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel')} onClick={openCancelHallOrder}><Trash2/> إلغاء الطلب</button>
+                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel') || selectedHallOrder.cancel_review_status==='pending_review' || selectedHallOrder.cancel_review_status==='reviewed' || (selectedHallOrder.cancel_review_status==='awaiting_response' && cancelSecondsRemaining>0)} onClick={selectedHallOrder?.cancel_review_status==='awaiting_response'?()=>void finishCancelPendingReview():openCancelHallOrder}><Trash2/> {selectedHallOrder?.cancel_review_status==='pending_review'?'معلّق للمراجعة':selectedHallOrder?.cancel_review_status==='awaiting_response'?(cancelSecondsRemaining>0?'انتظار رد المسؤول '+Math.floor(cancelSecondsRemaining/60)+':'+String(cancelSecondsRemaining%60).padStart(2,'0'):'إلغاء بعد انتهاء المهلة'):'إلغاء الطلب'}</button>
                 </div>
               </section>
               <section className="panel detail-panel">
@@ -652,23 +643,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       {section === 'hall' && cancelDialogOpen && selectedHallOrder && (
         <div className="pos-dialog-backdrop" role="presentation">
           <section className="pos-action-dialog item-action-dialog" role="dialog" aria-modal="true" aria-labelledby="cancel-order-title">
-            <h2 id="cancel-order-title">إلغاء الأوردر وتحديد حالة الخامات</h2>
-            <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice} · حدد حالة الخامة لكل صنف</p>
+            <h2 id="cancel-order-title">طلب إلغاء الأوردر</h2>
+            <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice} · هيظهر الطلب فورًا على شاشة المسؤول</p>
             <label className="cancel-reason-field" onClick={e=>e.stopPropagation()}>سبب إلغاء الأوردر<input type="text" autoFocus value={cancelReason} onChange={e=>setCancelReason(e.target.value)} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onKeyUp={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()} placeholder="اكتب سبب الإلغاء" disabled={hallBusy} /></label>
-            <div className="item-action-list">
-              {hallItems.map(item => (
-                <div className="item-action-line" key={item.id}>
-                  <div><strong>{item.product_name}{item.variant_name ? ' - ' + item.variant_name : ''}</strong><small>الكمية: {item.quantity} · القيمة: {money(item.line_total)}</small></div>
-                  <button type="button" className={`cancel-stock-choice burn-choice ${cancelStockDecisions[item.id]===true?'selected':''} `} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:true}))}>حرق الخامة</button>
-                  <button type="button" className={`cancel-stock-choice safe-choice ${cancelStockDecisions[item.id]===false?'selected':''} `} disabled={hallBusy} onClick={()=>setCancelStockDecisions(old=>({...old,[item.id]:false}))}>لم تُحرق</button>
-                </div>
-              ))}
-              {!hallItems.length && <small>الأوردر لا يحتوي على أصناف.</small>}
-            </div>
+            <p className="cancel-review-help">المسؤول هيحدد لكل صنف هل اتحرق ولا لسه متعملش. لو مفيش رد خلال 3 دقايق، تقدر تكمل الإلغاء، وهيفضل معلّق للمراجعة لحد ما المسؤول يحدد الحالات.</p>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
             <div className="pos-dialog-actions">
               <button onClick={()=>setCancelDialogOpen(false)} disabled={hallBusy}>رجوع</button>
-              <button className="primary-btn" onClick={()=>void cancelHallOrder()} disabled={hallBusy || !canOpen('orders.cancel') || !cancelReason.trim() || hallItems.some(item=>cancelStockDecisions[item.id]===undefined)}>{hallBusy?'جارٍ إلغاء الأوردر...':'تأكيد إلغاء الطلب'}</button>
+              <button className="primary-btn" onClick={()=>void cancelHallOrder()} disabled={hallBusy || !canOpen('orders.cancel') || !cancelReason.trim()}>{hallBusy?'جارٍ إرسال الطلب...':'إرسال طلب الإلغاء'}</button>
             </div>
           </section>
         </div>
