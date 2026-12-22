@@ -28,6 +28,7 @@ export type EgsoftBridge = {
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
+  enqueueReceiptPrint: (job: { id: string; args: ReceiptPrintArgs }) => Promise<{ ok: boolean; queued?: boolean; message: string }>
   printDocument: (html: string) => Promise<PrintResult>
   exportPdf: (html: string, fileName: string) => Promise<PdfResult>,
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
