@@ -177,7 +177,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
           <button className="kind-action-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
           <button className="kind-action-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button>
           <button className="kind-action-square" disabled={!canOpen('orders.print')} onClick={()=>void printSelectedReceipt()}><Printer/><span>طباعة الفاتورة</span></button>
-          <button className="kind-action-square danger-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || busy || !canOpen('orders.cancel')} onClick={()=>{setCancelReason('');setError('');setCancelDialogOpen(true)}}><Trash2/><span>{selected.cancel_review_status ? 'بانتظار المسؤول' : 'إلغاء الأوردر'}</span></button>
+          <button className="kind-action-square danger-square" disabled={selected.status==='paid' || selected.status==='cancelled' || !!selected.cancel_review_status || busy || !canOpen('orders.cancel')} onClick={()=>{setCancelReason('');setError('');setCancelDialogOpen(true)}}><Trash2/><span>{selected.cancel_review_status ? 'بانتظار المسؤول' : 'إلغاء الأوردر'}</span></button>
         </div>
       </section>
     </div>}
