@@ -173,25 +173,34 @@ async function processPrintQueue() {
   try {
     await loadPrintQueue()
     while (printQueue.length) {
-      const job = printQueue[0]
-      const wait = job.nextAttemptAt - Date.now()
-      if (wait > 0) {
-        schedulePrintQueueRetry(wait)
+      const now = Date.now()
+      // Keep FIFO order for each physical printer, while allowing other printers to work.
+      const index = printQueue.findIndex((job, position) => {
+        const endpoint = job.args.ipAddress + ':' + job.args.port
+        const blockedByEarlierJob = printQueue.slice(0, position).some(previous =>
+          previous.args.ipAddress + ':' + previous.args.port === endpoint
+        )
+        return !blockedByEarlierJob && job.nextAttemptAt <= now
+      })
+      if (index < 0) {
+        const nextAttempt = Math.min(...printQueue.map(job => job.nextAttemptAt))
+        schedulePrintQueueRetry(Math.max(1000, nextAttempt - now))
         return
       }
-      const result = await printReceiptNow(job.args)
-      if (!result.ok) throw new Error(result.message || 'Printer unavailable')
-      printQueue.shift()
-      await persistPrintQueue()
+      const job = printQueue[index]
+      try {
+        const result = await printReceiptNow(job.args)
+        if (!result.ok) throw new Error(result.message || 'Printer unavailable')
+        printQueue.splice(index, 1)
+        await persistPrintQueue()
+      } catch {
+        job.attempts += 1
+        job.nextAttemptAt = Date.now() + Math.min(60000, 3000 * Math.pow(2, Math.min(job.attempts - 1, 5)))
+        await persistPrintQueue()
+      }
     }
   } catch {
-    const job = printQueue[0]
-    if (job) {
-      job.attempts += 1
-      job.nextAttemptAt = Date.now() + Math.min(60000, 3000 * Math.pow(2, Math.min(job.attempts - 1, 5)))
-      try { await persistPrintQueue() } catch { /* Keep the in-memory job and retry. */ }
-      schedulePrintQueueRetry(Math.max(1000, job.nextAttemptAt - Date.now()))
-    }
+    schedulePrintQueueRetry(10000)
   } finally {
     printQueueRunning = false
   }
