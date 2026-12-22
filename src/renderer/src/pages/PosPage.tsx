@@ -38,6 +38,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [orders, setOrders] = useState<PosOrder[]>([])
   const [wifiSessions, setWifiSessions] = useState<PosWifiSession[]>([])
   const [wifiTiers, setWifiTiers] = useState<PosWifiTier[]>([])
+  const [wifiChargingMode, setWifiChargingMode] = useState<'free'|'paid'>('paid')
   const [wifiNow, setWifiNow] = useState(Date.now())
   const [hallItems, setHallItems] = useState<PosOrderItem[]>([])
   const [allItems, setAllItems] = useState<PosOrderItem[]>([])
@@ -99,8 +100,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[])
     const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
     if (restaurant.data?.id) {
-      const settings = await supabase.from('wifi_settings').select('id').eq('restaurant_id',restaurant.data.id).maybeSingle()
+      const settings = await supabase.from('wifi_settings').select('id,charging_mode').eq('restaurant_id',restaurant.data.id).maybeSingle()
       if (settings.data?.id) {
+        setWifiChargingMode(settings.data.charging_mode === 'free' ? 'free' : 'paid')
         const tiers = await supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',settings.data.id).order('sort_order')
         if (!tiers.error) setWifiTiers((tiers.data || []) as PosWifiTier[])
       }
@@ -166,7 +168,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor((wifiNow-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
-  const selectedWifiLines = selectedWifiSession ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
+  const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
