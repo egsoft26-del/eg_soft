@@ -262,7 +262,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const cancelHallOrder = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
     if (!cancelReason.trim()) { setHallActionError('اكتب سبب إلغاء الأوردر الأول'); return }
-    if (!window.confirm('إرسال طلب إلغاء الأوردر للمسؤول؟ هيظهر على شاشة القسم، وهيحدد حالة كل صنف قبل تنفيذ الإلغاء.')) return
+    if (!window.confirm('إرسال طلب إلغاء الأوردر؟ لو قسم التجهيز سلّم الأصناف هتتحسب الخامات هالك تلقائيًا، غير كده المسؤول هيراجع حالة كل صنف.')) return
     setHallBusy(true); setHallActionError('')
     const result = await supabase.rpc('request_hall_order_cancellation',{p_order_id:selectedHallOrder.id,p_cancel_reason:cancelReason.trim()})
     if (result.error) setHallActionError(result.error.message)
@@ -641,7 +641,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <h2 id="cancel-order-title">طلب إلغاء الأوردر</h2>
             <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice} · هيظهر الطلب فورًا على شاشة المسؤول</p>
             <label className="cancel-reason-field" onClick={e=>e.stopPropagation()}>سبب إلغاء الأوردر<input type="text" autoFocus value={cancelReason} onChange={e=>setCancelReason(e.target.value)} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} onKeyUp={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()} placeholder="اكتب سبب الإلغاء" disabled={hallBusy} /></label>
-            <p className="cancel-review-help">الأوردر هيختفي فورًا من الصالة، وهيفضل ظاهر للمسؤول لمراجعة حالة كل صنف قبل تنفيذ الإلغاء.</p>
+            <p className="cancel-review-help">لو الأصناف لسه تحت التجهيز، المسؤول هيحدد المحروق واللي يرجع للمخزن. بعد تسليم التجهيز، الخامات تتحسب هالك تلقائيًا.</p>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
             <div className="pos-dialog-actions">
               <button onClick={()=>setCancelDialogOpen(false)} disabled={hallBusy}>رجوع</button>
