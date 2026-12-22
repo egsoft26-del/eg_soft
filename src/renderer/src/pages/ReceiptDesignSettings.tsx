@@ -3,8 +3,17 @@ import { CheckCircle2, Save, Plus, Trash2, Eye } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Department = { id: string; name: string; number: string; printer_id: string; copies: string; footer: string }
-type Customer = { place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; qr_enabled: boolean; qr_value: string; barcode_enabled: boolean; barcode_value: string }
-const emptyCustomer: Customer = { place_number:'',place_name:'',branch_name:'',address:'',phone:'',tax_number:'',footer_lines:['شكراً لزيارتكم'],qr_enabled:false,qr_value:'',barcode_enabled:false,barcode_value:'' }
+type LayoutSection = { id: string; label: string; enabled: boolean; font_size: number; align: 'right' | 'center' | 'left'; bold: boolean }
+type Customer = { layout_sections: LayoutSection[]; place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; qr_enabled: boolean; qr_value: string; barcode_enabled: boolean; barcode_value: string }
+const defaultLayout: LayoutSection[] = [
+  {id:'header',label:'بيانات المطعم',enabled:true,font_size:14,align:'center',bold:true},
+  {id:'order',label:'بيانات الطلب والعميل',enabled:true,font_size:12,align:'right',bold:false},
+  {id:'items',label:'جدول الأصناف',enabled:true,font_size:12,align:'right',bold:false},
+  {id:'totals',label:'الإجماليات',enabled:true,font_size:13,align:'right',bold:false},
+  {id:'payment',label:'بيانات الدفع',enabled:true,font_size:12,align:'right',bold:false},
+  {id:'footer',label:'التذييل والأكواد',enabled:true,font_size:12,align:'center',bold:false},
+]
+const emptyCustomer: Customer = { layout_sections: defaultLayout, place_number:'',place_name:'',branch_name:'',address:'',phone:'',tax_number:'',footer_lines:['شكراً لزيارتكم'],qr_enabled:false,qr_value:'',barcode_enabled:false,barcode_value:'' }
 
 export default function ReceiptDesignSettings() {
   const [restaurantId,setRestaurantId]=useState('')
@@ -27,7 +36,7 @@ export default function ReceiptDesignSettings() {
     ])
     if(saved.error)setError(saved.error.message)
     if(saved.data){
-      setCustomer({...emptyCustomer,...(saved.data.customer_settings as Partial<Customer>),footer_lines:Array.isArray((saved.data.customer_settings as Customer)?.footer_lines)?(saved.data.customer_settings as Customer).footer_lines:emptyCustomer.footer_lines})
+      setCustomer({...emptyCustomer,...(saved.data.customer_settings as Partial<Customer>),layout_sections:Array.isArray((saved.data.customer_settings as Customer)?.layout_sections)?(saved.data.customer_settings as Customer).layout_sections:defaultLayout,footer_lines:Array.isArray((saved.data.customer_settings as Customer)?.footer_lines)?(saved.data.customer_settings as Customer).footer_lines:emptyCustomer.footer_lines})
       setDepartments(Array.isArray(saved.data.department_settings)?saved.data.department_settings as Department[]:[])
     }
     if(ps.error)setError(ps.error.message);else setPrinters(ps.data||[])
@@ -42,6 +51,9 @@ export default function ReceiptDesignSettings() {
     else setMessage('تم حفظ إعدادات الإيصالات بنجاح')
     setBusy(false)
   }
+  const moveLayout=(from:number,to:number)=>setCustomer(old=>{const next=[...old.layout_sections];if(to<0||to>=next.length)return old;const [item]=next.splice(from,1);next.splice(to,0,item);return {...old,layout_sections:next}})
+  const updateLayout=(id:string,patch:Partial<LayoutSection>)=>setCustomer(old=>({...old,layout_sections:old.layout_sections.map(s=>s.id===id?{...s,...patch}:s)}))
+  const [draggedSection,setDraggedSection]=useState<number|null>(null)
   const addDepartment=()=>setDepartments(old=>[...old,{id:crypto.randomUUID(),name:'قسم جديد',number:'',printer_id:'',copies:'1',footer:''}])
   const updateDepartment=(id:string,key:keyof Department,value:string)=>setDepartments(old=>old.map(d=>d.id===id?{...d,[key]:value}:d))
   return <section className="receipt-design-page" dir="rtl">
@@ -67,6 +79,17 @@ export default function ReceiptDesignSettings() {
       </div>
       <div className="receipt-design-subhead"><b>الجمل أسفل إيصال العميل</b><button onClick={()=>setCustomer(old=>({...old,footer_lines:[...old.footer_lines,'']}))}><Plus size={14}/> إضافة جملة</button></div>
       {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input value={line} onChange={e=>setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/><button onClick={()=>setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))} title="حذف"><Trash2 size={15}/></button></div>)}
+      <div className="receipt-layout-editor">
+        <div className="receipt-design-subhead"><div><b>مصمم ترتيب الفاتورة</b><small>اسحب الأقسام بالماوس لتغيير ترتيب ظهورها في الطباعة.</small></div></div>
+        {customer.layout_sections.map((section,index)=><div className={"receipt-layout-row "+(draggedSection===index?"dragging":"")} key={section.id} draggable onDragStart={()=>setDraggedSection(index)} onDragOver={e=>e.preventDefault()} onDrop={()=>{if(draggedSection!==null)moveLayout(draggedSection,index);setDraggedSection(null)}} onDragEnd={()=>setDraggedSection(null)}>
+          <span className="receipt-layout-grip" title="اسحب لتغيير الترتيب">⠿</span><b>{section.label}</b>
+          <label className="receipt-layout-toggle"><input type="checkbox" checked={section.enabled} onChange={e=>updateLayout(section.id,{enabled:e.target.checked})}/> ظاهر</label>
+          <label>حجم الخط <input type="number" min="8" max="24" value={section.font_size} onChange={e=>updateLayout(section.id,{font_size:Math.max(8,Math.min(24,Number(e.target.value)||8))})}/></label>
+          <label>المحاذاة <select value={section.align} onChange={e=>updateLayout(section.id,{align:e.target.value as LayoutSection["align"]})}><option value="right">يمين</option><option value="center">وسط</option><option value="left">شمال</option></select></label>
+          <label className="receipt-layout-toggle"><input type="checkbox" checked={section.bold} onChange={e=>updateLayout(section.id,{bold:e.target.checked})}/> عريض</label>
+          <button type="button" disabled={index===0} onClick={()=>moveLayout(index,index-1)} title="تحريك لأعلى">↑</button><button type="button" disabled={index===customer.layout_sections.length-1} onClick={()=>moveLayout(index,index+1)} title="تحريك لأسفل">↓</button>
+        </div>)}
+      </div>
       <div className="receipt-design-preview"><Eye size={16}/><div><b>{customer.place_name||'اسم المكان'} {customer.place_number&&' - '+customer.place_number}</b><span>{customer.branch_name}</span><span>{customer.address}</span><span>{customer.phone}</span><span>{customer.tax_number&&'الرقم الضريبي: '+customer.tax_number}</span>{customer.footer_lines.filter(Boolean).map((line,i)=><span key={i}>{line}</span>)}<small>{customer.qr_enabled?'QR مفعّل · ':''}{customer.barcode_enabled?'Barcode مفعّل':''}</small></div></div>
     </section>
     <section className="receipt-design-card">
