@@ -11,7 +11,8 @@ export const permissionGroups: PermissionGroup[] = [
     { key: "revenue.view", label: "مشاهدة الإيراد اليومي" },
     { key: "employees.view", label: "مشاهدة إدارة الموظفين" },
     { key: "attendance.view", label: "مشاهدة الحضور والانصراف" },
-    { key: "users.manage", label: "إدارة المستخدمين والصلاحيات" },
+    { key: "users.view", label: "مشاهدة حسابات المستخدمين والصلاحيات" },
+    { key: "users.manage", label: "إنشاء وتعديل وإيقاف المستخدمين وتحديد صلاحياتهم" },
   ]},
   { title: "نقاط البيع والطلبات", items: [
     { key: "pos.hall", label: "استخدام تابة الصالة" },
