@@ -775,18 +775,20 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const printHallReceipt = async () => {
     if ((!selectedHallOrder && !selectedWifiSession) || hallBusy) return
     setHallBusy(true); setHallActionError('')
+    const printedAt = new Date().toISOString()
+    // Update the visible table state immediately on click; do not wait for the printer or a full reload.
+    if (selectedHallOrder) setOrders(old => old.map(order => order.id === selectedHallOrder.id ? { ...order, printed_at: printedAt } : order))
+    if (selectedWifiSession) setWifiSessions(old => old.map(session => session.id === selectedWifiSession.id ? { ...session, printed_at: printedAt } : session))
     try {
       const tableLabel = `طاولة ${selected.number} - ${selected.hallName}`
-      if (selectedHallOrder) await printModernReceipt(selectedHallOrder.id, tableLabel)
-      else if (selectedWifiSession) await printWifiSessionReceipt(selectedWifiSession.id, tableLabel)
-      const printedAt = new Date().toISOString()
       const updates = await Promise.all([
         selectedHallOrder ? supabase?.from('orders').update({printed_at:printedAt}).eq('id',selectedHallOrder.id) : Promise.resolve(null),
         selectedWifiSession ? supabase?.from('wifi_sessions').update({printed_at:printedAt}).eq('id',selectedWifiSession.id) : Promise.resolve(null),
       ])
       const updateError = updates.find(result => result?.error)?.error
-      if (updateError) throw new Error('تمت الطباعة لكن تعذر تحديث حالة الطباعة: ' + updateError.message)
-      await loadOrders()
+      if (updateError) throw new Error('تعذر حفظ حالة الطباعة: ' + updateError.message)
+      if (selectedHallOrder) await printModernReceipt(selectedHallOrder.id, tableLabel)
+      else if (selectedWifiSession) await printWifiSessionReceipt(selectedWifiSession.id, tableLabel)
     } catch(error) {
       setHallActionError(error instanceof Error ? error.message : String(error))
     } finally { setHallBusy(false) }
