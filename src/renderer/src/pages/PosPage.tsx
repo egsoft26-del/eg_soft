@@ -124,7 +124,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const settingsPromise = restaurant.data?.id
       ? client.from('wifi_settings').select('id,charging_mode').eq('restaurant_id',restaurant.data.id).maybeSingle()
       : Promise.resolve(null)
-    const result = await client.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
+    const result = await client.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason,notes').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
     if (requestId !== ordersLoadSequence.current) return
     if (result.error) return
     const loaded = (result.data || []).map((o:any) => ({
@@ -583,7 +583,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       await rollbackSplit(); setHallActionError(destinationUpdate.error.message); setHallBusy(false); await loadOrders(); return
     }
     await loadOrders()
-    const fresh = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,notes,printed_at,cancel_requested_at,cancel_review_status').eq('id',destinationId).single()
+    const fresh = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,notes,printed_at,cancel_requested_at,cancel_review_status,notes').eq('id',destinationId).single()
     if (fresh.error || !fresh.data) {
       setHallActionError(fresh.error?.message || 'تم فصل الأصناف لكن تعذر تحميل الفاتورة الجديدة'); setHallBusy(false); return
     }
