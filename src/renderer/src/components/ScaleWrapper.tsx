@@ -7,11 +7,11 @@ const MIN_SCALE = 0.25
 const MAX_SCALE = 3
 
 function getScale() {
-  const viewportWidth = window.innerWidth
-  const viewportHeight = window.innerHeight
+  // In this Electron build, innerWidth/innerHeight can return corrupted values
+  // even while the document viewport reports its real dimensions.
+  const viewportWidth = document.documentElement.clientWidth
+  const viewportHeight = document.documentElement.clientHeight
 
-  // Electron can briefly report invalid/extreme viewport dimensions during startup.
-  // Never let those values expand the design canvas to billions of pixels.
   const validDimensions =
     Number.isFinite(viewportWidth) &&
     Number.isFinite(viewportHeight) &&
