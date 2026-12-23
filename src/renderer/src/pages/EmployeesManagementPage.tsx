@@ -54,6 +54,8 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [attendanceEdit,setAttendanceEdit]=useState({checkIn:'',checkOut:''})
   const [attendanceSaving,setAttendanceSaving]=useState(false)
 
+  const canViewEmployeeDetails=canOpen('employees.view')
+
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
     const restaurant=await supabase.from('restaurants').select('id').eq('is_active',true).limit(1).maybeSingle()
@@ -61,7 +63,9 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     setRestaurantId(restaurant.data.id)
     const [branchResult,employeeResult]=await Promise.all([
       supabase.from('branches').select('id,name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name'),
-      supabase.from('employee_public_directory').select('*').eq('restaurant_id',restaurant.data.id).order('name')
+      canViewEmployeeDetails
+        ? supabase.from('employee_public_directory').select('*').eq('restaurant_id',restaurant.data.id).order('name')
+        : supabase.from('employee_attendance_directory').select('id,restaurant_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
     ])
     if(branchResult.error)setError(branchResult.error.message);else setBranches(branchResult.data||[])
     if(employeeResult.error)setError(employeeResult.error.message)
@@ -84,6 +88,16 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         const salary=salaryById.get(employee.id)
         const commission=commissionById.get(employee.id)
         return {...employee,
+          employee_type:employee.employee_type||'employee',
+          employee_code:canViewEmployeeDetails?employee.employee_code||'':'',
+          department:canViewEmployeeDetails?employee.department||null:null,
+          phone:canViewEmployeeDetails?employee.phone||null:null,
+          landline:canViewEmployeeDetails?employee.landline||null:null,
+          address:canViewEmployeeDetails?employee.address||null:null,
+          hire_date:canViewEmployeeDetails?employee.hire_date||null:null,
+          emergency_contact_name:canViewEmployeeDetails?employee.emergency_contact_name||null:null,
+          emergency_contact_phone:canViewEmployeeDetails?employee.emergency_contact_phone||null:null,
+          notes:canViewEmployeeDetails?employee.notes||null:null,
           base_salary:Number(salary?.base_salary||0),
           overtime_hour_rate:Number(salary?.overtime_hour_rate||0),
           shortage_hour_rate:Number(salary?.shortage_hour_rate||0),
@@ -182,7 +196,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     setMessage('تم حذف الموظف وكل البيانات المرتبطة به')
     await load()
   }
-  const tabEmployees=useMemo(()=>employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')),[employees,activeTab])
+  const tabEmployees=useMemo(()=>canViewEmployeeDetails?employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')):employees,[employees,activeTab,canViewEmployeeDetails])
   const visible=useMemo(()=>tabEmployees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active)),[tabEmployees,filter])
   const field=(label:string,key:keyof EmployeeForm,type='text',required=false,permission='employees.edit')=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} disabled={permission==='employees.salary.edit'||permission==='employees.drivers.manage'?!canOpen(permission):!(editingId?canOpen('employees.edit'):canOpen('employees.create'))} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
   const canViewSalary=canOpen('employees.salary.view')||canOpen('employees.salary.edit')||canOpen('employees.payroll.view')||canOpen('employees.payroll.print')
@@ -193,7 +207,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب وعدد ساعات العمل وPIN الحضور والانصراف</p></div>
       {canOpen('employees.create')&&<button className="employees-add" onClick={startNew}><UserPlus size={17}/> {activeTab==='drivers'?'إضافة طيار':activeTab==='external'?'إضافة طيار خارجي':'إضافة موظف'}</button>}
     </header>
-    <div className="employees-tabs"><button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button><button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button><button className={activeTab==='external'?'active':''} onClick={()=>{setActiveTab('external');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>طيار خارجي ({employees.filter(e=>e.employee_type==='external_driver').length})</button></div>
+    {canViewEmployeeDetails&&<div className="employees-tabs"><button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button><button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button><button className={activeTab==='external'?'active':''} onClick={()=>{setActiveTab('external');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>طيار خارجي ({employees.filter(e=>e.employee_type==='external_driver').length})</button></div>}
     {error&&<p className="employees-alert error">{error}</p>}
     {message&&<p className="employees-alert success">{message}</p>}
     {showForm&&<section className="employees-form-panel">
@@ -228,8 +242,8 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     <main className="employees-list-panel">
       <div className="employees-list-head"><div><h2>{activeTab==='drivers'?'قائمة الطيارين':activeTab==='external'?'قائمة الطيارين الخارجيين':'قائمة الموظفين'}</h2><small>الإجمالي: {tabEmployees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا توجد سجلات في هذا التصنيف.</p>:
-      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th>{activeTab!=='external'&&<><th>الوظيفة</th><th>القسم</th></>}<th>الموبايل</th>{activeTab!=='employees'&&<th>عمولة الأوردر</th>}{activeTab!=='external'&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
-        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&canOpen('employees.drivers.manage')&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&canViewSalary&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&(canOpen('attendance.view')||canOpen('employees.payroll.view')||canOpen('employees.payroll.print'))&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف والمرتب"><CalendarDays size={15}/></button>}{(canOpen('employees.edit')||canOpen('employees.salary.edit')||canOpen('employees.drivers.manage'))&&<button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button>}{canOpen('employees.edit')&&<button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button>}{canOpen('employees.delete')&&<button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button>}</div></td></tr>)}
+      <div className="employees-table-wrap"><table className="employees-table"><thead><tr>{canViewEmployeeDetails&&<th>الكود</th>}<th>الاسم</th>{activeTab!=='external'&&<th>الوظيفة</th>}{canViewEmployeeDetails&&activeTab!=='external'&&<th>القسم</th>}{canViewEmployeeDetails&&<th>الموبايل</th>}{canViewEmployeeDetails&&activeTab!=='employees'&&canOpen('employees.drivers.manage')&&<th>عمولة الأوردر</th>}{canViewSalary&&activeTab!=='external'&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
+        {visible.map(employee=><tr key={employee.id}>{canViewEmployeeDetails&&<td>{employee.employee_code||'—'}</td>}<td>{employee.name}</td>{activeTab!=='external'&&<td>{employee.job_title||'—'}</td>}{canViewEmployeeDetails&&activeTab!=='external'&&<td>{employee.department||'—'}</td>}{canViewEmployeeDetails&&<td>{employee.phone||'—'}</td>}{activeTab!=='employees'&&canOpen('employees.drivers.manage')&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&canViewSalary&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{employee.employee_type!=='external_driver'&&(canOpen('attendance.view')||canOpen('employees.payroll.view')||canOpen('employees.payroll.print'))&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف والمرتب"><CalendarDays size={15}/></button>}{(canOpen('employees.edit')||canOpen('employees.salary.edit')||canOpen('employees.drivers.manage'))&&<button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button>}{canOpen('employees.edit')&&<button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button>}{canOpen('employees.delete')&&<button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button>}</div></td></tr>)}
       </tbody></table></div>}
     </main>
     {reportEmployee&&<section className="employees-form-panel employee-attendance-month-report">
