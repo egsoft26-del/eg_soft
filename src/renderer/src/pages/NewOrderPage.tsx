@@ -735,7 +735,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
           <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
 
-          <div className="reference-type-switch">{(['صالة','تيك أواي','دليفري'] as Array<typeof type>).map(t=><button key={t} className={type===t?'active':''} disabled={!!existingOrderId && !canOpen('orders.edit')} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
+          <div className="reference-type-switch">{(['صالة','تيك أواي','دليفري'] as Array<typeof type>).map(t=>{const sectionPermission=t==='صالة'?'pos.hall':t==='تيك أواي'?'pos.takeaway':'pos.delivery';return <button key={t} className={type===t?'active':''} disabled={!canOpen(sectionPermission)|| (!!existingOrderId && !canOpen('orders.edit'))} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>})}</div>
         </section>
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات العميل</b><small>{type==='صالة'?'بيانات الطاولة':'توصيل'}</small></div>
