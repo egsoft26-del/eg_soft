@@ -1835,7 +1835,7 @@ button:disabled {
   flex:1 1 0;
   min-height:0;
   overflow:auto;
-  grid-template-columns:repeat(auto-fill,minmax(95px, min(110px,1fr)));
+  grid-template-columns:repeat(auto-fill,minmax(95px,110px));
   grid-auto-rows:clamp(78px,12vh,105px);
   align-content:start;
   gap:7px;
