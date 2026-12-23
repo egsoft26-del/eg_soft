@@ -83,22 +83,22 @@ export default function WiFiManagementPage({canOpen}:{canOpen:(permission:string
       {settings && <>
         <div className="wifi-settings-grid">
           <label className="wifi-check"><input type="checkbox" checked={settings.is_enabled} onChange={e=>setSettings({...settings,is_enabled:e.target.checked})}/> تفعيل خدمة الواي فاي وإظهارها في شاشة طلب جديد</label>
-          <label>نوع الخدمة<select value={settings.charging_mode} onChange={e=>setSettings({...settings,charging_mode:e.target.value as Settings['charging_mode']})}><option value="paid">مدفوعة حسب الوقت</option><option value="free">مجانية</option></select></label>
-          <label>طريقة الحساب<select value={settings.billing_scope} onChange={e=>setSettings({...settings,billing_scope:e.target.value as Settings['billing_scope']})}><option value="table">على الطاولة كلها</option><option value="device">على عدد الأجهزة</option></select></label>
+          <label>نوع الخدمة<select value={settings.charging_mode} disabled={!canOpen('wifi.manage')} onChange={e=>setSettings({...settings,charging_mode:e.target.value as Settings['charging_mode']})}><option value="paid">مدفوعة حسب الوقت</option><option value="free">مجانية</option></select></label>
+          <label>طريقة الحساب<select value={settings.billing_scope} disabled={!canOpen('wifi.manage')} onChange={e=>setSettings({...settings,billing_scope:e.target.value as Settings['billing_scope']})}><option value="table">على الطاولة كلها</option><option value="device">على عدد الأجهزة</option></select></label>
         </div>
         {settings.charging_mode==='paid' && <div className="wifi-tiers">
-          <div className="wifi-tiers-head"><div><b>شرائح الوقت والأسعار</b><small>السعر المحدد للشريحة يضاف عند دخولها، والشريحة المجانية لا تضيف أي مبلغ.</small></div><button onClick={addTier}><Plus size={15}/> إضافة شريحة</button></div>
+          <div className="wifi-tiers-head"><div><b>شرائح الوقت والأسعار</b><small>السعر المحدد للشريحة يضاف عند دخولها، والشريحة المجانية لا تضيف أي مبلغ.</small></div>{canOpen('wifi.manage')&&<button onClick={addTier}><Plus size={15}/> إضافة شريحة</button>}</div>
           {!tiers.length && <p className="wifi-tier-empty">أضف شرائح الوقت والأسعار التي تريدها. تقدر تخلي أي شريحة مجانية.</p>}
           {tiers.map((tier,index)=><div className="wifi-tier-row" key={tier.id || index}>
-            <label>من دقيقة<input type="number" min="0" value={tier.from_minute} onChange={e=>updateTier(index,{from_minute:Number(e.target.value)})}/></label>
-            <label>إلى دقيقة<input type="number" min={tier.from_minute+1} placeholder="مفتوح" value={tier.to_minute ?? ''} onChange={e=>updateTier(index,{to_minute:e.target.value===''?null:Number(e.target.value)})}/></label>
-            <label className="wifi-tier-free"><input type="checkbox" checked={tier.is_free} onChange={e=>updateTier(index,{is_free:e.target.checked,price:e.target.checked?0:tier.price})}/> مجاني</label>
-            <label>السعر (ج.م)<input type="number" min="0" step="0.01" disabled={tier.is_free} value={tier.price} onChange={e=>updateTier(index,{price:Number(e.target.value)})}/></label>
-            <button className="wifi-tier-delete" title="حذف الشريحة" onClick={()=>setTiers(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/></button>
+            <label>من دقيقة<input type="number" min="0" value={tier.from_minute} disabled={!canOpen('wifi.manage')} onChange={e=>updateTier(index,{from_minute:Number(e.target.value)})}/></label>
+            <label>إلى دقيقة<input type="number" min={tier.from_minute+1} placeholder="مفتوح" value={tier.to_minute ?? ''} disabled={!canOpen('wifi.manage')} onChange={e=>updateTier(index,{to_minute:e.target.value===''?null:Number(e.target.value)})}/></label>
+            <label className="wifi-tier-free"><input type="checkbox" checked={tier.is_free} disabled={!canOpen('wifi.manage')} onChange={e=>updateTier(index,{is_free:e.target.checked,price:e.target.checked?0:tier.price})}/> مجاني</label>
+            <label>السعر (ج.م)<input type="number" min="0" step="0.01" disabled={!canOpen('wifi.manage')||tier.is_free} value={tier.price} onChange={e=>updateTier(index,{price:Number(e.target.value)})}/></label>
+            {canOpen('wifi.manage')&&<button className="wifi-tier-delete" title="حذف الشريحة" onClick={()=>setTiers(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/></button>}
           </div>)}
         </div>}
-        <div className="wifi-admin-footer"><small>الوقت يبدأ عند تشغيل الخدمة من شاشة طلب جديد، ويتم حفظ بداية الجلسة في قاعدة البيانات.</small><button onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ الإعدادات'}</button></div>
+        <div className="wifi-admin-footer"><small>الوقت يبدأ عند تشغيل الخدمة من شاشة طلب جديد، ويتم حفظ بداية الجلسة في قاعدة البيانات.</small>{canOpen('wifi.manage')&&<button onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ الإعدادات'}</button>}</div>
       </>}
-    </section>}
+    </section>
   </div>
 }
