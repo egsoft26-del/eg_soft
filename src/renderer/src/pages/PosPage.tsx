@@ -941,7 +941,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading && !diningTables.length ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
                 const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة' && !order.isSplitSettlement)
-                const tableWifi = wifiSessions.some(session => session.table_id===table.id)
+                const tableWifiSession = wifiSessionsByTable.get(table.id)
+                const tableWifi = !!tableWifiSession
                 const hasOpenOrder = !!tableOrder
                 const hasActivity = hasOpenOrder || tableWifi
                 const isPrinted = !!tableOrder?.printed_at || !!tableWifiSession?.printed_at
