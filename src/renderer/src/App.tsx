@@ -82,6 +82,24 @@ export default function App() {
   }, [page])
 
   useEffect(() => {
+    const pageTitles: Record<AppPage, string> = {
+      admin: 'الإدارة',
+      pos: ({ hall: 'الصالة', takeaway: 'التيك أواي', delivery: 'الدليفري', all: 'الكل' } as Record<PosSection, string>)[section],
+      'new-order': 'طلب جديد',
+      menu: 'إدارة المنيو',
+      printers: 'الطابعات والطاولات',
+      inventory: 'المخزن',
+      employees: 'إدارة الموظفين',
+      attendance: 'الحضور والانصراف',
+      revenue: 'الإيراد اليومي',
+      users: 'المستخدمون والصلاحيات',
+      kds: 'إدارة شاشات التشغيل',
+      'kds-screen': 'شاشة تشغيل القسم'
+    }
+    void window.egsoft.setWindowTitle(pageTitles[page])
+  }, [page, section])
+
+  useEffect(() => {
     const handleDialogEnter = (event: KeyboardEvent) => {
       if (event.key !== 'Enter' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return
       const target = event.target
