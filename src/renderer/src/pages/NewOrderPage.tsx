@@ -823,7 +823,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
       {commentTarget && <div className="pos-dialog-backdrop" onClick={()=>{if(!commentSaving)setCommentTarget(null)}}><div className="pos-action-dialog item-comment-dialog" onClick={e=>e.stopPropagation()}>
         <h2>تعليق على الصنف</h2>
-        <textarea autoFocus tabIndex={0} value={itemComment} onChange={e=>setItemComment(e.target.value)} onInput={e=>setItemComment(e.currentTarget.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اكتب تعليق الصنف..." rows={4}/>
+        <textarea autoFocus tabIndex={0} value={itemComment} onChange={e=>setItemComment(e.target.value)} onInput={e=>setItemComment(e.currentTarget.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void saveItemComment()}}} placeholder="اكتب تعليق الصنف..." rows={4}/>
         <div className="pos-dialog-actions"><button onClick={()=>setCommentTarget(null)} disabled={commentSaving}>إلغاء</button><button className="primary-btn" onClick={()=>void saveItemComment()} disabled={commentSaving || !canOpen('orders.comment')}>{commentSaving?'جارٍ الحفظ...':'حفظ التعليق'}</button></div>
       </div></div>}
 
