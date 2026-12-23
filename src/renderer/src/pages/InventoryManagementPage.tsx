@@ -565,6 +565,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       </tbody></table></div>
     </section> : tab === 'waste' && canOpen('inventory.waste.view') ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>تسجيل الهالك</h2><p>سجل الخامات التالفة أو المنتهية، وسيتم خصمها من رصيد المخزن تلقائيًا.</p></div><label>يوم التشغيل<select value={selectedBusinessDayId} onChange={e => setSelectedBusinessDayId(e.target.value)}><option value="">اختر يوم التشغيل</option>{businessDays.map(day => <option key={day.id} value={day.id}>يوم {day.business_day_number} · {day.status === 'open' ? 'مفتوح' : 'مقفل'}</option>)}</select></label></div>
+      {canOpen('inventory.waste.manage')&&(
       <div className="inventory-form">
         <div className="inventory-form-grid">
           <label>الصنف المخزني<select value={wasteItemId} onChange={e => setWasteItemId(e.target.value)}><option value="">اختر الصنف</option>{items.filter(item => item.is_active).map(item => <option key={item.id} value={item.id}>{item.name} — الرصيد: {item.quantity} {item.base_unit}</option>)}</select></label>
@@ -575,6 +576,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         </div>
         <div className="inventory-form-actions">{canOpen('inventory.waste.manage')&&<button className="inventory-primary" disabled={busy || !currentBusinessDayId || selectedBusinessDayId !== currentBusinessDayId} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button>}</div>
       </div>
+      )}
       <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>الهالك الخاص بيوم التشغيل المحدد.</p></div>{canOpen('inventory.print')&&<><button className="inventory-secondary" onClick={() => setPrintMode('waste')}><Printer size={15}/> طباعة سجل الهالك</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('waste') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => void exportInventoryExcel('waste')}>تصدير Excel</button></>}</div>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية المهدرة</th><th>سبب الهالك</th></tr></thead><tbody>
         {dayWasteRecords.map(record => <tr key={record.id}><td>{new Date(record.created_at).toLocaleDateString('ar-EG')}</td><td><b>{record.inventory_items?.name || 'صنف غير متاح'}</b></td><td>{Math.abs(Number(record.quantity_delta)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {record.inventory_items?.base_unit || ''}</td><td>{record.notes || '—'}</td></tr>)}
@@ -595,7 +597,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
           {stocktakeLines.map(line => <tr key={line.id}>
             <td><b>{line.inventory_items?.name || 'صنف غير متاح'}</b></td>
             <td>{Number(line.expected_quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
-            <td><input className="inventory-count-input" type="text" inputMode="decimal" value={line.actual_quantity ?? ''} onChange={e => updateStocktakeActual(line.id, e.target.value)} /></td>
+            <td><input className="inventory-count-input" type="text" inputMode="decimal" value={line.actual_quantity ?? ''} disabled={!canOpen('inventory.stocktake.edit')} onChange={e => updateStocktakeActual(line.id, e.target.value)} /></td>
             <td className={line.actual_quantity === null ? '' : Number(line.actual_quantity) - Number(line.expected_quantity) < 0 ? 'inventory-diff-negative' : 'inventory-diff-positive'}>{line.actual_quantity === null ? '—' : (Number(line.actual_quantity) - Number(line.expected_quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
             <td>{line.inventory_items?.base_unit || '—'}</td>
           </tr>)}
@@ -611,7 +613,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         {stocktakes.map(stocktake => <article className="inventory-order-card" key={stocktake.id}>
           <div className="inventory-order-card-head"><div><b>جرد من {stocktake.period_start} إلى {stocktake.period_end}</b><small>{stocktake.inventory_stocktake_items.length} أصناف · {stocktake.posted_at ? 'اعتمد في ' + new Date(stocktake.posted_at).toLocaleString('ar-EG') : 'لم يعتمد بعد'}</small></div><span className={'inventory-status ' + (stocktake.status === 'posted' ? 'on' : stocktake.status === 'cancelled' ? 'off' : 'pending')}>{stocktake.status === 'posted' ? 'معتمد' : stocktake.status === 'cancelled' ? 'ملغي' : 'مسودة'}</span></div>
           <div className="inventory-order-card-foot"><b>{stocktake.inventory_stocktake_items.filter(line => line.actual_quantity !== null).length} / {stocktake.inventory_stocktake_items.length} تم جردها</b><div>
-            {stocktake.status === 'draft' && <button className="inventory-primary" disabled={busy} onClick={() => void openStocktake(stocktake)}><Eye size={14}/> استكمال الجرد</button>}
+            {stocktake.status === 'draft' && canOpen('inventory.stocktake.edit') && <button className="inventory-primary" disabled={busy} onClick={() => void openStocktake(stocktake)}><Eye size={14}/> استكمال الجرد</button>}
             <button className="inventory-secondary" onClick={() => setViewStocktakeId(viewStocktakeId === stocktake.id ? null : stocktake.id)}><Eye size={14}/>{viewStocktakeId === stocktake.id ? 'إخفاء' : 'عرض التفاصيل'}</button>{canOpen('inventory.print')&&<><button className="inventory-secondary" onClick={() => { setPrintStocktake(stocktake); setPrintMode('stocktake') }}><Printer size={14}/> طباعة الجرد</button><button className="inventory-secondary" onClick={() => { setPrintStocktake(stocktake); setPdfExport(true); setPrintMode('stocktake') }}><Printer size={14}/> تصدير PDF</button></>}
             {stocktake.status === 'draft' && <button className="inventory-danger" onClick={() => void cancelStocktake(stocktake)}>إلغاء المسودة</button>}
           </div></div>
