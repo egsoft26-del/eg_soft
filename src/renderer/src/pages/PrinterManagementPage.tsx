@@ -14,7 +14,7 @@ type Draft = { name: string; printer_type: PrinterType; ip_address: string; port
 const blank = (): Draft => ({ name: '', printer_type: 'cashier', ip_address: '', port: '9100', paper_width: '80', copies: '1', notes: '' })
 const typeLabels: Record<PrinterType,string> = { cashier: 'كاشير / فواتير', kitchen: 'المطبخ', bar: 'البار / المشروبات', delivery: 'الدليفري', other: 'أخرى' }
 
-export default function PrinterManagementPage({ onBack }: { onBack: () => void }) {
+export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
   const [activeTab, setActiveTab] = useState<'printers' | 'dining' | 'receipts'>('printers')
   const [rows,setRows] = useState<PrinterRow[]>([])
   const [restaurantId,setRestaurantId] = useState('')
@@ -199,7 +199,7 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
       <div className="printer-guide-icon"><Wifi size={25}/></div>
       <div><b>إزاي توصل طابعة الكاشير؟</b><p>وصل الطابعة بالراوتر بكابل LAN، وخلي جهاز الكمبيوتر والطابعة على نفس الشبكة. هات عنوان IP من ورقة إعدادات الطابعة أو من إعدادات الراوتر، واكتبه هنا. المنفذ الشائع لطابعات الإيصال الشبكية هو 9100.</p></div>
     </section>
-    <div className="printer-toolbar"><div><h2>الطابعات المسجلة</h2><small>{rows.length} طابعة</small></div><button className="printer-add" onClick={openNew} disabled={busy || testing!==null}><Plus size={17}/> إضافة طابعة</button></div>
+    <div className="printer-toolbar"><div><h2>الطابعات المسجلة</h2><small>{rows.length} طابعة</small></div>{canOpen('printers.manage')&&<button className="printer-add" onClick={openNew} disabled={busy || testing!==null}><Plus size={17}/> إضافة طابعة</button>}</div>
     {formOpen && <section className="printer-form">
       <div className="printer-form-title"><div><h2>{editing?'تعديل إعدادات الطابعة':'إضافة طابعة شبكة'}</h2><p>البيانات دي بتحدد الكمبيوتر هيوصل للطابعة فين وإزاي</p></div><button onClick={close} disabled={busy}><X size={18}/></button></div>
       <div className="printer-form-grid">
@@ -216,7 +216,7 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
     {rows.length ? <div className="printer-list">{rows.map(p=><article className="printer-card" key={p.id}>
       <div className="printer-card-icon"><Printer size={23}/></div>
       <div className="printer-card-main"><div className="printer-card-name"><b>{p.name}</b><span className={p.is_active?'printer-status on':'printer-status off'}>{p.is_active?'مفعلة':'متوقفة'}</span></div><p>{typeLabels[p.printer_type]} · {p.paper_width} مم · {p.copies} نسخة</p><div className="printer-endpoint" dir="ltr"><Wifi size={13}/>{p.ip_address}:{p.port}</div>{p.notes&&<small>{p.notes}</small>}</div>
-      <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={busy || testing!==null}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button className="printer-test" onClick={()=>void testReceipt(p)} disabled={busy || testing!==null}><Printer size={15}/>فاتورة تجريبية</button><button title="تعديل" onClick={()=>edit(p)} disabled={busy || testing!==null}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)} disabled={busy || testing!==null}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)} disabled={busy || testing!==null}><Trash2 size={15}/></button></div>
+      <div className="printer-card-actions">{canOpen('printers.test')&&<button className="printer-test" onClick={()=>void test(p)} disabled={busy || testing!==null}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button>}{canOpen('printers.test')&&<button className="printer-test" onClick={()=>void testReceipt(p)} disabled={busy || testing!==null}><Printer size={15}/>فاتورة تجريبية</button>}{canOpen('printers.manage')&&<button title="تعديل" onClick={()=>edit(p)} disabled={busy || testing!==null}><Pencil size={15}/></button>}{canOpen('printers.manage')&&<button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)} disabled={busy || testing!==null}><Power size={15}/></button>}{canOpen('printers.manage')&&<button title="حذف" onClick={()=>void remove(p)} disabled={busy || testing!==null}><Trash2 size={15}/></button>}</div>
     </article>)}</div> : <div className="printer-empty"><Printer size={35}/><b>لسه مفيش طابعات متسجلة</b><p>اضغط «إضافة طابعة» وسجل عنوان IP الموجود على نفس شبكة الكمبيوتر.</p></div>}
     <div className="printer-footnote">ملحوظة: اختبار الطباعة بيرسل ورقة تجريبية نصية للطابعة. لازم الطابعة تكون داعمة للطباعة الشبكية المباشرة ESC/POS على المنفذ المحدد؛ بعض الموديلات بتحتاج إعداد مختلف.</div>
     </>}
