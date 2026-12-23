@@ -23,7 +23,7 @@ type DiningTableCard = { id: string; number: number; hallName: string; name: str
 type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number }
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
-type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; notes?:string|null; isSplitSettlement?:boolean; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
+type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; notes?:string|null; restaurant_id?:string; branch_id?:string; business_day_id?:string; isSplitSettlement?:boolean; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null; kds_partition_id?:string|null; kds_status?:string; kds_started_at?:string|null; kds_ready_at?:string|null; kds_delivered_at?:string|null }
 
 
@@ -124,7 +124,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const settingsPromise = restaurant.data?.id
       ? client.from('wifi_settings').select('id,charging_mode').eq('restaurant_id',restaurant.data.id).maybeSingle()
       : Promise.resolve(null)
-    const result = await client.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason,notes').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
+    const result = await client.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason,notes,restaurant_id,branch_id,business_day_id').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
     if (requestId !== ordersLoadSequence.current) return
     if (result.error) return
     const loaded = (result.data || []).map((o:any) => ({
@@ -133,7 +133,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',
-      table_id:o.table_id,customer_name:o.customer_name,notes:o.notes,isSplitSettlement:String(o.notes||'').startsWith('سداد أصناف منفصل من فاتورة SH'),printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
+      table_id:o.table_id,customer_name:o.customer_name,notes:o.notes,restaurant_id:o.restaurant_id,branch_id:o.branch_id,business_day_id:o.business_day_id,isSplitSettlement:String(o.notes||'').startsWith('سداد أصناف منفصل من فاتورة SH'),printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
     } as PosOrder))
     setOrders(loaded)
     setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
@@ -524,13 +524,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const selectedQty = queuedItems.reduce((sum,row)=>sum+row.quantity,0)
     if (selectedQty >= totalQty) { setHallActionError('لازم تسيب صنف واحد على الأقل في الأوردر الأصلي'); return }
     setHallBusy(true); setHallActionError('')
-    const sourceContext = await supabase.from('orders').select('restaurant_id,branch_id,business_day_id,service_enabled,service_rate,tax_enabled,tax_rate').eq('id',selectedHallOrder.id).single()
-    if (sourceContext.error || !sourceContext.data) { setHallActionError(sourceContext.error?.message || 'تعذر قراءة بيانات الأوردر الأصلي'); setHallBusy(false); return }
+    if (!selectedHallOrder.restaurant_id || !selectedHallOrder.branch_id || !selectedHallOrder.business_day_id) { setHallActionError('بيانات الفرع أو يوم العمل غير مكتملة في الأوردر'); setHallBusy(false); return }
     const created = await supabase.from('orders').insert({
-      restaurant_id:sourceContext.data.restaurant_id,branch_id:sourceContext.data.branch_id,business_day_id:sourceContext.data.business_day_id,
+      restaurant_id:selectedHallOrder.restaurant_id,branch_id:selectedHallOrder.branch_id,business_day_id:selectedHallOrder.business_day_id,
       order_type:'dine_in',table_id:selectedHallOrder.table_id,customer_name:null,notes:'سداد أصناف منفصل من فاتورة SH'+selectedHallOrder.invoice,
       subtotal:0,delivery_fee:0,wifi_amount:0,discount:0,service_amount:0,tax_amount:0,total:0,paid_amount:0,status:'open',
-      service_enabled:sourceContext.data.service_enabled,service_rate:sourceContext.data.service_rate,tax_enabled:sourceContext.data.tax_enabled,tax_rate:sourceContext.data.tax_rate
+      service_enabled:selectedHallOrder.service_enabled,service_rate:selectedHallOrder.service_rate,tax_enabled:selectedHallOrder.tax_enabled,tax_rate:selectedHallOrder.tax_rate
     }).select('id').single()
     if (created.error || !created.data?.id) { setHallActionError(created.error?.message || 'تعذر إنشاء فاتورة السداد المنفصلة'); setHallBusy(false); return }
     const destinationId = created.data.id
