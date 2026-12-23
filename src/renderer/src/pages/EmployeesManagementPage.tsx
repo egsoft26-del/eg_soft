@@ -6,7 +6,7 @@ type Props = { onBack: () => void }
 type Employee = {
   id: string; employee_type: 'employee' | 'driver' | 'external_driver'; employee_code: string | null; name: string; job_title: string; department: string | null;
   phone: string | null; landline: string | null; address: string | null; base_salary: number; delivery_commission_per_order: number;
-  overtime_hour_rate: number; shortage_hour_rate: number; shift_start: string | null; shift_end: string | null; shift_hours: number;
+  overtime_hour_rate: number; shortage_hour_rate: number; paid_leave_days: number; shift_start: string | null; shift_end: string | null; shift_hours: number;
   break_minutes: number; grace_minutes: number; hire_date: string | null; branch_id: string | null;
   emergency_contact_name: string | null; emergency_contact_phone: string | null; notes: string | null; is_active: boolean
 }
@@ -16,7 +16,7 @@ type AttendanceAudit = {id:string;manager_email:string|null;old_values:Record<st
 type AttendanceMonth = {id:string;status:'open'|'closed';month_start:string;closed_at:string|null}
 type EmployeeForm = {
   employee_code: string; name: string; job_title: string; department: string; phone: string; landline: string;
-  address: string; pin: string; base_salary: string; delivery_commission_per_order: string; overtime_hour_rate: string; shortage_hour_rate: string;
+  address: string; pin: string; base_salary: string; delivery_commission_per_order: string; overtime_hour_rate: string; shortage_hour_rate: string; paid_leave_days: string;
   shift_start: string; shift_end: string; shift_hours: string; break_minutes: string; grace_minutes: string; hire_date: string;
   branch_id: string; emergency_contact_name: string; emergency_contact_phone: string; notes: string
 }
@@ -25,7 +25,7 @@ const duration=(minutes:number)=>Math.floor(minutes/60)+' س '+(minutes%60)+' د
 const attendanceTime=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const emptyForm: EmployeeForm = {
   employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'', pin:'',
-  base_salary:'0', delivery_commission_per_order:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', shift_start:'', shift_end:'', shift_hours:'8',
+  base_salary:'0', delivery_commission_per_order:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', paid_leave_days:'0', shift_start:'', shift_end:'', shift_hours:'8',
   break_minutes:'0', grace_minutes:'0', hire_date:'', branch_id:'', emergency_contact_name:'',
   emergency_contact_phone:'', notes:''
 }
@@ -79,7 +79,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     setForm({
       employee_code:employee.employee_code||'',name:employee.name,job_title:employee.job_title,department:employee.department||'',
       phone:employee.phone||'',landline:employee.landline||'',address:employee.address||'',pin:'',base_salary:String(employee.base_salary??0),delivery_commission_per_order:String(employee.delivery_commission_per_order??0),
-      overtime_hour_rate:String(employee.overtime_hour_rate??0),shortage_hour_rate:String(employee.shortage_hour_rate??0),
+      overtime_hour_rate:String(employee.overtime_hour_rate??0),shortage_hour_rate:String(employee.shortage_hour_rate??0),paid_leave_days:String(employee.paid_leave_days??0),
       shift_start:employee.shift_start?.slice(0,5)||'',shift_end:employee.shift_end?.slice(0,5)||'',shift_hours:String(employee.shift_hours??8),
       break_minutes:String(employee.break_minutes??0),grace_minutes:String(employee.grace_minutes??0),
       hire_date:employee.hire_date||'',branch_id:employee.branch_id||'',emergency_contact_name:employee.emergency_contact_name||'',
@@ -103,16 +103,20 @@ export default function EmployeesManagementPage({ onBack }: Props) {
     if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}
     if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
     const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.shift_hours].map(Number)
+    const paidLeaveDays=Number(form.paid_leave_days||0)
+    const breakMinutes=Number(form.break_minutes||0)
+    const graceMinutes=Number(form.grace_minutes||0)
     const deliveryCommission=Number(form.delivery_commission_per_order||0)
     if((activeTab==='drivers'&&(!Number.isFinite(deliveryCommission)||deliveryCommission<0))){setError('عمولة الأوردر لازم تكون رقم صحيح غير سالب');return}
-    if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0){setError('راجع قيم الراتب والإضافي والعجز، وعدد ساعات العمل المطلوبة لازم يكون أكبر من صفر');return}
+    if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0||!Number.isInteger(paidLeaveDays)||paidLeaveDays<0||!Number.isInteger(breakMinutes)||breakMinutes<0||!Number.isInteger(graceMinutes)||graceMinutes<0){setError('راجع قيم الراتب والساعات والإجازات المدفوعة');return}
+    if(Boolean(form.shift_start)!==Boolean(form.shift_end)){setError('حدد موعد الحضور والانصراف معًا أو اتركهما فارغين');return}
     setSaving(true);setError('');setMessage('')
     const payload={
       restaurant_id:restaurantId,employee_type:activeTab==='drivers'?'driver':'employee',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
       name:form.name.trim(),job_title:form.job_title.trim(),department:form.department.trim()||null,
       phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,
-      base_salary:numeric[0],delivery_commission_per_order:activeTab==='drivers'?deliveryCommission:0,overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],
-      shift_start:null,shift_end:null,shift_hours:numeric[3],break_minutes:0,grace_minutes:0,
+      base_salary:numeric[0],delivery_commission_per_order:activeTab==='drivers'?deliveryCommission:0,overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],paid_leave_days:paidLeaveDays,
+      shift_start:form.shift_start||null,shift_end:form.shift_end||null,shift_hours:numeric[3],break_minutes:breakMinutes,grace_minutes:graceMinutes,
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
@@ -174,10 +178,15 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         {field('تاريخ التعيين','hire_date','date')}
         {field('الراتب الأساسي','base_salary','number')}
+        {field('عدد الإجازات المدفوعة','paid_leave_days','number')}
         {activeTab==='drivers'&&field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number')}
         {field('سعر ساعة الإضافي','overtime_hour_rate','number')}
         {field('سعر ساعة العجز','shortage_hour_rate','number')}
         {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}
+        {field('موعد الحضور (اختياري)','shift_start','time')}
+        {field('موعد الانصراف (اختياري)','shift_end','time')}
+        {field('مدة الراحة بالدقائق','break_minutes','number')}
+        {field('سماح التأخير بالدقائق','grace_minutes','number')}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
         {field('رقم شخص للطوارئ','emergency_contact_phone','tel')}
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
@@ -198,7 +207,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       {reportError&&<p className="employees-alert error">{reportError}</p>}
       {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:!reportMonthRecord?<p className="employees-empty">لا يوجد سجل شهري لهذا الموظف في الشهر المحدد.</p>:reportRows.length===0?<p className="employees-empty">السجل الشهري موجود، ولم تُسجل حركات يومية حتى الآن.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل / الحالة</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>
-        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):(row.status==='absent'?'غياب':row.status==='missing_checkout'?'غياب تسجيل انصراف':row.status==='missing_checkin'?'غياب تسجيل حضور':'لم ينصرف')}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
+        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_in_at&&row.check_out_at?duration(Number(row.actual_minutes||0)):(row.status==='absent'?'غياب':row.status==='missing_checkout'||(row.check_in_at&&!row.check_out_at)?'غياب - بدون انصراف':row.status==='missing_checkin'?'غياب تسجيل حضور':'لم يكتمل التسجيل')}</td><td>{row.check_in_at&&row.check_out_at?duration(Number(row.overtime_minutes||0)):'0 س 0 د'}</td><td>{duration(row.check_in_at&&row.check_out_at?Number(row.shortage_minutes||0):Math.max(Number(row.shortage_minutes||0),Number(row.scheduled_minutes||0)))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
       </tbody></table></div>}
       {editingAttendance&&<div className="employees-form-panel">
         <div className="employees-form-title"><h3>تعديل حركة يوم {editingAttendance.work_date}</h3><button onClick={()=>setEditingAttendance(null)}>إلغاء</button></div>
@@ -209,12 +218,30 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
       </div>}
       {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{audit.old_values.check_in_at?attendanceTime(String(audit.old_values.check_in_at)):'—'} / {audit.old_values.check_out_at?attendanceTime(String(audit.old_values.check_out_at)):'—'}</td><td>{audit.new_values.check_in_at?attendanceTime(String(audit.new_values.check_in_at)):'—'} / {audit.new_values.check_out_at?attendanceTime(String(audit.new_values.check_out_at)):'—'}</td></tr>)}</tbody></table></div></div>}
-      <div className="employees-form-actions">
-        <strong>إجمالي الأوفر: {duration(reportRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0))}</strong>
-        <strong>إجمالي العجز: {duration(reportRows.reduce((sum,row)=>sum+Number(row.shortage_minutes||0),0))}</strong>
-        <strong>قيمة الأوفر: {(reportRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0)/60*Number(reportEmployee.overtime_hour_rate||0)).toFixed(2)}</strong>
-        <strong>قيمة العجز: {(reportRows.reduce((sum,row)=>sum+Number(row.shortage_minutes||0),0)/60*Number(reportEmployee.shortage_hour_rate||0)).toFixed(2)}</strong>
-      </div>
+      {(() => {
+        const completedRows=reportRows.filter(row=>Boolean(row.check_in_at&&row.check_out_at))
+        const workedDays=completedRows.length
+        const dailyRate=Number(reportEmployee.base_salary||0)/30
+        const workedPay=workedDays*dailyRate
+        const paidLeaveDays=Number(reportEmployee.paid_leave_days||0)
+        const paidLeavePay=paidLeaveDays*dailyRate
+        const overtimeMinutes=completedRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0)
+        const shortageMinutes=reportRows.reduce((sum,row)=>sum+(row.check_in_at&&row.check_out_at?Number(row.shortage_minutes||0):Math.max(Number(row.shortage_minutes||0),Number(row.scheduled_minutes||0))),0)
+        const netMinutes=overtimeMinutes-shortageMinutes
+        const adjustment=netMinutes>=0?netMinutes/60*Number(reportEmployee.overtime_hour_rate||0):netMinutes/60*Number(reportEmployee.shortage_hour_rate||0)
+        const totalSalary=workedPay+paidLeavePay+adjustment
+        return <div className="employees-form-actions">
+          <strong>أيام العمل الفعلية: {workedDays} يوم</strong>
+          <strong>سعر اليوم: {dailyRate.toFixed(2)} ج.م</strong>
+          <strong>أجر أيام العمل: {workedPay.toFixed(2)} ج.م</strong>
+          <strong>الإجازات المدفوعة: {paidLeaveDays} يوم = {paidLeavePay.toFixed(2)} ج.م</strong>
+          <strong>إجمالي الأوفر: {duration(overtimeMinutes)}</strong>
+          <strong>إجمالي العجز: {duration(shortageMinutes)}</strong>
+          <strong>صافي الساعات (الأوفر − العجز): {duration(Math.abs(netMinutes))} {netMinutes>0?'أوفر':netMinutes<0?'عجز':'متساوي'}</strong>
+          <strong>تسوية الساعات: {adjustment>=0?'+':''}{adjustment.toFixed(2)} ج.م</strong>
+          <strong>إجمالي المرتب: {totalSalary.toFixed(2)} ج.م</strong>
+        </div>
+      })()}
     </section>}
     <p className="employees-note">يمكن فتح سجل أي موظف لمراجعة حضوره وانصرافه اليومي وإجمالي الأوفر والعجز لكل شهر.</p>
   </div>
