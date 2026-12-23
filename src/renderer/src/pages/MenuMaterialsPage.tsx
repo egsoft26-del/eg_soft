@@ -6,7 +6,7 @@ type Material = { id: string; name: string; base_unit: string; is_active: boolea
 type InventoryName = { name: string }
 const units = ['كيلو', 'جرام', 'لتر', 'مل', 'قطعة', 'عبوة', 'كرتونة', 'علبة', 'زجاجة', 'كيس', 'ربطة', 'صندوق']
 
-export default function MenuMaterialsPage() {
+export default function MenuMaterialsPage({canOpen}:{canOpen:(permission:string)=>boolean}) {
   const [items, setItems] = useState<Material[]>([])
   const [inventoryNames, setInventoryNames] = useState<string[]>([])
   const [restaurantId, setRestaurantId] = useState('')
@@ -147,7 +147,7 @@ export default function MenuMaterialsPage() {
     <div className="menu-products-heading"><div><h2>خامات المنيو</h2><small>أسماء ووحدات مرجعية للوصفات فقط، بدون أرصدة أو حسابات مخزون. يمكنك اختيار اسم من المخزن أو كتابة اسم جديد.</small></div>
       <div className="menu-resource-actions"><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث عن خامة..."/><button className="menu-refresh" onClick={() => void load()} disabled={busy}><RefreshCw size={15}/> تحديث</button></div>
     </div>
-    <div className="menu-inline-editor menu-material-editor">
+    {canOpen('menu.ingredients.manage')&&<div className="menu-inline-editor menu-material-editor">
       <input list="inventory-material-name-suggestions" value={name} onChange={e => setName(e.target.value)} placeholder="اكتب اسم الخامة أو اختار من خامات المخزن، مثال: موتزاريلا"/>
       <datalist id="inventory-material-name-suggestions">
         {suggestions.map(item => <option key={item} value={item}/>)}
@@ -155,10 +155,10 @@ export default function MenuMaterialsPage() {
       <select value={unit} onChange={e => setUnit(e.target.value)}><option value="">اختر وحدة القياس</option>{units.map(item => <option key={item} value={item}>{item}</option>)}<option value="custom">وحدة جديدة...</option></select>
       {unit === 'custom' && <input value={customUnit} onChange={e => setCustomUnit(e.target.value)} placeholder="اكتب وحدة القياس الجديدة"/>}
       <div><button onClick={() => void save()} disabled={busy || !name.trim() || (unit === 'custom' && !customUnit.trim())}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديل' : 'إضافة خامة'}</button>{editing && <button onClick={reset} title="إلغاء"><X size={14}/></button>}</div>
-    </div>
+    </div>}
     {error && <div className="menu-alert">{error}</div>}{notice && <div className="menu-notice">{notice}</div>}
     {busy && !items.length ? <div className="menu-empty">جاري تحميل الخامات...</div> : visible.length ? <div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>اسم الخامة</th><th>وحدة القياس</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
-      {visible.map(item => <tr key={item.id}><td><b>{item.name}</b></td><td>{item.base_unit}</td><td><span className={'menu-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشطة' : 'متوقفة'}</span></td><td className="menu-row-actions"><button title="تعديل الاسم والوحدة" onClick={() => startEdit(item)} disabled={busy}><Pencil size={15}/></button><button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggle(item)} disabled={busy}>{item.is_active ? 'إيقاف' : 'تفعيل'}</button><button title="حذف" onClick={() => void remove(item)} disabled={busy}><Trash2 size={15}/></button></td></tr>)}
+      {visible.map(item => <tr key={item.id}><td><b>{item.name}</b></td><td>{item.base_unit}</td><td><span className={'menu-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشطة' : 'متوقفة'}</span></td><td className="menu-row-actions">{canOpen('menu.ingredients.manage')&&<><button title="تعديل الاسم والوحدة" onClick={() => startEdit(item)} disabled={busy}><Pencil size={15}/></button><button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggle(item)} disabled={busy}>{item.is_active ? 'إيقاف' : 'تفعيل'}</button><button title="حذف" onClick={() => void remove(item)} disabled={busy}><Trash2 size={15}/></button></>}</td></tr>)}
     </tbody></table></div> : <div className="menu-empty">لا توجد خامات. أضف اسم الخامة ووحدة قياسها من النموذج.</div>}
   </section>
 }
