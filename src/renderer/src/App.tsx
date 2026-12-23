@@ -40,6 +40,25 @@ export default function App() {
   }, [page])
 
   useEffect(() => {
+    const handleDialogEnter = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const target = event.target
+      if (!(target instanceof HTMLElement) || target.tagName === 'TEXTAREA' || target.isContentEditable) return
+      if (target.closest('button, a, [role="button"]')) return
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')
+      if (!dialog) return
+      const primary = dialog.querySelector<HTMLButtonElement>('button.primary-btn:not(:disabled), button[type="submit"]:not(:disabled), [data-dialog-primary]:not(:disabled)')
+        || dialog.querySelector<HTMLButtonElement>('.pos-dialog-actions button:last-child:not(:disabled), .dialog-actions button:last-child:not(:disabled), .modal-actions button:last-child:not(:disabled)')
+      if (!primary) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      primary.click()
+    }
+    window.addEventListener('keydown', handleDialogEnter, true)
+    return () => window.removeEventListener('keydown', handleDialogEnter, true)
+  }, [])
+
+  useEffect(() => {
     const showError = (message: string) => {
       if (!message.trim()) return
       setGlobalError(message)
