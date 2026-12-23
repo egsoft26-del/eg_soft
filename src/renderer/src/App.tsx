@@ -78,7 +78,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    void window.egsoft.setFullscreen(page === 'pos' || page === 'new-order' || page === 'kds-screen')
+    void window.egsoft.setFullscreen(false)
   }, [page])
 
   useEffect(() => {
