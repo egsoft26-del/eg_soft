@@ -24,44 +24,75 @@ export default function ReceiptDesignSettings() {
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
   const [error,setError]=useState('')
-  useEffect(()=>{ void (async()=>{
-    if(!supabase){setError('قاعدة البيانات غير متصلة');return}
-    const rest=await supabase.from('restaurants').select('id').limit(1).maybeSingle()
-    if(rest.error||!rest.data){setError(rest.error?.message||'بيانات المطعم غير متاحة');return}
-    setRestaurantId(rest.data.id)
-    const [saved,ps,parts]=await Promise.all([
-      supabase.from('receipt_print_settings').select('customer_settings,department_settings').eq('restaurant_id',rest.data.id).maybeSingle(),
-      supabase.from('printers').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('name'),
-      supabase.from('menu_partitions').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('sort_order')
-    ])
-    if(saved.error)setError(saved.error.message)
-    if(saved.data){
-      setCustomer({...emptyCustomer,...(saved.data.customer_settings as Partial<Customer>),layout_sections:Array.isArray((saved.data.customer_settings as Customer)?.layout_sections)?(saved.data.customer_settings as Customer).layout_sections:defaultLayout,footer_lines:Array.isArray((saved.data.customer_settings as Customer)?.footer_lines)?(saved.data.customer_settings as Customer).footer_lines:emptyCustomer.footer_lines})
-      setDepartments(Array.isArray(saved.data.department_settings)?saved.data.department_settings as Department[]:[])
+  const load = async () => {
+    if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
+    setBusy(true); setError('')
+    try {
+      const rest = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+      if (rest.error || !rest.data?.id) throw new Error(rest.error?.message || 'بيانات المطعم غير متاحة')
+      const id = rest.data.id
+      const [saved, ps, parts] = await Promise.all([
+        supabase.from('receipt_print_settings').select('customer_settings,department_settings').eq('restaurant_id', id).maybeSingle(),
+        supabase.from('printers').select('id,name').eq('restaurant_id', id).eq('is_active', true).order('name'),
+        supabase.from('menu_partitions').select('id,name').eq('restaurant_id', id).eq('is_active', true).order('sort_order')
+      ])
+      const failures = [saved.error && 'إعدادات الإيصالات: ' + saved.error.message, ps.error && 'الطابعات: ' + ps.error.message, parts.error && 'الأقسام: ' + parts.error.message].filter(Boolean)
+      if (failures.length) setError(failures.join(' | '))
+      if (!saved.error && saved.data) {
+        const stored = (saved.data.customer_settings || {}) as Partial<Customer>
+        setCustomer({
+          ...emptyCustomer, ...stored,
+          layout_sections: Array.isArray(stored.layout_sections) ? stored.layout_sections : defaultLayout,
+          footer_lines: Array.isArray(stored.footer_lines) ? stored.footer_lines : emptyCustomer.footer_lines
+        })
+        setDepartments(Array.isArray(saved.data.department_settings) ? saved.data.department_settings as Department[] : [])
+      }
+      if (!ps.error) setPrinters(ps.data || [])
+      if (!parts.error) setPartitions(parts.data || [])
+      setRestaurantId(id)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء تحميل إعدادات الإيصالات.')
+    } finally {
+      setBusy(false)
     }
-    if(ps.error)setError(ps.error.message);else setPrinters(ps.data||[])
-    if(parts.error)setError(parts.error.message);else setPartitions(parts.data||[])
-  })() },[])
+  }
+  useEffect(() => { void load() }, [])
   const setField=(key:keyof Customer,value:string|boolean)=>setCustomer(old=>({...old,[key]:value}))
-  const save=async()=>{
-    if(!supabase||!restaurantId)return
-    setBusy(true);setError('');setMessage('')
-    const result=await supabase.from('receipt_print_settings').upsert({restaurant_id:restaurantId,customer_settings:customer,department_settings:departments,updated_at:new Date().toISOString()},{onConflict:'restaurant_id'})
-    if(result.error)setError('تعذر حفظ إعدادات الإيصالات: '+result.error.message)
-    else setMessage('تم حفظ إعدادات الإيصالات بنجاح')
-    setBusy(false)
+  const save = async () => {
+    if (!supabase || !restaurantId || busy || testPrinting) return
+    const invalidDepartment = departments.find(department =>
+      !department.name.trim() || !department.printer_id ||
+      !Number.isInteger(Number(department.copies)) || Number(department.copies) < 1 || Number(department.copies) > 5
+    )
+    if (invalidDepartment) {
+      setError('راجع إعدادات الأقسام: لازم اسم القسم والطابعة وعدد نسخ من 1 إلى 5.')
+      return
+    }
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const result = await supabase.from('receipt_print_settings').upsert({
+        restaurant_id: restaurantId, customer_settings: customer, department_settings: departments,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'restaurant_id' })
+      if (result.error) throw new Error('تعذر حفظ إعدادات الإيصالات: ' + result.error.message)
+      setMessage('تم حفظ إعدادات الإيصالات بنجاح')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء حفظ إعدادات الإيصالات.')
+    } finally {
+      setBusy(false)
+    }
   }
   const moveLayout=(from:number,to:number)=>setCustomer(old=>{const next=[...old.layout_sections];if(to<0||to>=next.length)return old;const [item]=next.splice(from,1);next.splice(to,0,item);return {...old,layout_sections:next}})
   const updateLayout=(id:string,patch:Partial<LayoutSection>)=>setCustomer(old=>({...old,layout_sections:old.layout_sections.map(s=>s.id===id?{...s,...patch}:s)}))
   const [draggedSection,setDraggedSection]=useState<number|null>(null)
   const [testPrinting,setTestPrinting]=useState(false)
   const testPrint=async()=>{
-    if(!supabase)return
+    if(!supabase || busy || testPrinting || !restaurantId)return
     setTestPrinting(true);setError('');setMessage('')
     try{
       const printer=await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurantId).eq('printer_type','cashier').eq('is_active',true).order('created_at').limit(1).maybeSingle()
       if(printer.error||!printer.data)throw new Error(printer.error?.message||'لا توجد طابعة كاشير مفعلة')
-      const width=Number(printer.data.paper_width)===58?360:576
+      const width=Number(printer.data.paper_width)===58?384:512
       const safe=(value:unknown)=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]||ch))
       const content:Record<string,string>={
         header:`<header style="text-align:center"><b style="font-size:1.4em">${safe(customer.place_name||'اسم المطعم')}</b><div>${safe(customer.place_number)}</div><div>${safe(customer.branch_name)}</div><div>${safe(customer.address)}</div><div>${safe(customer.phone)}</div></header><hr>`,
