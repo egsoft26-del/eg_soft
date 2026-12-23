@@ -37,7 +37,7 @@ export default function App() {
     if (isOwner || permissionKeys.includes(permission)) return true;
     if (permission === 'users.view') return permissionKeys.includes('users.manage');
     if (permission === 'pos.view') return hasScope('pos');
-    if (['pos.hall','pos.takeaway','pos.delivery','pos.all'].includes(permission)) return false;
+    if (['pos.hall','pos.takeaway','pos.delivery','pos.all'].includes(permission)) return permissionKeys.includes('pos.view');
     if (permission === 'menu.view') return hasScope('menu') || hasScope('wifi');
     if (permission === 'inventory.view') return hasScope('inventory');
     if (permission === 'printers.view') return hasScope('printers');
@@ -48,7 +48,7 @@ export default function App() {
     if (permission === 'revenue.view') return hasScope('revenue');
     if (permission === 'kds.view') return hasScope('kds');
     if (permission === 'orders.view') return permissionKeys.includes('pos.view') || hasScope('orders');
-    if (permission === 'wifi.view') return permissionKeys.includes('pos.view') || hasScope('wifi') || permissionKeys.includes('menu.view');
+    if (permission === 'wifi.view') return hasScope('wifi') || permissionKeys.includes('menu.view');
     if (permission === 'menu.products.view') return permissionKeys.includes('menu.view') || hasScope('menu.products');
     if (permission === 'menu.categories.view') return permissionKeys.includes('menu.view') || hasScope('menu.categories');
     if (permission === 'menu.partitions.view') return permissionKeys.includes('menu.view') || hasScope('menu.partitions');
