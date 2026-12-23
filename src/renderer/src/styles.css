@@ -1567,3 +1567,87 @@ button:disabled {
 .auth-logo{width:76px;height:76px;margin:0 auto 10px;background:transparent;border-radius:0;padding:0}
 .auth-logo img{display:block;width:100%;height:100%;object-fit:contain}
 .admin-brand img{width:43px;height:43px;object-fit:contain}
+
+
+/* Responsive POS layout: use the full viewport and adapt the same controls to available space */
+.pos-fixed-layout,.pos-fixed-layout.hall-layout{width:100%;max-width:100%;padding:0!important;margin:0;min-width:0}
+.pos-fixed-layout>.topbar{width:100%;min-width:0;gap:clamp(8px,1.4vw,20px);padding-inline:clamp(10px,2vw,26px)}
+.pos-fixed-layout>.topbar .brand{min-width:clamp(130px,17vw,205px);flex:0 1 auto}
+.pos-fixed-layout>.topbar .global-search{width:auto;max-width:520px;min-width:140px;flex:1 1 220px}
+.pos-fixed-workspace{width:100%;min-width:0;padding:clamp(8px,1.2vw,16px) clamp(8px,1.5vw,20px) clamp(8px,1.2vw,14px);gap:clamp(7px,1vw,12px)}
+.pos-fixed-workspace>.toolbar{min-width:0;gap:clamp(6px,1vw,14px);padding-inline:clamp(7px,1vw,12px)}
+.pos-fixed-workspace>.toolbar .tabs{min-width:0;flex:0 1 auto;gap:3px}
+.pos-fixed-workspace>.toolbar .tab{padding:clamp(6px,.8vw,9px) clamp(8px,1.2vw,16px);white-space:nowrap}
+.pos-invoice-search{min-width:0;max-width:42vw}
+.hall-workspace-content{min-width:0}
+.hall-workspace-content>.bottom-grid{grid-template-columns:minmax(150px,.85fr) minmax(300px,1.7fr) minmax(150px,.85fr);gap:clamp(6px,.9vw,10px)}
+.hall-workspace-content>.bottom-grid>.panel{min-width:0}
+.hall-workspace-content .items-head,.hall-workspace-content .item-row{grid-template-columns:minmax(0,2fr) minmax(34px,.7fr) minmax(52px,.8fr) minmax(52px,.8fr);gap:clamp(3px,.6vw,8px)}
+.pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) clamp(230px,27vw,340px);gap:clamp(6px,.9vw,10px)}
+.pos-fixed-workspace .kind-order-bottom>.panel{min-width:0}
+.pos-fixed-workspace .kind-payment-panel{min-width:0}
+.pos-fixed-workspace>.all-orders-page{min-width:0}
+.pos-fixed-workspace .all-order-bottom{grid-template-columns:minmax(125px,.85fr) minmax(260px,1.7fr) minmax(125px,.85fr);gap:clamp(6px,.9vw,10px)}
+.pos-fixed-workspace .all-order-bottom>.panel{min-width:0}
+@media(max-width:1050px){
+  .pos-fixed-layout>.topbar{flex-basis:62px;height:62px;padding-inline:10px;gap:9px}
+  .pos-fixed-layout>.topbar .brand{min-width:125px;gap:7px}
+  .pos-fixed-layout>.topbar .brand-logo{width:38px;height:38px}
+  .pos-fixed-layout>.topbar .global-search{min-width:100px;max-width:none}
+  .pos-fixed-workspace>.toolbar{flex-basis:48px;gap:6px}
+  .pos-fixed-workspace>.toolbar .tab{padding:7px 9px;font-size:10px}
+  .pos-fixed-workspace>.toolbar .primary-btn{padding:8px 10px;white-space:nowrap}
+  .hall-workspace-content>.bottom-grid{grid-template-columns:minmax(135px,.8fr) minmax(260px,1.7fr) minmax(135px,.8fr)}
+  .pos-fixed-workspace .kind-order-bottom{grid-template-columns:minmax(0,1fr) clamp(220px,27vw,285px)}
+}
+@media(max-width:760px){
+  .pos-fixed-layout{height:100dvh;min-height:0}
+  .pos-fixed-layout>.topbar{flex-basis:54px;height:54px}
+  .pos-fixed-layout>.topbar .global-search{display:none}
+  .pos-fixed-layout>.topbar .brand{min-width:0}
+  .pos-fixed-layout>.topbar .shift{font-size:9px;padding:6px 8px}
+  .pos-fixed-layout>.topbar .clock{font-size:10px}
+  .pos-fixed-workspace{overflow:hidden;padding:7px;gap:7px}
+  .pos-fixed-workspace>.toolbar{flex-basis:auto;min-height:44px;height:auto;flex-wrap:wrap;padding:6px}
+  .pos-fixed-workspace>.toolbar .tabs{flex:1 1 100%;overflow-x:auto}
+  .pos-fixed-workspace>.toolbar .tab{flex:1 0 auto}
+  .pos-fixed-workspace>.toolbar .pos-invoice-search{order:3;flex:1 1 100%;max-width:none;height:32px}
+  .pos-fixed-workspace>.toolbar .primary-btn{margin-inline-start:auto}
+  .hall-workspace-content{overflow-y:auto;overflow-x:hidden}
+  .hall-workspace-content>.tables-panel{flex:0 0 auto;min-height:160px}
+  .hall-workspace-content>.tables-panel>.tables-grid{grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:7px}
+  .hall-workspace-content>.tables-panel>.tables-grid .table-card{width:100%;height:auto;min-height:68px;aspect-ratio:1/1}
+  .hall-workspace-content>.bottom-grid{flex:0 0 auto;overflow:visible;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto;gap:7px}
+  .hall-workspace-content>.bottom-grid>.detail-panel{grid-column:1/-1;grid-row:1;min-height:180px}
+  .hall-workspace-content>.bottom-grid>.payment-panel,.hall-workspace-content>.bottom-grid>.movement-panel{min-height:150px}
+  .pos-fixed-workspace>.kind-page{overflow-y:auto;overflow-x:hidden}
+  .pos-fixed-workspace .kind-orders-list{flex:0 0 auto;min-height:190px}
+  .pos-fixed-workspace .kind-order-bottom{flex:0 0 auto;min-height:0;overflow:visible;grid-template-columns:minmax(0,1fr)}
+  .pos-fixed-workspace .kind-detail-panel{min-height:190px}
+  .pos-fixed-workspace .kind-payment-panel{min-height:190px}
+  .pos-fixed-workspace>.all-orders-page{overflow-y:auto;overflow-x:hidden}
+  .pos-fixed-workspace .all-invoices-panel{flex:0 0 auto;min-height:190px}
+  .pos-fixed-workspace .all-order-bottom{flex:0 0 auto;grid-template-columns:repeat(2,minmax(0,1fr));min-height:0;overflow:visible}
+  .pos-fixed-workspace .all-items-panel{grid-column:1/-1;grid-row:1;min-height:180px}
+  .pos-fixed-workspace .all-payment-panel,.pos-fixed-workspace .all-movement-panel{min-height:130px}
+}
+@media(max-width:480px){
+  .pos-fixed-layout>.topbar .brand small,.pos-fixed-layout>.topbar .shift{display:none}
+  .pos-fixed-layout>.topbar .brand b{font-size:12px}
+  .pos-fixed-workspace>.toolbar .primary-btn{font-size:10px;padding:7px 8px}
+  .hall-workspace-content>.bottom-grid{grid-template-columns:minmax(0,1fr)}
+  .hall-workspace-content>.bottom-grid>.detail-panel{grid-column:auto}
+  .hall-workspace-content>.bottom-grid>.payment-panel,.hall-workspace-content>.bottom-grid>.movement-panel{min-height:125px}
+  .pos-fixed-workspace .all-order-bottom{grid-template-columns:minmax(0,1fr)}
+  .pos-fixed-workspace .all-items-panel,.pos-fixed-workspace .all-payment-panel,.pos-fixed-workspace .all-movement-panel{grid-column:auto;grid-row:auto}
+}
+@media(max-height:650px) and (min-width:761px){
+  .pos-fixed-layout>.topbar{flex-basis:54px;height:54px}
+  .pos-fixed-workspace{padding-top:6px;padding-bottom:6px;gap:6px}
+  .pos-fixed-workspace>.toolbar{flex-basis:42px;min-height:42px}
+  .hall-workspace-content,.pos-fixed-workspace>.kind-page{gap:6px}
+  .hall-workspace-content>.tables-panel{padding:8px}
+  .hall-workspace-content>.tables-panel>.tables-grid .table-card{width:68px;height:68px;min-height:68px}
+  .pos-fixed-workspace .kind-orders-list{padding:8px}
+  .pos-fixed-workspace .kind-payment-panel{gap:3px}
+}
