@@ -57,7 +57,7 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
     if (!supabase || !restaurantId || busy || testing) return
     const port = Number(draft.port), copies = Number(draft.copies)
     const ip = draft.ip_address.trim()
-    const ipv4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(ip)
+    const ipv4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(ip)
     const ipv6 = ip.includes(':') && /^[0-9a-f:]+$/i.test(ip)
     if (!draft.name.trim() || (!ipv4 && !ipv6) || !Number.isInteger(port) || port < 1 || port > 65535 ||
         !Number.isInteger(copies) || copies < 1 || copies > 5 || !['58','80'].includes(draft.paper_width)) {
@@ -169,6 +169,7 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
   }
 
   const test = async (p: PrinterRow) => {
+    if (testing || busy) return
     setTesting(p.id); setError(''); setNotice('')
     try {
       if(!window.egsoft?.testPrinter) throw new Error('خاصية اختبار الطابعة غير متاحة. حدّث التطبيق وأعد تشغيله.')
