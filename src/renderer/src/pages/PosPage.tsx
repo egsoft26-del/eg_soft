@@ -420,6 +420,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const gross = discountDialogGross
     const discount = Number((discountKind === 'percent' ? gross * value / 100 : value).toFixed(2))
     if (discount > gross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة'); return }
+    if (isSplitSettlement ? (!canOpen('orders.pay') || (discount > 0 && !canOpen('orders.discount'))) : !canOpen('orders.discount')) { setHallActionError('ليس لديك صلاحية السداد أو الخصم المطلوب'); return }
     const total = Number((gross-discount).toFixed(2))
     if (targetOrder && total < targetOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
     const due = Math.max(0, Number((total-(targetOrder?.paid||0)).toFixed(2)))
@@ -1012,7 +1013,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="item-action-list"><b>أصناف الأوردر والكميات</b>
                 {hallItems.filter(item=>!queuedItems.some(row=>row.item.id===item.id)).map(item=>{
                   return <div className="item-action-line" key={item.id}>
-                    <div><strong>{item.product_name}</strong><small>الكمية المتاحة للنقل: {item.quantity} · السعر: {money(item.unit_price)}</small></div>
+                    <div><strong>{item.product_name}</strong><small>الكمية المتاحة {itemDialogMode==='settle'?'للسداد':'للنقل'}: {item.quantity} · السعر: {money(item.unit_price)}</small></div>
                     <input type="number" min="0" max={item.quantity} step="1" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
                     <button onClick={()=>queueHallItem(item)}>إضافة</button>
                   </div>
@@ -1023,6 +1024,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 {!queuedItems.length && <small>لم يتم اختيار أصناف بعد</small>}
               </div>
             </div>
+            {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
             <div className="pos-dialog-actions"><button onClick={()=>setItemDialogMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void commitHallItemAction()} disabled={!queuedItems.length || hallBusy || (itemDialogMode==='transfer' ? !canOpen('orders.transfer') : itemDialogMode==='settle' ? (!canOpen('orders.pay') || !canOpen('orders.transfer')) : !canOpen('orders.edit'))}>{itemDialogMode==='transfer'?'اختيار الطاولة':itemDialogMode==='settle'?'تجهيز للسداد':'حذف المحدد'}</button></div>
           </section>
         </div>
@@ -1090,7 +1092,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,discountDialogGross-(discountKind==='percent'?discountDialogGross*Number(discountValue||0)/100:Number(discountValue||0))-(discountDialogOrder?.paid||0)))} ج.م</b>
             </div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
-            <div className="pos-dialog-actions"><button onClick={()=>{setDiscountDialogOpen(false);setDiscountTargetOrder(null)}} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>{setDiscountDialogOpen(false);setDiscountTargetOrder(null)}} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || (discountTargetOrder ? (!canOpen('orders.pay') || (Number(discountValue||0)>0 && !canOpen('orders.discount'))) : !canOpen('orders.discount')) || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
           </section>
         </div>
       )}
