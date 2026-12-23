@@ -131,9 +131,9 @@ export default function ReceiptDesignSettings({canOpen}:{canOpen:(permission:str
       <div className="receipt-design-subhead"><b>الأكواد على الفاتورة</b><small>كل نوع مستقل ويمكن إيقافه تماماً.</small></div>
       <div className="receipt-design-code">
         <label><input disabled={!canEdit} type="checkbox" checked={customer.qr_enabled} onChange={e=>setField('qr_enabled',e.target.checked)}/> تفعيل QR Code</label>
-        <input disabled={!canEdit} value={customer.qr_value} onChange={e=>setField('qr_value',e.target.value)} placeholder="محتوى أو رابط QR Code" disabled={!canEdit || !customer.qr_enabled}/>
+        <input value={customer.qr_value} onChange={e=>setField('qr_value',e.target.value)} placeholder="محتوى أو رابط QR Code" disabled={!canEdit || !customer.qr_enabled}/>
         <label><input disabled={!canEdit} type="checkbox" checked={customer.barcode_enabled} onChange={e=>setField('barcode_enabled',e.target.checked)}/> تفعيل Barcode</label>
-        <input disabled={!canEdit} value={customer.barcode_value} onChange={e=>setField('barcode_value',e.target.value)} placeholder="القيمة المراد ترميزها" disabled={!canEdit || !customer.barcode_enabled}/>
+        <input value={customer.barcode_value} onChange={e=>setField('barcode_value',e.target.value)} placeholder="القيمة المراد ترميزها" disabled={!canEdit || !customer.barcode_enabled}/>
       </div>
       <div className="receipt-design-subhead"><b>الجمل أسفل إيصال العميل</b>{canEdit&&<button onClick={()=>setCustomer(old=>({...old,footer_lines:[...old.footer_lines,'']}))}><Plus size={14}/> إضافة جملة</button>}</div>
       {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input disabled={!canEdit} value={line} onChange={e=>setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/>{canEdit&&<button onClick={()=>setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))} title="حذف"><Trash2 size={15}/></button>}</div>)}
