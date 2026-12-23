@@ -396,8 +396,10 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       border-bottom: none;
       padding-bottom: 2px;
     }
+    /* Keep item rows clean and consistent; only the table header has a separator. */
+    tbody td,
     .numbers-row td:first-child {
-      border-bottom: 1px solid #777;
+      border-bottom: none;
     }
     .totals {
       width: 100%;
