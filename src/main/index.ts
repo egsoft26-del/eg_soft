@@ -381,9 +381,24 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
   }
 }
 
+function getStartupWindow(): { page?: AppWindowPage; stationId?: string } {
+  const windowArg = process.argv.find(arg => arg.startsWith('--egsoft-window='))
+  const stationArg = process.argv.find(arg => arg.startsWith('--egsoft-station='))
+  const requestedPage = windowArg?.slice('--egsoft-window='.length) as AppWindowPage | undefined
+  const stationId = stationArg?.slice('--egsoft-station='.length) || ''
+  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen']
+
+  if (!requestedPage || !allowedPages.includes(requestedPage)) return {}
+  if (requestedPage === 'kds-screen') {
+    return /^[0-9a-f-]{36}$/i.test(stationId) ? { page: requestedPage, stationId } : {}
+  }
+  return { page: requestedPage }
+}
+
 app.whenReady().then(() => {
   void processPrintQueue()
-  createWindow()
+  const startupWindow = getStartupWindow()
+  createWindow(startupWindow.page, startupWindow.stationId)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
