@@ -1562,3 +1562,8 @@ button:disabled {
 @media(max-width:900px){.egsoft-about-contacts{grid-template-columns:1fr}.egsoft-about-dialog{padding:20px}.admin-shell{flex-direction:column}.admin-sidebar{width:100%;height:auto;position:relative}.admin-main{width:100%;padding:14px}.admin-topbar{gap:10px;flex-wrap:wrap}.admin-shortcuts{grid-template-columns:1fr 1fr}}
 @media(max-height:700px){.egsoft-about-dialog{max-height:96vh;padding:16px}.egsoft-about-dialog>img{height:76px}.auth-card{max-height:calc(100vh - 30px);overflow:auto}}
 @media(max-width:700px){.admin-shortcuts{grid-template-columns:1fr}.admin-welcome{flex-direction:column}.admin-user{flex-wrap:wrap}.auth-card{width:min(440px,calc(100vw - 24px))}}
+
+/* EGSOFT corporate identity assets */
+.auth-logo{width:76px;height:76px;margin:0 auto 10px;background:transparent;border-radius:0;padding:0}
+.auth-logo img{display:block;width:100%;height:100%;object-fit:contain}
+.admin-brand img{width:43px;height:43px;object-fit:contain}
