@@ -358,11 +358,7 @@ ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
 
 function createWindow(page?: AppWindowPage, stationId?: string) {
   const win = new BrowserWindow({
-    width: 1600,
-    height: 1000,
     show: false,
-    minWidth: 900,
-    minHeight: 600,
     backgroundColor: '#f5f7fb',
     title: page ? 'EGSOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'EGSOFT | الإدارة',
     autoHideMenuBar: true,
@@ -374,12 +370,13 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     }
   })
 
+  void win.webContents.setVisualZoomLevelLimits(0, 0)
+  win.webContents.on('did-finish-load', () => {
+    void win.webContents.setZoomFactor(1)
+  })
+
   win.once('ready-to-show', () => {
-    if (page === 'pos') {
-      win.setFullScreen(true)
-    } else {
-      win.maximize()
-    }
+    win.maximize()
     win.show()
   })
 
