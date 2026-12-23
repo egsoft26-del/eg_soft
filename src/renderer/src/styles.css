@@ -1677,3 +1677,45 @@ button:disabled {
   .pos-fixed-workspace .all-invoices-panel{flex:0 0 250px}
   .pos-fixed-workspace .all-order-bottom{flex:0 0 205px}
 }
+
+
+/* Responsive hall left and right action sidebars */
+@media(min-width:761px){
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid{
+    grid-template-columns:clamp(125px,19vw,220px) minmax(230px,1fr) clamp(125px,19vw,220px);
+    align-items:stretch;
+  }
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.payment-panel,
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.movement-panel{
+    min-width:0;
+    padding:clamp(5px,.7vw,9px);
+  }
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.payment-panel .action-grid,
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.movement-panel .action-grid{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:repeat(3,minmax(0,1fr));
+    gap:clamp(3px,.55vw,7px);
+  }
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.payment-panel .action-tile,
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.movement-panel .action-tile{
+    min-width:0;
+    width:100%;
+    overflow-wrap:anywhere;
+    font-size:clamp(8px,.72vw,10px);
+    padding:4px 3px;
+    line-height:1.25;
+  }
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.payment-panel .action-tile svg,
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.movement-panel .action-tile svg{
+    width:clamp(14px,1.2vw,17px);
+    height:clamp(14px,1.2vw,17px);
+  }
+}
+@media(max-width:900px) and (min-width:761px){
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid{
+    grid-template-columns:minmax(112px,.72fr) minmax(210px,1.45fr) minmax(112px,.72fr);
+    gap:5px;
+  }
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.payment-panel,
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.movement-panel{padding:4px}
+}
