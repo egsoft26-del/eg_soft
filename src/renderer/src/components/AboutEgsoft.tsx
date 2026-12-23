@@ -1,4 +1,5 @@
 import { Mail, MessageCircle, Phone, X } from 'lucide-react'
+import egsoftLogo from '../../egsoft-logo.svg'
 
 export default function AboutEgsoft({ onClose }: { onClose: () => void }) {
   const contacts = [
@@ -8,7 +9,7 @@ export default function AboutEgsoft({ onClose }: { onClose: () => void }) {
   return <div className="egsoft-about-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
     <section className="egsoft-about-dialog" role="dialog" aria-modal="true" dir="ltr">
       <button className="egsoft-about-close" onClick={onClose} aria-label="Close"><X size={18}/></button>
-      <img src="/egsoft-logo.svg" alt="EGSOFT POS SYSTEM" />
+      <img src={egsoftLogo} alt="EGSOFT POS SYSTEM" />
       <h2>About EGSOFT</h2><b className="egsoft-about-version">Version 9.4.7</b>
       <div className="egsoft-about-contacts">{contacts.map(person => <article key={person.email}>
         <h3>{person.name}</h3><small>Owner</small>
