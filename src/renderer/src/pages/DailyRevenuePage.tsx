@@ -92,7 +92,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const validOrders = allOrders.filter(o => o.status !== 'cancelled')
     const receivedDriverOrders = allOrders.filter(o => o.order_type === 'delivery' && o.delivery_driver_received && o.delivery_driver_id)
     const driverIds = [...new Set(receivedDriverOrders.map(o => o.delivery_driver_id as string))]
-    const driverResult = driverIds.length ? await supabase.from('employees').select('id,name,employee_type').in('id', driverIds) : { data: [], error: null }
+    const driverResult = driverIds.length ? await supabase.from('employee_driver_directory').select('id,name,employee_type').in('id', driverIds) : { data: [], error: null }
     if (driverResult.error) { setError('تعذر تحميل أسماء الطيارين: ' + driverResult.error.message); setLoading(false); return }
     setDrivers((driverResult.data || []) as DeliveryDriver[])
     const validIds = new Set(validOrders.map(o => o.id))
