@@ -97,6 +97,26 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     const term = search.trim()
     return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
   }), [orders, filter, search])
+
+  useEffect(() => {
+    const handleOrderArrow = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if (!filtered.length) return
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      const currentIndex = filtered.findIndex(order => order.id === selectedId)
+      const nextIndex = currentIndex < 0 ? (direction > 0 ? 0 : filtered.length - 1) : Math.max(0, Math.min(filtered.length - 1, currentIndex + direction))
+      const nextOrder = filtered[nextIndex]
+      if (!nextOrder || nextOrder.id === selectedId) return
+      event.preventDefault()
+      setSelectedId(nextOrder.id)
+      window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-order-row-id="' + nextOrder.id + '"]')?.scrollIntoView({ block: 'nearest' }))
+    }
+    window.addEventListener('keydown', handleOrderArrow)
+    return () => window.removeEventListener('keydown', handleOrderArrow)
+  }, [filtered, selectedId])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
   const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && selected?.status !== 'paid' && selected?.status !== 'cancelled' && !selected?.delivery_driver_received && !selected?.cancel_review_status
   const driverDiscountNumber = Number(driverDiscountValue || 0)
@@ -154,7 +174,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div>
       {error && <p className="form-error">{error}</p>}
       <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
-        {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
+        {filtered.map(o=><tr key={o.id} data-order-row-id={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
           <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status,o.cancel_review_status)}</span>{kind==='دليفري' && o.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {deliveryDrivers.find(driver=>driver.id===o.delivery_driver_id)?.name || 'الطيار'}</small>}</td>
         </tr>)}
       </tbody></table>{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
