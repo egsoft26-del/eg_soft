@@ -479,7 +479,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (productVariants.length) {
       setPending(null)
       const card = event.currentTarget.getBoundingClientRect()
-      const grid = event.currentTarget.closest('.product-grid')?.getBoundingClientRect()
       const columns = Math.max(1, Math.ceil(Math.sqrt(productVariants.length)))
       const rows = Math.ceil(productVariants.length / columns)
       const popupWidth = columns * card.width + (columns - 1) * 9
