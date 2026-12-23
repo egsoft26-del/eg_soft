@@ -156,16 +156,17 @@ export default function DiningManagementPage() {
     const existing = new Set(tables.map(table => table.table_number))
     const requested = Array.from({ length: count }, (_, index) => start + index)
     const duplicates = requested.filter(number => existing.has(number))
-    if (duplicates.length) {
-      setError('الأرقام التالية موجودة بالفعل في المنطقة: ' + duplicates.slice(0, 8).join('، ') + (duplicates.length > 8 ? '...' : '') + '. لم يتم إنشاء أي طاولات.')
+    const available = requested.filter(number => !existing.has(number))
+    if (!available.length) {
+      setError('أرقام الطاولات دي موجودة بالفعل في المنطقة.')
       return
     }
-    const rows = requested.map(number => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: number, seats, sort_order: number }))
+    const rows = available.map(number => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: number, seats, sort_order: number }))
     setBusy(true); setError(''); setNotice('')
     try {
       const result = await supabase.from('dining_tables').insert(rows)
       if (result.error) throw new Error('تعذر إنشاء الطاولات: ' + result.error.message)
-      setNotice('تم إنشاء ' + rows.length + ' طاولة.')
+      setNotice('تم إنشاء ' + rows.length + ' طاولة.' + (duplicates.length ? ' وتم تخطي ' + duplicates.length + ' رقم موجود بالفعل.' : ''))
       setForm(null)
       await load(branchId, selectedHall, selectedArea)
     } catch (cause) {
