@@ -252,48 +252,65 @@ export default function InventoryManagementPage({ onBack }: Props) {
     }
   }
   const toggleItem = async (item: InventoryItem) => {
-    if (!supabase) return
-    const result = await supabase.from('inventory_items').update({ is_active: !item.is_active }).eq('id', item.id)
-    if (result.error) setError(result.error.message)
-    else { setNotice(item.is_active ? 'تم إيقاف الصنف' : 'تم تفعيل الصنف'); await load() }
+    if (!supabase || busy) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await supabase.from('inventory_items').update({ is_active: !item.is_active }).eq('id', item.id)
+      if (result.error) throw new Error(result.error.message)
+      setNotice(item.is_active ? 'تم إيقاف الصنف' : 'تم تفعيل الصنف')
+      await load()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذر تغيير حالة الصنف')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const resetOrder = () => {
     setOrderEditor(false); setOrderDate(new Date().toISOString().slice(0, 10)); setOrderNotes(''); setOrderLines([emptyLine()])
   }
   const saveOrder = async () => {
-    if (!supabase || !restaurantId || !orderLines.length || orderLines.some(l => !l.inventory_item_id || Number(l.quantity) <= 0)) {
+    if (!supabase || busy || !restaurantId || !orderLines.length || orderLines.some(line => !line.inventory_item_id || !Number.isFinite(Number(line.quantity)) || Number(line.quantity) <= 0)) {
       setError('حدد صنف وكمية صحيحة لكل سطر.'); return
     }
-    if (new Set(orderLines.map(l => l.inventory_item_id)).size !== orderLines.length) {
+    if (new Set(orderLines.map(line => line.inventory_item_id)).size !== orderLines.length) {
       setError('لا تكرر نفس الصنف في الطلبية؛ اجمع الكمية في سطر واحد.'); return
     }
     setBusy(true); setError(''); setNotice('')
-    const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, notes: orderNotes.trim() || null }).select('id').single()
-    if (header.error || !header.data) { setError('تعذر إنشاء الطلبية: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return }
-    const lines = await supabase.from('purchase_order_items').insert(orderLines.map(l => ({ purchase_order_id: header.data.id, inventory_item_id: l.inventory_item_id, quantity: Number(l.quantity), unit_cost: 0 })))
-    if (lines.error) {
-      await supabase.from('purchase_orders').delete().eq('id', header.data.id)
-      setError('تعذر حفظ أصناف الطلبية: ' + lines.error.message)
-    } else {
+    try {
+      const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, notes: orderNotes.trim() || null }).select('id').single()
+      if (header.error || !header.data) throw new Error(header.error?.message || 'تعذر إنشاء الطلبية')
+      const lines = await supabase.from('purchase_order_items').insert(orderLines.map(line => ({ purchase_order_id: header.data.id, inventory_item_id: line.inventory_item_id, quantity: Number(line.quantity), unit_cost: 0 })))
+      if (lines.error) {
+        await supabase.from('purchase_orders').delete().eq('id', header.data.id)
+        throw new Error('تعذر حفظ أصناف الطلبية: ' + lines.error.message)
+      }
       const received = await supabase.rpc('receive_purchase_order', { p_order_id: header.data.id })
       if (received.error) {
         await supabase.from('purchase_orders').delete().eq('id', header.data.id)
-        setError('تم حفظ الأصناف لكن تعذر إضافتها للمخزن: ' + received.error.message)
-      } else {
-        setNotice('تم تسجيل الوارد وإضافة الكميات لرصيد المخزن')
-        resetOrder(); setTab('orders'); await load()
+        throw new Error('تم حفظ الأصناف لكن تعذر إضافتها للمخزن: ' + received.error.message)
       }
+      setNotice('تم تسجيل الوارد وإضافة الكميات لرصيد المخزن')
+      resetOrder(); setTab('orders'); await load()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذر تسجيل وارد المخزن')
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
   }
   const receiveOrder = async (order: PurchaseOrder) => {
-    if (!supabase || !window.confirm('تأكيد إضافة كميات هذا السجل إلى رصيد المخزن؟')) return
+    if (!supabase || busy || !window.confirm('تأكيد إضافة كميات هذا السجل إلى رصيد المخزن؟')) return
     setBusy(true); setError(''); setNotice('')
-    const result = await supabase.rpc('receive_purchase_order', { p_order_id: order.id })
-    if (result.error) setError('تعذر تسجيل الوارد: ' + result.error.message)
-    else { setNotice('تمت إضافة الكميات لرصيد المخزن'); await load() }
-    setBusy(false)
+    try {
+      const result = await supabase.rpc('receive_purchase_order', { p_order_id: order.id })
+      if (result.error) throw new Error(result.error.message)
+      setNotice('تمت إضافة الكميات لرصيد المخزن')
+      await load()
+    } catch (cause) {
+      setError('تعذر تسجيل الوارد: ' + (cause instanceof Error ? cause.message : 'خطأ غير متوقع'))
+    } finally {
+      setBusy(false)
+    }
   }
   const createStocktake = async () => {
     if (!supabase || busy || !restaurantId) return
