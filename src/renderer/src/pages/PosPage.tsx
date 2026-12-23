@@ -1094,7 +1094,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={Math.max(0,discountDialogGross-(discountKind==='percent'?discountDialogGross*Number(discountValue||0)/100:Number(discountValue||0))-(discountDialogOrder?.paid||0)).toFixed(2)} readOnly/></label>
-              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+              <label>المبلغ الذي دفعه العميل<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
             </div>
             <div className={cashReceived.trim()!=='' && Number(cashReceived)-Math.max(0,discountDialogGross-(discountKind==='percent'?discountDialogGross*Number(discountValue||0)/100:Number(discountValue||0))-(discountDialogOrder?.paid||0))<0?'hall-payment-balance negative':'hall-payment-balance'}>
               <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,discountDialogGross-(discountKind==='percent'?discountDialogGross*Number(discountValue||0)/100:Number(discountValue||0))-(discountDialogOrder?.paid||0)))} ج.م</b>
