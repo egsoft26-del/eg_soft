@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { LockKeyhole, UserRound, Eye, EyeOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import AboutEgsoft from '../components/AboutEgsoft'
 
 type LoginUser = { username: string; display_name: string }
 
@@ -12,6 +13,7 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [showAbout, setShowAbout] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -65,5 +67,7 @@ export default function AuthPage() {
       <button className="auth-submit" type="submit" disabled={busy || loadingUsers || !selectedUser || !password}>{busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}</button>
       <small className="auth-footnote">يتم التحقق من الحساب من خلال قاعدة بيانات Supabase.</small>
     </form>
+    <button className="auth-about-link" type="button" onClick={() => setShowAbout(true)}>About EGSOFT</button>
+    {showAbout && <AboutEgsoft onClose={() => setShowAbout(false)} />}
   </main>
 }
