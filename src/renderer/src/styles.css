@@ -1501,3 +1501,17 @@ button:disabled {
     transition: none;
   }
 }
+
+
+/* Whole-screen V2 scaling: keep the design canvas fixed and let main.tsx
+   scale the complete application to the current display dimensions. */
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+#root {
+  transform-origin: top left;
+  overflow: hidden;
+}
