@@ -42,6 +42,7 @@ export default function App() {
     if (permission === 'inventory.view') return hasScope('inventory');
     if (permission === 'printers.view') return permissionKeys.some(key => /^(printers|halls|tables|receipts)\./.test(key));
     if (permission === 'employees.view') return hasScope('employees') || hasScope('attendance');
+    if (permission === 'printers.page.view') return hasScope('printers') || hasScope('halls') || hasScope('tables') || hasScope('receipts');
     if (permission === 'attendance.view') return hasScope('attendance');
     if (permission === 'revenue.view') return hasScope('revenue');
     if (permission === 'kds.view') return permissionKeys.includes('pos.view') || hasScope('kds');
@@ -58,9 +59,9 @@ export default function App() {
     if (permission === 'inventory.stocktake.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.stocktake') || permissionKeys.includes('inventory.stocktake');
     if (permission === 'inventory.waste.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.waste');
     if (permission === 'inventory.movements.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.movements') || permissionKeys.includes('inventory.waste.manage') || permissionKeys.includes('inventory.print');
-    if (permission === 'halls.view') return permissionKeys.includes('printers.view') || hasScope('halls');
-    if (permission === 'tables.view') return permissionKeys.includes('printers.view') || hasScope('tables');
-    if (permission === 'receipts.view') return permissionKeys.includes('printers.view') || hasScope('receipts');
+    if (permission === 'halls.view') return hasScope('halls');
+    if (permission === 'tables.view') return hasScope('tables');
+    if (permission === 'receipts.view') return hasScope('receipts');
     if (permission === 'employees.salary.view') return permissionKeys.includes('employees.view') || hasScope('employees.salary') || hasScope('employees.payroll');
     if (permission === 'employees.payroll.view') return permissionKeys.includes('employees.view') || hasScope('employees.payroll');
     if (permission === 'attendance.audit.view') return permissionKeys.includes('attendance.view') || hasScope('attendance.audit');
@@ -189,7 +190,7 @@ export default function App() {
     : page === 'attendance' ? (canOpen('attendance.view') ? <AttendanceManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الحضور والانصراف.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'employees' ? (canOpen('employees.view') ? <EmployeesManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة الموظفين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'inventory' ? (canOpen('inventory.view') ? <InventoryManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح المخزن.<button onClick={() => setPage('admin')}>رجوع</button></div>)
-      : page === 'printers' ? (canOpen('printers.view') ? <PrinterManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الطابعات والطاولات.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+      : page === 'printers' ? (canOpen('printers.page.view') ? <PrinterManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الطابعات والطاولات.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'menu' ? (canOpen('menu.view') ? <MenuManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة المنيو.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'kds' ? (canOpen('kds.view') ? <KdsManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة شاشات التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'kds-screen' ? (canOpen('kds.view') ? <KdsScreenPage stationId={stationId} canReviewCancellation={canOpen('orders.cancel')} canUpdateOrders={canOpen('kds.orders.update')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح شاشة التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
