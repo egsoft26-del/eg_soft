@@ -37,6 +37,7 @@ export default function App() {
     if (isOwner || permissionKeys.includes(permission)) return true;
     if (permission === 'users.view') return permissionKeys.includes('users.manage');
     if (permission === 'pos.view') return hasScope('pos');
+    if (['pos.hall','pos.takeaway','pos.delivery','pos.all'].includes(permission)) return permissionKeys.includes('pos.view') || permissionKeys.includes('pos.all');
     if (permission === 'menu.view') return hasScope('menu') || hasScope('wifi');
     if (permission === 'inventory.view') return hasScope('inventory');
     if (permission === 'printers.view') return permissionKeys.some(key => /^(printers|halls|tables|receipts)\./.test(key));
