@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
@@ -65,50 +65,71 @@ export default function InventoryManagementPage({ onBack }: Props) {
   const [movementFrom, setMovementFrom] = useState('')
   const [movementTo, setMovementTo] = useState('')
 
+  const loadRequestRef = useRef(0)
+
   const load = async () => {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
+    const requestId = ++loadRequestRef.current
     setBusy(true)
     setError('')
-    const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
-    if (restaurant.error || !restaurant.data?.id) {
-      setError('تعذر تحديد المطعم: ' + (restaurant.error?.message || 'لا يوجد مطعم مسجل'))
-      setBusy(false)
-      return
+    try {
+      const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+      if (restaurant.error || !restaurant.data?.id) throw new Error('تعذر تحديد المطعم: ' + (restaurant.error?.message || 'لا يوجد مطعم مسجل'))
+      const currentRestaurantId = restaurant.data.id
+      const activeBranch = await supabase.from('branches').select('id').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('created_at', { ascending: true }).limit(1).maybeSingle()
+      if (activeBranch.error || !activeBranch.data?.id) throw new Error('تعذر تحديد الفرع النشط: ' + (activeBranch.error?.message || 'لا يوجد فرع نشط'))
+
+      const [dayRows, itemRows, orderRows, unitRows, stocktakeRows] = await Promise.all([
+        supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', activeBranch.data.id).order('business_day_number', { ascending: false }).limit(500),
+        supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
+        supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
+        supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
+        supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false })
+      ])
+      const failed = [dayRows.error, itemRows.error, orderRows.error, unitRows.error, stocktakeRows.error].find(Boolean)
+      if (failed) throw new Error(failed.message)
+
+      // Supabase REST returns a bounded page by default. Read every movement page so
+      // stock balances are never calculated from only the first page of history.
+      const movementRows: StockMovement[] = []
+      const pageSize = 1000
+      for (let from = 0; ; from += pageSize) {
+        const page = await supabase.from('stock_movements')
+          .select('id,inventory_item_id,business_day_id,movement_type,quantity_delta,reference_type,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)')
+          .eq('inventory_items.restaurant_id', currentRestaurantId)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, from + pageSize - 1)
+        if (page.error) throw new Error('تعذر تحميل حركات المخزن: ' + page.error.message)
+        const rows = (page.data || []) as unknown as StockMovement[]
+        movementRows.push(...rows)
+        if (rows.length < pageSize) break
+      }
+
+      if (requestId !== loadRequestRef.current) return
+      const loadedDays = (dayRows.data || []) as BusinessDay[]
+      const openDay = loadedDays.find(day => day.status === 'open')
+      setRestaurantId(currentRestaurantId)
+      setBusinessDays(loadedDays)
+      setCurrentBusinessDayId(openDay?.id || '')
+      if (openDay && (!selectedBusinessDayId || selectedBusinessDayId === currentBusinessDayId)) setSelectedBusinessDayId(openDay.id)
+
+      const balances = new Map<string, number>()
+      movementRows.forEach(movement => balances.set(
+        movement.inventory_item_id,
+        (balances.get(movement.inventory_item_id) || 0) + Number(movement.quantity_delta || 0)
+      ))
+      setItems((itemRows.data || []).map(item => ({ ...item, quantity: balances.get(item.id) || 0 })) as InventoryItem[])
+      setOrders((orderRows.data || []) as unknown as PurchaseOrder[])
+      setUnits((unitRows.data || []) as InventoryUnit[])
+      setStocktakes((stocktakeRows.data || []) as unknown as Stocktake[])
+      setMovements(movementRows)
+      setWasteRecords(movementRows.filter(movement => movement.movement_type === 'waste') as WasteRecord[])
+    } catch (cause) {
+      if (requestId === loadRequestRef.current) setError(cause instanceof Error ? cause.message : 'حصل خطأ غير متوقع أثناء تحميل المخزن')
+    } finally {
+      if (requestId === loadRequestRef.current) setBusy(false)
     }
-    const currentRestaurantId = restaurant.data.id
-    setRestaurantId(currentRestaurantId)
-    const activeBranch = await supabase.from('branches').select('id').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('created_at', { ascending: true }).limit(1).maybeSingle()
-    if (activeBranch.error || !activeBranch.data?.id) { setError('تعذر تحديد الفرع النشط: ' + (activeBranch.error?.message || 'لا يوجد فرع نشط')); setBusy(false); return }
-    const dayRows = await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', activeBranch.data.id).order('business_day_number', { ascending: false }).limit(500)
-    if (dayRows.error) setError('تعذر تحميل أيام التشغيل: ' + dayRows.error.message)
-    const loadedDays = (dayRows.data || []) as BusinessDay[]
-    const openDay = loadedDays.find(day => day.status === 'open')
-    setBusinessDays(loadedDays)
-    if (openDay && (!selectedBusinessDayId || selectedBusinessDayId === currentBusinessDayId)) setSelectedBusinessDayId(openDay.id)
-    setCurrentBusinessDayId(openDay?.id || '')
-    const [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows] = await Promise.all([
-      supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
-      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,movement_type,quantity_delta,reference_type,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
-      supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
-      supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
-      supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
-      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,quantity_delta,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
-    ])
-    if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
-    if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
-    if (orderRows.error) setError('تعذر تحميل الطلبيات: ' + orderRows.error.message)
-    if (unitRows.error) setError('تعذر تحميل وحدات القياس: ' + unitRows.error.message)
-    if (stocktakeRows.error) setError('تعذر تحميل سجلات الجرد: ' + stocktakeRows.error.message)
-    if (wasteRows.error) setError('تعذر تحميل سجل الهالك: ' + wasteRows.error.message)
-    const balances = new Map<string, number>()
-    ;(movementRows.data || []).forEach((m: any) => balances.set(m.inventory_item_id, (balances.get(m.inventory_item_id) || 0) + Number(m.quantity_delta)))
-    setItems((itemRows.data || []).map((item: any) => ({ ...item, quantity: balances.get(item.id) || 0 })))
-    setOrders((orderRows.data || []) as unknown as PurchaseOrder[])
-    setUnits((unitRows.data || []) as InventoryUnit[])
-    setStocktakes((stocktakeRows.data || []) as unknown as Stocktake[])
-    setWasteRecords((wasteRows.data || []) as unknown as WasteRecord[])
-    setMovements((movementRows.data || []) as unknown as StockMovement[])
-    setBusy(false)
   }
 
   useEffect(() => { void load() }, [])
@@ -206,26 +227,29 @@ export default function InventoryManagementPage({ onBack }: Props) {
   }
 
   const saveItem = async () => {
-    if (!supabase || !restaurantId || !itemName.trim() || !itemUnit.trim() || Number(itemReorder) < 0 || Number(openingQuantity) < 0) return
+    if (!supabase || busy || !restaurantId || !itemName.trim() || !itemUnit.trim() || !Number.isFinite(Number(itemReorder)) || Number(itemReorder) < 0 || !Number.isFinite(Number(openingQuantity)) || Number(openingQuantity) < 0) {
+      setError('راجع اسم الصنف ووحدة القياس وحد التنبيه والرصيد الافتتاحي.'); return
+    }
     setBusy(true); setError(''); setNotice('')
-    const payload = { name: itemName.trim(), base_unit: itemUnit.trim(), reorder_level: Number(itemReorder), notes: itemNotes.trim() || null }
-    const result = editingItem
-      ? await supabase.from('inventory_items').update(payload).eq('id', editingItem)
-      : await supabase.from('inventory_items').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
-    if (result.error) setError('تعذر حفظ الصنف: ' + result.error.message)
-    else {
+    try {
+      const payload = { name: itemName.trim(), base_unit: itemUnit.trim(), reorder_level: Number(itemReorder), notes: itemNotes.trim() || null }
+      const result = editingItem
+        ? await supabase.from('inventory_items').update(payload).eq('id', editingItem)
+        : await supabase.from('inventory_items').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
+      if (result.error) throw new Error(result.error.message)
       const newId = editingItem || result.data?.id
-      let movementError = ''
       if (!editingItem && Number(openingQuantity) > 0 && newId) {
         const movement = await supabase.from('stock_movements').insert({ inventory_item_id: newId, movement_type: 'adjustment', quantity_delta: Number(openingQuantity), reference_type: 'opening_balance', notes: 'رصيد افتتاحي' })
-        if (movement.error) movementError = movement.error.message
+        if (movement.error) throw new Error('تم إنشاء الصنف لكن تعذر تسجيل الرصيد الافتتاحي: ' + movement.error.message)
       }
       resetItemForm()
       await load()
-      if (movementError) setError('تم إنشاء الصنف لكن تعذر تسجيل الرصيد الافتتاحي: ' + movementError)
-      else setNotice(editingItem ? 'تم تحديث الصنف' : 'تمت إضافة الصنف للمخزن')
+      setNotice(editingItem ? 'تم تحديث الصنف' : 'تمت إضافة الصنف للمخزن')
+    } catch (cause) {
+      setError('تعذر حفظ الصنف: ' + (cause instanceof Error ? cause.message : 'خطأ غير متوقع'))
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
   }
   const toggleItem = async (item: InventoryItem) => {
     if (!supabase) return
