@@ -37,11 +37,11 @@ export default function App() {
     if (isOwner || permissionKeys.includes(permission)) return true;
     if (permission === 'users.view') return permissionKeys.includes('users.manage');
     if (permission === 'pos.view') return hasScope('pos');
-    if (['pos.hall','pos.takeaway','pos.delivery','pos.all'].includes(permission)) return permissionKeys.includes('pos.view') || permissionKeys.includes('pos.all');
+    if (['pos.hall','pos.takeaway','pos.delivery','pos.all'].includes(permission)) return false;
     if (permission === 'menu.view') return hasScope('menu') || hasScope('wifi');
     if (permission === 'inventory.view') return hasScope('inventory');
     if (permission === 'printers.view') return hasScope('printers');
-    if (permission === 'employees.view') return hasScope('employees');
+    if (permission === 'employees.view') return permissionKeys.some(key => ['employees.create','employees.edit','employees.delete'].includes(key));
     if (permission === 'employees.page.view') return hasScope('employees') || hasScope('attendance');
     if (permission === 'printers.page.view') return hasScope('printers') || hasScope('halls') || hasScope('tables') || hasScope('receipts');
     if (permission === 'attendance.view') return hasScope('attendance');
@@ -63,9 +63,9 @@ export default function App() {
     if (permission === 'halls.view') return hasScope('halls');
     if (permission === 'tables.view') return hasScope('tables');
     if (permission === 'receipts.view') return hasScope('receipts');
-    if (permission === 'employees.salary.view') return permissionKeys.includes('employees.view') || hasScope('employees.salary') || hasScope('employees.payroll');
-    if (permission === 'employees.payroll.view') return permissionKeys.includes('employees.view') || hasScope('employees.payroll');
-    if (permission === 'attendance.audit.view') return permissionKeys.includes('attendance.view') || hasScope('attendance.audit');
+    if (permission === 'employees.salary.view') return permissionKeys.some(key => ['employees.salary.view','employees.salary.edit','employees.payroll.view','employees.payroll.print'].includes(key));
+    if (permission === 'employees.payroll.view') return permissionKeys.includes('employees.payroll.view') || permissionKeys.includes('employees.payroll.print');
+    if (permission === 'attendance.audit.view') return hasScope('attendance.audit');
     if (permission.startsWith('inventory.items.') && permissionKeys.includes('inventory.items.manage')) return true;
     if (permission.startsWith('inventory.purchases.') && permissionKeys.includes('inventory.purchases.manage')) return true;
     if (permission.startsWith('inventory.stocktake.') && permissionKeys.includes('inventory.stocktake')) return true;
