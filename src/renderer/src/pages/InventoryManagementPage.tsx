@@ -586,8 +586,8 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       <div className="inventory-panel-head">
         <div><h2>الجرد والتسوية الشهرية</h2><p>قارن رصيد النظام بالكمية الموجودة فعليًا، واعتمد الفروق لتحديث المخزون.</p></div>
         <div className="inventory-stocktake-create">
-          <input type="month" value={stocktakeMonth} onChange={e => setStocktakeMonth(e.target.value)} />
-          <input value={stocktakeNotes} onChange={e => setStocktakeNotes(e.target.value)} placeholder="ملاحظات الجرد (اختياري)" />
+          <input type="month" value={stocktakeMonth} disabled={!canOpen('inventory.stocktake.create')} onChange={e => setStocktakeMonth(e.target.value)} />
+          <input value={stocktakeNotes} disabled={!canOpen('inventory.stocktake.create')} onChange={e => setStocktakeNotes(e.target.value)} placeholder="ملاحظات الجرد (اختياري)" />
           {canOpen('inventory.stocktake.create')&&<button className="inventory-primary" disabled={busy || !stocktakeMonth} onClick={() => void createStocktake()}><Plus size={15}/> إنشاء جرد الشهر</button>}
         </div>
       </div>
@@ -597,14 +597,14 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
           {stocktakeLines.map(line => <tr key={line.id}>
             <td><b>{line.inventory_items?.name || 'صنف غير متاح'}</b></td>
             <td>{Number(line.expected_quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
-            <td><input className="inventory-count-input" type="text" inputMode="decimal" value={line.actual_quantity ?? ''} disabled={!canOpen('inventory.stocktake.edit')} onChange={e => updateStocktakeActual(line.id, e.target.value)} /></td>
+            <td><input className="inventory-count-input" type="text" inputMode="decimal" value={line.actual_quantity ?? ''} disabled={!(canOpen('inventory.stocktake.edit')||canOpen('inventory.stocktake.create'))} onChange={e => updateStocktakeActual(line.id, e.target.value)} /></td>
             <td className={line.actual_quantity === null ? '' : Number(line.actual_quantity) - Number(line.expected_quantity) < 0 ? 'inventory-diff-negative' : 'inventory-diff-positive'}>{line.actual_quantity === null ? '—' : (Number(line.actual_quantity) - Number(line.expected_quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
             <td>{line.inventory_items?.base_unit || '—'}</td>
           </tr>)}
           {!stocktakeLines.length && <tr><td colSpan={5} className="inventory-empty">لا توجد أصناف في هذا الجرد.</td></tr>}
         </tbody></table></div>
         <div className="inventory-form-actions">
-          {canOpen('inventory.stocktake.edit')&&<button className="inventory-secondary" disabled={busy} onClick={() => void saveStocktake(activeStocktakeId, false)}>حفظ كمسودة</button>}
+          {(canOpen('inventory.stocktake.edit')||canOpen('inventory.stocktake.create'))&&<button className="inventory-secondary" disabled={busy} onClick={() => void saveStocktake(activeStocktakeId, false)}>حفظ كمسودة</button>}
           {canOpen('inventory.stocktake.post')&&<button className="inventory-primary" disabled={busy || !stocktakeLines.length} onClick={() => { if (window.confirm('اعتماد الجرد؟ سيتم تسجيل فروق الكميات كتسويات وتحديث أرصدة المخزن.')) void saveStocktake(activeStocktakeId, true) }}>{busy ? 'جارٍ الحفظ...' : 'اعتماد الجرد والتسوية'}</button>}
         </div>
       </div>}
@@ -613,7 +613,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         {stocktakes.map(stocktake => <article className="inventory-order-card" key={stocktake.id}>
           <div className="inventory-order-card-head"><div><b>جرد من {stocktake.period_start} إلى {stocktake.period_end}</b><small>{stocktake.inventory_stocktake_items.length} أصناف · {stocktake.posted_at ? 'اعتمد في ' + new Date(stocktake.posted_at).toLocaleString('ar-EG') : 'لم يعتمد بعد'}</small></div><span className={'inventory-status ' + (stocktake.status === 'posted' ? 'on' : stocktake.status === 'cancelled' ? 'off' : 'pending')}>{stocktake.status === 'posted' ? 'معتمد' : stocktake.status === 'cancelled' ? 'ملغي' : 'مسودة'}</span></div>
           <div className="inventory-order-card-foot"><b>{stocktake.inventory_stocktake_items.filter(line => line.actual_quantity !== null).length} / {stocktake.inventory_stocktake_items.length} تم جردها</b><div>
-            {stocktake.status === 'draft' && canOpen('inventory.stocktake.edit') && <button className="inventory-primary" disabled={busy} onClick={() => void openStocktake(stocktake)}><Eye size={14}/> استكمال الجرد</button>}
+            {stocktake.status === 'draft' && (canOpen('inventory.stocktake.edit')||canOpen('inventory.stocktake.create')) && <button className="inventory-primary" disabled={busy} onClick={() => void openStocktake(stocktake)}><Eye size={14}/> استكمال الجرد</button>}
             <button className="inventory-secondary" onClick={() => setViewStocktakeId(viewStocktakeId === stocktake.id ? null : stocktake.id)}><Eye size={14}/>{viewStocktakeId === stocktake.id ? 'إخفاء' : 'عرض التفاصيل'}</button>{canOpen('inventory.print')&&<><button className="inventory-secondary" onClick={() => { setPrintStocktake(stocktake); setPrintMode('stocktake') }}><Printer size={14}/> طباعة الجرد</button><button className="inventory-secondary" onClick={() => { setPrintStocktake(stocktake); setPdfExport(true); setPrintMode('stocktake') }}><Printer size={14}/> تصدير PDF</button></>}
             {stocktake.status === 'draft' && canOpen('inventory.stocktake.post') && <button className="inventory-danger" onClick={() => void cancelStocktake(stocktake)}>إلغاء المسودة</button>}
           </div></div>
