@@ -12,11 +12,11 @@ type StockMovement = { id: string; inventory_item_id: string; business_day_id: s
 type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | string | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
 type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
 type BusinessDay = { id: string; business_day_number: number; status: 'open' | 'closed'; opened_at: string; closed_at: string | null }
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 
 const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1' })
 
-export default function InventoryManagementPage({ onBack }: Props) {
+export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [items, setItems] = useState<InventoryItem[]>([])
   const [units, setUnits] = useState<InventoryUnit[]>([])
   const [newUnitOpen, setNewUnitOpen] = useState(false)
@@ -474,7 +474,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     <header className="inventory-header inventory-no-print">
       <button className="inventory-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
       <div className="inventory-heading"><span className="inventory-icon"><Package size={22}/></span><div><h1>إدارة المخزن</h1><p>متابعة أرصدة الخامات والطلبيات وحركات المخزون</p></div></div>
-      <div className="inventory-header-actions"><button className="inventory-secondary" onClick={() => void load()} disabled={busy}><RefreshCw size={15}/> تحديث</button><button className="inventory-primary" onClick={() => { resetItemForm(); setItemEditor(true) }}><Plus size={16}/> إضافة صنف</button></div>
+      <div className="inventory-header-actions"><button className="inventory-secondary" onClick={() => void load()} disabled={busy}><RefreshCw size={15}/> تحديث</button>{canOpen('inventory.items.create')&&<button className="inventory-primary" onClick={() => { resetItemForm(); setItemEditor(true) }}><Plus size={16}/> إضافة صنف</button>}</div>
     </header>
 
     {error && <div className="inventory-alert error inventory-no-print">{error}<button onClick={() => setError('')}><X size={14}/></button></div>}
@@ -503,7 +503,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         {newUnitOpen && <div className="inventory-new-unit"><input value={newUnitName} onChange={e => setNewUnitName(e.target.value)} placeholder="اكتب اسم وحدة القياس الجديدة" onKeyDown={e => { if (e.key === 'Enter') void saveNewUnit() }}/><button className="inventory-primary" disabled={busy || !newUnitName.trim()} onClick={() => void saveNewUnit()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الوحدة'}</button><button className="inventory-secondary" onClick={() => setNewUnitOpen(false)}>إلغاء</button></div>}
         <div className="inventory-form-grid">
           <label>اسم الصنف<input value={itemName} onChange={e => setItemName(e.target.value)} placeholder="مثال: جبنة موتزاريلا"/></label>
-          <label>وحدة القياس<div className="inventory-unit-select"><select value={itemUnit} onChange={e => setItemUnit(e.target.value)}><option value="">اختر وحدة القياس</option>{units.map(unit => <option key={unit.id} value={unit.name}>{unit.name}</option>)}{itemUnit && !units.some(unit => unit.name === itemUnit) && <option value={itemUnit}>{itemUnit}</option>}</select><button type="button" onClick={() => { setNewUnitOpen(value => !value); setNewUnitName('') }}><Plus size={14}/> وحدة جديدة</button></div></label>
+          <label>وحدة القياس<div className="inventory-unit-select"><select value={itemUnit} onChange={e => setItemUnit(e.target.value)}><option value="">اختر وحدة القياس</option>{units.map(unit => <option key={unit.id} value={unit.name}>{unit.name}</option>)}{itemUnit && !units.some(unit => unit.name === itemUnit) && <option value={itemUnit}>{itemUnit}</option>}</select>{canOpen('inventory.units.manage')&&<button type="button" onClick={() => { setNewUnitOpen(value => !value); setNewUnitName('') }}><Plus size={14}/> وحدة جديدة</button>}</div></label>
           <label>حد التنبيه<input type="number" min="0" step="0.001" value={itemReorder} onChange={e => setItemReorder(e.target.value)}/></label>
           {!editingItem && <label>الرصيد الافتتاحي<input type="number" min="0" step="0.001" value={openingQuantity} onChange={e => setOpeningQuantity(e.target.value)}/></label>}
           <label className="wide">ملاحظات<input value={itemNotes} onChange={e => setItemNotes(e.target.value)} placeholder="اختياري"/></label>
@@ -511,7 +511,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetItemForm}>إلغاء</button><button className="inventory-primary" disabled={busy} onClick={() => void saveItem()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الصنف'}</button></div>
       </div>}
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>اسم الصنف</th><th>الرصيد الحالي</th><th>الوحدة</th><th>حد التنبيه</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
-        {filteredItems.map(item => <tr key={item.id}><td><b>{item.name}</b>{item.notes && <small>{item.notes}</small>}</td><td><strong className={item.quantity <= Number(item.reorder_level) ? 'low' : ''}>{item.quantity.toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong></td><td>{item.base_unit}</td><td>{Number(item.reorder_level).toLocaleString('en-US')}</td><td><span className={'inventory-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشط' : 'متوقف'}</span></td><td><button title="تعديل" onClick={() => openEditItem(item)}><Pencil size={15}/></button><button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleItem(item)}><Power size={15}/></button></td></tr>)}
+        {filteredItems.map(item => <tr key={item.id}><td><b>{item.name}</b>{item.notes && <small>{item.notes}</small>}</td><td><strong className={item.quantity <= Number(item.reorder_level) ? 'low' : ''}>{item.quantity.toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong></td><td>{item.base_unit}</td><td>{Number(item.reorder_level).toLocaleString('en-US')}</td><td><span className={'inventory-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشط' : 'متوقف'}</span></td><td>{canOpen('inventory.items.edit')&&<button title="تعديل" onClick={() => openEditItem(item)}><Pencil size={15}/></button>}{canOpen('inventory.items.delete')&&<button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleItem(item)}><Power size={15}/></button>}</td></tr>)}
         {!filteredItems.length && <tr><td colSpan={6} className="inventory-empty">{busy ? 'جارٍ تحميل المخزن...' : 'لا توجد أصناف مخزنية. ابدأ بإضافة أول صنف.'}</td></tr>}
       </tbody></table></div>
     </section> : tab === 'shortages' ? <section className="inventory-panel inventory-no-print">
@@ -521,7 +521,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         {!shortageItems.length && <tr><td colSpan={6} className="inventory-empty">ممتاز! لا توجد نواقص حاليًا حسب حدود التنبيه المحددة.</td></tr>}
       </tbody></table></div>
     </section> : tab === 'orders' ? <section className="inventory-panel inventory-no-print">
-      <div className="inventory-panel-head"><div><h2>طلبيات التوريد</h2><p>سجل الأصناف والكميات التي وصلت بالفعل، وتُضاف مباشرة إلى رصيد المخزن.</p></div><button className="inventory-primary" onClick={() => { resetOrder(); setOrderEditor(true) }}><Plus size={16}/> إضافة طلبية</button></div>
+      <div className="inventory-panel-head"><div><h2>طلبيات التوريد</h2><p>سجل الأصناف والكميات التي وصلت بالفعل، وتُضاف مباشرة إلى رصيد المخزن.</p></div>{canOpen('inventory.purchases.create')&&<button className="inventory-primary" onClick={() => { resetOrder(); setOrderEditor(true) }}><Plus size={16}/> إضافة طلبية</button>}</div>
       {orderEditor && <div className="inventory-form">
         <div className="inventory-form-title"><b>طلبية توريد جديدة</b><button onClick={resetOrder}><X size={16}/></button></div>
         <div className="inventory-form-grid">
@@ -539,7 +539,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
       <div className="inventory-orders-list">
         {orders.map(order => <article className="inventory-order-card" key={order.id}>
           <div className="inventory-order-card-head"><div><b>وارد مخزن</b><small>تاريخ الوارد: {order.order_date} · {order.purchase_order_items.length} أصناف</small></div><span className={'inventory-status ' + (order.status === 'received' ? 'on' : order.status === 'cancelled' ? 'off' : 'pending')}>{order.status === 'received' ? 'تم الاستلام' : order.status === 'cancelled' ? 'ملغاة' : 'مسودة'}</span></div>
-          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => setViewOrderId(viewOrderId === order.id ? null : order.id)}><Eye size={14}/>{viewOrderId === order.id ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPdfExport(true); setPrintMode('order') }}><Printer size={14}/> تصدير PDF</button>{order.status === 'draft' && <><button className="inventory-primary" disabled={busy} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> إضافة للمخزن</button><button className="inventory-danger" onClick={() => void cancelOrder(order)}>إلغاء</button></>}</div></div>
+          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => setViewOrderId(viewOrderId === order.id ? null : order.id)}><Eye size={14}/>{viewOrderId === order.id ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPdfExport(true); setPrintMode('order') }}><Printer size={14}/> تصدير PDF</button>{order.status === 'draft' && <>{canOpen('inventory.purchases.receive')&&<button className="inventory-primary" disabled={busy} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> إضافة للمخزن</button>}{canOpen('inventory.purchases.cancel')&&<button className="inventory-danger" onClick={() => void cancelOrder(order)}>إلغاء</button>}</>}</div></div>
           {viewOrderId === order.id && <div className="inventory-order-details">
             <div className="inventory-order-details-head"><b>تفاصيل الوارد</b><span>{order.received_at ? 'تاريخ الإضافة: ' + new Date(order.received_at).toLocaleString('ar-EG') : 'لم تتم الإضافة للمخزن بعد'}</span></div>
             <table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>
@@ -573,7 +573,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
           <label>تاريخ الهالك<input type="date" value={wasteDate} onChange={e => setWasteDate(e.target.value)}/></label>
           <label className="wide">ملاحظات إضافية<input value={wasteNotes} onChange={e => setWasteNotes(e.target.value)} placeholder="تفاصيل اختيارية عن سبب الهالك"/></label>
         </div>
-        <div className="inventory-form-actions"><button className="inventory-primary" disabled={busy || !currentBusinessDayId || selectedBusinessDayId !== currentBusinessDayId} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button></div>
+        <div className="inventory-form-actions">{canOpen('inventory.waste.manage')&&<button className="inventory-primary" disabled={busy || !currentBusinessDayId || selectedBusinessDayId !== currentBusinessDayId} onClick={() => void saveWaste()}>{busy ? 'جارٍ التسجيل...' : 'تسجيل الهالك وخصمه من المخزون'}</button>}</div>
       </div>
       <div className="inventory-panel-head"><div><h2>سجل الهالك</h2><p>الهالك الخاص بيوم التشغيل المحدد.</p></div><button className="inventory-secondary" onClick={() => setPrintMode('waste')}><Printer size={15}/> طباعة سجل الهالك</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('waste') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => void exportInventoryExcel('waste')}>تصدير Excel</button></div>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>التاريخ</th><th>الصنف</th><th>الكمية المهدرة</th><th>سبب الهالك</th></tr></thead><tbody>
@@ -586,7 +586,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
         <div className="inventory-stocktake-create">
           <input type="month" value={stocktakeMonth} onChange={e => setStocktakeMonth(e.target.value)} />
           <input value={stocktakeNotes} onChange={e => setStocktakeNotes(e.target.value)} placeholder="ملاحظات الجرد (اختياري)" />
-          <button className="inventory-primary" disabled={busy || !stocktakeMonth} onClick={() => void createStocktake()}><Plus size={15}/> إنشاء جرد الشهر</button>
+          {canOpen('inventory.stocktake.create')&&<button className="inventory-primary" disabled={busy || !stocktakeMonth} onClick={() => void createStocktake()}><Plus size={15}/> إنشاء جرد الشهر</button>}
         </div>
       </div>
       {activeStocktakeId && <div className="inventory-stocktake-editor">
@@ -602,8 +602,8 @@ export default function InventoryManagementPage({ onBack }: Props) {
           {!stocktakeLines.length && <tr><td colSpan={5} className="inventory-empty">لا توجد أصناف في هذا الجرد.</td></tr>}
         </tbody></table></div>
         <div className="inventory-form-actions">
-          <button className="inventory-secondary" disabled={busy} onClick={() => void saveStocktake(activeStocktakeId, false)}>حفظ كمسودة</button>
-          <button className="inventory-primary" disabled={busy || !stocktakeLines.length} onClick={() => { if (window.confirm('اعتماد الجرد؟ سيتم تسجيل فروق الكميات كتسويات وتحديث أرصدة المخزن.')) void saveStocktake(activeStocktakeId, true) }}>{busy ? 'جارٍ الحفظ...' : 'اعتماد الجرد والتسوية'}</button>
+          {canOpen('inventory.stocktake.edit')&&<button className="inventory-secondary" disabled={busy} onClick={() => void saveStocktake(activeStocktakeId, false)}>حفظ كمسودة</button>}
+          {canOpen('inventory.stocktake.post')&&<button className="inventory-primary" disabled={busy || !stocktakeLines.length} onClick={() => { if (window.confirm('اعتماد الجرد؟ سيتم تسجيل فروق الكميات كتسويات وتحديث أرصدة المخزن.')) void saveStocktake(activeStocktakeId, true) }}>{busy ? 'جارٍ الحفظ...' : 'اعتماد الجرد والتسوية'}</button>}
         </div>
       </div>}
       <div className="inventory-stocktakes-list">
