@@ -349,10 +349,10 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     width: 1600,
     height: 1000,
     show: false,
-    minWidth: 1100,
-    minHeight: 720,
+    minWidth: 900,
+    minHeight: 600,
     backgroundColor: '#f5f7fb',
-    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'EGSOFT | الإدارة',
+    title: page ? 'EGSOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'EGSOFT | الإدارة',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
