@@ -3,7 +3,7 @@ import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertT
 import { supabase } from '../lib/supabase'
 
 type Props={onBack:()=>void;canOpen:(permission:string)=>boolean}
-type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
+type ActiveAttendance={id:string;employee_id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
 type Preview={employee_name:string;work_date:string;action:string;action_at:string;previous_work_date?:string|null;missingCheckin:boolean}
 const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const duration=(minutes:number|null|undefined)=>{const n=Number(minutes||0);return Math.floor(n/60)+' س '+(n%60)+' د'}
@@ -35,14 +35,20 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
     if(!supabase){setLoadingActive(false);return}
     const {data,error:loadError}=await supabase
       .from('employee_attendance')
-      .select('id,check_in_at,work_date,employee:employees!inner(name,job_title,is_active)')
+      .select('id,employee_id,check_in_at,work_date')
       .eq('status','present')
       .not('check_in_at','is',null)
       .is('check_out_at',null)
-      .eq('employee.is_active',true)
       .order('check_in_at',{ascending:false})
     if(loadError){setError(loadError.message);setLoadingActive(false);return}
-    setActiveAttendances((data||[]) as unknown as ActiveAttendance[])
+    const rows=(data||[]) as Array<Omit<ActiveAttendance,'employee'>>
+    const employeeIds=[...new Set(rows.map(row=>row.employee_id))]
+    const directory=employeeIds.length
+      ? await supabase.from('employee_attendance_directory').select('id,name,job_title,is_active').in('id',employeeIds)
+      : {data:[],error:null}
+    if(directory.error){setError(directory.error.message);setLoadingActive(false);return}
+    const byId=new Map((directory.data||[]).filter(employee=>employee.is_active).map(employee=>[employee.id,{name:employee.name,job_title:employee.job_title}]))
+    setActiveAttendances(rows.map(row=>({...row,employee:byId.get(row.employee_id)||null})).filter(row=>row.employee!==null))
     setLoadingActive(false)
   },[])
 
