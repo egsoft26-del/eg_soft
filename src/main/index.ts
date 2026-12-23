@@ -4,6 +4,17 @@ import { join } from 'node:path'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
+async function writeStartupLog(message: string) {
+  try {
+    const { appendFile, mkdir } = await import('node:fs/promises')
+    const folder = join(app.getPath('userData'), 'logs')
+    await mkdir(folder, { recursive: true })
+    await appendFile(join(folder, 'startup.log'), new Date().toISOString() + ' ' + message + '\\n', 'utf8')
+  } catch {
+    // Startup diagnostics must never prevent the application from opening.
+  }
+}
+
 ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
   if (!args || typeof args.ipAddress !== 'string' || isIP(args.ipAddress) === 0) {
     return { ok: false, message: 'عنوان IP غير صحيح. اكتب عنوان IP للطابعة مثل 192.168.1.150.' }
@@ -359,6 +370,10 @@ ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
 function createWindow(page?: AppWindowPage, stationId?: string) {
   const win = new BrowserWindow({
     show: false,
+    width: 1280,
+    height: 800,
+    minWidth: 800,
+    minHeight: 600,
     backgroundColor: '#f5f7fb',
     title: page ? 'EGSOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'EGSOFT | الإدارة',
     autoHideMenuBar: true,
@@ -370,23 +385,54 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     }
   })
 
+  const showMainWindow = (reason: string) => {
+    if (win.isDestroyed() || win.isVisible()) return
+    void writeStartupLog('window-show: ' + reason)
+    win.maximize()
+    win.show()
+  }
+
+  void writeStartupLog('window-created page=' + (page || 'admin') + ' preload=' + join(__dirname, '../preload/index.js'))
   void win.webContents.setVisualZoomLevelLimits(0, 0)
   win.webContents.on('did-finish-load', () => {
     void win.webContents.setZoomFactor(1)
+    void writeStartupLog('did-finish-load url=' + win.webContents.getURL())
+    // Do not leave the user with a running background process if ready-to-show is missed.
+    showMainWindow('did-finish-load fallback')
+  })
+  win.webContents.on('dom-ready', () => {
+    void writeStartupLog('dom-ready url=' + win.webContents.getURL())
+  })
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    void writeStartupLog('did-fail-load code=' + errorCode + ' description=' + errorDescription + ' url=' + validatedURL + ' mainFrame=' + isMainFrame)
+    if (isMainFrame) showMainWindow('main-frame load failure')
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    void writeStartupLog('render-process-gone reason=' + details.reason + ' exitCode=' + details.exitCode)
+  })
+  win.webContents.on('unresponsive', () => {
+    void writeStartupLog('renderer-unresponsive')
   })
 
   win.once('ready-to-show', () => {
-    win.maximize()
-    win.show()
+    void writeStartupLog('ready-to-show')
+    showMainWindow('ready-to-show')
   })
+  win.on('closed', () => { void writeStartupLog('window-closed') })
 
   if (process.env.ELECTRON_RENDERER_URL) {
     const targetUrl = new URL(process.env.ELECTRON_RENDERER_URL)
     if (page) targetUrl.searchParams.set('egsoftWindow', page)
     if (stationId) targetUrl.searchParams.set('egsoftStation', stationId)
-    void win.loadURL(targetUrl.toString())
+    void win.loadURL(targetUrl.toString()).catch(error => {
+      void writeStartupLog('loadURL-rejected: ' + (error instanceof Error ? error.stack || error.message : String(error)))
+      showMainWindow('loadURL rejected')
+    })
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'), page ? { query: { egsoftWindow: page, ...(stationId ? { egsoftStation: stationId } : {}) } } : undefined)
+    void win.loadFile(join(__dirname, '../renderer/index.html'), page ? { query: { egsoftWindow: page, ...(stationId ? { egsoftStation: stationId } : {}) } } : undefined).catch(error => {
+      void writeStartupLog('loadFile-rejected: ' + (error instanceof Error ? error.stack || error.message : String(error)))
+      showMainWindow('loadFile rejected')
+    })
   }
 }
 
