@@ -1,0 +1,26 @@
+appId: com.egsoft.restaurant
+productName: EGSOFT
+asar: true
+
+directories:
+  output: release
+
+files:
+  - out/**/*
+  - package.json
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: EGSOFT
+
+artifactName: EGSOFT-Setup-${version}.${ext}
