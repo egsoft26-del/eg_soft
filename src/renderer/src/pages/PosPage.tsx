@@ -601,20 +601,32 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (tablePickerMode==='move') {
       const result = await supabase.from('orders').update({table_id:target.id,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
       if (result.error) setHallActionError(result.error.message)
-      else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
+      else {
+        setOrders(old=>old.map(order=>order.id===selectedHallOrder.id?{...order,table_id:target.id}:order))
+        setSelectedTable(target.id)
+        setTablePickerMode(null)
+      }
       setHallBusy(false); return
     }
     if (!targetOrder) { setHallBusy(false); return }
-    const moveItems = await supabase.from('order_items').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
-    if (moveItems.error) { setHallActionError(moveItems.error.message); setHallBusy(false); return }
-    const movePayments = await supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
-    if (movePayments.error) { setHallActionError(movePayments.error.message); setHallBusy(false); return }
-    const allItems = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',targetOrder.id)
-    if (allItems.error) { setHallActionError(allItems.error.message); setHallBusy(false); return }
+    const [moveItems,movePayments] = await Promise.all([
+      supabase.from('order_items').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id),
+      supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
+    ])
+    if (moveItems.error || movePayments.error) {
+      setHallActionError(moveItems.error?.message || movePayments.error?.message || 'تعذر نقل بيانات الأوردر')
+      setHallBusy(false); return
+    }
+    const [allItems,paymentRows] = await Promise.all([
+      supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',targetOrder.id),
+      supabase.from('order_payments').select('amount').eq('order_id',targetOrder.id)
+    ])
+    if (allItems.error || paymentRows.error) {
+      setHallActionError(allItems.error?.message || paymentRows.error?.message || 'تعذر حساب إجمالي الأوردر بعد الدمج')
+      setHallBusy(false); return
+    }
     const subtotal = (allItems.data || []).reduce((sum,row)=>sum+Number(row.line_total),0)
     const service = Number((allItems.data || []).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2)), tax = Number((allItems.data || []).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
-    const paymentRows = await supabase.from('order_payments').select('amount').eq('order_id',targetOrder.id)
-    if (paymentRows.error) { setHallActionError(paymentRows.error.message); setHallBusy(false); return }
     const paid = (paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
     const discount = targetOrder.discount + selectedHallOrder.discount
     const total = Number((subtotal+service+tax-discount).toFixed(2))
@@ -623,7 +635,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (updateTarget.error) { setHallActionError(updateTarget.error.message); setHallBusy(false); return }
     const cancelSource = await supabase.from('orders').update({status:'cancelled',subtotal:0,service_amount:0,tax_amount:0,total:0,discount:0,paid_amount:0,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (cancelSource.error) setHallActionError(cancelSource.error.message)
-    else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
+    else {
+      setOrders(old=>old.map(order=>order.id===targetOrder.id
+        ? {...order,subtotal,service_amount:service,tax_amount:tax,discount,total,paid,status:paid>=total?'مقفولة':'مفتوحة',table_id:target.id}
+        : order.id===selectedHallOrder.id
+          ? {...order,subtotal:0,service_amount:0,tax_amount:0,total:0,discount:0,paid:0,status:'ملغية'}
+          : order))
+      setSelectedTable(target.id)
+      setTablePickerMode(null)
+    }
     setHallBusy(false)
   }
   const printSelectedAllReceipt = async () => {
