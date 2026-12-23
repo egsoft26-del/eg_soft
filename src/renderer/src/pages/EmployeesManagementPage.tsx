@@ -31,7 +31,7 @@ const emptyForm: EmployeeForm = {
 }
 
 export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
-  const [activeTab,setActiveTab]=useState<'employees'|'drivers'|'external'>('employees')
+  const [activeTab,setActiveTab]=useState<'employees'|'drivers'|'external'>(()=>canOpen('employees.view')||canOpen('employees.salary.view')||canOpen('employees.salary.edit')||canOpen('employees.payroll.view')||canOpen('employees.payroll.print')?'employees':canOpen('employees.drivers.manage')?'drivers':'employees')
   const [restaurantId,setRestaurantId]=useState('')
   const [branches,setBranches]=useState<Branch[]>([])
   const [employees,setEmployees]=useState<Employee[]>([])
@@ -66,7 +66,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       canViewEmployeeDetails
         ? supabase.from('employee_public_directory').select('*').eq('restaurant_id',restaurant.data.id).order('name')
         : canOpen('employees.drivers.manage')
-          ? supabase.from('employee_driver_management_directory').select('id,restaurant_id,branch_id,employee_type,name,job_title,is_active,delivery_commission_per_order').eq('restaurant_id',restaurant.data.id).order('name')
+          ? supabase.from('employee_driver_management_directory').select('id,restaurant_id,branch_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
           : canViewSalary
             ? supabase.from('employee_payroll_directory').select('id,restaurant_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
             : supabase.from('employee_attendance_directory').select('id,restaurant_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
@@ -142,7 +142,8 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       const externalCommission=Number(form.delivery_commission_per_order||0)
       if(!Number.isFinite(externalCommission)||externalCommission<0){setError('عمولة الأوردر لازم تكون رقم صحيح غير سالب');return}
       setSaving(true);setError('');setMessage('')
-      const payload={restaurant_id:restaurantId,employee_type:'external_driver',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,name:form.name.trim(),job_title:'طيار خارجي',department:null,phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,base_salary:0,...(canOpen('employees.drivers.manage')?{delivery_commission_per_order:externalCommission}:{}),overtime_hour_rate:0,shortage_hour_rate:0,shift_start:null,shift_end:null,shift_hours:8,break_minutes:0,grace_minutes:0,hire_date:null,emergency_contact_name:null,emergency_contact_phone:null,notes:form.notes.trim()||null}
+      const externalFields={branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,name:form.name.trim(),job_title:'طيار خارجي',department:null,phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,notes:form.notes.trim()||null}
+      const payload={...(editingId?(canOpen('employees.edit')?externalFields:{}):{restaurant_id:restaurantId,employee_type:'external_driver',...externalFields,base_salary:0,overtime_hour_rate:0,shortage_hour_rate:0,shift_start:null,shift_end:null,shift_hours:8,break_minutes:0,grace_minutes:0,hire_date:null,emergency_contact_name:null,emergency_contact_phone:null}),...(canOpen('employees.drivers.manage')?{delivery_commission_per_order:externalCommission}:{})}
       const result=editingId?await supabase.from('employees').update(payload).eq('id',editingId):await supabase.from('employees').insert(payload)
       if(result.error)setError(result.error.message);else{setMessage(editingId?'تم تحديث بيانات الطيار الخارجي':'تمت إضافة الطيار الخارجي');setShowForm(false);setForm(emptyForm);setEditingId('');await load()}
       setSaving(false);return
@@ -159,15 +160,15 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0||!Number.isInteger(paidLeaveDays)||paidLeaveDays<0||!Number.isInteger(breakMinutes)||breakMinutes<0||!Number.isInteger(graceMinutes)||graceMinutes<0){setError('راجع قيم الراتب والساعات والإجازات المدفوعة');return}
     if(Boolean(form.shift_start)!==Boolean(form.shift_end)){setError('حدد موعد الحضور والانصراف معًا أو اتركهما فارغين');return}
     setSaving(true);setError('');setMessage('')
-    const payload={
-      restaurant_id:restaurantId,employee_type:activeTab==='drivers'?'driver':'employee',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
+    const employeeFields={employee_type:activeTab==='drivers'?'driver':'employee',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
       name:form.name.trim(),job_title:form.job_title.trim(),department:form.department.trim()||null,
       phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,
-      ...(canOpen('employees.salary.edit')?{base_salary:numeric[0],overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],paid_leave_days:paidLeaveDays,shift_start:form.shift_start||null,shift_end:form.shift_end||null,shift_hours:numeric[3],break_minutes:breakMinutes,grace_minutes:graceMinutes}:{}),
-      ...(canOpen('employees.drivers.manage')?{delivery_commission_per_order:activeTab==='drivers'?deliveryCommission:0}:{}),
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
-      emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
-    }
+      emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null}
+    const salaryFields={base_salary:numeric[0],overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],paid_leave_days:paidLeaveDays,shift_start:form.shift_start||null,shift_end:form.shift_end||null,shift_hours:numeric[3],break_minutes:breakMinutes,grace_minutes:graceMinutes}
+    const payload={...(editingId?(canOpen('employees.edit')?employeeFields:{}):{restaurant_id:restaurantId,...employeeFields}),
+      ...(canOpen('employees.salary.edit')?salaryFields:{}),
+      ...(canOpen('employees.drivers.manage')&&activeTab==='drivers'?{delivery_commission_per_order:deliveryCommission}:{})}
     let employeeId=editingId
     const result=editingId
       ? await supabase.from('employees').update(payload).eq('id',editingId)
@@ -200,7 +201,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     setMessage('تم حذف الموظف وكل البيانات المرتبطة به')
     await load()
   }
-  const tabEmployees=useMemo(()=>canViewEmployeeDetails?employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')):employees,[employees,activeTab,canViewEmployeeDetails])
+  const tabEmployees=useMemo(()=>employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')),[employees,activeTab])
   const visible=useMemo(()=>tabEmployees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active)),[tabEmployees,filter])
   const field=(label:string,key:keyof EmployeeForm,type='text',required=false,permission='employees.edit')=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} disabled={permission==='employees.salary.edit'||permission==='employees.drivers.manage'?!canOpen(permission):!(editingId?canOpen('employees.edit'):canOpen('employees.create'))} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
   const canViewSalary=canOpen('employees.salary.view')||canOpen('employees.salary.edit')||canOpen('employees.payroll.view')||canOpen('employees.payroll.print')
@@ -211,13 +212,13 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب وعدد ساعات العمل وPIN الحضور والانصراف</p></div>
       {canOpen('employees.create')&&<button className="employees-add" onClick={startNew}><UserPlus size={17}/> {activeTab==='drivers'?'إضافة طيار':activeTab==='external'?'إضافة طيار خارجي':'إضافة موظف'}</button>}
     </header>
-    {canViewEmployeeDetails&&<div className="employees-tabs"><button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button><button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button><button className={activeTab==='external'?'active':''} onClick={()=>{setActiveTab('external');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>طيار خارجي ({employees.filter(e=>e.employee_type==='external_driver').length})</button></div>}
+    {(canViewEmployeeDetails||canViewSalary||canOpen('employees.drivers.manage'))&&<div className="employees-tabs">{(canViewEmployeeDetails||canViewSalary)&&<button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button>}{(canViewEmployeeDetails||canViewSalary||canOpen('employees.drivers.manage'))&&<button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button>}{(canViewEmployeeDetails||canOpen('employees.drivers.manage'))&&<button className={activeTab==='external'?'active':''} onClick={()=>{setActiveTab('external');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>طيار خارجي ({employees.filter(e=>e.employee_type==='external_driver').length})</button>}</div>}
     {error&&<p className="employees-alert error">{error}</p>}
     {message&&<p className="employees-alert success">{message}</p>}
     {showForm&&<section className="employees-form-panel">
       <div className="employees-form-title"><h2>{editingId?(activeTab==='drivers'?'تعديل بيانات طيار':activeTab==='external'?'تعديل بيانات طيار خارجي':'تعديل بيانات موظف'):(activeTab==='drivers'?'إضافة طيار جديد':activeTab==='external'?'إضافة طيار خارجي جديد':'إضافة موظف جديد')}</h2><button onClick={()=>setShowForm(false)}>إغلاق</button></div>
       <div className="employees-form-grid">
-        {activeTab==='external'?<>{field('اسم الطيار الخارجي','name','text',true)}{field('رقم الموبايل','phone','tel')}{field('رقم أرضي','landline','tel')}{field('كود / رقم تعريفي','employee_code')}{field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number')}<label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label><label className="employee-field employee-field-wide">ملاحظات<textarea rows={2} value={form.notes} onChange={e=>setForm(s=>({...s,notes:e.target.value}))}/></label></>:<>{field('اسم الموظف','name','text',true)}
+        {activeTab==='external'?<>{field('اسم الطيار الخارجي','name','text',true)}{field('رقم الموبايل','phone','tel')}{field('رقم أرضي','landline','tel')}{field('كود / رقم تعريفي','employee_code')}{field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number',false,'employees.drivers.manage')}<label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label><label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label><label className="employee-field employee-field-wide">ملاحظات<textarea rows={2} value={form.notes} onChange={e=>setForm(s=>({...s,notes:e.target.value}))}/></label></>:<>{field('اسم الموظف','name','text',true)}
         {field('الوظيفة','job_title','text',true)}
         {field('القسم','department')}
         {field('كود الموظف','employee_code')}
