@@ -40,7 +40,7 @@ export default function App() {
     if (permission === 'menu.view') return hasScope('menu') || hasScope('wifi');
     if (permission === 'inventory.view') return hasScope('inventory');
     if (permission === 'printers.view') return permissionKeys.some(key => /^(printers|halls|tables|receipts)\./.test(key));
-    if (permission === 'employees.view') return hasScope('employees');
+    if (permission === 'employees.view') return hasScope('employees') || hasScope('attendance');
     if (permission === 'attendance.view') return hasScope('attendance');
     if (permission === 'revenue.view') return hasScope('revenue');
     if (permission === 'kds.view') return permissionKeys.includes('pos.view') || hasScope('kds');
