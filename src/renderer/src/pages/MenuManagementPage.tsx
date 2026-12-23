@@ -168,41 +168,95 @@ function MenuCatalogPage({ onBack }: Props) {
 
   const saveProduct = async () => {
     const db = supabase
-    if (!db || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)) return
-    if (productKind === 'group' && (!formVariants.length || formVariants.some(v => !v.name.trim() || v.price === '' || Number(v.price) < 0))) {
-      setError('اكتب اسم وسعر كل اختيار داخل الجروب.'); return
+    if (!db || busy) return
+    if (!restaurantId || !productName.trim() || !productCategory) {
+      setError('اكتب اسم الصنف واختار القسم التابع له.')
+      return
     }
-    setBusy(true); setError(''); setNotice('')
-    const payload = { name: productName.trim(), base_price: productKind === 'single' ? Number(productPrice) : Number(productPrice || 0), category_id: productCategory, description: productDescription.trim() || null, sku: productSku.trim() || null, printer_id: productPrinterId || null, printer_name: null }
-    const result = editing
-      ? await db.from('products').update(payload).eq('id', editing).select('id').single()
-      : await db.from('products').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
-    if (result.error || !result.data) { setError(result.error?.message || 'تعذر حفظ الصنف'); setBusy(false); return }
-    const productId = result.data.id as string
+    const parsedBasePrice = Number(productPrice)
+    if (productKind === 'single' && (productPrice === '' || !Number.isFinite(parsedBasePrice) || parsedBasePrice < 0)) {
+      setError('اكتب سعر صحيح للصنف.')
+      return
+    }
+    if (productPrice !== '' && (!Number.isFinite(parsedBasePrice) || parsedBasePrice < 0)) {
+      setError('سعر الصنف غير صحيح.')
+      return
+    }
     if (productKind === 'group') {
-      const existingActive = productVariants(productId)
-      const keptIds = formVariants.map(v => v.id).filter(Boolean) as string[]
-      const removed = existingActive.filter(v => !keptIds.includes(v.id))
-      for (const oldVariant of removed) {
-        const off = await db.from('product_variants').update({ is_active: false }).eq('id', oldVariant.id)
-        if (off.error) { setError(off.error.message); setBusy(false); return }
+      if (!formVariants.length || formVariants.some(v => !v.name.trim() || v.price === '' || !Number.isFinite(Number(v.price)) || Number(v.price) < 0)) {
+        setError('اكتب اسم وسعر صحيح لكل اختيار داخل الجروب.')
+        return
       }
-      const savedIds: string[] = []
-      for (let i = 0; i < formVariants.length; i++) {
-        const v = formVariants[i]
-        const variantPayload = { product_id: productId, name: v.name.trim(), price_override: Number(v.price), price_delta: 0, printer_id: v.printerId || null, printer_name: null, sort_order: i, is_active: true }
-        const savedVariant = v.id
-          ? await db.from('product_variants').update(variantPayload).eq('id', v.id).select('id').single()
-          : await db.from('product_variants').insert(variantPayload).select('id').single()
-        if (savedVariant.error || !savedVariant.data) { setError(savedVariant.error?.message || 'تعذر حفظ الاختيار'); setBusy(false); return }
-        savedIds.push(savedVariant.data.id)
+      const names = formVariants.map(v => v.name.trim().toLocaleLowerCase())
+      if (new Set(names).size !== names.length) {
+        setError('فيه اختيارات مكررة في نفس الجروب. غيّر الاسم المكرر.')
+        return
       }
-    } else {
-      const oldVariants = await db.from('product_variants').update({ is_active: false }).eq('product_id', productId)
-      if (oldVariants.error) { setError(oldVariants.error.message); setBusy(false); return }
     }
-    setNotice(editing ? 'تم تعديل الصنف وربط اختياراته' : 'تمت إضافة الصنف')
-    resetProduct(); await load(); setBusy(false)
+
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const payload = {
+        name: productName.trim(),
+        base_price: productKind === 'single' ? parsedBasePrice : Number(productPrice || 0),
+        category_id: productCategory,
+        description: productDescription.trim() || null,
+        sku: productSku.trim() || null,
+        printer_id: productPrinterId || null,
+        printer_name: null
+      }
+      const result = editing
+        ? await db.from('products').update(payload).eq('id', editing).select('id').single()
+        : await db.from('products').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
+
+      if (result.error || !result.data) {
+        setError(result.error?.message || 'تعذر حفظ الصنف.')
+        return
+      }
+
+      const productId = result.data.id as string
+      const variantWrites = productKind === 'group'
+        ? [
+            ...productVariants(productId)
+              .filter(oldVariant => !formVariants.some(variant => variant.id === oldVariant.id))
+              .map(async oldVariant => (await db.from('product_variants').update({ is_active: false }).eq('id', oldVariant.id)).error),
+            ...formVariants.map(async (variant, index) => {
+              const variantPayload = {
+                product_id: productId,
+                name: variant.name.trim(),
+                price_override: Number(variant.price),
+                price_delta: 0,
+                printer_id: variant.printerId || null,
+                printer_name: null,
+                sort_order: index,
+                is_active: true
+              }
+              const saved = variant.id
+                ? await db.from('product_variants').update(variantPayload).eq('id', variant.id)
+                : await db.from('product_variants').insert(variantPayload)
+              return saved.error
+            })
+          ]
+        : [async () => (await db.from('product_variants').update({ is_active: false }).eq('product_id', productId)).error].map(task => task())
+
+      const variantErrors = await Promise.all(variantWrites)
+      const firstVariantError = variantErrors.find(Boolean)
+      if (firstVariantError) {
+        setError('تم حفظ بيانات الصنف، لكن تعذر حفظ بعض الاختيارات: ' + firstVariantError.message + '. راجع الاختيارات ثم احفظ مرة أخرى.')
+        await load()
+        return
+      }
+
+      setNotice(editing ? 'تم تعديل الصنف وربط اختياراته' : 'تمت إضافة الصنف')
+      resetProduct()
+      await load()
+    } catch (cause) {
+      setError('حصل خطأ أثناء حفظ الصنف: ' + (cause instanceof Error ? cause.message : String(cause)))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const toggleProduct = async (p: Product) => { const db = supabase; if (!db) return; const r = await db.from('products').update({ is_active: !p.is_active }).eq('id', p.id); if (r.error) setError(r.error.message); else await load() }
