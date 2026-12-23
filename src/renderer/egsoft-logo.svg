@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 290" role="img" aria-label="EG SOFT POS SYSTEM">
-  <rect width="192" height="290" fill="#fff"/>
-  <circle cx="96" cy="118" r="66" fill="#0878df"/>
-  <text x="96" y="141" text-anchor="middle" font-family="Arial, sans-serif" font-size="67" font-weight="700" fill="#fff">EG</text>
-  <text x="95" y="224" text-anchor="middle" font-family="Arial, sans-serif" font-size="43" font-weight="800" letter-spacing="-2" fill="#151515">EG</text>
-  <text x="141" y="224" text-anchor="middle" font-family="Arial, sans-serif" font-size="43" font-weight="800" letter-spacing="-2" fill="#0878df" dx="34">SOFT</text>
-  <text x="96" y="253" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" letter-spacing="5" fill="#555">POS SYSTEM</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 220" role="img" aria-label="EG SOFT POS SYSTEM">
+  <rect width="800" height="220" fill="#fff"/>
+  <circle cx="110" cy="110" r="104" fill="#0878df"/>
+  <text x="110" y="151" text-anchor="middle" font-family="Arial, sans-serif" font-size="112" font-weight="700" fill="#fff">EG</text>
+  <text x="250" y="130" font-family="Arial, sans-serif" font-size="92" font-weight="800" letter-spacing="-5" fill="#151515">EG</text>
+  <text x="408" y="130" font-family="Arial, sans-serif" font-size="92" font-weight="800" letter-spacing="-5" fill="#0878df">SOFT</text>
+  <text x="252" y="178" font-family="Arial, sans-serif" font-size="21" font-weight="700" letter-spacing="9" fill="#777">POS SYSTEM</text>
 </svg>
