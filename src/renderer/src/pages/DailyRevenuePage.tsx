@@ -37,6 +37,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers'>('revenue')
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [pendingTakeawayOrders, setPendingTakeawayOrders] = useState<Array<{id:string;order_number:number|null;invoice_number:number|null;customer_name:string|null;total:number;paid_amount:number}>>([])
+  const [closingTakeawayId, setClosingTakeawayId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
   const [fromDate, setFromDate] = useState('')
@@ -507,48 +509,87 @@ export default function DailyRevenuePage({ onBack }: Props) {
     else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
+  const closeTakeawayAsCash = async (order: {id:string;order_number:number|null;invoice_number:number|null;customer_name:string|null;total:number;paid_amount:number}) => {
+    if (!supabase || closingTakeawayId || closing) return
+    const remaining = Math.max(0, Number((order.total - order.paid_amount).toFixed(2)))
+    if (remaining <= 0) {
+      setPendingTakeawayOrders(old => old.filter(row => row.id !== order.id))
+      return
+    }
+    if (!window.confirm('تأكيد تحصيل ' + money(remaining) + ' كاش وإقفال الأوردر SH' + (order.invoice_number ?? order.order_number ?? '—') + '؟')) return
+    setClosingTakeawayId(order.id); setError('')
+    try {
+      const payment = await supabase.from('order_payments').insert({
+        order_id: order.id, payment_method: 'cash', amount: remaining
+      }).select('id').single()
+      if (payment.error || !payment.data?.id) throw new Error(payment.error?.message || 'تعذر تسجيل تحصيل الكاش')
+      const update = await supabase.from('orders').update({
+        paid_amount: Number((order.paid_amount + remaining).toFixed(2)),
+        status: 'paid', updated_at: new Date().toISOString()
+      }).eq('id', order.id).neq('status', 'paid')
+      if (update.error) {
+        await supabase.from('order_payments').delete().eq('id', payment.data.id)
+        throw new Error(update.error.message)
+      }
+      setPendingTakeawayOrders(old => old.filter(row => row.id !== order.id))
+      await load()
+    } catch (cause) {
+      setError('تعذر تحصيل وإقفال الأوردر: ' + (cause instanceof Error ? cause.message : 'خطأ غير متوقع'))
+    } finally {
+      setClosingTakeawayId(null)
+    }
+  }
+
   const closeDay = async () => {
     if (!supabase || !businessDay || closing) return
-    if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
     setClosing(true); setError('')
-    const openOrdersResult = await supabase.from('orders')
-      .select('id,invoice_number,order_number')
-      .eq('business_day_id', businessDay.id)
-      .neq('status', 'paid')
-      .neq('status', 'cancelled')
-    if (openOrdersResult.error) {
-      setError('تعذر التحقق من حالة الأوردرات قبل الإقفال: ' + openOrdersResult.error.message)
-      setClosing(false); return
-    }
-    const openOrders = openOrdersResult.data || []
-    if (openOrders.length) {
-      const orderNumbers = openOrders.slice(0, 5).map(order => 'SH' + (order.invoice_number ?? order.order_number ?? '—')).join('، ')
-      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم الأول. ' + (orderNumbers ? 'الأوردرات: ' + orderNumbers : ''))
-      setClosing(false); return
-    }
-    const closingReport = {
-      order_count: report.orderCount,
-      totals: report.totals,
-      partitions: report.partitionRows,
-      closed_from: businessDay.opened_at,
-      delivery_commissions_total: deliveryCommissionTotal,
-      net_sales_after_delivery_commissions: report.totals.all - deliveryCommissionTotal,
-      driver_settlements: driverSettlements.map(driver => ({
-        driver_id: driver.id, driver_name: driver.name, order_count: driver.orders.length, total: driver.total, commission_total: driver.commissionTotal,
-        orders: driver.orders.map(order => ({ order_id: order.id, order_number: order.order_number, received_at: order.delivery_driver_received_at || order.created_at, customer_name: order.customer_name, customer_address: order.customer_address, total: order.status === 'cancelled' ? 0 : Number(order.total || 0), commission: Number(order.delivery_driver_commission_amount || 0), status: order.status }))
+    try {
+      const openOrdersResult = await supabase.from('orders')
+        .select('id,invoice_number,order_number,customer_name,total,paid_amount,order_type,status')
+        .eq('business_day_id', businessDay.id)
+        .neq('status', 'paid')
+        .neq('status', 'cancelled')
+      if (openOrdersResult.error) throw new Error('تعذر التحقق من حالة الأوردرات قبل الإقفال: ' + openOrdersResult.error.message)
+      const openOrders = openOrdersResult.data || []
+      const openTakeaways = openOrders.filter(order => order.order_type === 'takeaway').map(order => ({
+        id: order.id, invoice_number: order.invoice_number, order_number: order.order_number,
+        customer_name: order.customer_name, total: Number(order.total || 0),
+        paid_amount: Number(order.paid_amount || 0)
       }))
+      if (openTakeaways.length) {
+        setPendingTakeawayOrders(openTakeaways)
+        setClosing(false)
+        return
+      }
+      if (openOrders.length) {
+        const orderNumbers = openOrders.slice(0, 5).map(order => 'SH' + (order.invoice_number ?? order.order_number ?? '—')).join('، ')
+        throw new Error('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردرات مفتوحة من الصالة أو الدليفري. اقفلهم الأول. ' + (orderNumbers ? 'الأوردرات: ' + orderNumbers : ''))
+      }
+      if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
+      const closingReport = {
+        order_count: report.orderCount,
+        totals: report.totals,
+        partitions: report.partitionRows,
+        closed_from: businessDay.opened_at,
+        delivery_commissions_total: deliveryCommissionTotal,
+        net_sales_after_delivery_commissions: report.totals.all - deliveryCommissionTotal,
+        driver_settlements: driverSettlements.map(driver => ({
+          driver_id: driver.id, driver_name: driver.name, order_count: driver.orders.length, total: driver.total, commission_total: driver.commissionTotal,
+          orders: driver.orders.map(order => ({ order_id: order.id, order_number: order.order_number, received_at: order.delivery_driver_received_at || order.created_at, customer_name: order.customer_name, customer_address: order.customer_address, total: order.status === 'cancelled' ? 0 : Number(order.total || 0), commission: Number(order.delivery_driver_commission_amount || 0), status: order.status }))
+        }))
+      }
+      const result = await supabase.rpc('close_business_day', {
+        p_business_day_id: businessDay.id,
+        p_closing_report: closingReport
+      })
+      if (result.error) throw new Error('تعذر إقفال اليوم: ' + result.error.message)
+      await load()
+      window.alert('تم إقفال يوم التشغيل وبدء يوم جديد.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذر إقفال يوم التشغيل')
+    } finally {
+      setClosing(false)
     }
-    const result = await supabase.rpc('close_business_day', {
-      p_business_day_id: businessDay.id,
-      p_closing_report: closingReport
-    })
-    if (result.error) {
-      setError('تعذر إقفال اليوم: ' + result.error.message)
-      setClosing(false); return
-    }
-    await load()
-    setClosing(false)
-    window.alert('تم إقفال يوم التشغيل وبدء يوم جديد.')
   }
 
   return <div className="daily-revenue-page" dir="rtl">
@@ -558,6 +599,22 @@ export default function DailyRevenuePage({ onBack }: Props) {
       <div className="daily-revenue-tools"><span className="daily-revenue-session-label">يوم التشغيل {businessDay?.business_day_number ?? '—'}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
     </header>
     {error && <div className="daily-revenue-alert">{error}</div>}
+    {pendingTakeawayOrders.length > 0 && <div className="daily-revenue-modal-backdrop" role="presentation">
+      <section className="daily-revenue-panel daily-revenue-open-orders-dialog" role="dialog" aria-modal="true" aria-labelledby="open-takeaway-title">
+        <h2 id="open-takeaway-title">أوردرات التيكاوي المفتوحة قبل إقفال اليوم</h2>
+        <p>اختار إقفال كل أوردر؛ المبلغ المتبقي هيتسجل تحصيل كاش تلقائيًا.</p>
+        <div className="daily-revenue-rows">
+          {pendingTakeawayOrders.map(order => <div className="daily-revenue-row" key={order.id}>
+            <span>SH{order.invoice_number ?? order.order_number ?? '—'} · {order.customer_name || 'بدون اسم'}<small>الإجمالي {money(order.total)} · المدفوع {money(order.paid_amount)} · المتبقي {money(Math.max(0,order.total-order.paid_amount))}</small></span>
+            <button onClick={()=>void closeTakeawayAsCash(order)} disabled={!!closingTakeawayId || closing}>{closingTakeawayId===order.id?'جارٍ الإقفال...':'تحصيل كاش وإقفال'}</button>
+          </div>)}
+        </div>
+        <div className="daily-revenue-dialog-actions">
+          <button onClick={()=>setPendingTakeawayOrders([])} disabled={!!closingTakeawayId}>رجوع بدون إقفال</button>
+          <button onClick={()=>void closeDay()} disabled={!!closingTakeawayId || closing || pendingTakeawayOrders.length>0}>إنهاء اليوم</button>
+        </div>
+      </section>
+    </div>}
     <nav className="daily-revenue-tabs">
       <button className={activeTab === 'revenue' ? 'active' : ''} onClick={() => setActiveTab('revenue')}><Wallet size={16}/> الإيراد اليومي</button>
       <button className={activeTab === 'closing' ? 'active' : ''} onClick={() => setActiveTab('closing')}><LockKeyhole size={16}/> إقفال اليوم</button>
