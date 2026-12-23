@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
 type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
@@ -33,7 +33,7 @@ const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | null => {
   return 'wallet'
 }
 
-export default function DailyRevenuePage({ onBack }: Props) {
+export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers'>('revenue')
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -606,12 +606,12 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <div className="daily-revenue-rows">
           {pendingTakeawayOrders.map(order => <div className="daily-revenue-row" key={order.id}>
             <span>SH{order.invoice_number ?? order.order_number ?? '—'} · {order.customer_name || 'بدون اسم'}<small>الإجمالي {money(order.total)} · المدفوع {money(order.paid_amount)} · المتبقي {money(Math.max(0,order.total-order.paid_amount))}</small></span>
-            <button onClick={()=>void closeTakeawayAsCash(order)} disabled={!!closingTakeawayId || closing}>{closingTakeawayId===order.id?'جارٍ الإقفال...':'تحصيل كاش وإقفال'}</button>
+            {canOpen('revenue.close_day')&&<button onClick={()=>void closeTakeawayAsCash(order)} disabled={!!closingTakeawayId || closing}>{closingTakeawayId===order.id?'جارٍ الإقفال...':'تحصيل كاش وإقفال'}</button>}
           </div>)}
         </div>
         <div className="daily-revenue-dialog-actions">
           <button onClick={()=>setPendingTakeawayOrders([])} disabled={!!closingTakeawayId}>رجوع بدون إقفال</button>
-          <button onClick={()=>void closeDay()} disabled={!!closingTakeawayId || closing || pendingTakeawayOrders.length>0}>إنهاء اليوم</button>
+          {canOpen('revenue.close_day')&&<button onClick={()=>void closeDay()} disabled={!!closingTakeawayId || closing || pendingTakeawayOrders.length>0}>إنهاء اليوم</button>}
         </div>
       </section>
     </div>}
@@ -660,12 +660,12 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
         <p>بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
         <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد تلقائيًا.</p>
-        <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing}>
+        {canOpen('revenue.close_day')&&<button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing}>
           <LockKeyhole size={16}/>{closing ? 'جارٍ إقفال اليوم...' : 'إقفال اليوم وبدء يوم جديد'}
-        </button>
+        </button>}
         <div className="history-print-toolbar">
-          <button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing}><Printer size={15}/> طباعة تقرير الإقفال</button>
-          <button onClick={() => void exportClosingPdf()} disabled={!businessDay || loading || closing}><FileDown size={15}/> تصدير PDF</button>
+          {canOpen('revenue.print')&&<button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing}><Printer size={15}/> طباعة تقرير الإقفال</button>}
+          {canOpen('revenue.print')&&<button onClick={() => void exportClosingPdf()} disabled={!businessDay || loading || closing}><FileDown size={15}/> تصدير PDF</button>}
         </div>
       </section>
       <section className="daily-revenue-panel daily-revenue-history-panel">
@@ -728,7 +728,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th><th>المتبقي</th></tr></thead><tbody>
             {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.status === 'cancelled' ? 0 : Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0))}</td></tr>)}
           </tbody></table></div>
-          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && canOpen('revenue.driver_settlement') && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}{canOpen('revenue.print')&&<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button>}{canOpen('revenue.print')&&<button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button>}</div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
         {settlingDriver && <div className="daily-driver-settle-overlay"><section className="daily-driver-settle-dialog" dir="rtl">
           <h3>تصفية حساب الطيار: {settlingDriver.name}</h3>
