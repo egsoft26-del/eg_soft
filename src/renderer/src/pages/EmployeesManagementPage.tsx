@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Employee = {
   id: string; employee_type: 'employee' | 'driver' | 'external_driver'; employee_code: string | null; name: string; job_title: string; department: string | null;
   phone: string | null; landline: string | null; address: string | null; base_salary: number; delivery_commission_per_order: number;
@@ -30,7 +30,7 @@ const emptyForm: EmployeeForm = {
   emergency_contact_phone:'', notes:''
 }
 
-export default function EmployeesManagementPage({ onBack }: Props) {
+export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [activeTab,setActiveTab]=useState<'employees'|'drivers'|'external'>('employees')
   const [restaurantId,setRestaurantId]=useState('')
   const [branches,setBranches]=useState<Branch[]>([])
@@ -154,13 +154,14 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   }
   const tabEmployees=useMemo(()=>employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')),[employees,activeTab])
   const visible=useMemo(()=>tabEmployees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active)),[tabEmployees,filter])
-  const field=(label:string,key:keyof EmployeeForm,type='text',required=false)=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
+  const field=(label:string,key:keyof EmployeeForm,type='text',required=false,permission='employees.edit')=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} disabled={permission==='employees.salary.edit'?!canOpen(permission):!(editingId?canOpen('employees.edit'):canOpen('employees.create'))} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
+  const canViewSalary=canOpen('employees.salary.view')||canOpen('employees.salary.edit')
 
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">
       <button className="employees-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
       <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب وعدد ساعات العمل وPIN الحضور والانصراف</p></div>
-      <button className="employees-add" onClick={startNew}><UserPlus size={17}/> {activeTab==='drivers'?'إضافة طيار':activeTab==='external'?'إضافة طيار خارجي':'إضافة موظف'}</button>
+      {canOpen('employees.create')&&<button className="employees-add" onClick={startNew}><UserPlus size={17}/> {activeTab==='drivers'?'إضافة طيار':activeTab==='external'?'إضافة طيار خارجي':'إضافة موظف'}</button>}
     </header>
     <div className="employees-tabs"><button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button><button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button><button className={activeTab==='external'?'active':''} onClick={()=>{setActiveTab('external');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>طيار خارجي ({employees.filter(e=>e.employee_type==='external_driver').length})</button></div>
     {error&&<p className="employees-alert error">{error}</p>}
@@ -177,11 +178,11 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         {field('رقم أرضي','landline','tel')}
         <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         {field('تاريخ التعيين','hire_date','date')}
-        {field('الراتب الأساسي','base_salary','number')}
-        {field('عدد الإجازات المدفوعة','paid_leave_days','number')}
+        {canViewSalary&&field('الراتب الأساسي','base_salary','number',false,'employees.salary.edit')}
+        {canViewSalary&&field('عدد الإجازات المدفوعة','paid_leave_days','number',false,'employees.salary.edit')}
         {activeTab==='drivers'&&field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number')}
-        {field('سعر ساعة الإضافي','overtime_hour_rate','number')}
-        {field('سعر ساعة العجز','shortage_hour_rate','number')}
+        {canViewSalary&&field('سعر ساعة الإضافي','overtime_hour_rate','number',false,'employees.salary.edit')}
+        {canViewSalary&&field('سعر ساعة العجز','shortage_hour_rate','number',false,'employees.salary.edit')}
         {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}
         {field('موعد الحضور (اختياري)','shift_start','time')}
         {field('موعد الانصراف (اختياري)','shift_end','time')}
@@ -198,18 +199,18 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       <div className="employees-list-head"><div><h2>{activeTab==='drivers'?'قائمة الطيارين':activeTab==='external'?'قائمة الطيارين الخارجيين':'قائمة الموظفين'}</h2><small>الإجمالي: {tabEmployees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا توجد سجلات في هذا التصنيف.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th>{activeTab!=='external'&&<><th>الوظيفة</th><th>القسم</th></>}<th>الموبايل</th>{activeTab!=='employees'&&<th>عمولة الأوردر</th>}{activeTab!=='external'&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
-        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}<button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
+        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&canViewSalary&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}{canOpen('employees.edit')&&<button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button>}{canOpen('employees.edit')&&<button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button>}{canOpen('employees.delete')&&<button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button>}</div></td></tr>)}
       </tbody></table></div>}
     </main>
     {reportEmployee&&<section className="employees-form-panel employee-attendance-month-report">
-      <div className="employees-form-title"><h2>سجل الحضور والانصراف — {reportEmployee.name}</h2><div className="employees-report-actions"><button onClick={()=>window.print()} disabled={!reportMonthRecord}>طباعة التقرير</button><button onClick={()=>setReportEmployee(null)}>إغلاق التقرير</button></div></div>
+      <div className="employees-form-title"><h2>سجل الحضور والانصراف — {reportEmployee.name}</h2><div className="employees-report-actions">{canOpen('employees.payroll.print')&&<button onClick={()=>window.print()} disabled={!reportMonthRecord}>طباعة التقرير</button>}<button onClick={()=>setReportEmployee(null)}>إغلاق التقرير</button></div></div>
       <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value)}}/><strong>{reportMonthRecord?(reportMonthRecord.status==='closed'?'سجل شهري مغلق':'سجل شهري مفتوح'):'لا يوجد سجل لهذا الشهر'}</strong></div>
       {reportError&&<p className="employees-alert error">{reportError}</p>}
       {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:!reportMonthRecord?<p className="employees-empty">لا يوجد سجل شهري لهذا الموظف في الشهر المحدد.</p>:reportRows.length===0?<p className="employees-empty">السجل الشهري موجود، ولم تُسجل حركات يومية حتى الآن.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل / الحالة</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>
-        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_in_at&&row.check_out_at?duration(Number(row.actual_minutes||0)):(row.status==='absent'?'غياب':row.status==='missing_checkout'||(row.check_in_at&&!row.check_out_at)?'غياب - بدون انصراف':row.status==='missing_checkin'?'غياب تسجيل حضور':'لم يكتمل التسجيل')}</td><td>{row.check_in_at&&row.check_out_at?duration(Number(row.overtime_minutes||0)):'0 س 0 د'}</td><td>{duration(row.check_in_at&&row.check_out_at?Number(row.shortage_minutes||0):Math.max(Number(row.shortage_minutes||0),Number(row.scheduled_minutes||0)))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
+        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_in_at&&row.check_out_at?duration(Number(row.actual_minutes||0)):(row.status==='absent'?'غياب':row.status==='missing_checkout'||(row.check_in_at&&!row.check_out_at)?'غياب - بدون انصراف':row.status==='missing_checkin'?'غياب تسجيل حضور':'لم يكتمل التسجيل')}</td><td>{row.check_in_at&&row.check_out_at?duration(Number(row.overtime_minutes||0)):'0 س 0 د'}</td><td>{duration(row.check_in_at&&row.check_out_at?Number(row.shortage_minutes||0):Math.max(Number(row.shortage_minutes||0),Number(row.scheduled_minutes||0)))}</td><td>{canOpen('attendance.manage')&&<button onClick={()=>editAttendance(row)}>تعديل</button>}</td></tr>)}
       </tbody></table></div>}
-      {editingAttendance&&<div className="employees-form-panel">
+      {editingAttendance&&canOpen('attendance.manage')&&<div className="employees-form-panel">
         <div className="employees-form-title"><h3>تعديل حركة يوم {editingAttendance.work_date}</h3><button onClick={()=>setEditingAttendance(null)}>إلغاء</button></div>
         <div className="employees-form-grid">
           <label className="employee-field">وقت الحضور<input type="time" value={attendanceEdit.checkIn} onChange={e=>setAttendanceEdit(s=>({...s,checkIn:e.target.value}))}/></label>
@@ -218,7 +219,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
       </div>}
       {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{audit.old_values.check_in_at?attendanceTime(String(audit.old_values.check_in_at)):'—'} / {audit.old_values.check_out_at?attendanceTime(String(audit.old_values.check_out_at)):'—'}</td><td>{audit.new_values.check_in_at?attendanceTime(String(audit.new_values.check_in_at)):'—'} / {audit.new_values.check_out_at?attendanceTime(String(audit.new_values.check_out_at)):'—'}</td></tr>)}</tbody></table></div></div>}
-      {(() => {
+      {canViewSalary&&canOpen('employees.payroll.view')&&(() => {
         const completedRows=reportRows.filter(row=>Boolean(row.check_in_at&&row.check_out_at))
         const workedDays=completedRows.length
         const dailyRate=Number(reportEmployee.base_salary||0)/30
