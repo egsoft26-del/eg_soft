@@ -96,7 +96,7 @@ export default function MenuChargesPage({canOpen}:{canOpen:(permission:string)=>
       <button className={chargeType==='service'?'active':''} onClick={()=>{setChargeType('service');reset()}}>الخدمة</button>
       <button className={chargeType==='tax'?'active':''} onClick={()=>{setChargeType('tax');reset()}}>الضريبة</button>
     </div>
-    <div className="menu-charge-editor">
+    {canOpen('menu.charges.manage')&&<div className="menu-charge-editor">
       <div className="menu-charge-fields">
         <label>مكان التطبيق<select value={scopeType} onChange={e=>{setScopeType(e.target.value as ScopeType);setScopeId('');setOrderType('')}}>
           <option value="all">كل الطلبات</option><option value="order_type">نوع طلب محدد</option><option value="partition">بارتشن محدد</option><option value="category">قسم محدد</option><option value="product">صنف محدد</option>
@@ -108,7 +108,7 @@ export default function MenuChargesPage({canOpen}:{canOpen:(permission:string)=>
         <label className="menu-charge-enabled"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> مفعلة</label>
       </div>
       <div className="menu-charge-actions"><button className="menu-charge-save" onClick={()=>void save()} disabled={saving||loading}><Save size={15}/>{saving?'جارٍ الحفظ...':editingId?'حفظ التعديل':'إضافة القاعدة'}</button>{editingId?<button onClick={reset}>إلغاء التعديل</button>:null}</div>
-    </div>
+    </div>}
     {error?<p className="menu-charge-error">{error}</p>:null}{message?<p className="menu-charge-success">{message}</p>:null}
     <div className="menu-charge-rules"><h3>قواعد {chargeType==='service'?'الخدمة':'الضريبة'}</h3>
       {loading?<p>جارٍ تحميل القواعد...</p>:filtered.length?<table><thead><tr><th>مكان التطبيق</th><th>نوع الطلب</th><th>النسبة</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>{filtered.map(rule=><tr key={rule.id}><td>{labelFor(rule)}</td><td>{rule.scope_type==='order_type'?'—':orderTypes.find(x=>x.value===rule.order_type)?.label||'كل الأنواع'}</td><td>{Number(rule.rate).toFixed(2)}%</td><td>{rule.is_enabled?'مفعلة':'متوقفة'}</td><td>{canOpen('menu.charges.manage')&&<><button onClick={()=>edit(rule)}>تعديل</button><button onClick={()=>void remove(rule)}><Trash2 size={14}/> حذف</button></>}</td></tr>)}</tbody></table>:<p>لا توجد قواعد مضافة لهذا النوع.</p>}
