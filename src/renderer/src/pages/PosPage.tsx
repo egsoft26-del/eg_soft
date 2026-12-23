@@ -550,51 +550,55 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       }
     }
     const rollbackSplit = async () => {
-      for (const row of queuedItems) {
-        await supabase!.from('order_items').update({order_id:selectedHallOrder.id,quantity:row.item.quantity,line_total:row.item.line_total}).eq('id',row.item.id)
-      }
-      await supabase!.from('order_items').delete().eq('order_id',destinationId)
-      await supabase!.from('orders').delete().eq('id',destinationId)
-      await supabase!.from('orders').update({discount:selectedHallOrder.discount,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+      await Promise.all([
+        ...queuedItems.map(row=>supabase!.from('order_items').update({order_id:selectedHallOrder.id,quantity:row.item.quantity,line_total:row.item.line_total}).eq('id',row.item.id)),
+        supabase!.from('order_items').delete().eq('order_id',destinationId),
+        supabase!.from('orders').delete().eq('id',destinationId),
+        supabase!.from('orders').update({discount:selectedHallOrder.discount,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+      ])
     }
-    for (const row of queuedItems) {
-      const result = row.quantity >= row.item.quantity
-        ? await supabase.from('order_items').update({order_id:destinationId}).eq('id',row.item.id)
-        : await supabase.from('order_items').update({quantity:Number((row.item.quantity-row.quantity).toFixed(3)),line_total:Number(((row.item.quantity-row.quantity)*row.item.unit_price).toFixed(2))}).eq('id',row.item.id)
-      if (result.error) {
-        await rollbackSplit()
-        setHallActionError('تعذر فصل الأصناف، وتمت محاولة إرجاعها للأوردر الأصلي: '+result.error.message); setHallBusy(false); await loadOrders(); return
-      }
+    const itemWrites = await Promise.all([
+      ...queuedItems.map(row=>row.quantity >= row.item.quantity
+        ? supabase.from('order_items').update({order_id:destinationId}).eq('id',row.item.id)
+        : supabase.from('order_items').update({quantity:Number((row.item.quantity-row.quantity).toFixed(3)),line_total:Number(((row.item.quantity-row.quantity)*row.item.unit_price).toFixed(2))}).eq('id',row.item.id)),
+      ...(partialRows.length ? [supabase.from('order_items').insert(partialRows)] : [])
+    ])
+    const failedWrite = itemWrites.find(result=>result.error)
+    if (failedWrite?.error) {
+      await rollbackSplit()
+      setHallActionError('تعذر فصل الأصناف، وتمت محاولة إرجاعها للأوردر الأصلي: '+failedWrite.error.message); setHallBusy(false); return
     }
-    const sourceRows = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',selectedHallOrder.id)
-    if (sourceRows.error) {
-      await rollbackSplit(); setHallActionError(sourceRows.error.message); setHallBusy(false); await loadOrders(); return
+    const remainingTotals = hallItems.reduce((totals,item)=>{
+      const selected = queuedItems.find(row=>row.item.id===item.id)?.quantity || 0
+      const remainingQuantity = Math.max(0,item.quantity-selected)
+      const lineTotal = Number((remainingQuantity*item.unit_price).toFixed(2))
+      totals.subtotal += lineTotal
+      totals.service += Number((lineTotal*Number(item.service_rate||0)/100).toFixed(2))
+      totals.tax += Number((lineTotal*Number(item.tax_rate||0)/100).toFixed(2))
+      return totals
+    },{subtotal:0,service:0,tax:0})
+    const sourceGross = remainingTotals.subtotal+selectedHallOrder.delivery_fee+selectedHallOrder.wifi_amount+remainingTotals.service+remainingTotals.tax
+    const updateFields = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,notes,printed_at,cancel_requested_at,cancel_review_status'
+    const [sourceUpdate,destinationUpdate] = await Promise.all([
+      supabase.from('orders').update({discount:Math.min(selectedHallOrder.discount,sourceGross),updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id).select(updateFields).single(),
+      supabase.from('orders').update({updated_at:new Date().toISOString()}).eq('id',destinationId).select(updateFields).single()
+    ])
+    if (sourceUpdate.error || !sourceUpdate.data || destinationUpdate.error || !destinationUpdate.data) {
+      await rollbackSplit()
+      const failure = sourceUpdate.error || destinationUpdate.error
+      setHallActionError('تعذر تحديث إجماليات الفاتورتين، وتمت محاولة إرجاع الأصناف: '+(failure?.message || 'تعذر قراءة بيانات الفاتورة')); setHallBusy(false); return
     }
-    const sourceSubtotal = (sourceRows.data||[]).reduce((sum,row)=>sum+Number(row.line_total||0),0)
-    const sourceService = (sourceRows.data||[]).reduce((sum,row)=>sum+Number(row.service_amount||0),0)
-    const sourceTax = (sourceRows.data||[]).reduce((sum,row)=>sum+Number(row.tax_amount||0),0)
-    const sourceGross = sourceSubtotal+selectedHallOrder.delivery_fee+selectedHallOrder.wifi_amount+sourceService+sourceTax
-    const sourceUpdate = await supabase.from('orders').update({discount:Math.min(selectedHallOrder.discount,sourceGross),updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (sourceUpdate.error) {
-      await rollbackSplit(); setHallActionError(sourceUpdate.error.message); setHallBusy(false); await loadOrders(); return
-    }
-    const destinationUpdate = await supabase.from('orders').update({updated_at:new Date().toISOString()}).eq('id',destinationId)
-    if (destinationUpdate.error) {
-      await rollbackSplit(); setHallActionError(destinationUpdate.error.message); setHallBusy(false); await loadOrders(); return
-    }
-    await loadOrders()
-    const fresh = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,notes,printed_at,cancel_requested_at,cancel_review_status').eq('id',destinationId).single()
-    if (fresh.error || !fresh.data) {
-      setHallActionError(fresh.error?.message || 'تم فصل الأصناف لكن تعذر تحميل الفاتورة الجديدة'); setHallBusy(false); return
-    }
-    const o:any = fresh.data
+    const o:any = destinationUpdate.data
+    const source:any = sourceUpdate.data
     const splitOrder:PosOrder = {
       id:o.id,invoice:Number(o.invoice_number),order:Number(o.order_number),type:'صالة',time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),created_at:o.created_at,
       wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal||0),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount||0),tax_amount:Number(o.tax_amount||0),
       service_enabled:!!o.service_enabled,service_rate:Number(o.service_rate||0),tax_enabled:!!o.tax_enabled,tax_rate:Number(o.tax_rate||0),total:Number(o.total||0),paid:Number(o.paid_amount||0),discount:Number(o.discount||0),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',table_id:o.table_id,customer_name:o.customer_name,notes:o.notes,isSplitSettlement:true,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
     }
-    setOrders(old=>[splitOrder,...old.filter(order=>order.id!==splitOrder.id)])
+    const sourceRow:any = sourceUpdate.data
+    const updatedSource:PosOrder = {...selectedHallOrder,subtotal:Number(sourceRow.subtotal||0),service_amount:Number(sourceRow.service_amount||0),tax_amount:Number(sourceRow.tax_amount||0),total:Number(sourceRow.total||0),discount:Number(sourceRow.discount||0),service_enabled:!!sourceRow.service_enabled,service_rate:Number(sourceRow.service_rate||0),tax_enabled:!!sourceRow.tax_enabled,tax_rate:Number(sourceRow.tax_rate||0)}
+    setOrders(old=>[splitOrder,...old.filter(order=>order.id!==splitOrder.id && order.id!==updatedSource.id),updatedSource])
     setDiscountTargetOrder(splitOrder)
     setDiscountValue('0')
     setDiscountKind('amount')
