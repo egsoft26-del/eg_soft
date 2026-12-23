@@ -617,7 +617,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     </div>}
     <nav className="daily-revenue-tabs">
       <button className={activeTab === 'revenue' ? 'active' : ''} onClick={() => setActiveTab('revenue')}><Wallet size={16}/> الإيراد اليومي</button>
-      <button className={activeTab === 'closing' ? 'active' : ''} onClick={() => setActiveTab('closing')}><LockKeyhole size={16}/> إقفال اليوم</button>
+      {(canOpen('revenue.close_day')||canOpen('revenue.history.view')||canOpen('revenue.print'))&&<button className={activeTab === 'closing' ? 'active' : ''} onClick={() => setActiveTab('closing')}><LockKeyhole size={16}/> إقفال اليوم</button>}
       <button className={activeTab === 'drivers' ? 'active' : ''} onClick={() => setActiveTab('drivers')}><Bike size={16}/> إقفال الطيارين</button>
     </nav>
     <main className="daily-revenue-content">
@@ -668,7 +668,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           {canOpen('revenue.print')&&<button onClick={() => void exportClosingPdf()} disabled={!businessDay || loading || closing}><FileDown size={15}/> تصدير PDF</button>}
         </div>
       </section>
-      <section className="daily-revenue-panel daily-revenue-history-panel">
+      {canOpen('revenue.history.view')&&<section className="daily-revenue-panel daily-revenue-history-panel">
         <h2><History size={18}/> البحث في الإيراد السابق</h2>
         <div className="revenue-history-filters">
           <label>من تاريخ <input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
@@ -704,7 +704,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="history-print-toolbar">
             {canOpen('revenue.print')&&<button onClick={()=>window.print()}><Printer size={15}/> طباعة التقرير</button>}
             {canOpen('revenue.print')&&<button onClick={()=>void exportHistoryPdf()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير PDF</button>}
-            <button onClick={()=>void exportHistoryExcel()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير Excel</button>
+            {canOpen('revenue.print')&&<button onClick={()=>void exportHistoryExcel()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير Excel</button>}
           </div>
           <div className="history-print-area">
             <h2>تفاصيل أوردرات الفترة من {fromDate} إلى {toDate}</h2>
@@ -718,7 +718,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             {!historyOrders.length && <div className="daily-revenue-empty">مفيش أوردرات في الفترة دي.</div>}
           </div>
         </>}
-      </section>
+      </section>}
       </>}
       {activeTab === 'drivers' && <section className="daily-revenue-panel daily-driver-settlements">
         <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {businessDay?.business_day_number ?? '—'}</h2>
