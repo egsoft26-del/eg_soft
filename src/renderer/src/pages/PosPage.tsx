@@ -23,7 +23,7 @@ type DiningTableCard = { id: string; number: number; hallName: string; name: str
 type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number }
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
-type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
+type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; notes?:string|null; isSplitSettlement?:boolean; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null; kds_partition_id?:string|null; kds_status?:string; kds_started_at?:string|null; kds_ready_at?:string|null; kds_delivered_at?:string|null }
 
 
@@ -133,7 +133,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',
-      table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
+      table_id:o.table_id,customer_name:o.customer_name,notes:o.notes,isSplitSettlement:String(o.notes||'').startsWith('[split-settlement]'),printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
     } as PosOrder))
     setOrders(loaded)
     setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
@@ -228,7 +228,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     setDiningTables(old => {
       const updated = old.map(t => {
-        const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
+        const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة' && !o.isSplitSettlement)
         const wifi = wifiSessions.some(session => session.table_id===t.id)
         return {...t,occupied:!!active || wifi,amount:active ? active.total : 0}
       })
@@ -249,7 +249,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     return null
   }
-  const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
+  const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة' && !o.isSplitSettlement)
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
   const selectedWifiLines = selectedWifiSession ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
@@ -279,7 +279,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const direction = event.key === 'ArrowDown' ? 1 : -1
       if (section === 'hall') {
-        const activeTables = diningTables.filter(table => orders.some(order => order.table_id === table.id && order.status === 'مفتوحة') || wifiSessions.some(session => session.table_id === table.id))
+        const activeTables = diningTables.filter(table => orders.some(order => order.table_id === table.id && order.status === 'مفتوحة' && !order.isSplitSettlement) || wifiSessions.some(session => session.table_id === table.id))
         if (!activeTables.length) return
         const currentIndex = activeTables.findIndex(table => table.id === selectedTable)
         const nextIndex = currentIndex < 0 ? (direction > 0 ? 0 : activeTables.length - 1) : Math.max(0, Math.min(activeTables.length - 1, currentIndex + direction))
@@ -528,7 +528,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (sourceContext.error || !sourceContext.data) { setHallActionError(sourceContext.error?.message || 'تعذر قراءة بيانات الأوردر الأصلي'); setHallBusy(false); return }
     const created = await supabase.from('orders').insert({
       restaurant_id:sourceContext.data.restaurant_id,branch_id:sourceContext.data.branch_id,business_day_id:sourceContext.data.business_day_id,
-      order_type:'dine_in',table_id:null,customer_name:null,notes:'سداد أصناف منفصل من فاتورة SH'+selectedHallOrder.invoice,
+      order_type:'dine_in',table_id:selectedHallOrder.table_id,customer_name:null,notes:'[split-settlement] سداد أصناف منفصل من فاتورة SH'+selectedHallOrder.invoice,
       subtotal:0,delivery_fee:0,wifi_amount:0,discount:0,service_amount:0,tax_amount:0,total:0,paid_amount:0,status:'open',
       service_enabled:sourceContext.data.service_enabled,service_rate:sourceContext.data.service_rate,tax_enabled:sourceContext.data.tax_enabled,tax_rate:sourceContext.data.tax_rate
     }).select('id').single()
@@ -583,7 +583,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       await rollbackSplit(); setHallActionError(destinationUpdate.error.message); setHallBusy(false); await loadOrders(); return
     }
     await loadOrders()
-    const fresh = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status').eq('id',destinationId).single()
+    const fresh = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,notes,printed_at,cancel_requested_at,cancel_review_status').eq('id',destinationId).single()
     if (fresh.error || !fresh.data) {
       setHallActionError(fresh.error?.message || 'تم فصل الأصناف لكن تعذر تحميل الفاتورة الجديدة'); setHallBusy(false); return
     }
@@ -592,7 +592,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       id:o.id,invoice:Number(o.invoice_number),order:Number(o.order_number),type:'صالة',time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),created_at:o.created_at,
       wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal||0),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount||0),tax_amount:Number(o.tax_amount||0),
       service_enabled:!!o.service_enabled,service_rate:Number(o.service_rate||0),tax_enabled:!!o.tax_enabled,tax_rate:Number(o.tax_rate||0),total:Number(o.total||0),paid:Number(o.paid_amount||0),discount:Number(o.discount||0),
-      status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
+      status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',table_id:o.table_id,customer_name:o.customer_name,notes:o.notes,isSplitSettlement:true,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
     }
     setOrders(old=>[splitOrder,...old.filter(order=>order.id!==splitOrder.id)])
     setDiscountTargetOrder(splitOrder)
@@ -642,7 +642,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (selectedHallOrder.paid>0) { setHallActionError('لا يمكن نقل أصناف من أوردر تم تحصيل مبلغ منه'); return }
     const target=diningTables.find(table=>table.id===targetTableId)
     if (!target) return
-    const targetOrder=orders.find(order=>order.table_id===target.id && order.status==='مفتوحة')
+    const targetOrder=orders.find(order=>order.table_id===target.id && order.status==='مفتوحة' && !order.isSplitSettlement)
     if (targetOrder?.id===selectedHallOrder.id) { setHallActionError('اختار طاولة مختلفة عن الطاولة الحالية'); return }
     const totalQty=hallItems.reduce((sum,item)=>sum+item.quantity,0)
     const selectedQty=queuedItems.reduce((sum,row)=>sum+row.quantity,0)
@@ -697,7 +697,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!supabase || !selectedHallOrder || !targetTableId || hallBusy || !tablePickerMode) return
     const target = diningTables.find(t=>t.id===targetTableId)
     if (!target) return
-    const targetOrder = orders.find(o=>o.table_id===target.id && o.status==='مفتوحة')
+    const targetOrder = orders.find(o=>o.table_id===target.id && o.status==='مفتوحة' && !o.isSplitSettlement)
     if (tablePickerMode==='move' && targetOrder) { setHallActionError('لا يمكن نقل الطلب إلى طاولة مشغولة'); return }
     if (tablePickerMode==='merge' && !targetOrder) { setHallActionError('لا يمكن الدمج مع طاولة فارغة'); return }
     if (targetOrder?.id===selectedHallOrder.id) return
@@ -839,7 +839,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if(!number)return
     const target=diningTables.find(t=>String(t.number)===number.trim())
     if(!target){setHallActionError('رقم الطاولة غير موجود');return}
-    if(orders.some(o=>o.table_id===target.id&&o.status==='مفتوحة')){setHallActionError('الطاولة مشغولة بالفعل');return}
+    if(orders.some(o=>o.table_id===target.id&&o.status==='مفتوحة'&&!o.isSplitSettlement)){setHallActionError('الطاولة مشغولة بالفعل');return}
     const result=await supabase.from('orders').update({table_id:target.id,order_type:'dine_in',updated_at:new Date().toISOString()}).eq('id',selectedAllOrder.id)
     if(result.error)setHallActionError(result.error.message);else await loadOrders()
   }
@@ -848,7 +848,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const number=window.prompt('اكتب رقم الطاولة المطلوب الدمج معها')
     if(!number)return
     const target=diningTables.find(t=>String(t.number)===number.trim())
-    const targetOrder=target&&orders.find(o=>o.table_id===target.id&&o.status==='مفتوحة')
+    const targetOrder=target&&orders.find(o=>o.table_id===target.id&&o.status==='مفتوحة'&&!o.isSplitSettlement)
     if(!targetOrder){setHallActionError('الطاولة لا يوجد عليها طلب مفتوح');return}
     const moved=await supabase.from('order_items').update({order_id:targetOrder.id}).eq('order_id',selectedAllOrder.id)
     if(moved.error){setHallActionError(moved.error.message);return}
@@ -920,14 +920,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading && !diningTables.length ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
-                const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
+                const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة' && !order.isSplitSettlement)
                 const tableWifi = wifiSessions.some(session => session.table_id===table.id)
                 const hasOpenOrder = !!tableOrder
                 const hasActivity = hasOpenOrder || tableWifi
                 const isPrinted = !!tableOrder?.printed_at
                 return <button key={table.id} data-table-id={table.id} onClick={() => {
                   setSelectedTable(table.id)
-                  const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
+                  const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة' && !order.isSplitSettlement)
                   if (!openOrder && !tableWifi && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasActivity ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasActivity ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
@@ -1035,7 +1035,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <h2 id="table-picker-title">{tablePickerMode==='move'?'اختار الطاولة المتاحة لنقل الأوردر إليها':tablePickerMode==='merge'?'اختار الطاولة المشغولة لدمج الأوردر معها':'اختار أي طاولة لنقل الأصناف إليها'}</h2>
             <div className="table-picker-grid">
               {diningTables.map(table=>{
-                const occupied=orders.some(order=>order.table_id===table.id && order.status==='مفتوحة')
+                const occupied=orders.some(order=>order.table_id===table.id && order.status==='مفتوحة' && !order.isSplitSettlement)
                 const disabled=tablePickerMode==='move'?occupied:tablePickerMode==='merge'?!occupied:table.id===selectedTable
                 return <button key={table.id} type="button" disabled={disabled || hallBusy} className={`table-picker-option ${disabled?'disabled':''} ${targetTableId===table.id?'chosen':''}`} onClick={()=>setTargetTableId(table.id)}>
                   <b>طاولة {table.number}</b><small>{table.hallName}</small><span>{occupied?'مشغولة':'متاحة'}</span>
@@ -1100,7 +1100,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       <aside className="right-rail">
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>EGSOFT</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
-        <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
+        <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id && !order.isSplitSettlement).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         {canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
