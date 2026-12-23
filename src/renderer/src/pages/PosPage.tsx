@@ -553,7 +553,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const rollbackSplit = async () => {
       await Promise.all([
         ...queuedItems.map(row=>supabase!.from('order_items').update({order_id:selectedHallOrder.id,quantity:row.item.quantity,line_total:row.item.line_total}).eq('id',row.item.id)),
-        supabase!.from('order_items').delete().eq('order_id',destinationId),
+        supabase!.from('order_items').delete().eq('order_id',destinationId)
+      ])
+      await Promise.all([
         supabase!.from('orders').delete().eq('id',destinationId),
         supabase!.from('orders').update({discount:selectedHallOrder.discount,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
       ])
@@ -570,12 +572,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setHallActionError('تعذر فصل الأصناف، وتمت محاولة إرجاعها للأوردر الأصلي: '+failedWrite.error.message); setHallBusy(false); return
     }
     const remainingTotals = hallItems.reduce((totals,item)=>{
-      const selected = queuedItems.find(row=>row.item.id===item.id)?.quantity || 0
-      const remainingQuantity = Math.max(0,item.quantity-selected)
-      const lineTotal = Number((remainingQuantity*item.unit_price).toFixed(2))
+      const selectedRow = queuedItems.find(row=>row.item.id===item.id)
+      const remainingQuantity = Math.max(0,item.quantity-(selectedRow?.quantity||0))
+      const lineTotal = selectedRow ? Number((remainingQuantity*item.unit_price).toFixed(2)) : Number(item.line_total||0)
       totals.subtotal += lineTotal
-      totals.service += Number((lineTotal*Number(item.service_rate||0)/100).toFixed(2))
-      totals.tax += Number((lineTotal*Number(item.tax_rate||0)/100).toFixed(2))
+      totals.service += selectedRow ? Number((lineTotal*Number(item.service_rate||0)/100).toFixed(2)) : Number(item.service_amount||0)
+      totals.tax += selectedRow ? Number((lineTotal*Number(item.tax_rate||0)/100).toFixed(2)) : Number(item.tax_amount||0)
       return totals
     },{subtotal:0,service:0,tax:0})
     const sourceGross = remainingTotals.subtotal+selectedHallOrder.delivery_fee+selectedHallOrder.wifi_amount+remainingTotals.service+remainingTotals.tax
