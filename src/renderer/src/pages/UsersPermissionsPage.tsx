@@ -13,10 +13,11 @@ type AppUser = {
   permissions: string[];
 };
 
-type Props = { onBack: () => void };
+type Props = { onBack: () => void; canOpen: (permission:string)=>boolean };
 const emptyForm = { username: "", display_name: "", password: "", permissions: [] as string[] };
 
-export default function UsersPermissionsPage({ onBack }: Props) {
+export default function UsersPermissionsPage({ onBack, canOpen }: Props) {
+  const canManageUsers=canOpen('users.manage')
   const [users, setUsers] = useState<AppUser[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [form, setForm] = useState(emptyForm);
@@ -108,17 +109,17 @@ export default function UsersPermissionsPage({ onBack }: Props) {
     </header>
     <div className="users-layout">
       <section className="users-list-panel">
-        <div className="users-panel-title"><div><Users size={18}/><b>حسابات النظام</b></div><button onClick={startCreate}><Plus size={16}/> مستخدم جديد</button></div>
+        <div className="users-panel-title"><div><Users size={18}/><b>حسابات النظام</b></div>{canManageUsers&&<button onClick={startCreate}><Plus size={16}/> مستخدم جديد</button>}</div>
         {loading ? <div className="users-empty">جارٍ تحميل المستخدمين...</div> : users.length === 0 ? <div className="users-empty">لا يوجد مستخدمون.</div> : users.map(user => <article className={selectedId === user.id ? "users-list-row selected" : "users-list-row"} key={user.id}>
           <div className="users-avatar"><UserRound size={18}/></div>
           <div className="users-list-info"><b>{user.display_name}</b><small>@{user.username}</small><span className={user.is_active ? "users-status active" : "users-status inactive"}>{user.is_owner ? "المالك الرئيسي" : user.is_active ? "مفعل" : "موقوف"}</span></div>
           <div className="users-row-actions">
-            {!user.is_owner && <button title="تعديل المستخدم" onClick={() => startEdit(user)}><Edit3 size={15}/></button>}
-            {!user.is_owner && <button title={user.is_active ? "إيقاف المستخدم" : "تفعيل المستخدم"} onClick={() => void toggleActive(user)} disabled={saving}>{user.is_active ? <UserX size={15}/> : <Check size={15}/>}</button>}
+            {!user.is_owner && canManageUsers && <button title="تعديل المستخدم" onClick={() => startEdit(user)}><Edit3 size={15}/></button>}
+            {!user.is_owner && canManageUsers && <button title={user.is_active ? "إيقاف المستخدم" : "تفعيل المستخدم"} onClick={() => void toggleActive(user)} disabled={saving}>{user.is_active ? <UserX size={15}/> : <Check size={15}/>}</button>}
           </div>
         </article>)}
       </section>
-      <section className="users-editor-panel">
+      {canManageUsers&&<section className="users-editor-panel">
         <div className="users-panel-title"><div><ShieldCheck size={18}/><b>{mode === "create" ? "إضافة مستخدم جديد" : "تعديل المستخدم والصلاحيات"}</b></div>{mode === "edit" && <button className="users-cancel-edit" onClick={startCreate}><X size={15}/> إلغاء التعديل</button>}</div>
         <div className="users-form-grid">
           <label>الاسم الظاهر<input value={form.display_name} onChange={e => setForm(v => ({ ...v, display_name: e.target.value }))} placeholder="مثال: أحمد محمد"/></label>
@@ -139,7 +140,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
         {error && <div className="users-message error">{error}</div>}
         {notice && <div className="users-message success">{notice}</div>}
         <footer className="users-editor-footer"><small>حساب المالك الرئيسي محمي ولا يمكن إيقافه أو تعديل صلاحياته.</small><button onClick={() => void save()} disabled={saving}>{saving ? "جارٍ الحفظ..." : <><Save size={16}/> {mode === "create" ? "إنشاء المستخدم" : "حفظ التعديلات"}</>}</button></footer>
-      </section>
+      </section>}
     </div>
   </main>;
 }
