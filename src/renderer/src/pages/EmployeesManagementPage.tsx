@@ -65,10 +65,10 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       supabase.from('branches').select('id,name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name'),
       canViewEmployeeDetails
         ? supabase.from('employee_public_directory').select('*').eq('restaurant_id',restaurant.data.id).order('name')
-        : canOpen('employees.drivers.manage')
-          ? supabase.from('employee_driver_management_directory').select('id,restaurant_id,branch_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
-          : canViewSalary
-            ? supabase.from('employee_payroll_directory').select('id,restaurant_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
+        : canViewSalary
+          ? supabase.from('employee_payroll_directory').select('id,restaurant_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
+          : canOpen('employees.drivers.manage')
+            ? supabase.from('employee_driver_management_directory').select('id,restaurant_id,branch_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
             : supabase.from('employee_attendance_directory').select('id,restaurant_id,employee_type,name,job_title,is_active').eq('restaurant_id',restaurant.data.id).order('name')
     ])
     if(branchResult.error)setError(branchResult.error.message);else setBranches(branchResult.data||[])
