@@ -911,7 +911,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       )}
       {cashDialogOpen && (
         <div className="pos-dialog-backdrop" role="presentation">
-          <section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title">
+          <section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title" onKeyDownCapture={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.altKey&&!e.ctrlKey&&!e.metaKey){e.preventDefault();e.stopPropagation();if(!hallBusy)void confirmCashPayment()}}}>
             <h2 id="cash-dialog-title">{paymentOrderId ? 'سداد الأوردر' : 'سداد خدمة الإنترنت'}</h2><p className="payment-dialog-invoice">{paymentOrderId ? 'فاتورة SH'+(orders.find(order=>order.id===paymentOrderId)?.invoice || '') : 'تسوية جلسة الإنترنت للطاولة'}</p>
             <div className="hall-payment-methods">
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><CreditCard/><b>نقدي</b></button>
