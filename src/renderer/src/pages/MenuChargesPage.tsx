@@ -8,7 +8,7 @@ type Rule = { id:string; charge_type:ChargeType; scope_type:ScopeType; scope_id:
 type Choice = { id:string; name:string; category_id?:string; partition_id?:string }
 const orderTypes = [{value:'dine_in',label:'الصالة'},{value:'takeaway',label:'التيكاوي'},{value:'delivery',label:'الدليفري'}]
 
-export default function MenuChargesPage() {
+export default function MenuChargesPage({canOpen}:{canOpen:(permission:string)=>boolean}) {
   const [restaurantId,setRestaurantId]=useState('')
   const [partitions,setPartitions]=useState<Choice[]>([])
   const [categories,setCategories]=useState<Choice[]>([])
@@ -111,7 +111,7 @@ export default function MenuChargesPage() {
     </div>
     {error?<p className="menu-charge-error">{error}</p>:null}{message?<p className="menu-charge-success">{message}</p>:null}
     <div className="menu-charge-rules"><h3>قواعد {chargeType==='service'?'الخدمة':'الضريبة'}</h3>
-      {loading?<p>جارٍ تحميل القواعد...</p>:filtered.length?<table><thead><tr><th>مكان التطبيق</th><th>نوع الطلب</th><th>النسبة</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>{filtered.map(rule=><tr key={rule.id}><td>{labelFor(rule)}</td><td>{rule.scope_type==='order_type'?'—':orderTypes.find(x=>x.value===rule.order_type)?.label||'كل الأنواع'}</td><td>{Number(rule.rate).toFixed(2)}%</td><td>{rule.is_enabled?'مفعلة':'متوقفة'}</td><td><button onClick={()=>edit(rule)}>تعديل</button><button onClick={()=>void remove(rule)}><Trash2 size={14}/> حذف</button></td></tr>)}</tbody></table>:<p>لا توجد قواعد مضافة لهذا النوع.</p>}
+      {loading?<p>جارٍ تحميل القواعد...</p>:filtered.length?<table><thead><tr><th>مكان التطبيق</th><th>نوع الطلب</th><th>النسبة</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>{filtered.map(rule=><tr key={rule.id}><td>{labelFor(rule)}</td><td>{rule.scope_type==='order_type'?'—':orderTypes.find(x=>x.value===rule.order_type)?.label||'كل الأنواع'}</td><td>{Number(rule.rate).toFixed(2)}%</td><td>{rule.is_enabled?'مفعلة':'متوقفة'}</td><td>{canOpen('menu.charges.manage')&&<><button onClick={()=>edit(rule)}>تعديل</button><button onClick={()=>void remove(rule)}><Trash2 size={14}/> حذف</button></>}</td></tr>)}</tbody></table>:<p>لا توجد قواعد مضافة لهذا النوع.</p>}
     </div>
   </section>
 }
