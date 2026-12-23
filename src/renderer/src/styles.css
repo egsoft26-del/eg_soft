@@ -1892,3 +1892,247 @@ button:disabled {
     min-width:0;
   }
 }
+
+
+/* Structural rebuild: hall sidebar is a real grid column; new-order owns the viewport. */
+/* Hall: reserve the rail in the page grid instead of overlaying it with position:fixed. */
+.pos-fixed-layout.hall-layout:has(>.right-rail){
+  display:grid;
+  grid-template-columns:190px minmax(0,1fr);
+  grid-template-rows:76px minmax(0,1fr);
+  grid-template-areas:"rail header" "rail workspace";
+  direction:rtl;
+  width:100%;
+  height:100dvh;
+  min-height:0;
+  max-height:100dvh;
+  padding:0;
+  overflow:hidden;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail)>.topbar{
+  grid-area:header;
+  width:100%;
+  min-width:0;
+  height:76px;
+  min-height:0;
+  flex:none;
+  position:relative;
+  top:auto;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail)>.pos-fixed-workspace{
+  grid-area:workspace;
+  width:100%;
+  min-width:0;
+  min-height:0;
+  height:auto;
+  max-height:none;
+  padding:10px;
+  margin:0;
+  overflow:hidden;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail)>.right-rail{
+  grid-area:rail;
+  position:relative;
+  inset:auto;
+  width:auto;
+  min-width:0;
+  height:100%;
+  min-height:0;
+  max-height:100dvh;
+  padding:12px 10px;
+  border-left:1px solid #e9edf3;
+  border-right:0;
+  z-index:1;
+  overflow-x:hidden;
+  overflow-y:auto;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content{
+  display:grid;
+  grid-template-rows:minmax(0,1.15fr) minmax(190px,.85fr);
+  grid-template-columns:minmax(0,1fr);
+  gap:9px;
+  width:100%;
+  height:100%;
+  min-height:0;
+  overflow:hidden;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content>.tables-panel{
+  min-width:0;
+  min-height:0;
+  height:auto;
+  flex:none;
+  overflow:hidden;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content>.tables-panel>.tables-grid{
+  min-height:0;
+  overflow:auto;
+  grid-template-columns:repeat(auto-fill,minmax(105px,1fr));
+  align-content:start;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content>.bottom-grid{
+  display:grid;
+  grid-template-columns:minmax(125px,.85fr) minmax(0,1.7fr) minmax(125px,.85fr);
+  grid-template-rows:minmax(0,1fr);
+  gap:8px;
+  min-width:0;
+  min-height:0;
+  height:auto;
+  flex:none;
+  overflow:hidden;
+}
+.pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content>.bottom-grid>.panel{
+  grid-column:auto;
+  grid-row:auto;
+  min-width:0;
+  min-height:0;
+  height:100%;
+  overflow:auto;
+}
+@media(max-width:1100px){
+  .pos-fixed-layout.hall-layout:has(>.right-rail){
+    grid-template-columns:155px minmax(0,1fr);
+    grid-template-rows:64px minmax(0,1fr);
+  }
+  .pos-fixed-layout.hall-layout:has(>.right-rail)>.topbar{height:64px;padding-inline:10px;gap:8px}
+  .pos-fixed-layout.hall-layout:has(>.right-rail)>.pos-fixed-workspace{padding:7px}
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content{
+    grid-template-rows:minmax(0,1fr) minmax(175px,.9fr);
+    gap:7px;
+  }
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content>.bottom-grid{
+    grid-template-columns:minmax(105px,.8fr) minmax(0,1.5fr) minmax(105px,.8fr);
+    gap:5px;
+  }
+  .pos-fixed-layout.hall-layout:has(>.right-rail)>.right-rail{padding:8px 6px;gap:7px}
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .rail-action{font-size:9px;padding-inline:3px}
+}
+@media(max-height:720px){
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .hall-workspace-content{
+    grid-template-rows:minmax(0,1fr) minmax(155px,.85fr);
+  }
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .table-card{height:76px;padding:6px}
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .table-number{font-size:14px}
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .payment-panel,
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .detail-panel,
+  .pos-fixed-layout.hall-layout:has(>.right-rail) .movement-panel{padding:6px}
+}
+
+/* New order: a strict three-column viewport grid, with scrolling confined to each panel. */
+.new-order-page{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:48px minmax(0,1fr);
+  width:100%;
+  height:100dvh;
+  min-height:0;
+  max-height:100dvh;
+  padding:0 10px 8px;
+  margin:0;
+  overflow:hidden;
+  box-sizing:border-box;
+}
+.new-order-page>.new-order-topbar{
+  grid-row:1;
+  width:calc(100% + 20px);
+  min-width:0;
+  height:48px;
+  min-height:48px;
+  margin:0 -10px;
+  padding-inline:10px;
+  overflow:hidden;
+  position:relative;
+}
+.new-order-page>.new-order-layout.reference-order-layout{
+  grid-row:2;
+  display:grid;
+  direction:ltr;
+  grid-template-columns:minmax(155px,.78fr) minmax(0,2.35fr) minmax(185px,.92fr);
+  grid-template-rows:minmax(0,1fr);
+  gap:8px;
+  width:100%;
+  height:auto;
+  min-width:0;
+  min-height:0;
+  max-height:none;
+  margin:8px 0 0;
+  padding:0;
+  overflow:hidden;
+  box-sizing:border-box;
+  align-items:stretch;
+}
+.new-order-page>.new-order-layout.reference-order-layout> .keypad-panel,
+.new-order-page>.new-order-layout.reference-order-layout> .product-area,
+.new-order-page>.new-order-layout.reference-order-layout> .order-side{
+  min-width:0;
+  min-height:0;
+  max-width:100%;
+  height:100%;
+  margin:0;
+  overflow:hidden;
+  box-sizing:border-box;
+}
+.new-order-page>.new-order-layout.reference-order-layout>.keypad-panel{
+  display:flex;
+  flex-direction:column;
+  overflow-y:auto;
+}
+.new-order-page>.new-order-layout.reference-order-layout>.product-area{
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.new-order-page .new-order-items{
+  flex:0 1 30%;
+  height:auto;
+  min-height:125px;
+  max-height:34%;
+  overflow:hidden;
+}
+.new-order-page .new-order-items-scroll{flex:1;min-height:0;overflow:auto}
+.new-order-page .new-order-products{
+  display:flex;
+  flex:1 1 0;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+}
+.new-order-page .new-order-products .product-grid{
+  display:grid;
+  flex:1 1 0;
+  grid-template-columns:repeat(auto-fill,minmax(88px,112px));
+  grid-auto-rows:clamp(76px,11vh,100px);
+  align-content:start;
+  gap:7px;
+  min-height:0;
+  padding:8px;
+  overflow:auto;
+}
+.new-order-page .new-order-products .product-card{height:100%;min-height:0;max-height:none;padding:5px;gap:4px}
+.new-order-page>.new-order-layout.reference-order-layout>.order-side{
+  display:flex;
+  flex-direction:column;
+  overflow-y:auto;
+  overflow-x:hidden;
+}
+.new-order-page .reference-save-order,
+.new-order-page .save-order-btn{flex:0 0 auto;margin-top:auto}
+@media(max-width:1050px){
+  .new-order-page{padding-inline:6px}
+  .new-order-page>.new-order-topbar{width:calc(100% + 12px);margin-inline:-6px;padding-inline:6px;gap:5px}
+  .new-order-page>.new-order-layout.reference-order-layout{
+    grid-template-columns:minmax(145px,.72fr) minmax(0,2.1fr) minmax(170px,.88fr);
+    gap:5px;
+  }
+  .new-order-page .new-order-products .product-grid{
+    grid-template-columns:repeat(auto-fill,minmax(78px,1fr));
+    grid-auto-rows:76px;
+    gap:5px;
+  }
+}
+@media(max-height:680px){
+  .new-order-page{grid-template-rows:44px minmax(0,1fr);padding-bottom:4px}
+  .new-order-page>.new-order-topbar{height:44px;min-height:44px}
+  .new-order-page>.new-order-layout.reference-order-layout{margin-top:5px;gap:5px}
+  .new-order-page .new-order-items{min-height:105px}
+  .new-order-page .new-order-products .product-grid{grid-auto-rows:68px}
+}
