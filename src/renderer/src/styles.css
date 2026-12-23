@@ -1733,3 +1733,21 @@ button:disabled {
 .screen-test-actions button:last-child{background:#1478d4;color:#fff}
 .screen-test-error{color:#c0392b;font-size:10px}
 @media(max-width:760px){.screen-test-toggle{padding:7px;font-size:9px}.screen-test-panel{left:auto;right:0}}
+
+
+/* Hall POS rail must occupy its own reserved column, not cover the workspace. */
+@media(min-width:761px){
+  .pos-fixed-layout:has(>.right-rail)>.pos-fixed-workspace{
+    padding-right:220px;
+  }
+}
+@media(max-width:1250px) and (min-width:1051px){
+  .pos-fixed-layout:has(>.right-rail)>.pos-fixed-workspace{
+    padding-right:200px;
+  }
+}
+@media(max-width:1050px) and (min-width:761px){
+  .pos-fixed-layout:has(>.right-rail)>.pos-fixed-workspace{
+    padding-right:175px;
+  }
+}
