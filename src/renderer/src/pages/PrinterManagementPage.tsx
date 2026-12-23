@@ -27,15 +27,24 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
   const [notice,setNotice] = useState('')
   const load = async () => {
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
-    setBusy(true); setError('')
-    const rest = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
-    if (rest.error) setError(rest.error.message)
-    if (!rest.data?.id) { setError('لم يتم العثور على المطعم في قاعدة البيانات.'); setBusy(false); return }
-    setRestaurantId(rest.data.id)
-    const printers = await supabase.from('printers').select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes').eq('restaurant_id', rest.data.id).order('name')
-    if (printers.error) setError('تعذر تحميل الطابعات: ' + printers.error.message)
-    else setRows((printers.data || []) as PrinterRow[])
-    setBusy(false)
+    setBusy(true)
+    setError('')
+    try {
+      const rest = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+      if (rest.error) throw new Error('تعذر تحديد المطعم: ' + rest.error.message)
+      if (!rest.data?.id) throw new Error('لم يتم العثور على المطعم في قاعدة البيانات.')
+      const id = rest.data.id
+      const printers = await supabase.from('printers')
+        .select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes')
+        .eq('restaurant_id', id).order('name')
+      if (printers.error) throw new Error('تعذر تحميل الطابعات: ' + printers.error.message)
+      setRestaurantId(id)
+      setRows((printers.data || []) as PrinterRow[])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء تحميل الطابعات.')
+    } finally {
+      setBusy(false)
+    }
   }
   useEffect(() => { void load() }, [])
   const openNew = () => { setEditing(null); setDraft(blank()); setFormOpen(true); setError(''); setNotice('') }
@@ -45,85 +54,118 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
   const close = () => { setFormOpen(false); setEditing(null); setDraft(blank()) }
   const update = (key: keyof Draft, value: string) => setDraft(d => ({...d,[key]:value}))
   const save = async () => {
-    if (!supabase || !restaurantId) return
-    const port=Number(draft.port), copies=Number(draft.copies)
-    if (!draft.name.trim() || !draft.ip_address.trim() || !Number.isInteger(port) || port<1 || port>65535 || !Number.isInteger(copies) || copies<1 || copies>5) { setError('راجع الاسم وعنوان IP والمنفذ وعدد النسخ.'); return }
+    if (!supabase || !restaurantId || busy || testing) return
+    const port = Number(draft.port), copies = Number(draft.copies)
+    const ip = draft.ip_address.trim()
+    const ipv4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/.test(ip)
+    const ipv6 = ip.includes(':') && /^[0-9a-f:]+$/i.test(ip)
+    if (!draft.name.trim() || (!ipv4 && !ipv6) || !Number.isInteger(port) || port < 1 || port > 65535 ||
+        !Number.isInteger(copies) || copies < 1 || copies > 5 || !['58','80'].includes(draft.paper_width)) {
+      setError('راجع اسم الطابعة وعنوان IP الصحيح والمنفذ من 1 إلى 65535 وعدد النسخ من 1 إلى 5.')
+      return
+    }
+    const duplicate = rows.find(row => row.id !== editing && row.ip_address.toLowerCase() === ip.toLowerCase() && row.port === port)
+    if (duplicate) { setError('عنوان IP والمنفذ مستخدمان بالفعل في الطابعة «' + duplicate.name + '».'); return }
+
     setBusy(true); setError(''); setNotice('')
-    const payload={name:draft.name.trim(),printer_type:draft.printer_type,connection_type:'network',ip_address:draft.ip_address.trim(),port,paper_width:Number(draft.paper_width),copies,notes:draft.notes.trim()||null}
-    const result=editing ? await supabase.from('printers').update(payload).eq('id',editing) : await supabase.from('printers').insert({...payload,restaurant_id:restaurantId})
-    if(result.error) setError('تعذر حفظ الطابعة: '+result.error.message)
-    else { setNotice(editing?'تم تحديث إعدادات الطابعة':'تمت إضافة الطابعة'); close(); await load() }
-    setBusy(false)
+    try {
+      const payload = {
+        name: draft.name.trim(), printer_type: draft.printer_type, connection_type: 'network',
+        ip_address: ip, port, paper_width: Number(draft.paper_width), copies,
+        notes: draft.notes.trim() || null
+      }
+      const result = editing
+        ? await supabase.from('printers').update(payload).eq('id', editing).eq('restaurant_id', restaurantId)
+          .select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes').single()
+        : await supabase.from('printers').insert({ ...payload, restaurant_id: restaurantId })
+          .select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes').single()
+      if (result.error || !result.data) throw new Error('تعذر حفظ الطابعة: ' + (result.error?.message || 'لم يتم إرجاع بيانات الطابعة.'))
+      const saved = result.data as PrinterRow
+      setRows(old => [...old.filter(row => row.id !== saved.id), saved].sort((a,b) => a.name.localeCompare(b.name, 'ar')))
+      setNotice(editing ? 'تم تحديث إعدادات الطابعة' : 'تمت إضافة الطابعة')
+      close()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء حفظ الطابعة.')
+    } finally {
+      setBusy(false)
+    }
   }
+
   const remove = async (p: PrinterRow) => {
-    if(!supabase || !window.confirm('حذف الطابعة «'+p.name+'»؟')) return
-    const r=await supabase.from('printers').delete().eq('id',p.id)
-    if(r.error) setError(r.error.message); else {setNotice('تم حذف الطابعة'); await load()}
+    if (!supabase || busy || testing || !window.confirm('حذف الطابعة «' + p.name + '»؟')) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await supabase.from('printers').delete().eq('id', p.id).eq('restaurant_id', restaurantId)
+      if (result.error) throw new Error('تعذر حذف الطابعة: ' + result.error.message)
+      setRows(old => old.filter(row => row.id !== p.id))
+      setNotice('تم حذف الطابعة')
+      if (editing === p.id) close()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء حذف الطابعة.')
+    } finally {
+      setBusy(false)
+    }
   }
+
   const toggle = async (p: PrinterRow) => {
-    if(!supabase) return
-    const r=await supabase.from('printers').update({is_active:!p.is_active}).eq('id',p.id)
-    if(r.error) setError(r.error.message); else await load()
+    if (!supabase || busy || testing) return
+    const nextActive = !p.is_active
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await supabase.from('printers').update({ is_active: nextActive }).eq('id', p.id).eq('restaurant_id', restaurantId)
+      if (result.error) throw new Error('تعذر تغيير حالة الطابعة: ' + result.error.message)
+      setRows(old => old.map(row => row.id === p.id ? { ...row, is_active: nextActive } : row))
+      setNotice(nextActive ? 'تم تفعيل الطابعة' : 'تم إيقاف الطابعة')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء تغيير حالة الطابعة.')
+    } finally {
+      setBusy(false)
+    }
   }
+
   const testReceipt = async (p: PrinterRow) => {
+    if (testing || busy) return
     setTesting(p.id); setError(''); setNotice('')
     try {
-      if (p.paper_width !== 80) throw new Error('الفاتورة التجريبية دي مخصصة لرول 80 مم. غيّر عرض الطابعة إلى 80 مم الأول.')
       if (!window.egsoft?.printReceipt) throw new Error('خاصية الطباعة الحرارية غير متاحة. حدّث التطبيق وأعد تشغيله.')
+      const width = p.paper_width === 58 ? 384 : 512
+      const paper = p.paper_width + ' مم'
+      const now = new Date()
+      const date = now.toLocaleDateString('ar-EG')
+      const time = now.toLocaleTimeString('ar-EG')
       const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
-        @page{size:80mm auto;margin:0}
+        @page{size:${p.paper_width}mm auto;margin:0}
         *{box-sizing:border-box}
-        html,body{margin:0;padding:0;width:576px;min-width:576px;max-width:576px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif}
-        body{overflow:visible}
-        .receipt{width:576px;padding:18px 28px 22px;overflow:visible;font-size:17px;line-height:1.5}
-        .center{text-align:center}.title{font-size:24px;font-weight:bold}.sub{font-size:14px}
-        .line{border-top:2px dashed #000;margin:12px 0}
-        .meta{display:grid;grid-template-columns:1fr auto;gap:8px;margin:5px 0}
-        .label{min-width:0;overflow-wrap:anywhere}.value{direction:ltr;unicode-bidi:isolate;white-space:nowrap;font-variant-numeric:tabular-nums}
-        table{width:100%;border-collapse:collapse;table-layout:fixed}
-        th,td{padding:5px 2px;border-bottom:1px solid #777;vertical-align:top}
-        th{font-size:14px}th:nth-child(1){width:250px}th:nth-child(2){width:55px}th:nth-child(3){width:90px}th:nth-child(4){width:95px}
-        td:nth-child(n+2){direction:ltr;unicode-bidi:isolate;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
-        .item{min-width:0;overflow-wrap:anywhere;font-weight:bold}.note{font-size:12px;font-weight:normal;padding-right:8px}
-        .totals{border:2px solid #000;padding:10px;margin-top:12px}.grand{font-size:23px;font-weight:bold;border-top:2px solid #000;padding-top:8px;margin-top:8px}
-        .qr{width:110px;height:110px;border:2px solid #000;margin:12px auto}
+        html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif}
+        body{overflow:visible}.receipt{width:${width}px;padding:16px 20px 22px;overflow:visible;font-size:${p.paper_width===58?14:17}px;line-height:1.5}
+        .center{text-align:center}.title{font-size:1.5em;font-weight:bold}.sub{font-size:.85em}
+        .line{border-top:2px dashed #000;margin:10px 0}
+        .meta{display:flex;justify-content:space-between;gap:8px;margin:5px 0}
+        .value{direction:ltr;unicode-bidi:isolate;white-space:nowrap;font-variant-numeric:tabular-nums}
+        .total{border:2px solid #000;padding:9px;margin-top:12px;font-size:1.15em;font-weight:bold}
+        footer{text-align:center;margin-top:14px}
       </style></head><body><main class="receipt">
-        <header class="center"><div class="title">مطعم النموذج</div><div>فرع المهندسين</div><div class="sub">15 شارع النيل - الجيزة</div><div class="sub">ت: 0101 234 5678</div></header>
+        <header class="center"><div class="title">EG SOFT</div><div>اختبار طباعة الفاتورة</div><div class="sub">${p.name.replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch] || ch))}</div></header>
         <div class="line"></div>
-        <div class="meta"><span class="label">نوع الطلب</span><b class="value">صالة</b></div>
-        <div class="meta"><span class="label">الطاولة</span><b class="value">7</b></div>
-        <div class="meta"><span class="label">رقم الطلب</span><b class="value">1042</b></div>
-        <div class="meta"><span class="label">التاريخ</span><b class="value">22/12/2026</b></div>
-        <div class="meta"><span class="label">الوقت</span><b class="value">14:35</b></div>
-        <div class="meta"><span class="label">الكاشير</span><b>محمود</b></div>
+        <div class="meta"><span>حالة الاختبار</span><b>اتصال الطباعة</b></div>
+        <div class="meta"><span>عنوان الطابعة</span><b class="value">${p.ip_address}:${p.port}</b></div>
+        <div class="meta"><span>عرض الورق</span><b>${paper}</b></div>
+        <div class="meta"><span>التاريخ</span><b>${date}</b></div>
+        <div class="meta"><span>الوقت</span><b>${time}</b></div>
         <div class="line"></div>
-        <table><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>
-          <tr><td class="item">شوربة عدس<div class="note">ملاحظة: بدون إضافات</div></td><td>1</td><td>45.00</td><td>45.00</td></tr>
-          <tr><td class="item">حمام محشي</td><td>2</td><td>190.00</td><td>380.00</td></tr>
-          <tr><td class="item">مشاوي مشكلة</td><td>1</td><td>320.00</td><td>320.00</td></tr>
-          <tr><td class="item">أرز بالشعرية</td><td>2</td><td>35.00</td><td>70.00</td></tr>
-          <tr><td class="item">سلطة بلدي</td><td>1</td><td>40.00</td><td>40.00</td></tr>
-          <tr><td class="item">بيبسي</td><td>3</td><td>20.00</td><td>60.00</td></tr>
-          <tr><td class="item">أم علي</td><td>2</td><td>55.00</td><td>110.00</td></tr>
-        </tbody></table>
-        <section class="totals">
-          <div class="meta"><span class="label">المجموع</span><b class="value">1,025.00</b></div>
-          <div class="meta"><span class="label">الخصم</span><b class="value">25.00</b></div>
-          <div class="meta"><span class="label">Service</span><b class="value">100.00</b></div>
-          <div class="meta"><span class="label">ضريبة القيمة المضافة</span><b class="value">154.00</b></div>
-          <div class="meta grand"><span class="label">الإجمالي</span><b class="value">1,254.00</b></div>
-        </section>
-        <div class="line"></div>
-        <div class="meta"><span class="label">طريقة الدفع</span><b>كاش</b></div>
-        <div class="meta"><span class="label">المدفوع</span><b class="value">1,300.00</b></div>
-        <div class="meta"><span class="label">الباقي</span><b class="value">46.00</b></div>
-        <div class="line"></div><footer class="center">شكراً لزيارتكم<div class="sub">الرقم الضريبي: —</div><div class="qr"></div></footer>
+        <div class="meta"><span>صنف تجريبي</span><b>1 × 10.00</b></div>
+        <div class="meta"><span>مشروب تجريبي</span><b>2 × 5.00</b></div>
+        <div class="total"><div class="meta"><span>إجمالي تجريبي</span><b class="value">20.00</b></div></div>
+        <div class="line"></div><footer>تم إنشاء هذه الفاتورة لاختبار الطابعة فقط<br/>لا تمثل عملية بيع حقيقية</footer>
       </main></body></html>`
-      const result=await window.egsoft.printReceipt({html,ipAddress:p.ip_address,port:p.port,paperWidth:p.paper_width,copies:p.copies})
-      if(!result.ok) throw new Error(result.message || 'فشل إرسال الفاتورة التجريبية')
-      setNotice('تم إرسال الفاتورة التجريبية إلى '+p.name+'. راجع نافذة المحاكي.')
-    } catch(e) { setError(e instanceof Error ? e.message : 'تعذر إرسال الفاتورة التجريبية') }
-    finally { setTesting(null) }
+      const result = await window.egsoft.printReceipt({ html, ipAddress: p.ip_address, port: p.port, paperWidth: p.paper_width, copies: 1 })
+      if (!result.ok) throw new Error(result.message || 'فشل إرسال الفاتورة التجريبية')
+      setNotice('تم إرسال الفاتورة التجريبية إلى ' + p.name + '. راجع الطابعة.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذر إرسال الفاتورة التجريبية')
+    } finally {
+      setTesting(null)
+    }
   }
 
   const test = async (p: PrinterRow) => {
