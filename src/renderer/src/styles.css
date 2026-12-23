@@ -1504,3 +1504,18 @@ button:disabled {
 
 /* Keep Hall payment and discount fields directly interactive */
 .hall-payment-dialog .hall-payment-fields input:not([readonly]),.hall-payment-dialog .discount-value-field input{position:relative;z-index:2;pointer-events:auto;user-select:text;-webkit-user-select:text;cursor:text}
+
+
+/* POS numeric fields: accept direct keyboard entry without spinner controls. */
+.pos-layout input[type='number'],
+.kind-page input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.pos-layout input[type='number']::-webkit-inner-spin-button,
+.pos-layout input[type='number']::-webkit-outer-spin-button,
+.kind-page input[type='number']::-webkit-inner-spin-button,
+.kind-page input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
