@@ -2,7 +2,7 @@ import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOu
 
 type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
 
-export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory onOpenEmployees, onOpenAttendance, onOpenRevenue, onOpenUsers, onOpenKds, onOpenInNewWindow, onLogout, canOpen }: Props) {
+export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onOpenEmployees, onOpenAttendance, onOpenRevenue, onOpenUsers, onOpenKds, onOpenInNewWindow, onLogout, canOpen }: Props) {
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
       <div className="admin-brand"><img src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EG SOFT</b><small>نظام إدارة المطاعم</small></div></div>
