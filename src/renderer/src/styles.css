@@ -2141,3 +2141,5 @@ button:disabled {
 /* Fixed 1366x768 design canvas: viewport scaling is owned by ScaleWrapper. */
 html,body,#root{width:100%;height:100%;min-width:0;min-height:0;margin:0;overflow:hidden}
 .app-shell{width:1366px;height:768px;min-width:1366px;min-height:768px;max-width:1366px;max-height:768px;overflow:hidden}
+
+.egsoft-scale-viewport{width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;direction:ltr}
