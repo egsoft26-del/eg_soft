@@ -1501,3 +1501,9 @@ button:disabled {
     transition: none;
   }
 }
+
+
+/* The admin workspace must use the full 1920x1080 reference canvas height. */
+.admin-shell{height:100%;min-height:100%;}
+.admin-sidebar{height:100%;min-height:100%;}
+.admin-main{min-height:100%;}
