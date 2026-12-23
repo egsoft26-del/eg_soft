@@ -1751,3 +1751,127 @@ button:disabled {
     padding-right:175px;
   }
 }
+
+
+/* Final viewport fit: hall, all-orders and new-order screens only. */
+/* Keep the hall's three lower work areas in one compact row on desktop. */
+@media(min-width:761px){
+  .pos-fixed-workspace .hall-workspace-content{
+    min-height:0;
+    gap:clamp(6px,.8vw,10px);
+  }
+  .pos-fixed-workspace .hall-workspace-content>.tables-panel{
+    flex:1.2 1 0;
+  }
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid{
+    flex:1 1 0;
+    min-height:180px;
+    grid-template-columns:clamp(135px,15vw,190px) minmax(0,1fr) clamp(135px,15vw,190px);
+    gap:clamp(5px,.7vw,9px);
+  }
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.panel{
+    min-width:0;
+    min-height:0;
+  }
+  /* The all-orders page must share the available viewport, not exceed it. */
+  .pos-fixed-workspace>.all-orders-page{
+    flex:1 1 0;
+    min-height:0;
+    overflow:hidden;
+    gap:8px;
+  }
+  .pos-fixed-workspace .all-filter-panel{flex:0 0 auto;padding:8px 10px}
+  .pos-fixed-workspace .all-filter-row{gap:6px;flex-wrap:nowrap}
+  .pos-fixed-workspace .all-filter-row label{min-width:85px}
+  .pos-fixed-workspace .all-filter-row .all-search-label{min-width:100px}
+  .pos-fixed-workspace .all-invoices-panel{flex:1.35 1 0;min-height:150px}
+  .pos-fixed-workspace .all-order-bottom{flex:1 1 0;min-height:170px}
+}
+
+/* New order: fit the header and all three columns inside the actual window height. */
+.new-order-page{
+  height:100dvh;
+  min-height:0;
+  box-sizing:border-box;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  padding:0 12px 10px;
+}
+.new-order-topbar{
+  flex:0 0 48px;
+  min-height:48px;
+  width:calc(100% + 24px);
+  margin:0 -12px;
+  box-sizing:border-box;
+}
+.new-order-layout.reference-order-layout{
+  flex:1 1 0;
+  width:100%;
+  height:auto;
+  min-height:0;
+  margin:10px 0 0;
+  box-sizing:border-box;
+  grid-template-columns:clamp(175px,18vw,220px) minmax(0,1fr) clamp(205px,20vw,250px);
+  gap:clamp(6px,.8vw,10px);
+}
+.reference-order-layout>.keypad-panel,
+.reference-order-layout>.product-area,
+.reference-order-layout>.order-side{min-width:0;min-height:0}
+.reference-order-layout>.keypad-panel{padding:clamp(7px,.8vw,12px)}
+.reference-order-layout>.order-side{padding:7px;gap:7px}
+.reference-order-layout .quantity-display{padding:6px 9px;margin-bottom:6px}
+.reference-order-layout .quantity-display b{font-size:21px}
+.reference-order-layout .keypad{gap:4px}
+.reference-order-layout .keypad button{height:clamp(32px,5.2vh,44px);min-height:30px}
+.reference-order-layout .quick-qty{margin:5px 0}
+.reference-order-layout .selected-product{margin-top:5px;padding:6px}
+.reference-order-layout .keypad-cart{min-height:30px;margin-top:5px;padding-top:5px}
+.reference-order-layout .keypad-value-strip{margin-top:5px;padding:7px}
+.reference-order-layout .reference-save-order{margin-top:6px;height:34px;min-height:34px}
+.reference-order-layout .new-order-items{height:clamp(155px,31vh,245px);min-height:130px}
+.reference-order-layout .new-order-products{flex:1 1 0;min-height:0}
+.reference-order-layout .new-order-products .product-grid{
+  flex:1 1 0;
+  min-height:0;
+  overflow:auto;
+  grid-template-columns:repeat(auto-fill,minmax(95px, min(110px,1fr)));
+  grid-auto-rows:clamp(78px,12vh,105px);
+  align-content:start;
+  gap:7px;
+  padding:7px;
+}
+.reference-order-layout .new-order-products .product-card{
+  min-height:0;
+  max-height:none;
+  height:100%;
+  padding:5px;
+  gap:4px;
+}
+.reference-order-layout .reference-side-section{flex-shrink:0}
+.reference-order-layout .order-side .reference-side-section label{margin:6px 0}
+.reference-order-layout .order-side input,
+.reference-order-layout .order-side select{padding:7px;font-size:10px}
+@media(max-width:1050px){
+  .new-order-page{padding-inline:7px}
+  .new-order-topbar{width:calc(100% + 14px);margin-inline:-7px;padding-inline:8px;gap:6px}
+  .new-order-topbar .brand{min-width:110px}
+  .new-order-topbar .brand small{display:none}
+  .new-order-nav .tab{padding:6px 7px;font-size:9px}
+  .new-order-layout.reference-order-layout{
+    grid-template-columns:165px minmax(0,1fr) 190px;
+    gap:6px;
+  }
+  .reference-order-layout .new-order-products .product-grid{
+    grid-template-columns:repeat(auto-fill,minmax(82px,1fr));
+    grid-auto-rows:78px;
+  }
+}
+@media(max-height:680px) and (min-width:761px){
+  .pos-fixed-layout>.topbar{flex-basis:52px;height:52px}
+  .pos-fixed-workspace{padding-top:5px;padding-bottom:5px;gap:5px}
+  .pos-fixed-workspace>.toolbar{flex-basis:42px;min-height:42px}
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid{min-height:155px}
+  .pos-fixed-workspace .all-invoices-panel{min-height:130px}
+  .pos-fixed-workspace .all-order-bottom{min-height:145px}
+}
