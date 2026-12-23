@@ -30,6 +30,8 @@ export default function ScaleWrapper({ children }: ScaleWrapperProps) {
     transform: `scale(${scale})`,
     transformOrigin: 'top left',
     position: 'absolute',
+    containerType: 'size',
+    containerName: 'egsoft-canvas',
     top: 0,
     left: 0
   }
