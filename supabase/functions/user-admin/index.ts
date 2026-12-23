@@ -51,23 +51,19 @@ Deno.serve(async (req: Request) => {
 
   if (actorError || !actor?.is_active) return json({ error: "الحساب غير مفعل أو لا يملك صلاحية الدخول." }, 403);
 
-  let canManage = actor.is_owner === true;
-  if (!canManage) {
-    const { data: permission } = await admin
-      .from("app_user_permissions")
-      .select("permission_key")
-      .eq("user_id", authData.user.id)
-      .eq("permission_key", "users.manage")
-      .maybeSingle();
-    canManage = Boolean(permission);
-  }
-  if (!canManage) return json({ error: "ليس لديك صلاحية إدارة المستخدمين." }, 403);
-
   const { data: actorPermissions } = await admin
     .from("app_user_permissions")
     .select("permission_key")
     .eq("user_id", authData.user.id);
   const actorPermissionSet = new Set((actorPermissions || []).map((item) => item.permission_key));
+  const canManage = actor.is_owner === true || actorPermissionSet.has("users.manage");
+  const canView = canManage || actorPermissionSet.has("users.view");
+  const body = await req.json();
+  const action = String(body.action || "");
+  if (action === "list" ? !canView : !canManage) {
+    return json({ error: action === "list" ? "ليس لديك صلاحية مشاهدة المستخدمين." : "ليس لديك صلاحية إدارة المستخدمين." }, 403);
+  }
+
   const ownerOnlyGuard = (permissions: string[], targetUserId?: string) => {
     if (actor.is_owner) return null;
     if (targetUserId === authData.user.id) return "لا يمكنك تعديل حسابك أو صلاحياتك بنفسك.";
@@ -77,9 +73,6 @@ Deno.serve(async (req: Request) => {
   };
 
   try {
-    const body = await req.json();
-    const action = String(body.action || "");
-
     if (action === "list") {
       const { data: users, error } = await admin
         .from("app_users")
