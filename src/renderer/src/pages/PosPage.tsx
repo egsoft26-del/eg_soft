@@ -256,6 +256,38 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
+
+  useEffect(() => {
+    const handleOrderArrow = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      const direction = event.key === 'ArrowDown' ? 1 : -1
+      if (section === 'hall') {
+        const activeTables = diningTables.filter(table => orders.some(order => order.table_id === table.id && order.status === 'مفتوحة') || wifiSessions.some(session => session.table_id === table.id))
+        if (!activeTables.length) return
+        const currentIndex = activeTables.findIndex(table => table.id === selectedTable)
+        const nextIndex = currentIndex < 0 ? (direction > 0 ? 0 : activeTables.length - 1) : Math.max(0, Math.min(activeTables.length - 1, currentIndex + direction))
+        const nextTable = activeTables[nextIndex]
+        if (!nextTable || nextTable.id === selectedTable) return
+        event.preventDefault()
+        setSelectedTable(nextTable.id)
+        window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-table-id="' + nextTable.id + '"]')?.scrollIntoView({ block: 'nearest' }))
+      } else if (section === 'all') {
+        if (!allFilteredOrders.length) return
+        const currentIndex = allFilteredOrders.findIndex(order => String(order.invoice) === selectedInvoice)
+        const nextIndex = currentIndex < 0 ? (direction > 0 ? 0 : allFilteredOrders.length - 1) : Math.max(0, Math.min(allFilteredOrders.length - 1, currentIndex + direction))
+        const nextOrder = allFilteredOrders[nextIndex]
+        if (!nextOrder || String(nextOrder.invoice) === selectedInvoice) return
+        event.preventDefault()
+        setSelectedInvoice(String(nextOrder.invoice))
+        window.requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-order-invoice="' + nextOrder.invoice + '"]')?.scrollIntoView({ block: 'nearest' }))
+      }
+    }
+    window.addEventListener('keydown', handleOrderArrow)
+    return () => window.removeEventListener('keydown', handleOrderArrow)
+  }, [section, diningTables, orders, wifiSessions, selectedTable, allFilteredOrders, selectedInvoice])
   useEffect(() => {
     setAllPaymentSummary(selectedAllOrder ? (paymentMethodsByOrder[selectedAllOrder.id] || 'غير مسدد') : 'غير مسدد')
   }, [selectedAllOrder?.id, paymentMethodsByOrder])
@@ -758,7 +790,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 const hasOpenOrder = !!tableOrder
                 const hasActivity = hasOpenOrder || tableWifi
                 const isPrinted = !!tableOrder?.printed_at
-                return <button key={table.id} onClick={() => {
+                return <button key={table.id} data-table-id={table.id} onClick={() => {
                   setSelectedTable(table.id)
                   const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
                   if (!openOrder && !tableWifi && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
@@ -811,7 +843,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <section className="panel all-invoices-panel">
                 <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
-                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} className={selectedInvoice===String(o.invoice)?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
+                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} data-order-invoice={o.invoice} className={selectedInvoice===String(o.invoice)?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إفراغ الطاولة</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
