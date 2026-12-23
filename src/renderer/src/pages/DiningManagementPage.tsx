@@ -92,62 +92,100 @@ export default function DiningManagementPage() {
   const refresh = () => void load(branchId)
 
   const saveHall = async () => {
-    if (!supabase || !branchId || !hallName.trim()) return setError('اكتب اسم الصالة أولاً.')
-    setBusy(true); setError('')
-    const result = editingHall
-      ? await supabase.from('dining_halls').update({ name: hallName.trim() }).eq('id', editingHall)
-      : await supabase.from('dining_halls').insert({ branch_id: branchId, name: hallName.trim(), sort_order: halls.length })
-    if (result.error) setError('تعذر حفظ الصالة: ' + result.error.message)
-    else { setNotice(editingHall ? 'تم تعديل الصالة.' : 'تمت إضافة الصالة.'); setHallName(''); setEditingHall(null); setForm(null); await load(branchId) }
-    setBusy(false)
+    if (!supabase || busy) return
+    if (!branchId || !hallName.trim()) { setError('اكتب اسم الصالة أولاً.'); return }
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = editingHall
+        ? await supabase.from('dining_halls').update({ name: hallName.trim() }).eq('id', editingHall)
+        : await supabase.from('dining_halls').insert({ branch_id: branchId, name: hallName.trim(), sort_order: halls.length })
+      if (result.error) throw new Error('تعذر حفظ الصالة: ' + result.error.message)
+      setNotice(editingHall ? 'تم تعديل الصالة.' : 'تمت إضافة الصالة.')
+      setHallName(''); setEditingHall(null); setForm(null)
+      await load(branchId)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء حفظ الصالة.')
+    } finally { setBusy(false) }
   }
 
   const saveArea = async () => {
-    if (!supabase || !selectedHall || !areaName.trim()) return setError('اكتب اسم المنطقة أولاً.')
-    setBusy(true); setError('')
-    const result = editingArea
-      ? await supabase.from('dining_areas').update({ name: areaName.trim() }).eq('id', editingArea)
-      : await supabase.from('dining_areas').insert({ hall_id: selectedHall, name: areaName.trim(), sort_order: areas.length })
-    if (result.error) setError('تعذر حفظ المنطقة: ' + result.error.message)
-    else { setNotice(editingArea ? 'تم تعديل المنطقة.' : 'تمت إضافة المنطقة.'); setAreaName(''); setEditingArea(null); setForm(null); await load(branchId) }
-    setBusy(false)
+    if (!supabase || busy) return
+    if (!selectedHall || !areaName.trim()) { setError('اكتب اسم المنطقة أولاً.'); return }
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = editingArea
+        ? await supabase.from('dining_areas').update({ name: areaName.trim() }).eq('id', editingArea)
+        : await supabase.from('dining_areas').insert({ hall_id: selectedHall, name: areaName.trim(), sort_order: areas.length })
+      if (result.error) throw new Error('تعذر حفظ المنطقة: ' + result.error.message)
+      setNotice(editingArea ? 'تم تعديل المنطقة.' : 'تمت إضافة المنطقة.')
+      setAreaName(''); setEditingArea(null); setForm(null)
+      await load(branchId, selectedHall)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء حفظ المنطقة.')
+    } finally { setBusy(false) }
   }
 
   const saveTable = async () => {
-    if (!supabase || !selectedHall) return
+    if (!supabase || busy || !selectedHall) return
     const number = Number(tableNumber), seats = Number(tableSeats)
-    if (!Number.isInteger(number) || number < 1 || !Number.isInteger(seats) || seats < 1) return setError('راجع رقم الطاولة وعدد الكراسي.')
-    setBusy(true); setError('')
-    const payload = { table_number: number, table_name: tableName.trim() || null, seats }
-    const result = editingTable
-      ? await supabase.from('dining_tables').update(payload).eq('id', editingTable)
-      : await supabase.from('dining_tables').insert({ ...payload, hall_id: selectedHall, area_id: selectedArea || null, sort_order: number })
-    if (result.error) setError('تعذر حفظ الطاولة: ' + result.error.message)
-    else { setNotice(editingTable ? 'تم تعديل الطاولة.' : 'تمت إضافة الطاولة.'); setTableNumber(String(nextNumber)); setTableName(''); setEditingTable(null); setForm(null); await load(branchId) }
-    setBusy(false)
+    if (!Number.isInteger(number) || number < 1 || !Number.isInteger(seats) || seats < 1) { setError('راجع رقم الطاولة وعدد الكراسي.'); return }
+    const duplicate = tables.find(table => table.id !== editingTable && table.table_number === number)
+    if (duplicate) { setError('رقم الطاولة موجود بالفعل في المنطقة المحددة.'); return }
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const payload = { table_number: number, table_name: tableName.trim() || null, seats }
+      const result = editingTable
+        ? await supabase.from('dining_tables').update(payload).eq('id', editingTable)
+        : await supabase.from('dining_tables').insert({ ...payload, hall_id: selectedHall, area_id: selectedArea || null, sort_order: number })
+      if (result.error) throw new Error('تعذر حفظ الطاولة: ' + result.error.message)
+      setNotice(editingTable ? 'تم تعديل الطاولة.' : 'تمت إضافة الطاولة.')
+      setTableNumber(String(nextNumber)); setTableName(''); setEditingTable(null); setForm(null)
+      await load(branchId, selectedHall, selectedArea)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء حفظ الطاولة.')
+    } finally { setBusy(false) }
   }
 
   const createBulkTables = async () => {
-    if (!supabase || !selectedHall) return
-    const count = Number(bulkCount), start = Number(bulkStart)
-    if (!Number.isInteger(count) || count < 1 || count > 200 || !Number.isInteger(start) || start < 1) return setError('أدخل عددًا من 1 إلى 200 ورقم بداية صحيح.')
-    const existing = new Set(tables.map(t => t.table_number))
-    const rows = Array.from({ length: count }, (_, i) => start + i).filter(n => !existing.has(n)).map((n, i) => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: n, seats: Number(tableSeats) || 4, sort_order: n }))
-    if (!rows.length) return setError('أرقام الطاولات دي موجودة بالفعل في المنطقة.')
-    setBusy(true); setError('')
-    const result = await supabase.from('dining_tables').insert(rows)
-    if (result.error) setError('تعذر إنشاء الطاولات: ' + result.error.message)
-    else { setNotice('تم إنشاء ' + rows.length + ' طاولة.'); setForm(null); await load(branchId) }
-    setBusy(false)
+    if (!supabase || busy || !selectedHall) return
+    const count = Number(bulkCount), start = Number(bulkStart), seats = Number(tableSeats)
+    if (!Number.isInteger(count) || count < 1 || count > 200 || !Number.isInteger(start) || start < 1 || !Number.isInteger(seats) || seats < 1) {
+      setError('أدخل عددًا من 1 إلى 200 ورقم بداية صحيح وعدد كراسي صحيح.')
+      return
+    }
+    const existing = new Set(tables.map(table => table.table_number))
+    const requested = Array.from({ length: count }, (_, index) => start + index)
+    const duplicates = requested.filter(number => existing.has(number))
+    if (duplicates.length) {
+      setError('الأرقام التالية موجودة بالفعل في المنطقة: ' + duplicates.slice(0, 8).join('، ') + (duplicates.length > 8 ? '...' : '') + '. لم يتم إنشاء أي طاولات.')
+      return
+    }
+    const rows = requested.map(number => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: number, seats, sort_order: number }))
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await supabase.from('dining_tables').insert(rows)
+      if (result.error) throw new Error('تعذر إنشاء الطاولات: ' + result.error.message)
+      setNotice('تم إنشاء ' + rows.length + ' طاولة.')
+      setForm(null)
+      await load(branchId, selectedHall, selectedArea)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء إنشاء الطاولات.')
+    } finally { setBusy(false) }
   }
 
   const removeRow = async (table: 'dining_halls' | 'dining_areas' | 'dining_tables', id: string, label: string) => {
-    if (!supabase || !window.confirm('هل تريد حذف ' + label + '؟' + (table !== 'dining_tables' ? ' سيتم حذف العناصر التابعة لها أيضاً.' : ''))) return
-    setBusy(true); setError('')
-    const result = await supabase.from(table).delete().eq('id', id)
-    if (result.error) setError('تعذر الحذف: ' + result.error.message)
-    else { setNotice('تم الحذف.'); if (table === 'dining_halls' && selectedHall === id) setSelectedHall(''); if (table === 'dining_areas' && selectedArea === id) setSelectedArea(''); await load(branchId) }
-    setBusy(false)
+    if (!supabase || busy || !window.confirm('هل تريد حذف ' + label + '؟' + (table !== 'dining_tables' ? ' سيتم حذف العناصر التابعة لها أيضاً.' : ''))) return
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await supabase.from(table).delete().eq('id', id)
+      if (result.error) throw new Error('تعذر الحذف: ' + result.error.message)
+      setNotice('تم الحذف.')
+      if (table === 'dining_halls' && selectedHall === id) setSelectedHall('')
+      if (table === 'dining_areas' && selectedArea === id) setSelectedArea('')
+      await load(branchId, table === 'dining_halls' ? '' : selectedHall, table === 'dining_areas' ? '' : selectedArea)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء الحذف.')
+    } finally { setBusy(false) }
   }
 
   return <div className="dining-management">
