@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import AboutEgsoft from '../components/AboutEgsoft'
+import egsoftMark from '../../egsoft-mark.svg'
 import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Clock3, Wallet, ExternalLink, Monitor, Info } from 'lucide-react'
 
 type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
@@ -8,7 +9,7 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
   const [showAbout, setShowAbout] = useState(false)
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
-      <div className="admin-brand"><img src="/egsoft-mark.svg" alt="EGSOFT" /><div><b>EGSOFT</b><small>Smart Business Solutions</small></div></div>
+      <div className="admin-brand"><img src={egsoftMark} alt="EGSOFT" /><div><b>EGSOFT</b><small>Smart Business Solutions</small></div></div>
       <div className="admin-restaurant"><span className="admin-restaurant-icon"><Store size={18}/></span><div><b>مطعم النخيل</b><small>فرع كفر الشيخ</small></div></div>
       <div className="admin-menu-title">القائمة الرئيسية</div>
       {canOpen("pos.view") && <div className="admin-menu-row"><button className="admin-menu-item active" onClick={onOpenPos}><LayoutDashboard size={19}/><span>الإدارة الشاملة</span><ChevronLeft size={16} className="admin-menu-arrow"/></button><button className="admin-open-window" type="button" title="فتح الإدارة الشاملة في نافذة جديدة" aria-label="فتح الإدارة الشاملة في نافذة جديدة" onClick={() => onOpenInNewWindow('pos')}><ExternalLink size={15}/></button></div>}
