@@ -149,7 +149,22 @@ export default function ReceiptDesignSettings({canOpen}:{canOpen:(permission:str
         </div>)}
       </div>
       <div className="receipt-live-preview-wrap">
-        <div className="receipt-design-subhead"><div><b>معاينة شكل الفاتورة</b><small>المعاينة بتتحدث تلقائيًا مع أي تغيير في التصميم.</small></div>{canTest&&<button type="button" onClick={()=>void testPrint()} disabled={testPrinting||!restaurantId}><Eye size={14}/>{testPrinting?'جاري إرسال الطباعة...':'طباعة تجريبية'}</button></div>
+        <div className="receipt-design-subhead">
+          <div>
+            <b>معاينة شكل الفاتورة</b>
+            <small>المعاينة بتتحدث تلقائيًا مع أي تغيير في التصميم.</small>
+          </div>
+          {canTest && (
+            <button
+              type="button"
+              onClick={() => { void testPrint() }}
+              disabled={testPrinting || !restaurantId}
+            >
+              <Eye size={14} />
+              {testPrinting ? "جاري إرسال الطباعة..." : "طباعة تجريبية"}
+            </button>
+          )}
+        </div>
         <div className="receipt-live-paper" dir="rtl">
           {customer.layout_sections.filter(s=>s.enabled).map(s=><div key={s.id} style={{fontSize:s.font_size,textAlign:s.align,fontWeight:s.bold?'bold':'normal'}}>
             {s.id==='header'&&<div><b>{customer.place_name||'اسم المطعم'}</b>{customer.place_number&&<div>{customer.place_number}</div>}{customer.branch_name&&<div>{customer.branch_name}</div>}{customer.address&&<div>{customer.address}</div>}{customer.phone&&<div>{customer.phone}</div>}</div>}
