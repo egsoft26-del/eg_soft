@@ -1651,3 +1651,29 @@ button:disabled {
   .pos-fixed-workspace .kind-orders-list{padding:8px}
   .pos-fixed-workspace .kind-payment-panel{gap:3px}
 }
+
+
+/* Hall and all tabs: give the lower action/details dock enough room on shorter displays */
+@media(min-width:761px){
+  .pos-fixed-workspace .hall-workspace-content>.tables-panel{flex:1.45 1 0}
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid{flex:1.15 1 0;min-height:205px}
+  .pos-fixed-workspace>.all-orders-page{gap:8px}
+  .pos-fixed-workspace .all-invoices-panel{flex:1.45 1 0}
+  .pos-fixed-workspace .all-order-bottom{flex:1.15 1 0;min-height:205px}
+}
+@media(max-height:820px) and (min-width:761px){
+  .pos-fixed-workspace .hall-workspace-content>.tables-panel{flex:1.25 1 0}
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid{flex:1.25 1 0;min-height:190px}
+  .pos-fixed-workspace .all-invoices-panel{flex:1.25 1 0}
+  .pos-fixed-workspace .all-order-bottom{flex:1.25 1 0;min-height:190px}
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.panel{padding:7px}
+  .pos-fixed-workspace .all-order-bottom>.panel{padding:7px}
+}
+@media(max-height:680px) and (min-width:761px){
+  .pos-fixed-workspace .hall-workspace-content{overflow-y:auto;overflow-x:hidden}
+  .pos-fixed-workspace .hall-workspace-content>.tables-panel{flex:0 0 240px}
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid{flex:0 0 205px}
+  .pos-fixed-workspace>.all-orders-page{overflow-y:auto;overflow-x:hidden}
+  .pos-fixed-workspace .all-invoices-panel{flex:0 0 250px}
+  .pos-fixed-workspace .all-order-bottom{flex:0 0 205px}
+}
