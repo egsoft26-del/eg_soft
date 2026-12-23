@@ -121,31 +121,31 @@ export default function ReceiptDesignSettings({canOpen}:{canOpen:(permission:str
     <section className="receipt-design-card">
       <h3>إعدادات إيصال العميل</h3>
       <div className="receipt-design-grid">
-        <label>رقم المكان / الفرع<input value={customer.place_number} onChange={e=>setField('place_number',e.target.value)} /></label>
-        <label>اسم المكان<input value={customer.place_name} onChange={e=>setField('place_name',e.target.value)} placeholder="اسم المطعم أو المكان"/></label>
-        <label>اسم الفرع<input value={customer.branch_name} onChange={e=>setField('branch_name',e.target.value)}/></label>
-        <label>العنوان<input value={customer.address} onChange={e=>setField('address',e.target.value)}/></label>
-        <label>رقم الهاتف<input value={customer.phone} onChange={e=>setField('phone',e.target.value)}/></label>
-        <label>الرقم الضريبي<input value={customer.tax_number} onChange={e=>setField('tax_number',e.target.value)}/></label>
+        <label>رقم المكان / الفرع<input disabled={!canEdit} value={customer.place_number} onChange={e=>setField('place_number',e.target.value)} /></label>
+        <label>اسم المكان<input disabled={!canEdit} value={customer.place_name} onChange={e=>setField('place_name',e.target.value)} placeholder="اسم المطعم أو المكان"/></label>
+        <label>اسم الفرع<input disabled={!canEdit} value={customer.branch_name} onChange={e=>setField('branch_name',e.target.value)}/></label>
+        <label>العنوان<input disabled={!canEdit} value={customer.address} onChange={e=>setField('address',e.target.value)}/></label>
+        <label>رقم الهاتف<input disabled={!canEdit} value={customer.phone} onChange={e=>setField('phone',e.target.value)}/></label>
+        <label>الرقم الضريبي<input disabled={!canEdit} value={customer.tax_number} onChange={e=>setField('tax_number',e.target.value)}/></label>
       </div>
       <div className="receipt-design-subhead"><b>الأكواد على الفاتورة</b><small>كل نوع مستقل ويمكن إيقافه تماماً.</small></div>
       <div className="receipt-design-code">
-        <label><input type="checkbox" checked={customer.qr_enabled} onChange={e=>setField('qr_enabled',e.target.checked)}/> تفعيل QR Code</label>
-        <input value={customer.qr_value} onChange={e=>setField('qr_value',e.target.value)} placeholder="محتوى أو رابط QR Code" disabled={!customer.qr_enabled}/>
-        <label><input type="checkbox" checked={customer.barcode_enabled} onChange={e=>setField('barcode_enabled',e.target.checked)}/> تفعيل Barcode</label>
-        <input value={customer.barcode_value} onChange={e=>setField('barcode_value',e.target.value)} placeholder="القيمة المراد ترميزها" disabled={!customer.barcode_enabled}/>
+        <label><input disabled={!canEdit} type="checkbox" checked={customer.qr_enabled} onChange={e=>setField('qr_enabled',e.target.checked)}/> تفعيل QR Code</label>
+        <input disabled={!canEdit} value={customer.qr_value} onChange={e=>setField('qr_value',e.target.value)} placeholder="محتوى أو رابط QR Code" disabled={!canEdit || !customer.qr_enabled}/>
+        <label><input disabled={!canEdit} type="checkbox" checked={customer.barcode_enabled} onChange={e=>setField('barcode_enabled',e.target.checked)}/> تفعيل Barcode</label>
+        <input disabled={!canEdit} value={customer.barcode_value} onChange={e=>setField('barcode_value',e.target.value)} placeholder="القيمة المراد ترميزها" disabled={!canEdit || !customer.barcode_enabled}/>
       </div>
       <div className="receipt-design-subhead"><b>الجمل أسفل إيصال العميل</b>{canEdit&&<button onClick={()=>setCustomer(old=>({...old,footer_lines:[...old.footer_lines,'']}))}><Plus size={14}/> إضافة جملة</button>}</div>
-      {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input value={line} onChange={e=>setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/>{canEdit&&<button onClick={()=>setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))} title="حذف"><Trash2 size={15}/></button>}</div>)}
+      {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input disabled={!canEdit} value={line} onChange={e=>setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/>{canEdit&&<button onClick={()=>setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))} title="حذف"><Trash2 size={15}/></button>}</div>)}
       <div className="receipt-layout-editor">
         <div className="receipt-design-subhead"><div><b>مصمم ترتيب الفاتورة</b><small>اسحب الأقسام بالماوس لتغيير ترتيب ظهورها في الطباعة.</small></div></div>
-        {customer.layout_sections.map((section,index)=><div className={"receipt-layout-row "+(draggedSection===index?"dragging":"")} key={section.id} draggable onDragStart={()=>setDraggedSection(index)} onDragOver={e=>e.preventDefault()} onDrop={()=>{if(draggedSection!==null)moveLayout(draggedSection,index);setDraggedSection(null)}} onDragEnd={()=>setDraggedSection(null)}>
+        {customer.layout_sections.map((section,index)=><div className={"receipt-layout-row "+(draggedSection===index?"dragging":"")} key={section.id} draggable={canEdit} onDragStart={canEdit?()=>setDraggedSection(index):undefined} onDragOver={canEdit?e=>e.preventDefault():undefined} onDrop={canEdit?()=>{if(draggedSection!==null)moveLayout(draggedSection,index);setDraggedSection(null)}:undefined} onDragEnd={canEdit?()=>setDraggedSection(null):undefined}>
           <span className="receipt-layout-grip" title="اسحب لتغيير الترتيب">⠿</span><b>{section.label}</b>
-          <label className="receipt-layout-toggle"><input type="checkbox" checked={section.enabled} onChange={e=>updateLayout(section.id,{enabled:e.target.checked})}/> ظاهر</label>
-          <label>حجم الخط <input type="number" min="8" max="24" value={section.font_size} onChange={e=>updateLayout(section.id,{font_size:Math.max(8,Math.min(24,Number(e.target.value)||8))})}/></label>
-          <label>المحاذاة <select value={section.align} onChange={e=>updateLayout(section.id,{align:e.target.value as LayoutSection["align"]})}><option value="right">يمين</option><option value="center">وسط</option><option value="left">شمال</option></select></label>
-          <label className="receipt-layout-toggle"><input type="checkbox" checked={section.bold} onChange={e=>updateLayout(section.id,{bold:e.target.checked})}/> عريض</label>
-          <button type="button" disabled={index===0} onClick={()=>moveLayout(index,index-1)} title="تحريك لأعلى">↑</button><button type="button" disabled={index===customer.layout_sections.length-1} onClick={()=>moveLayout(index,index+1)} title="تحريك لأسفل">↓</button>
+          <label className="receipt-layout-toggle"><input disabled={!canEdit} type="checkbox" checked={section.enabled} onChange={e=>updateLayout(section.id,{enabled:e.target.checked})}/> ظاهر</label>
+          <label>حجم الخط <input disabled={!canEdit} type="number" min="8" max="24" value={section.font_size} onChange={e=>updateLayout(section.id,{font_size:Math.max(8,Math.min(24,Number(e.target.value)||8))})}/></label>
+          <label>المحاذاة <select disabled={!canEdit} value={section.align} onChange={e=>updateLayout(section.id,{align:e.target.value as LayoutSection["align"]})}><option value="right">يمين</option><option value="center">وسط</option><option value="left">شمال</option></select></label>
+          <label className="receipt-layout-toggle"><input disabled={!canEdit} type="checkbox" checked={section.bold} onChange={e=>updateLayout(section.id,{bold:e.target.checked})}/> عريض</label>
+          <button type="button" disabled={!canEdit || index===0} onClick={()=>moveLayout(index,index-1)} title="تحريك لأعلى">↑</button><button type="button" disabled={!canEdit || index===customer.layout_sections.length-1} onClick={()=>moveLayout(index,index+1)} title="تحريك لأسفل">↓</button>
         </div>)}
       </div>
       <div className="receipt-live-preview-wrap">
@@ -167,11 +167,11 @@ export default function ReceiptDesignSettings({canOpen}:{canOpen:(permission:str
       <div className="receipt-design-subhead"><div><h3>إدارة إيصالات الأقسام</h3><small>كل قسم له اسم ورقم وطابعة وعدد نسخ ونص أسفل الإيصال.</small></div>{canEdit&&<button onClick={addDepartment}><Plus size={15}/> إضافة قسم</button>}</div>
       {departments.map(d=><article className="receipt-design-department" key={d.id}>
         <div className="receipt-design-grid">
-          <label>القسم<select value={d.id.startsWith('partition:')?d.id.slice(10):''} onChange={e=>{const p=partitions.find(x=>x.id===e.target.value);updateDepartment(d.id,'name',p?.name||d.name);updateDepartment(d.id,'id',p?'partition:'+p.id:d.id)}}><option value="">اسم مخصص</option>{partitions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input value={d.name} onChange={e=>updateDepartment(d.id,'name',e.target.value)} placeholder="اسم القسم"/></label>
-          <label>رقم القسم<input value={d.number} onChange={e=>updateDepartment(d.id,'number',e.target.value)}/></label>
-          <label>الطابعة<select value={d.printer_id} onChange={e=>updateDepartment(d.id,'printer_id',e.target.value)}><option value="">اختر الطابعة</option>{printers.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label>عدد النسخ<input type="number" min="1" max="5" value={d.copies} onChange={e=>updateDepartment(d.id,'copies',e.target.value)}/></label>
-          <label className="receipt-design-wide">جملة أسفل إيصال القسم<input value={d.footer} onChange={e=>updateDepartment(d.id,'footer',e.target.value)}/></label>
+          <label>القسم<select disabled={!canEdit} value={d.id.startsWith('partition:')?d.id.slice(10):''} onChange={e=>{const p=partitions.find(x=>x.id===e.target.value);updateDepartment(d.id,'name',p?.name||d.name);updateDepartment(d.id,'id',p?'partition:'+p.id:d.id)}}><option value="">اسم مخصص</option>{partitions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input disabled={!canEdit} value={d.name} onChange={e=>updateDepartment(d.id,'name',e.target.value)} placeholder="اسم القسم"/></label>
+          <label>رقم القسم<input disabled={!canEdit} value={d.number} onChange={e=>updateDepartment(d.id,'number',e.target.value)}/></label>
+          <label>الطابعة<select disabled={!canEdit} value={d.printer_id} onChange={e=>updateDepartment(d.id,'printer_id',e.target.value)}><option value="">اختر الطابعة</option>{printers.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>عدد النسخ<input disabled={!canEdit} type="number" min="1" max="5" value={d.copies} onChange={e=>updateDepartment(d.id,'copies',e.target.value)}/></label>
+          <label className="receipt-design-wide">جملة أسفل إيصال القسم<input disabled={!canEdit} value={d.footer} onChange={e=>updateDepartment(d.id,'footer',e.target.value)}/></label>
         </div>
         {canEdit&&<button className="receipt-design-delete" onClick={()=>setDepartments(old=>old.filter(x=>x.id!==d.id))}><Trash2 size={14}/> حذف القسم</button>}
       </article>)}
