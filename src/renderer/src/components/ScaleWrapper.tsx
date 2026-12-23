@@ -2,9 +2,33 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 
 const DESIGN_WIDTH = 1366
 const DESIGN_HEIGHT = 768
+const MAX_VIEWPORT_DIMENSION = 16384
+const MIN_SCALE = 0.25
+const MAX_SCALE = 3
 
 function getScale() {
-  return Math.min(window.innerWidth / DESIGN_WIDTH, window.innerHeight / DESIGN_HEIGHT)
+  const viewportWidth = window.innerWidth
+  const viewportHeight = window.innerHeight
+
+  // Electron can briefly report invalid/extreme viewport dimensions during startup.
+  // Never let those values expand the design canvas to billions of pixels.
+  const validDimensions =
+    Number.isFinite(viewportWidth) &&
+    Number.isFinite(viewportHeight) &&
+    viewportWidth > 0 &&
+    viewportHeight > 0 &&
+    viewportWidth <= MAX_VIEWPORT_DIMENSION &&
+    viewportHeight <= MAX_VIEWPORT_DIMENSION
+
+  if (!validDimensions) return 1
+
+  const scale = Math.min(
+    viewportWidth / DESIGN_WIDTH,
+    viewportHeight / DESIGN_HEIGHT
+  )
+
+  if (!Number.isFinite(scale) || scale <= 0) return 1
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale))
 }
 
 type ScaleWrapperProps = { children: ReactNode }
