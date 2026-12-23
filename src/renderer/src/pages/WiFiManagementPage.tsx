@@ -7,7 +7,7 @@ type Settings = { id: string; is_enabled: boolean; charging_mode: 'free' | 'paid
 
 const defaultTiers: Tier[] = []
 
-export default function WiFiManagementPage() {
+export default function WiFiManagementPage({canOpen}:{canOpen:(permission:string)=>boolean}) {
   const [restaurantId, setRestaurantId] = useState('')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [tiers, setTiers] = useState<Tier[]>(defaultTiers)
