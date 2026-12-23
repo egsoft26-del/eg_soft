@@ -61,10 +61,40 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     setRestaurantId(restaurant.data.id)
     const [branchResult,employeeResult]=await Promise.all([
       supabase.from('branches').select('id,name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name'),
-      supabase.from('employees').select('*').eq('restaurant_id',restaurant.data.id).order('name')
+      supabase.from('employee_public_directory').select('*').eq('restaurant_id',restaurant.data.id).order('name')
     ])
     if(branchResult.error)setError(branchResult.error.message);else setBranches(branchResult.data||[])
-    if(employeeResult.error)setError(employeeResult.error.message);else setEmployees((employeeResult.data||[]) as Employee[])
+    if(employeeResult.error)setError(employeeResult.error.message)
+    else {
+      const publicRows=(employeeResult.data||[]) as Array<Partial<Employee>&{id:string}>
+      const ids=publicRows.map(employee=>employee.id)
+      let salaryRows:any[]=[]
+      let commissionRows:any[]=[]
+      if(canViewSalary&&ids.length){
+        const salaryResult=await supabase.from('employee_salary_directory').select('*').in('id',ids)
+        if(salaryResult.error)setError(salaryResult.error.message);else salaryRows=salaryResult.data||[]
+      }
+      if(canOpen('employees.drivers.manage')&&ids.length){
+        const commissionResult=await supabase.from('employee_driver_commission_directory').select('*').in('id',ids)
+        if(commissionResult.error)setError(commissionResult.error.message);else commissionRows=commissionResult.data||[]
+      }
+      const salaryById=new Map(salaryRows.map(row=>[row.id,row]))
+      const commissionById=new Map(commissionRows.map(row=>[row.id,row]))
+      setEmployees(publicRows.map(employee=>{
+        const salary=salaryById.get(employee.id)
+        const commission=commissionById.get(employee.id)
+        return {...employee,
+          base_salary:Number(salary?.base_salary||0),
+          overtime_hour_rate:Number(salary?.overtime_hour_rate||0),
+          shortage_hour_rate:Number(salary?.shortage_hour_rate||0),
+          paid_leave_days:Number(salary?.paid_leave_days||0),
+          shift_start:salary?.shift_start||null,shift_end:salary?.shift_end||null,
+          shift_hours:Number(salary?.shift_hours??8),break_minutes:Number(salary?.break_minutes||0),
+          grace_minutes:Number(salary?.grace_minutes||0),
+          delivery_commission_per_order:Number(commission?.delivery_commission_per_order||0)
+        } as Employee
+      }))
+    }
     setLoading(false)
   }
   useEffect(()=>{void load()},[])
@@ -115,8 +145,8 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       restaurant_id:restaurantId,employee_type:activeTab==='drivers'?'driver':'employee',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
       name:form.name.trim(),job_title:form.job_title.trim(),department:form.department.trim()||null,
       phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,
-      base_salary:numeric[0],delivery_commission_per_order:activeTab==='drivers'?deliveryCommission:0,overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],paid_leave_days:paidLeaveDays,
-      shift_start:form.shift_start||null,shift_end:form.shift_end||null,shift_hours:numeric[3],break_minutes:breakMinutes,grace_minutes:graceMinutes,
+      ...(canOpen('employees.salary.edit')?{base_salary:numeric[0],overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],paid_leave_days:paidLeaveDays,shift_start:form.shift_start||null,shift_end:form.shift_end||null,shift_hours:numeric[3],break_minutes:breakMinutes,grace_minutes:graceMinutes}:{}),
+      ...(canOpen('employees.drivers.manage')?{delivery_commission_per_order:activeTab==='drivers'?deliveryCommission:0}:{}),
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
@@ -183,11 +213,11 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         {activeTab==='drivers'&&canOpen('employees.drivers.manage')&&field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number',false,'employees.drivers.manage')}
         {canViewSalary&&field('سعر ساعة الإضافي','overtime_hour_rate','number',false,'employees.salary.edit')}
         {canViewSalary&&field('سعر ساعة العجز','shortage_hour_rate','number',false,'employees.salary.edit')}
-        {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}
-        {field('موعد الحضور (اختياري)','shift_start','time')}
-        {field('موعد الانصراف (اختياري)','shift_end','time')}
-        {field('مدة الراحة بالدقائق','break_minutes','number')}
-        {field('سماح التأخير بالدقائق','grace_minutes','number')}
+        {canViewSalary&&field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number',false,'employees.salary.edit')}
+        {canViewSalary&&field('موعد الحضور (اختياري)','shift_start','time',false,'employees.salary.edit')}
+        {canViewSalary&&field('موعد الانصراف (اختياري)','shift_end','time',false,'employees.salary.edit')}
+        {canViewSalary&&field('مدة الراحة بالدقائق','break_minutes','number',false,'employees.salary.edit')}
+        {canViewSalary&&field('سماح التأخير بالدقائق','grace_minutes','number',false,'employees.salary.edit')}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
         {field('رقم شخص للطوارئ','emergency_contact_phone','tel')}
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
