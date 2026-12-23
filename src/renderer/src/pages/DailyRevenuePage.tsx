@@ -702,8 +702,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             </article>
           </section>
           <div className="history-print-toolbar">
-            <button onClick={()=>window.print()}><Printer size={15}/> طباعة التقرير</button>
-            <button onClick={()=>void exportHistoryPdf()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير PDF</button>
+            {canOpen('revenue.print')&&<button onClick={()=>window.print()}><Printer size={15}/> طباعة التقرير</button>}
+            {canOpen('revenue.print')&&<button onClick={()=>void exportHistoryPdf()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير PDF</button>}
             <button onClick={()=>void exportHistoryExcel()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير Excel</button>
           </div>
           <div className="history-print-area">
@@ -759,7 +759,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
               {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td></tr>)}
             </tbody></table></div>
-            <footer><strong>إجمالي الطيار: {money(entry.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printArchivedDriverSettlement(entry)}><Printer size={15}/> طباعة الكشف</button><button onClick={()=>void exportArchivedDriverSettlementPdf(entry)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+            <footer><strong>إجمالي الطيار: {money(entry.total)} ج.م</strong><div className="history-print-toolbar">{canOpen('revenue.print')&&<><button onClick={()=>void printArchivedDriverSettlement(entry)}><Printer size={15}/> طباعة الكشف</button><button onClick={()=>void exportArchivedDriverSettlementPdf(entry)}><FileDown size={15}/> تصدير PDF</button></>}</div></footer>
           </article>) : <div className="daily-revenue-empty">مفيش كشوف طيارين محفوظة في الفترة دي.</div> : <div className="daily-revenue-empty">اختار فترة واضغط بحث لعرض كشوف الطيارين السابقة.</div>}
         </div>
       </section>}
