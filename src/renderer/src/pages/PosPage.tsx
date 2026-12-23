@@ -8,7 +8,7 @@ import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
-import { printModernReceipt } from './receiptPrinter'
+import { printModernReceipt, printWifiSessionReceipt } from './receiptPrinter'
 
 type Props = {
   section: PosSection
@@ -20,7 +20,7 @@ type Props = {
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
-type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number }
+type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number; printed_at?:string|null }
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
 type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; notes?:string|null; restaurant_id?:string; branch_id?:string; business_day_id?:string; isSplitSettlement?:boolean; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
@@ -110,7 +110,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       return
     }
     const [activeWifi, openDay] = await Promise.all([
-      client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running'),
+      client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount,printed_at').eq('branch_id', branch.data.id).eq('status','running'),
       client.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     ])
     if (requestId !== ordersLoadSequence.current) return
@@ -227,6 +227,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [section, wifiSessions])
   const ordersByTable = useMemo(() => new Map(orders.filter(order => order.table_id && order.status === 'مفتوحة' && !order.isSplitSettlement).map(order => [order.table_id as string, order] as const)), [orders])
   const wifiTableIds = useMemo(() => new Set(wifiSessions.map(session => session.table_id)), [wifiSessions])
+  const wifiSessionsByTable = useMemo(() => new Map(wifiSessions.map(session => [session.table_id, session] as const)), [wifiSessions])
   useEffect(() => {
     setDiningTables(old => {
       const updated = old.map(t => {
@@ -764,16 +765,27 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(true); setHallActionError('')
     try {
       await printModernReceipt(selectedAllOrder.id, table ? `طاولة ${table.number} - ${table.hallName}` : undefined)
+      const marked = await supabase?.from('orders').update({printed_at:new Date().toISOString()}).eq('id',selectedAllOrder.id)
+      if (marked?.error) throw new Error('تمت الطباعة لكن تعذر تحديث حالة الطباعة: ' + marked.error.message)
       await loadOrders()
     } catch(error) {
       setHallActionError(error instanceof Error ? error.message : String(error))
     } finally { setHallBusy(false) }
   }
   const printHallReceipt = async () => {
-    if (!selectedHallOrder || hallBusy) return
+    if ((!selectedHallOrder && !selectedWifiSession) || hallBusy) return
     setHallBusy(true); setHallActionError('')
     try {
-      await printModernReceipt(selectedHallOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
+      const tableLabel = `طاولة ${selected.number} - ${selected.hallName}`
+      if (selectedHallOrder) await printModernReceipt(selectedHallOrder.id, tableLabel)
+      else if (selectedWifiSession) await printWifiSessionReceipt(selectedWifiSession.id, tableLabel)
+      const printedAt = new Date().toISOString()
+      const updates = await Promise.all([
+        selectedHallOrder ? supabase?.from('orders').update({printed_at:printedAt}).eq('id',selectedHallOrder.id) : Promise.resolve(null),
+        selectedWifiSession ? supabase?.from('wifi_sessions').update({printed_at:printedAt}).eq('id',selectedWifiSession.id) : Promise.resolve(null),
+      ])
+      const updateError = updates.find(result => result?.error)?.error
+      if (updateError) throw new Error('تمت الطباعة لكن تعذر تحديث حالة الطباعة: ' + updateError.message)
       await loadOrders()
     } catch(error) {
       setHallActionError(error instanceof Error ? error.message : String(error))
@@ -932,7 +944,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 const tableWifi = wifiSessions.some(session => session.table_id===table.id)
                 const hasOpenOrder = !!tableOrder
                 const hasActivity = hasOpenOrder || tableWifi
-                const isPrinted = !!tableOrder?.printed_at
+                const isPrinted = !!tableOrder?.printed_at || !!tableWifiSession?.printed_at
                 return <button key={table.id} data-table-id={table.id} onClick={() => {
                   setSelectedTable(table.id)
                   const openOrder = ordersByTable.get(table.id)
@@ -948,7 +960,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <button className="action-tile green" disabled={(!selectedHallOrder && !selectedWifiSession) || !!selectedHallOrder?.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
                   <button className="action-tile" disabled={!selectedHallOrder || !hallItems.length || selectedHallOrder.paid>0 || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.pay') || !canOpen('orders.transfer')} onClick={() => openItemDialog('settle')}><ReceiptText/> سداد أصناف من الطلب</button>
                   <button className="action-tile" disabled={(!selectedHallOrder && !selectedWifiSession) || !!selectedHallOrder?.cancel_review_status || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
+                  <button className="action-tile" disabled={(!selectedHallOrder && !selectedWifiSession) || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={(!selectedHallOrder && !selectedWifiSession) || !!selectedHallOrder?.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
                   <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel') || !!selectedHallOrder.cancel_review_status} onClick={openCancelHallOrder}><Trash2/> {selectedHallOrder?.cancel_review_status==='awaiting_response'?'بانتظار رد المسؤول':'إلغاء الطلب'}</button>
                 </div>
