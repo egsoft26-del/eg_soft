@@ -99,6 +99,6 @@ export default function WiFiManagementPage({canOpen}:{canOpen:(permission:string
         </div>}
         <div className="wifi-admin-footer"><small>الوقت يبدأ عند تشغيل الخدمة من شاشة طلب جديد، ويتم حفظ بداية الجلسة في قاعدة البيانات.</small><button onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ الإعدادات'}</button></div>
       </>}
-    </section>
+    </section>}
   </div>
 }
