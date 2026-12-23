@@ -355,7 +355,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
 
 
 export default function MenuManagementPage({ onBack, canOpen }: Props) {
-  const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>('menu')
+  const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>(() => canOpen('menu.products.view') ? 'menu' : canOpen('menu.ingredients.view') ? 'materials' : canOpen('menu.recipes.view') ? 'recipes' : canOpen('menu.charges.view') ? 'charges' : 'wifi')
   const [reloadKey, setReloadKey] = useState(0)
   return <div className="menu-workspace" dir="rtl">
     <header className="menu-workspace-header">
