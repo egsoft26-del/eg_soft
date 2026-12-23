@@ -148,7 +148,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       settings?.data?.id
         ? client.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',settings.data.id).order('sort_order')
         : Promise.resolve(null),
-      client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id',branch.data.id).eq('status','stopped'),
+      client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount,printed_at').eq('branch_id',branch.data.id).eq('status','stopped'),
       loaded.length
         ? client.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
         : Promise.resolve(null)
