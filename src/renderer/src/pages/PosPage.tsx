@@ -225,7 +225,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (interval !== undefined) window.clearInterval(interval)
     }
   }, [section, wifiSessions])
-  const ordersByTable = useMemo(() => new Map(orders.filter(order => order.table_id && order.status === 'مفتوحة' && !order.isSplitSettlement).map(order => [order.table_id, order])), [orders])
+  const ordersByTable = useMemo(() => new Map(orders.filter(order => order.table_id && order.status === 'مفتوحة' && !order.isSplitSettlement).map(order => [order.table_id as string, order] as const)), [orders])
   const wifiTableIds = useMemo(() => new Set(wifiSessions.map(session => session.table_id)), [wifiSessions])
   useEffect(() => {
     setDiningTables(old => {
