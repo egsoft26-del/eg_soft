@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   openWindow: (page: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-window', page),
   closeOtherWindows: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:close-other-windows'),
   setFullscreen: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-fullscreen', enabled),
+  setWindowSize: (width: number, height: number): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:set-window-size', width, height),
   setWindowTitle: (screenName: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-window-title', screenName),
   appName: 'EGSOFT',
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
@@ -26,6 +27,7 @@ export type EgsoftBridge = {
   openWindow: (page: string) => Promise<{ ok: boolean; message?: string }>;
   closeOtherWindows: () => Promise<{ ok: boolean }>;
   setFullscreen: (enabled: boolean) => Promise<{ ok: boolean }>;
+  setWindowSize: (width: number, height: number) => Promise<{ ok: boolean; message?: string }>;
   setWindowTitle: (screenName: string) => Promise<{ ok: boolean }>;
   appName: string
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
