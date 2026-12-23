@@ -57,8 +57,8 @@ export default function AuthPage() {
 
   return <main className="auth-page" dir="rtl">
     <form className="auth-card" onSubmit={submit}>
-      <div className="auth-logo"><LockKeyhole size={28}/></div>
-      <span className="auth-eyebrow">EG SOFT · RESTAURANT MANAGEMENT</span>
+      <div className="auth-logo"><img src="/egsoft-mark.svg" alt="EGSOFT" /></div>
+      <span className="auth-eyebrow">EGSOFT · SMART BUSINESS SOLUTIONS</span>
       <h1>تسجيل دخول الإدارة</h1>
       <p>سجّل الدخول للمتابعة إلى نظام إدارة المطعم.</p>
       <label className="auth-field"><span>المستخدم</span><div><UserRound size={17}/><select value={selectedUser} onChange={e=>setSelectedUser(e.target.value)} required disabled={loadingUsers || users.length===0}><option value="" disabled>{loadingUsers ? 'جارٍ تحميل المستخدمين...' : 'اختر المستخدم'}</option>{users.map(user=><option key={user.username} value={user.username}>{user.display_name}</option>)}</select></div></label>
