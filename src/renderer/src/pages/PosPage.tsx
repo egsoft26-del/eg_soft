@@ -225,6 +225,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (interval !== undefined) window.clearInterval(interval)
     }
   }, [section, wifiSessions])
+  const ordersByTable = useMemo(() => new Map(orders.filter(order => order.table_id && order.status === 'مفتوحة' && !order.isSplitSettlement).map(order => [order.table_id, order])), [orders])
+  const wifiTableIds = useMemo(() => new Set(wifiSessions.map(session => session.table_id)), [wifiSessions])
   useEffect(() => {
     setDiningTables(old => {
       const updated = old.map(t => {
@@ -249,8 +251,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     return null
   }
-  const ordersByTable = useMemo(() => new Map(orders.filter(order => order.table_id && order.status === 'مفتوحة' && !order.isSplitSettlement).map(order => [order.table_id, order])), [orders])
-  const wifiTableIds = useMemo(() => new Set(wifiSessions.map(session => session.table_id)), [wifiSessions])
   const selectedHallOrder = ordersByTable.get(selectedTable)
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
