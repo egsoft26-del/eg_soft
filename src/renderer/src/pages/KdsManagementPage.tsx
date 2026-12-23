@@ -22,16 +22,28 @@ export default function KdsManagementPage({ onBack }: Props) {
   const load = async () => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
     setBusy(true); setError('')
-    const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data) { setError(branch.error?.message || 'لا يوجد فرع نشط'); setBusy(false); return }
-    setBranchId(branch.data.id); setRestaurantId(branch.data.restaurant_id)
-    const [parts, rows] = await Promise.all([
+    try {
+      const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+      if (branch.error || !branch.data) throw new Error(branch.error?.message || 'لا يوجد فرع نشط')
+      setBranchId(branch.data.id); setRestaurantId(branch.data.restaurant_id)
+      const [parts, rows] = await Promise.all([
       supabase.from('menu_partitions').select('id,name').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).order('sort_order').order('name'),
       supabase.from('kds_stations').select('id,name,station_type,partition_id,is_active,sort_order,grid_columns,grid_rows,alert_after_minutes').eq('branch_id', branch.data.id).order('sort_order').order('created_at')
     ])
     if (parts.error) setError(parts.error.message); else { setPartitions((parts.data || []) as Partition[]); setPartitionId(old => old || parts.data?.[0]?.id || '') }
     if (rows.error) setError(rows.error.message); else { const loaded = (rows.data || []) as Station[]; setStations(loaded); setGridDrafts(Object.fromEntries(loaded.map(row => [row.id, { columns: row.grid_columns || 3, rows: row.grid_rows || 2, alertMinutes: row.alert_after_minutes || 10 }]))); }
-    setBusy(false)
+      if (parts.error) throw new Error(parts.error.message)
+      if (rows.error) throw new Error(rows.error.message)
+      setPartitions((parts.data || []) as Partition[])
+      setPartitionId(old => old || parts.data?.[0]?.id || '')
+      const loaded = (rows.data || []) as Station[]
+      setStations(loaded)
+      setGridDrafts(Object.fromEntries(loaded.map(row => [row.id, { columns: row.grid_columns || 3, rows: row.grid_rows || 2, alertMinutes: row.alert_after_minutes || 10 }])))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر تحميل إعدادات الشاشات')
+    } finally {
+      setBusy(false)
+    }
   }
 
   useEffect(() => { void load() }, [])
@@ -41,33 +53,48 @@ export default function KdsManagementPage({ onBack }: Props) {
     if (!name.trim()) { setError('اكتب اسم الشاشة'); return }
     if (stationType === 'department' && !partitionId) { setError('اختار القسم المسؤول عن الشاشة'); return }
     setBusy(true); setError(''); setNotice('')
-    const result = await supabase.from('kds_stations').insert({
-      restaurant_id: restaurantId, branch_id: branchId, name: name.trim(),
-      station_type: stationType, partition_id: stationType === 'department' ? partitionId : null,
-      sort_order: stations.length
-    })
-    if (result.error) setError('تعذر إضافة الشاشة: ' + result.error.message)
-    else { setName(''); setNotice('تمت إضافة الشاشة'); await load() }
-    setBusy(false)
+    try {
+      const result = await supabase.from('kds_stations').insert({
+        restaurant_id: restaurantId, branch_id: branchId, name: name.trim(),
+        station_type: stationType, partition_id: stationType === 'department' ? partitionId : null,
+        sort_order: stations.length
+      })
+      if (result.error) throw new Error(result.error.message)
+      setName(''); setNotice('تمت إضافة الشاشة'); await load()
+    } catch (e) {
+      setError('تعذر إضافة الشاشة: ' + (e instanceof Error ? e.message : 'خطأ غير متوقع'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const toggleStation = async (station: Station) => {
     if (!supabase) return
     setBusy(true); setError('')
-    const result = await supabase.from('kds_stations').update({ is_active: !station.is_active, updated_at: new Date().toISOString() }).eq('id', station.id)
-    if (result.error) setError(result.error.message)
-    else await load()
-    setBusy(false)
+    try {
+      const result = await supabase.from('kds_stations').update({ is_active: !station.is_active, updated_at: new Date().toISOString() }).eq('id', station.id)
+      if (result.error) throw new Error(result.error.message)
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر تغيير حالة الشاشة')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const saveGrid = async (station: Station) => {
     if (!supabase) return
     const draft = gridDrafts[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }
     setBusy(true); setError(''); setNotice('')
-    const result = await supabase.from('kds_stations').update({ grid_columns: draft.columns, grid_rows: draft.rows, alert_after_minutes: draft.alertMinutes, updated_at: new Date().toISOString() }).eq('id', station.id)
-    if (result.error) setError('تعذر حفظ توزيع الأوردرات: ' + result.error.message)
-    else { setNotice('تم حفظ عدد الأوردرات الظاهرة للشاشة'); await load() }
-    setBusy(false)
+    try {
+      const result = await supabase.from('kds_stations').update({ grid_columns: draft.columns, grid_rows: draft.rows, alert_after_minutes: draft.alertMinutes, updated_at: new Date().toISOString() }).eq('id', station.id)
+      if (result.error) throw new Error(result.error.message)
+      setNotice('تم حفظ عدد الأوردرات الظاهرة للشاشة'); await load()
+    } catch (e) {
+      setError('تعذر حفظ توزيع الأوردرات: ' + (e instanceof Error ? e.message : 'خطأ غير متوقع'))
+    } finally {
+      setBusy(false)
+    }
   }
 
   const openStation = async (station: Station) => {
