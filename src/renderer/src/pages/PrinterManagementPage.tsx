@@ -187,11 +187,11 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
       <button className="printer-refresh" onClick={()=>void load()} disabled={busy}><RefreshCw size={16}/> تحديث</button>
     </header>
     <div className="printer-section-tabs">
-      <button className={activeTab === 'printers' ? 'active' : ''} onClick={() => setActiveTab('printers')}><Printer size={16}/> إدارة الطابعات</button>
-      <button className={activeTab === 'dining' ? 'active' : ''} onClick={() => setActiveTab('dining')}><Armchair size={16}/> إدارة الصالات والطاولات</button>
-      <button className={activeTab === 'receipts' ? 'active' : ''} onClick={() => setActiveTab('receipts')}><Printer size={16}/> تصميم الإيصالات</button>
+      {canOpen('printers.view')&&<button className={activeTab === 'printers' ? 'active' : ''} onClick={() => setActiveTab('printers')}><Printer size={16}/> إدارة الطابعات</button>}
+      {(canOpen('halls.view')||canOpen('tables.view'))&&<button className={activeTab === 'dining' ? 'active' : ''} onClick={() => setActiveTab('dining')}><Armchair size={16}/> إدارة الصالات والطاولات</button>}
+      {canOpen('receipts.view')&&<button className={activeTab === 'receipts' ? 'active' : ''} onClick={() => setActiveTab('receipts')}><Printer size={16}/> تصميم الإيصالات</button>}
     </div>
-    {activeTab === 'dining' ? <DiningManagementPage /> : activeTab === 'receipts' ? <ReceiptDesignSettings /> : <>
+    {activeTab === 'dining' ? <DiningManagementPage canOpen={canOpen}/> : activeTab === 'receipts' ? <ReceiptDesignSettings canOpen={canOpen}/> : <>
     {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة. تأكد من ملف .env.</div>}
     {error && <div className="printer-alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="printer-notice"><CheckCircle2 size={16}/>{notice}</div>}
@@ -200,7 +200,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
       <div><b>إزاي توصل طابعة الكاشير؟</b><p>وصل الطابعة بالراوتر بكابل LAN، وخلي جهاز الكمبيوتر والطابعة على نفس الشبكة. هات عنوان IP من ورقة إعدادات الطابعة أو من إعدادات الراوتر، واكتبه هنا. المنفذ الشائع لطابعات الإيصال الشبكية هو 9100.</p></div>
     </section>
     <div className="printer-toolbar"><div><h2>الطابعات المسجلة</h2><small>{rows.length} طابعة</small></div>{canOpen('printers.manage')&&<button className="printer-add" onClick={openNew} disabled={busy || testing!==null}><Plus size={17}/> إضافة طابعة</button>}</div>
-    {formOpen && <section className="printer-form">
+    {formOpen && canOpen('printers.manage') && <section className="printer-form">
       <div className="printer-form-title"><div><h2>{editing?'تعديل إعدادات الطابعة':'إضافة طابعة شبكة'}</h2><p>البيانات دي بتحدد الكمبيوتر هيوصل للطابعة فين وإزاي</p></div><button onClick={close} disabled={busy}><X size={18}/></button></div>
       <div className="printer-form-grid">
         <label>اسم الطابعة *<input value={draft.name} onChange={e=>update('name',e.target.value)} placeholder="مثال: طابعة الكاشير الرئيسية"/></label>
