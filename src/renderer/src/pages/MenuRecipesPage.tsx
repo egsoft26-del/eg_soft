@@ -12,7 +12,7 @@ type Line = { menu_ingredient_id: string; quantity: string; unit: string; notes:
 const units = ['كيلو', 'جرام', 'لتر', 'مل', 'قطعة', 'عبوة', 'كرتونة', 'علبة', 'زجاجة', 'كيس', 'ربطة', 'صندوق']
 const blank = (): Line => ({ menu_ingredient_id: '', quantity: '', unit: 'جرام', notes: '' })
 
-export default function MenuRecipesPage() {
+export default function MenuRecipesPage({canOpen}:{canOpen:(permission:string)=>boolean}) {
   const [products, setProducts] = useState<Product[]>([])
   const [variants, setVariants] = useState<Variant[]>([])
   const [materials, setMaterials] = useState<Material[]>([])
@@ -226,7 +226,7 @@ export default function MenuRecipesPage() {
   }, [recipes, search, productById, variantById])
 
   return <section className="menu-recipes-layout" dir="rtl">
-    <section className="menu-product-editor menu-recipe-page-editor">
+    {canOpen('menu.recipes.manage')&&<section className="menu-product-editor menu-recipe-page-editor">
       <div className="menu-editor-heading"><div><h2>{editing ? 'تعديل وصفة' : 'إضافة وصفة جديدة'}</h2><p>حدد وحدة الاستخدام في الوصفة بشكل مستقل عن وحدة شراء أو تخزين الخامة.</p></div>{editing && <button onClick={reset} title="إلغاء التعديل"><X size={17}/></button>}</div>
       <div className="menu-editor-grid">
         <div className="menu-field"><label>المنتج من المنيو *</label><select value={productId} onChange={e => { setProductId(e.target.value); setVariantId('') }}><option value="">اختر المنتج</option>{products.filter(product => product.is_active).map(product => <option key={product.id} value={product.id}>{product.name}</option>)}</select></div>
@@ -247,7 +247,7 @@ export default function MenuRecipesPage() {
       </div>)}
       {!materials.length && <div className="menu-alert">مفيش خامات منيو. أضف الأسماء من تبويب الخامات الأول.</div>}
       <div className="menu-form-actions"><button className="menu-cancel" onClick={reset} disabled={busy}>تفريغ</button><button className="menu-save" onClick={() => void save()} disabled={busy || !productId || !materials.length}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديلات' : 'حفظ الوصفة'}</button></div>
-    </section>
+    </section>}
     <section className="menu-admin-card menu-v2-products">
       <div className="menu-products-heading"><div><h2><ChefHat size={17}/> الوصفات المسجلة</h2><small>{visible.length} وصفة</small></div><input className="menu-recipes-search" value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث باسم المنتج أو الوصفة..."/></div>
       <div className="menu-stock-mapping" style={{ marginBottom: 16 }}>
@@ -271,7 +271,7 @@ export default function MenuRecipesPage() {
             const material = materialById.get(item.menu_ingredient_id)
             return (material?.name || 'خامة') + ' ' + Number(item.quantity).toLocaleString('en-US') + ' ' + (item.unit || material?.base_unit || '')
           }).join('، ') || 'لا توجد خامات'}</td>
-          <td className="menu-row-actions"><button title="تعديل" onClick={() => startEdit(recipe)} disabled={busy}><Pencil size={15}/></button><button title="حذف" onClick={() => void remove(recipe)} disabled={busy}><Trash2 size={15}/></button></td>
+          <td className="menu-row-actions">{canOpen('menu.recipes.manage')&&<><button title="تعديل" onClick={() => startEdit(recipe)} disabled={busy}><Pencil size={15}/></button><button title="حذف" onClick={() => void remove(recipe)} disabled={busy}><Trash2 size={15}/></button></>}</td>
         </tr>)}
       </tbody></table></div> : <div className="menu-empty">لا توجد وصفات حتى الآن. أضف أول وصفة من النموذج.</div>}
     </section>
