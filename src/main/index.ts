@@ -312,6 +312,14 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
 
 type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen'
 
+ipcMain.handle('egsoft:set-window-title', (event, screenName: string) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed() || typeof screenName !== 'string') return { ok: false }
+  const safeName = screenName.trim().slice(0, 100)
+  win.setTitle(safeName ? 'EGSOFT | ' + safeName : 'EGSOFT')
+  return { ok: true }
+})
+
 ipcMain.handle('egsoft:set-fullscreen', (event, enabled: boolean) => {
   const win = BrowserWindow.fromWebContents(event.sender)
   if (!win || win.isDestroyed()) return { ok: false }
@@ -344,7 +352,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#f5f7fb',
-    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'مطعم النخيل | EG SOFT POS',
+    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'EGSOFT | الإدارة',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
