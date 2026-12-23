@@ -296,7 +296,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
     setBusy(false)
   }
   const createStocktake = async () => {
-    if (!supabase || !restaurantId) return
+    if (!supabase || busy || !restaurantId) return
     if (!items.length) { setError('لا توجد أصناف مخزنية لعمل الجرد.'); return }
     const [year, month] = stocktakeMonth.split('-').map(Number)
     const periodStart = `${stocktakeMonth}-01`
@@ -306,25 +306,41 @@ export default function InventoryManagementPage({ onBack }: Props) {
     const duplicate = stocktakes.some(s => s.period_start === periodStart && s.period_end === periodEnd && s.status !== 'cancelled')
     if (duplicate) { setError('يوجد جرد مسجل بالفعل لهذا الشهر. افتح السجل الموجود بدلاً من إنشاء واحد جديد.'); return }
     setBusy(true); setError(''); setNotice('')
-    const movementSnapshot = await supabase.from('stock_movements').select('inventory_item_id,quantity_delta').lte('created_at', periodEndTimestamp)
-    if (movementSnapshot.error) { setError('تعذر حساب أرصدة النظام حتى نهاية الشهر: ' + movementSnapshot.error.message); setBusy(false); return }
-    const balancesAtPeriodEnd = new Map<string, number>()
-    ;(movementSnapshot.data || []).forEach((movement: any) => balancesAtPeriodEnd.set(movement.inventory_item_id, (balancesAtPeriodEnd.get(movement.inventory_item_id) || 0) + Number(movement.quantity_delta)))
-    const header = await supabase.from('inventory_stocktakes').insert({
-      restaurant_id: restaurantId, period_start: periodStart, period_end: periodEnd,
-      notes: stocktakeNotes.trim() || null
-    }).select('id').single()
-    if (header.error || !header.data) {
-      setError('تعذر إنشاء الجرد: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return
-    }
-    const countedItems = items
-    const lines = await supabase.from('inventory_stocktake_items').insert(countedItems.map(item => ({
-      stocktake_id: header.data.id, inventory_item_id: item.id, expected_quantity: balancesAtPeriodEnd.get(item.id) || 0
-    })))
-    if (lines.error) {
-      await supabase.from('inventory_stocktakes').delete().eq('id', header.data.id)
-      setError('تعذر تجهيز أصناف الجرد: ' + lines.error.message)
-    } else {
+    try {
+      const countedItems = items
+      const itemIds = countedItems.map(item => item.id)
+      const balancesAtPeriodEnd = new Map<string, number>()
+      const pageSize = 1000
+      for (let from = 0; ; from += pageSize) {
+        const page = await supabase.from('stock_movements')
+          .select('inventory_item_id,quantity_delta')
+          .in('inventory_item_id', itemIds)
+          .lte('created_at', periodEndTimestamp)
+          .order('id', { ascending: true })
+          .range(from, from + pageSize - 1)
+        if (page.error) throw new Error('تعذر حساب أرصدة النظام حتى نهاية الشهر: ' + page.error.message)
+        const rows = page.data || []
+        rows.forEach(movement => balancesAtPeriodEnd.set(
+          movement.inventory_item_id,
+          (balancesAtPeriodEnd.get(movement.inventory_item_id) || 0) + Number(movement.quantity_delta || 0)
+        ))
+        if (rows.length < pageSize) break
+      }
+
+      const header = await supabase.from('inventory_stocktakes').insert({
+        restaurant_id: restaurantId, period_start: periodStart, period_end: periodEnd,
+        notes: stocktakeNotes.trim() || null
+      }).select('id').single()
+      if (header.error || !header.data) throw new Error('تعذر إنشاء الجرد: ' + (header.error?.message || 'خطأ غير معروف'))
+
+      const lines = await supabase.from('inventory_stocktake_items').insert(countedItems.map(item => ({
+        stocktake_id: header.data.id, inventory_item_id: item.id, expected_quantity: balancesAtPeriodEnd.get(item.id) || 0
+      })))
+      if (lines.error) {
+        await supabase.from('inventory_stocktakes').delete().eq('id', header.data.id)
+        throw new Error('تعذر تجهيز أصناف الجرد: ' + lines.error.message)
+      }
+
       setActiveStocktakeId(header.data.id)
       setStocktakeNotes('')
       setNotice('تم إنشاء الجرد. أدخل الكمية الفعلية لكل صنف ثم احفظ واعتمد.')
@@ -332,10 +348,13 @@ export default function InventoryManagementPage({ onBack }: Props) {
       const refreshed = await supabase.from('inventory_stocktake_items')
         .select('id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit)')
         .eq('stocktake_id', header.data.id).order('created_at')
-      if (refreshed.error) setError('تم إنشاء الجرد لكن تعذر تحميل تفاصيله: ' + refreshed.error.message)
-      else setStocktakeLines((refreshed.data || []) as unknown as StocktakeLine[])
+      if (refreshed.error) throw new Error('تم إنشاء الجرد لكن تعذر تحميل تفاصيله: ' + refreshed.error.message)
+      setStocktakeLines((refreshed.data || []) as unknown as StocktakeLine[])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذر إنشاء الجرد')
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
   }
 
   const openStocktake = async (stocktake: Stocktake) => {
@@ -358,28 +377,32 @@ export default function InventoryManagementPage({ onBack }: Props) {
   }
 
   const saveStocktake = async (stocktakeId: string, finalize: boolean) => {
-    if (!supabase) return
+    if (!supabase || busy) return
     const client = supabase
     if (stocktakeLines.some(line => line.actual_quantity === null || String(line.actual_quantity).trim() === '' || !Number.isFinite(Number(line.actual_quantity)) || Number(line.actual_quantity) < 0)) {
       setError('أدخل كمية فعلية صحيحة لكل الأصناف قبل الحفظ والاعتماد.'); return
     }
     setBusy(true); setError(''); setNotice('')
-    const updates = await Promise.all(stocktakeLines.map(line =>
-      client.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
-    ))
-    const failed = updates.find(result => result.error)
-    if (failed?.error) { setError('تعذر حفظ كميات الجرد: ' + failed.error.message); setBusy(false); return }
-    if (finalize) {
-      const result = await supabase.rpc('finalize_inventory_stocktake', { p_stocktake_id: stocktakeId })
-      if (result.error) { setError('تعذر اعتماد الجرد: ' + result.error.message); setBusy(false); return }
-      setNotice('تم اعتماد الجرد وتسجيل فروق الكميات في حركات المخزن.')
-      setActiveStocktakeId(null); setStocktakeLines([])
+    try {
+      const updates = await Promise.all(stocktakeLines.map(line =>
+        client.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
+      ))
+      const failed = updates.find(result => result.error)
+      if (failed?.error) throw new Error('تعذر حفظ كميات الجرد: ' + failed.error.message)
+      if (finalize) {
+        const result = await client.rpc('finalize_inventory_stocktake', { p_stocktake_id: stocktakeId })
+        if (result.error) throw new Error('تعذر اعتماد الجرد: ' + result.error.message)
+        setNotice('تم اعتماد الجرد وتسجيل فروق الكميات في حركات المخزن.')
+        setActiveStocktakeId(null); setStocktakeLines([])
+      } else {
+        setNotice('تم حفظ كميات الجرد كمسودة. يمكنك إكماله واعتماده لاحقًا.')
+      }
       await load()
-    } else {
-      setNotice('تم حفظ كميات الجرد كمسودة. يمكنك إكماله واعتماده لاحقًا.')
-      await load()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذر حفظ الجرد')
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
   }
 
   const cancelStocktake = async (stocktake: Stocktake) => {
@@ -390,6 +413,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
   }
 
   const saveWaste = async () => {
+    if (busy) return
     if (selectedBusinessDayId !== currentBusinessDayId) { setError('تسجيل الهالك متاح في يوم التشغيل المفتوح فقط. اختر اليوم المفتوح لتسجيل حركة جديدة.'); return }
     if (!supabase || !wasteItemId || !wasteReason.trim() || !wasteDate || !Number.isFinite(Number(wasteQuantity)) || Number(wasteQuantity) <= 0) {
       setError('حدد الصنف والكمية وسبب الهالك بشكل صحيح.'); return
@@ -401,20 +425,23 @@ export default function InventoryManagementPage({ onBack }: Props) {
     }
     if (!window.confirm(`تأكيد تسجيل هالك ${wasteQuantity} ${selectedItem.base_unit} من ${selectedItem.name}؟ سيتم خصم الكمية من المخزون.`)) return
     setBusy(true); setError(''); setNotice('')
-    const result = await supabase.rpc('record_inventory_waste', {
-      p_inventory_item_id: wasteItemId,
-      p_quantity: Number(wasteQuantity),
-      p_reason: wasteReason.trim(),
-      p_notes: wasteNotes.trim() || null,
-      p_waste_date: wasteDate
-    })
-    if (result.error) setError('تعذر تسجيل الهالك: ' + result.error.message)
-    else {
+    try {
+      const result = await supabase.rpc('record_inventory_waste', {
+        p_inventory_item_id: wasteItemId,
+        p_quantity: Number(wasteQuantity),
+        p_reason: wasteReason.trim(),
+        p_notes: wasteNotes.trim() || null,
+        p_waste_date: wasteDate
+      })
+      if (result.error) throw new Error(result.error.message)
       setNotice('تم تسجيل الهالك وخصم الكمية من رصيد المخزون.')
       setWasteItemId(''); setWasteQuantity(''); setWasteReason(''); setWasteNotes('')
       await load()
+    } catch (cause) {
+      setError('تعذر تسجيل الهالك: ' + (cause instanceof Error ? cause.message : 'خطأ غير متوقع'))
+    } finally {
+      setBusy(false)
     }
-    setBusy(false)
   }
 
   const cancelOrder = async (order: PurchaseOrder) => {
