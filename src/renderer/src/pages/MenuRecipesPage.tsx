@@ -254,7 +254,7 @@ export default function MenuRecipesPage({canOpen}:{canOpen:(permission:string)=>
         <div className="menu-recipe-lines-head"><b>ربط خامات المنيو بالمخزن</b><small>اختار صنف المخزن المقابل لكل خامة علشان الخصم يتم من الرصيد الصحيح.</small></div>
         {materials.map(material => <div className="menu-recipe-line" key={material.id}>
           <span>{material.name} ({material.base_unit})</span>
-          <select value={material.inventory_item_id || ''} onChange={e => void saveMaterialLink(material.id, e.target.value)} disabled={mappingBusy !== null || busy}>
+          <select value={material.inventory_item_id || ''} onChange={e => void saveMaterialLink(material.id, e.target.value)} disabled={!canOpen('menu.recipes.manage') || mappingBusy !== null || busy}>
             <option value="">غير مربوط بالمخزن</option>
             {inventoryItems.map(item => <option key={item.id} value={item.id}>{item.name} — {item.base_unit}</option>)}
           </select>
