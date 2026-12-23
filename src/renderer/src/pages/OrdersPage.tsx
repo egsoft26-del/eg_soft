@@ -51,7 +51,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
     if (kind === 'دليفري') {
-      const drivers = await supabase.from('employee_driver_assignment_directory').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('is_active', true).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
+      const drivers = await supabase.from('employee_driver_assignment_directory').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order,restaurant_id').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
       if (drivers.error) setError(drivers.error.message)
       else setDeliveryDrivers((drivers.data || []) as DeliveryDriver[])
     } else setDeliveryDrivers([])
