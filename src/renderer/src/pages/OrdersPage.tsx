@@ -73,7 +73,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   useEffect(() => { void loadOrders() }, [kind])
 
   const selected = orders.find(o => o.id === selectedId)
-  const driverNamesById = useMemo(() => new Map(deliveryDrivers.map(driver => [driver.id, driver.name])), [deliveryDrivers])
+  const driverNamesById = useMemo(() => new Map(deliveryDrivers.map(driver => [driver.id, driver.name] as const)), [deliveryDrivers])
   const requestCancel = async () => {
     if (!supabase || !selected || busy || !cancelReason.trim()) return
     if (!window.confirm('إرسال طلب إلغاء الأوردر؟ لو قسم التجهيز سلّم الأصناف أو الطيار استلم الأوردر هتتحسب الخامات هالك تلقائيًا، غير كده المسؤول هيراجع حالة كل صنف.')) return
