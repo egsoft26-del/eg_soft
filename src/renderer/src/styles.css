@@ -1501,3 +1501,6 @@ button:disabled {
     transition: none;
   }
 }
+
+/* Keep Hall payment and discount fields directly interactive */
+.hall-payment-dialog .hall-payment-fields input:not([readonly]),.hall-payment-dialog .discount-value-field input{position:relative;z-index:2;pointer-events:auto;user-select:text;-webkit-user-select:text;cursor:text}
