@@ -36,7 +36,8 @@ export default function App() {
   const canOpen = (permission: string) => isOwner || permissionKeys.includes(permission)
 
   useEffect(() => {
-    void window.egsoft.setFullscreen(page === 'pos' || page === 'new-order' || page === 'kds-screen')
+    // Keep every application section, including the admin dashboard, in true fullscreen.
+    void window.egsoft.setFullscreen(true)
   }, [page])
 
   useEffect(() => {
