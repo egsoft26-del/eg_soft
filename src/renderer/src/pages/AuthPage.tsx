@@ -66,9 +66,9 @@ export default function AuthPage() {
       <label className="auth-field"><span>كلمة المرور</span><div><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="كلمة المرور" autoComplete="current-password" required/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
       {error && <div className="auth-error">{error}</div>}
       <button className="auth-submit" type="submit" disabled={busy || loadingUsers || !selectedUser || !password}>{busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}</button>
+      <button className="auth-about-link" type="button" onClick={() => setShowAbout(true)}>About EGSOFT</button>
         <small className="auth-footnote">يتم التحقق من الحساب من خلال قاعدة بيانات Supabase.</small>
     </form>
-    <button className="auth-about-link" type="button" onClick={() => setShowAbout(true)}>About EGSOFT</button>
     {showAbout && <AboutEgsoft onClose={() => setShowAbout(false)} />}
   </main>
 }
