@@ -43,7 +43,8 @@ export default function KdsScreenPage({ stationId, canReviewCancellation }: { st
     let allItems = (itemResult.data || []) as ItemRow[]
     if (currentStation.station_type === 'department') {
       // دخول الصنف على شاشة القسم يعني بدء التحضير تلقائيًا.
-      const pendingIds = allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status === 'pending' && !orderRows.find(order => order.id === item.order_id)?.cancel_review_status).map(item => item.id)
+      const orderById = new Map(orderRows.map(order => [order.id, order]))
+      const pendingIds = allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status === 'pending' && !orderById.get(item.order_id)?.cancel_review_status).map(item => item.id)
       if (pendingIds.length) {
         const startedAt = new Date().toISOString()
         const startResult = await supabase.from('order_items').update({ kds_status: 'preparing', kds_started_at: startedAt }).in('id', pendingIds).eq('kds_status', 'pending')
@@ -73,10 +74,17 @@ export default function KdsScreenPage({ stationId, canReviewCancellation }: { st
     return () => { window.clearInterval(clockTimer); void client.removeChannel(channel) }
   }, [stationId, load])
 
-  const visibleOrders = useMemo(() => orders.map(order => ({
-    ...order,
-    items: items.filter(item => item.order_id === order.id)
-  })).filter(order => order.items.length > 0).map(order => {
+  const visibleOrders = useMemo(() => {
+    const itemsByOrder = new Map<string, ItemRow[]>()
+    for (const item of items) {
+      const group = itemsByOrder.get(item.order_id) || []
+      group.push(item)
+      itemsByOrder.set(item.order_id, group)
+    }
+    return orders.map(order => ({
+      ...order,
+      items: itemsByOrder.get(order.id) || []
+    })).filter(order => order.items.length > 0).map(order => {
     const departmentItems = order.items.filter(item => item.kds_partition_id !== null)
     const isFullyPrepared = departmentItems.length > 0 && departmentItems.every(item => item.kds_status === 'delivered')
     const completedAt = isFullyPrepared
@@ -96,7 +104,8 @@ export default function KdsScreenPage({ stationId, canReviewCancellation }: { st
       if (a.isFullyPrepared && b.isFullyPrepared) return b.completedAt - a.completedAt
     }
     return Date.parse(a.created_at) - Date.parse(b.created_at)
-  }).slice(0, Math.max(1, (station?.grid_columns || 3) * (station?.grid_rows || 2))), [orders, items, station?.grid_columns, station?.grid_rows, station?.station_type, station?.alert_after_minutes, clock])
+    }).slice(0, Math.max(1, (station?.grid_columns || 3) * (station?.grid_rows || 2)))
+  }, [orders, items, station?.grid_columns, station?.grid_rows, station?.station_type, station?.alert_after_minutes, clock])
 
   const handoffDepartment = async (orderId: string) => {
     if (!supabase || !station?.partition_id) return
