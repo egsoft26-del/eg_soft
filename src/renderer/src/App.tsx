@@ -46,7 +46,7 @@ export default function App() {
     if (permission === 'printers.page.view') return hasScope('printers') || hasScope('halls') || hasScope('tables') || hasScope('receipts');
     if (permission === 'attendance.view') return hasScope('attendance');
     if (permission === 'revenue.view') return hasScope('revenue');
-    if (permission === 'kds.view') return permissionKeys.includes('pos.view') || hasScope('kds');
+    if (permission === 'kds.view') return hasScope('kds');
     if (permission === 'orders.view') return permissionKeys.includes('pos.view') || hasScope('orders');
     if (permission === 'wifi.view') return permissionKeys.includes('pos.view') || hasScope('wifi') || permissionKeys.includes('menu.view');
     if (permission === 'menu.products.view') return permissionKeys.includes('menu.view') || hasScope('menu.products');
