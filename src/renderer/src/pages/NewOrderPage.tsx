@@ -776,7 +776,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <label>قيمة التوصيل (ج.م)<input type="number" min="0" step="0.01" value={deliveryFeeDraft} onChange={e=>setDeliveryFeeDraft(e.target.value)} placeholder="0.00"/></label>
           <div className="pos-dialog-actions">
             <button type="button" onClick={()=>setShowDeliveryFeeDialog(false)}>رجوع للأوردر</button>
-            <button type="button" className="primary-btn" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || (!existingOrderId && !canOpen('pos.delivery'))} onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('قيمة التوصيل لازم تكون رقم صحيح أو صفر.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>
+            <button type="button" className="primary-btn" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || (!existingOrderId && !(canOpen('pos.delivery')||canOpen('pos.all')))} onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('قيمة التوصيل لازم تكون رقم صحيح أو صفر.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>
           </div>
         </div>
       </div>}
