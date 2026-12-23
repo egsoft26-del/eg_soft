@@ -225,7 +225,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         {field(editingId?'PIN حضور وانصراف جديد (اختياري)':'PIN الحضور والانصراف','pin','password',!editingId)}
         {field('رقم الموبايل','phone','tel')}
         {field('رقم أرضي','landline','tel')}
-        <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+        <label className="employee-field">الفرع<select value={form.branch_id} disabled={!(editingId?canOpen('employees.edit'):canOpen('employees.create'))} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         {field('تاريخ التعيين','hire_date','date')}
         {canViewSalary&&field('الراتب الأساسي','base_salary','number',false,'employees.salary.edit')}
         {canViewSalary&&field('عدد الإجازات المدفوعة','paid_leave_days','number',false,'employees.salary.edit')}
@@ -239,8 +239,8 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         {canViewSalary&&field('سماح التأخير بالدقائق','grace_minutes','number',false,'employees.salary.edit')}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
         {field('رقم شخص للطوارئ','emergency_contact_phone','tel')}
-        <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
-        <label className="employee-field employee-field-wide">ملاحظات<textarea rows={2} value={form.notes} onChange={e=>setForm(s=>({...s,notes:e.target.value}))}/></label></>}
+        <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} disabled={!(editingId?canOpen('employees.edit'):canOpen('employees.create'))} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
+        <label className="employee-field employee-field-wide">ملاحظات<textarea rows={2} value={form.notes} disabled={!(editingId?canOpen('employees.edit'):canOpen('employees.create'))} onChange={e=>setForm(s=>({...s,notes:e.target.value}))}/></label></>}
       </div>
       <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':activeTab==='drivers'?'حفظ بيانات الطيار':activeTab==='external'?'حفظ بيانات الطيار الخارجي':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
     </section>}
