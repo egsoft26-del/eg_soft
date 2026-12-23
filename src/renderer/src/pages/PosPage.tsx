@@ -146,9 +146,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       settings?.data?.id
         ? client.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',settings.data.id).order('sort_order')
         : Promise.resolve(null),
-      openOrderIds.length
-        ? client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id',branch.data.id).eq('status','stopped').in('order_id',openOrderIds)
-        : Promise.resolve(null),
+      client.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id',branch.data.id).eq('status','stopped'),
       loaded.length
         ? client.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
         : Promise.resolve(null)
@@ -156,7 +154,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (requestId !== ordersLoadSequence.current) return
     if (tiers && !tiers.error) setWifiTiers((tiers.data || []) as PosWifiTier[])
     if (!activeWifi.error) {
-      const sessions = [...(activeWifi.data || []), ...(stoppedWifi && !stoppedWifi.error ? stoppedWifi.data || [] : [])]
+      const openOrderSet = new Set(openOrderIds)
+      const stoppedForPos = (stoppedWifi && !stoppedWifi.error ? stoppedWifi.data || [] : []).filter((session:any)=>!session.order_id || openOrderSet.has(session.order_id))
+      const sessions = [...(activeWifi.data || []), ...stoppedForPos]
       setWifiSessions(sessions as PosWifiSession[])
     }
     if (loaded.length && payments && !payments.error) {
@@ -814,7 +814,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       {cashDialogOpen && (
         <div className="pos-dialog-backdrop" role="presentation">
           <section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="cash-dialog-title">
-            <h2 id="cash-dialog-title">سداد الأوردر</h2><p className="payment-dialog-invoice">فاتورة {paymentOrderId ? 'SH'+(orders.find(order=>order.id===paymentOrderId)?.invoice || '') : ''}</p>
+            <h2 id="cash-dialog-title">{paymentOrderId ? 'سداد الأوردر' : 'سداد خدمة الإنترنت'}</h2><p className="payment-dialog-invoice">{paymentOrderId ? 'فاتورة SH'+(orders.find(order=>order.id===paymentOrderId)?.invoice || '') : 'تسوية جلسة الإنترنت للطاولة'}</p>
             <div className="hall-payment-methods">
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><CreditCard/><b>نقدي</b></button>
               <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
