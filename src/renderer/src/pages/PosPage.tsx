@@ -449,10 +449,19 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const wifiCloseError = selectedTable ? await closeTableWifiSessions(selectedTable) : null
       if (wifiCloseError) setHallActionError('تم السداد لكن تعذر إغلاق جلسات الإنترنت القديمة: ' + wifiCloseError.message)
     }
+    if (isSplitSettlement && targetOrder) {
+      const paidAfter = Number((targetOrder.paid+due).toFixed(2))
+      setOrders(old=>old.map(order=>order.id===targetOrder.id?{...order,total,discount,paid:paidAfter,status:'مقفولة'}:order))
+      if (due>0) {
+        const paymentLabel = `${methodLabel} ${money(due)} ج.م`
+        setPaymentMethodsByOrder(old=>({...old,[targetOrder.id]:old[targetOrder.id]?old[targetOrder.id]+' + '+paymentLabel:paymentLabel}))
+        setPaymentMethodLabelsByOrder(old=>({...old,[targetOrder.id]:old[targetOrder.id]?old[targetOrder.id]+' + '+methodLabel:methodLabel}))
+      }
+    }
     setDiscountDialogOpen(false)
     setDiscountTargetOrder(null)
     setCashReceived('')
-    await loadOrders()
+    if (!isSplitSettlement) await loadOrders()
     if (!isSplitSettlement) {
       setSelectedTable('')
       await loadDining()
