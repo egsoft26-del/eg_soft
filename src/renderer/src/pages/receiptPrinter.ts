@@ -450,14 +450,17 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 export async function printWifiSessionReceipt(sessionId: string, tableLabel: string) {
   if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
 
-  const [restaurant, session, printer, branch] = await Promise.all([
+  const [restaurant, session] = await Promise.all([
     supabase.from('restaurants').select('id,name').limit(1).maybeSingle(),
     supabase.from('wifi_sessions').select('id,branch_id,table_id,started_at,ended_at,status,billing_scope,device_count,charged_amount,printed_at').eq('id', sessionId).single(),
-    supabase.from('printers').select('ip_address,port,paper_width,copies').eq('printer_type', 'cashier').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
-    supabase.from('branches').select('name,address,phone').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
   ])
   if (restaurant.error || !restaurant.data?.id) throw new Error(restaurant.error?.message || 'بيانات المطعم غير متاحة')
   if (session.error || !session.data) throw new Error(session.error?.message || 'جلسة الإنترنت غير متاحة للطباعة')
+
+  const [printer, branch] = await Promise.all([
+    supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id', restaurant.data.id).eq('printer_type', 'cashier').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
+    supabase.from('branches').select('name,address,phone').eq('id', session.data.branch_id).maybeSingle(),
+  ])
   if (printer.error || !printer.data) throw new Error(printer.error?.message || 'لا توجد طابعة كاشير مفعلة')
   if (branch.error) throw new Error(branch.error.message)
 
