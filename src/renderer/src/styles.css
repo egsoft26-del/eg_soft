@@ -1556,7 +1556,7 @@ button:disabled {
 .egsoft-about-contacts nav a{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;border-radius:8px;background:#edf5ff;color:#1268b8;text-decoration:none;font-size:11px;font-weight:700}
 .egsoft-about-contacts p{font-size:11px;color:#64748b;overflow-wrap:anywhere;margin:6px 0 0}
 .egsoft-about-dialog footer{margin-top:18px;color:#94a3b8;font-size:10px;letter-spacing:2px}
-.auth-about-link{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:transparent;color:#1478d4;font-weight:700;font-size:12px;padding:8px 14px}
+.auth-about-link{width:100%;min-height:40px;margin-top:2px;border:1px solid #d8e8f8;border-radius:9px;background:#f2f8ff;color:#1478d4;font-weight:700;font-size:12px;padding:9px 14px;cursor:pointer;transition:background .2s,border-color .2s}.auth-about-link:hover{background:#e7f2ff;border-color:#b9d9f6}
 .admin-about-button{width:100%;border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;display:flex;align-items:center;gap:8px}
 @media(max-width:1100px){.admin-shell{min-width:0}.admin-main{min-width:0}.admin-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.egsoft-about-contacts{grid-template-columns:1fr}.egsoft-about-dialog{padding:20px}.admin-shell{flex-direction:column}.admin-sidebar{width:100%;height:auto;position:relative}.admin-main{width:100%;padding:14px}.admin-topbar{gap:10px;flex-wrap:wrap}.admin-shortcuts{grid-template-columns:1fr 1fr}}
