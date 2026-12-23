@@ -1,4 +1,6 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webFrame } from 'electron'
+
+webFrame.setZoomFactor(1)
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 type PrinterTestResult = { ok: boolean; message: string }
