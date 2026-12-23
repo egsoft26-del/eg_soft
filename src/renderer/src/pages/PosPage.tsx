@@ -362,12 +362,25 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!supabase || (!selectedHallOrder && !selectedWifiSession) || hallBusy) return
     if (!window.confirm('تأكيد إفراغ الطاولة واعتبار الحساب مسددًا بالكامل؟')) return
     setHallBusy(true); setHallActionError('')
-    const remaining = selectedHallOrder ? Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2))) : selectedWifiCharge
-    const result = selectedHallOrder
-      ? (remaining > 0
+    let result: any
+    if (selectedHallOrder) {
+      const linkedWifi = selectedWifiSession?.order_id===selectedHallOrder.id ? selectedWifiSession : undefined
+      const adjustedTotal = linkedWifi ? Number((selectedHallOrder.total-Number(selectedHallOrder.wifi_amount||0)+selectedWifiCharge).toFixed(2)) : selectedHallOrder.total
+      if (linkedWifi) {
+        const update=await supabase.from('orders').update({wifi_amount:selectedWifiCharge,total:adjustedTotal,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+        if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
+      }
+      const remaining=Math.max(0,Number((adjustedTotal-selectedHallOrder.paid).toFixed(2)))
+      result=remaining>0
         ? await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
-        : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id))
-      : await supabase.rpc('settle_wifi_only_session',{p_wifi_session_id:selectedWifiSession!.id,p_amount:selectedWifiCharge,p_discount:0,p_method:'cash',p_notes:'إغلاق الطاولة وتحصيل خدمة الإنترنت نقدًا'})
+        : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+      if (!result.error && linkedWifi) {
+        const closed=await supabase.from('wifi_sessions').update({status:'billed',ended_at:linkedWifi.ended_at || new Date().toISOString(),charged_amount:selectedWifiCharge}).eq('id',linkedWifi.id).in('status',['running','stopped'])
+        if (closed.error) result={error:closed.error}
+      }
+    } else {
+      result=await supabase.rpc('settle_wifi_only_session',{p_wifi_session_id:selectedWifiSession!.id,p_amount:selectedWifiCharge,p_discount:0,p_method:'cash',p_notes:'إغلاق الطاولة وتحصيل خدمة الإنترنت نقدًا'})
+    }
     if (result.error) setHallActionError(result.error.message)
     else { setSelectedTable(''); await loadOrders(); await loadDining() }
     setHallBusy(false)
