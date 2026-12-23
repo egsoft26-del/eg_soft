@@ -210,9 +210,20 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setRefreshVersion(value => value + 1)
   }
   useEffect(() => {
-    const timer=window.setInterval(()=>setWifiNow(Date.now()),1000)
-    return ()=>window.clearInterval(timer)
-  },[])
+    const hasLiveWifi = (section === 'hall' || section === 'all') && wifiSessions.some(session => session.status === 'running' && !session.ended_at)
+    if (!hasLiveWifi) return
+    setWifiNow(Date.now())
+    let interval: number | undefined
+    const delayToNextMinute = 60000 - (Date.now() % 60000)
+    const timeout = window.setTimeout(() => {
+      setWifiNow(Date.now())
+      interval = window.setInterval(() => setWifiNow(Date.now()), 60000)
+    }, delayToNextMinute)
+    return () => {
+      window.clearTimeout(timeout)
+      if (interval !== undefined) window.clearInterval(interval)
+    }
+  }, [section, wifiSessions])
   useEffect(() => {
     setDiningTables(old => {
       const updated = old.map(t => {

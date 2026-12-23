@@ -372,10 +372,19 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }, [tableId, type, wifiSettings?.id])
 
   useEffect(() => {
-    if (!wifiSession) return
-    const timer = window.setInterval(() => setWifiNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [wifiSession?.id])
+    if (!wifiSession || wifiSession.status !== 'running' || wifiSession.ended_at) return
+    setWifiNow(Date.now())
+    let interval: number | undefined
+    const delayToNextMinute = 60000 - (Date.now() % 60000)
+    const timeout = window.setTimeout(() => {
+      setWifiNow(Date.now())
+      interval = window.setInterval(() => setWifiNow(Date.now()), 60000)
+    }, delayToNextMinute)
+    return () => {
+      window.clearTimeout(timeout)
+      if (interval !== undefined) window.clearInterval(interval)
+    }
+  }, [wifiSession?.id, wifiSession?.status, wifiSession?.ended_at])
 
   const wifiElapsedMinutes = wifiSession ? Math.max(0, Math.floor(((wifiSession.ended_at ? new Date(wifiSession.ended_at).getTime() : wifiNow) - new Date(wifiSession.started_at).getTime()) / 60000)) : 0
   const wifiTierLines = wifiSettings?.charging_mode === 'free' ? [] : wifiTiers
