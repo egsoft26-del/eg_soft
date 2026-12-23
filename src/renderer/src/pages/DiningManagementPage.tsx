@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Pencil, Trash2, Armchair, Layers3, LayoutGrid, X, RefreshCw, AlertCircle } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
@@ -30,37 +30,60 @@ export default function DiningManagementPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
+  const loadRequest = useRef(0)
   const load = async (preferredBranch?: string, preferredHall?: string, preferredArea?: string) => {
+    const requestId = ++loadRequest.current
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
     setBusy(true); setError('')
-    const branchResult = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at')
-    if (branchResult.error) { setError('تعذر تحميل الفروع: ' + branchResult.error.message); setBusy(false); return }
-    const branchRows = (branchResult.data || []) as Branch[]
-    setBranches(branchRows)
-    const activeBranch = preferredBranch || branchId || branchRows[0]?.id || ''
-    setBranchId(activeBranch)
-    if (!activeBranch) { setHalls([]); setAreas([]); setTables([]); setBusy(false); return }
-    const hallResult = await supabase.from('dining_halls').select('id,branch_id,name,sort_order,is_active').eq('branch_id', activeBranch).order('sort_order').order('name')
-    if (hallResult.error) { setError('تعذر تحميل الصالات: ' + hallResult.error.message); setBusy(false); return }
-    const hallRows = (hallResult.data || []) as Hall[]
-    setHalls(hallRows)
-    const wantedHall = preferredHall ?? selectedHall
-    const hallId = hallRows.some(h => h.id === wantedHall) ? wantedHall : hallRows[0]?.id || ''
-    setSelectedHall(hallId)
-    if (!hallId) { setAreas([]); setTables([]); setSelectedArea(''); setBusy(false); return }
-    const areaResult = await supabase.from('dining_areas').select('id,hall_id,name,sort_order,is_active').eq('hall_id', hallId).order('sort_order').order('name')
-    if (areaResult.error) { setError('تعذر تحميل المناطق: ' + areaResult.error.message); setBusy(false); return }
-    const areaRows = (areaResult.data || []) as Area[]
-    setAreas(areaRows)
-    const wantedArea = preferredArea ?? selectedArea
-    const areaId = areaRows.some(a => a.id === wantedArea) ? wantedArea : ''
-    setSelectedArea(areaId)
-    let tableQuery = supabase.from('dining_tables').select('id,hall_id,area_id,table_number,table_name,seats,sort_order,is_active').eq('hall_id', hallId)
-    tableQuery = areaId ? tableQuery.eq('area_id', areaId) : tableQuery.is('area_id', null)
-    const tableResult = await tableQuery.order('table_number')
-    if (tableResult.error) setError('تعذر تحميل الطاولات: ' + tableResult.error.message)
-    else setTables((tableResult.data || []) as DiningTable[])
-    setBusy(false)
+    try {
+      const branchResult = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at')
+      if (requestId !== loadRequest.current) return
+      if (branchResult.error) throw new Error('تعذر تحميل الفروع: ' + branchResult.error.message)
+      const branchRows = (branchResult.data || []) as Branch[]
+      setBranches(branchRows)
+      const activeBranch = preferredBranch !== undefined ? preferredBranch : (branchId || branchRows[0]?.id || '')
+      setBranchId(activeBranch)
+      if (!activeBranch) {
+        setHalls([]); setAreas([]); setTables([]); setSelectedHall(''); setSelectedArea('')
+        return
+      }
+
+      const hallResult = await supabase.from('dining_halls').select('id,branch_id,name,sort_order,is_active')
+        .eq('branch_id', activeBranch).order('sort_order').order('name')
+      if (requestId !== loadRequest.current) return
+      if (hallResult.error) throw new Error('تعذر تحميل الصالات: ' + hallResult.error.message)
+      const hallRows = (hallResult.data || []) as Hall[]
+      setHalls(hallRows)
+      const wantedHall = preferredHall ?? selectedHall
+      const hallId = hallRows.some(h => h.id === wantedHall) ? wantedHall : hallRows[0]?.id || ''
+      setSelectedHall(hallId)
+      if (!hallId) {
+        setAreas([]); setTables([]); setSelectedArea('')
+        return
+      }
+
+      const areaResult = await supabase.from('dining_areas').select('id,hall_id,name,sort_order,is_active')
+        .eq('hall_id', hallId).order('sort_order').order('name')
+      if (requestId !== loadRequest.current) return
+      if (areaResult.error) throw new Error('تعذر تحميل المناطق: ' + areaResult.error.message)
+      const areaRows = (areaResult.data || []) as Area[]
+      setAreas(areaRows)
+      const wantedArea = preferredArea ?? selectedArea
+      const areaId = areaRows.some(a => a.id === wantedArea) ? wantedArea : ''
+      setSelectedArea(areaId)
+
+      let tableQuery = supabase.from('dining_tables')
+        .select('id,hall_id,area_id,table_number,table_name,seats,sort_order,is_active').eq('hall_id', hallId)
+      tableQuery = areaId ? tableQuery.eq('area_id', areaId) : tableQuery.is('area_id', null)
+      const tableResult = await tableQuery.order('table_number')
+      if (requestId !== loadRequest.current) return
+      if (tableResult.error) throw new Error('تعذر تحميل الطاولات: ' + tableResult.error.message)
+      setTables((tableResult.data || []) as DiningTable[])
+    } catch (cause) {
+      if (requestId === loadRequest.current) setError(cause instanceof Error ? cause.message : 'حصل خطأ أثناء تحميل الصالات والطاولات.')
+    } finally {
+      if (requestId === loadRequest.current) setBusy(false)
+    }
   }
 
   useEffect(() => { void load() }, [])
