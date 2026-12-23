@@ -133,7 +133,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',
-      table_id:o.table_id,customer_name:o.customer_name,notes:o.notes,isSplitSettlement:String(o.notes||'').startsWith('[split-settlement]'),printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
+      table_id:o.table_id,customer_name:o.customer_name,notes:o.notes,isSplitSettlement:String(o.notes||'').startsWith('سداد أصناف منفصل من فاتورة SH'),printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
     } as PosOrder))
     setOrders(loaded)
     setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
@@ -528,7 +528,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (sourceContext.error || !sourceContext.data) { setHallActionError(sourceContext.error?.message || 'تعذر قراءة بيانات الأوردر الأصلي'); setHallBusy(false); return }
     const created = await supabase.from('orders').insert({
       restaurant_id:sourceContext.data.restaurant_id,branch_id:sourceContext.data.branch_id,business_day_id:sourceContext.data.business_day_id,
-      order_type:'dine_in',table_id:selectedHallOrder.table_id,customer_name:null,notes:'[split-settlement] سداد أصناف منفصل من فاتورة SH'+selectedHallOrder.invoice,
+      order_type:'dine_in',table_id:selectedHallOrder.table_id,customer_name:null,notes:'سداد أصناف منفصل من فاتورة SH'+selectedHallOrder.invoice,
       subtotal:0,delivery_fee:0,wifi_amount:0,discount:0,service_amount:0,tax_amount:0,total:0,paid_amount:0,status:'open',
       service_enabled:sourceContext.data.service_enabled,service_rate:sourceContext.data.service_rate,tax_enabled:sourceContext.data.tax_enabled,tax_rate:sourceContext.data.tax_rate
     }).select('id').single()
