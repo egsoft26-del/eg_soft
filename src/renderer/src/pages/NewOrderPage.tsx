@@ -37,6 +37,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [products, setProducts] = useState<Product[]>([])
   const [variants, setVariants] = useState<Variant[]>([])
   const [pendingVariantId, setPendingVariantId] = useState('')
+  const [groupPopup, setGroupPopup] = useState<{ productId:string; top:number; left:number; cardWidth:number; cardHeight:number; columns:number } | null>(null)
   const [category, setCategory] = useState('')
   const [type, setType] = useState(initialType)
   const [query, setQuery] = useState('')
@@ -471,12 +472,26 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     return foundIndex >= 0 ? old.map((item,index) => index === foundIndex ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount, notes:'' }]
   })
 
-  const handleProductClick = (product: Product) => {
+  const handleProductClick = (product: Product, event: { currentTarget: HTMLButtonElement }) => {
     const productVariants = variants.filter(v => v.product_id === product.id)
     setEditingName(null)
-    setPending({ id: product.id, name: product.name, price: Number(product.base_price), category })
     setPendingVariantId('')
-    if (productVariants.length) return
+    if (productVariants.length) {
+      setPending(null)
+      const card = event.currentTarget.getBoundingClientRect()
+      const grid = event.currentTarget.closest('.product-grid')?.getBoundingClientRect()
+      const columns = Math.max(1, Math.ceil(Math.sqrt(productVariants.length)))
+      const rows = Math.ceil(productVariants.length / columns)
+      const popupWidth = columns * card.width + (columns - 1) * 9
+      const popupHeight = rows * card.height + (rows - 1) * 9
+      const left = Math.max(8, Math.min(card.left, window.innerWidth - popupWidth - 8))
+      const below = card.bottom + 8
+      const top = below + popupHeight <= window.innerHeight - 8 ? below : Math.max(8, card.top - popupHeight - 8)
+      setGroupPopup({ productId: product.id, top, left, cardWidth: card.width, cardHeight: card.height, columns })
+      return
+    }
+    setGroupPopup(null)
+    setPending({ id: product.id, name: product.name, price: Number(product.base_price), category })
     add({ id: product.id, name: product.name, price: Number(product.base_price) })
     setLastAddedProductId(product.id)
     window.setTimeout(() => setLastAddedProductId(current => current === product.id ? '' : current), 450)
@@ -712,7 +727,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
         <section className="new-order-products">
           <div className="reference-section-head"><div className="category-heading-with-check"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><label className="separate-item-check separate-category-check"><input type="checkbox" checked={separateNextItem} onChange={e=>setSeparateNextItem(e.target.checked)}/> إضافة كصنف مستقل</label></div><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.id} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="product-grid">{shown.map((p,index) => <div key={p.id} className="product-card-anchor" onMouseLeave={() => setGroupPopup(current => current?.productId === p.id ? null : current)}><button type="button" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={event => handleProductClick(p,event)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>{groupPopup?.productId === p.id && <div className="group-variants-popup" dir="rtl" style={{top:groupPopup.top,left:groupPopup.left,gridTemplateColumns:`repeat(${groupPopup.columns}, ${groupPopup.cardWidth}px)`,gridAutoRows:`${groupPopup.cardHeight}px`}}>{variants.filter(v=>v.product_id===p.id).map(v=><button type="button" key={v.id} className="product-card group-variant-card" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={event=>{event.stopPropagation();const price=Number(v.price_override ?? (Number(p.base_price)+Number(v.price_delta)));add({id:p.id,name:p.name,price,variantId:v.id,variantName:v.name});setLastAddedProductId(p.id);window.setTimeout(()=>setLastAddedProductId(current=>current===p.id?'':current),450);setGroupPopup(null);setQuantity('1')}}><span>{v.name}</span><b>{Number(v.price_override ?? (Number(p.base_price)+Number(v.price_delta))).toFixed(2)} <small>ج.م</small></b></button>)}</div>}</div>)}</div>
         </section>
       </main>
 
