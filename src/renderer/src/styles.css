@@ -1875,3 +1875,20 @@ button:disabled {
   .pos-fixed-workspace .all-invoices-panel{min-height:130px}
   .pos-fixed-workspace .all-order-bottom{min-height:145px}
 }
+
+
+/* Reset tablet breakpoint grid placement when the three-column desktop dock is restored. */
+@media(min-width:761px){
+  .pos-fixed-workspace .hall-workspace-content>.bottom-grid>.detail-panel{
+    grid-column:auto;
+    grid-row:auto;
+    min-height:0;
+  }
+  .pos-fixed-workspace .all-order-bottom>.all-payment-panel,
+  .pos-fixed-workspace .all-order-bottom>.all-items-panel,
+  .pos-fixed-workspace .all-order-bottom>.all-movement-panel{
+    grid-column:auto;
+    grid-row:auto;
+    min-width:0;
+  }
+}
