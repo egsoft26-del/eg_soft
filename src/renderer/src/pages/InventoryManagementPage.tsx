@@ -615,7 +615,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
           <div className="inventory-order-card-foot"><b>{stocktake.inventory_stocktake_items.filter(line => line.actual_quantity !== null).length} / {stocktake.inventory_stocktake_items.length} تم جردها</b><div>
             {stocktake.status === 'draft' && canOpen('inventory.stocktake.edit') && <button className="inventory-primary" disabled={busy} onClick={() => void openStocktake(stocktake)}><Eye size={14}/> استكمال الجرد</button>}
             <button className="inventory-secondary" onClick={() => setViewStocktakeId(viewStocktakeId === stocktake.id ? null : stocktake.id)}><Eye size={14}/>{viewStocktakeId === stocktake.id ? 'إخفاء' : 'عرض التفاصيل'}</button>{canOpen('inventory.print')&&<><button className="inventory-secondary" onClick={() => { setPrintStocktake(stocktake); setPrintMode('stocktake') }}><Printer size={14}/> طباعة الجرد</button><button className="inventory-secondary" onClick={() => { setPrintStocktake(stocktake); setPdfExport(true); setPrintMode('stocktake') }}><Printer size={14}/> تصدير PDF</button></>}
-            {stocktake.status === 'draft' && <button className="inventory-danger" onClick={() => void cancelStocktake(stocktake)}>إلغاء المسودة</button>}
+            {stocktake.status === 'draft' && canOpen('inventory.stocktake.post') && <button className="inventory-danger" onClick={() => void cancelStocktake(stocktake)}>إلغاء المسودة</button>}
           </div></div>
           {viewStocktakeId === stocktake.id && <div className="inventory-order-details">
             <table className="inventory-table"><thead><tr><th>الخامة</th><th>رصيد النظام</th><th>الفعلي</th><th>الفرق</th><th>الوحدة</th></tr></thead><tbody>
