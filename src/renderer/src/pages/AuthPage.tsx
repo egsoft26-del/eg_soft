@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useState } from 'react'
 import { LockKeyhole, UserRound, Eye, EyeOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import AboutEgsoft from '../components/AboutEgsoft'
+import egsoftMark from '../../egsoft-mark.svg'
 
 type LoginUser = { username: string; display_name: string }
 
@@ -57,7 +58,7 @@ export default function AuthPage() {
 
   return <main className="auth-page" dir="rtl">
     <form className="auth-card" onSubmit={submit}>
-      <div className="auth-logo"><img src="/egsoft-mark.svg" alt="EGSOFT" /></div>
+      <div className="auth-logo"><img src={egsoftMark} alt="EGSOFT" /></div>
       <span className="auth-eyebrow">EGSOFT · SMART BUSINESS SOLUTIONS</span>
       <h1>تسجيل دخول الإدارة</h1>
       <p>سجّل الدخول للمتابعة إلى نظام إدارة المطعم.</p>
@@ -65,7 +66,7 @@ export default function AuthPage() {
       <label className="auth-field"><span>كلمة المرور</span><div><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="كلمة المرور" autoComplete="current-password" required/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
       {error && <div className="auth-error">{error}</div>}
       <button className="auth-submit" type="submit" disabled={busy || loadingUsers || !selectedUser || !password}>{busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}</button>
-      <small className="auth-footnote">يتم التحقق من الحساب من خلال قاعدة بيانات Supabase.</small>
+        <small className="auth-footnote">يتم التحقق من الحساب من خلال قاعدة بيانات Supabase.</small>
     </form>
     <button className="auth-about-link" type="button" onClick={() => setShowAbout(true)}>About EGSOFT</button>
     {showAbout && <AboutEgsoft onClose={() => setShowAbout(false)} />}
