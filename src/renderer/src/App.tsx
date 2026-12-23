@@ -33,29 +33,42 @@ export default function App() {
   const [isOwner, setIsOwner] = useState(false)
   const [permissionKeys, setPermissionKeys] = useState<string[]>([])
   const canOpen = (permission: string) => {
+    const hasScope = (scope: string) => permissionKeys.some(key => key.startsWith(scope + '.'));
     if (isOwner || permissionKeys.includes(permission)) return true;
     if (permission === 'users.view') return permissionKeys.includes('users.manage');
-    if (permission === 'menu.view') return permissionKeys.some(key => key.startsWith('menu.') || key.startsWith('wifi.'));
-    if (permission === 'inventory.view') return permissionKeys.some(key => key.startsWith('inventory.'));
-    if (permission === 'printers.view') return permissionKeys.some(key => /^(printers|halls|tables|receipts)\\./.test(key));
-    if (permission === 'employees.view') return permissionKeys.some(key => key.startsWith('employees.'));
-    if (permission === 'attendance.view') return permissionKeys.some(key => key.startsWith('attendance.'));
-    if (permission === 'revenue.view') return permissionKeys.some(key => key.startsWith('revenue.'));
-    if (permission === 'kds.view') return permissionKeys.includes('pos.view') || permissionKeys.some(key => key.startsWith('kds.'));
-    if (permission === 'orders.view') return permissionKeys.includes('pos.view');
-    if (permission === 'wifi.view') return permissionKeys.includes('pos.view') || permissionKeys.includes('menu.view') || permissionKeys.some(key => key.startsWith('wifi.'));
-    if (permission === 'menu.products.view' || permission === 'menu.categories.view' || permission === 'menu.partitions.view' || permission === 'menu.ingredients.view' || permission === 'menu.recipes.view' || permission === 'menu.charges.view') return permissionKeys.includes('menu.view');
-    if (permission === 'inventory.items.view' || permission === 'inventory.purchases.view' || permission === 'inventory.stocktake.view' || permission === 'inventory.waste.view' || permission === 'inventory.movements.view') return permissionKeys.includes('inventory.view');
-    if (permission === 'halls.view' || permission === 'tables.view' || permission === 'receipts.view') return permissionKeys.includes('printers.view');
-    if (permission === 'employees.salary.view' || permission === 'employees.payroll.view') return permissionKeys.includes('employees.view');
-    if (permission === 'attendance.audit.view') return permissionKeys.includes('attendance.view');
+    if (permission === 'menu.view') return hasScope('menu') || hasScope('wifi');
+    if (permission === 'inventory.view') return hasScope('inventory');
+    if (permission === 'printers.view') return /^(printers|halls|tables|receipts)\./.test(permissionKeys.join('|')) || permissionKeys.some(key => /^(printers|halls|tables|receipts)\./.test(key));
+    if (permission === 'employees.view') return hasScope('employees');
+    if (permission === 'attendance.view') return hasScope('attendance');
+    if (permission === 'revenue.view') return hasScope('revenue');
+    if (permission === 'kds.view') return permissionKeys.includes('pos.view') || hasScope('kds');
+    if (permission === 'orders.view') return permissionKeys.includes('pos.view') || hasScope('orders');
+    if (permission === 'wifi.view') return permissionKeys.includes('pos.view') || hasScope('wifi') || permissionKeys.includes('menu.view');
+    if (permission === 'menu.products.view') return permissionKeys.includes('menu.view') || hasScope('menu.products');
+    if (permission === 'menu.categories.view') return permissionKeys.includes('menu.view') || hasScope('menu.categories');
+    if (permission === 'menu.partitions.view') return permissionKeys.includes('menu.view') || hasScope('menu.partitions');
+    if (permission === 'menu.ingredients.view') return permissionKeys.includes('menu.view') || hasScope('menu.ingredients');
+    if (permission === 'menu.recipes.view') return permissionKeys.includes('menu.view') || hasScope('menu.recipes');
+    if (permission === 'menu.charges.view') return permissionKeys.includes('menu.view') || hasScope('menu.charges');
+    if (permission === 'inventory.items.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.items') || permissionKeys.includes('inventory.units.manage');
+    if (permission === 'inventory.purchases.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.purchases');
+    if (permission === 'inventory.stocktake.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.stocktake') || permissionKeys.includes('inventory.stocktake');
+    if (permission === 'inventory.waste.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.waste');
+    if (permission === 'inventory.movements.view') return permissionKeys.includes('inventory.view') || hasScope('inventory.movements') || permissionKeys.includes('inventory.waste.manage') || permissionKeys.includes('inventory.print');
+    if (permission === 'halls.view') return permissionKeys.includes('printers.view') || hasScope('halls');
+    if (permission === 'tables.view') return permissionKeys.includes('printers.view') || hasScope('tables');
+    if (permission === 'receipts.view') return permissionKeys.includes('printers.view') || hasScope('receipts');
+    if (permission === 'employees.salary.view') return permissionKeys.includes('employees.view') || hasScope('employees.salary') || hasScope('employees.payroll');
+    if (permission === 'employees.payroll.view') return permissionKeys.includes('employees.view') || hasScope('employees.payroll');
+    if (permission === 'attendance.audit.view') return permissionKeys.includes('attendance.view') || hasScope('attendance.audit');
     if (permission.startsWith('inventory.items.') && permissionKeys.includes('inventory.items.manage')) return true;
     if (permission.startsWith('inventory.purchases.') && permissionKeys.includes('inventory.purchases.manage')) return true;
     if (permission.startsWith('inventory.stocktake.') && permissionKeys.includes('inventory.stocktake')) return true;
     if (permission.startsWith('menu.') && permission.endsWith('.view') && permissionKeys.includes('menu.view')) return true;
     if (permission.endsWith('.view')) {
       const scope = permission.slice(0, -5);
-      if (permissionKeys.some(key => key.startsWith(scope + '.'))) return true;
+      if (hasScope(scope)) return true;
     }
     return false;
   }
