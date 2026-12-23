@@ -320,6 +320,18 @@ ipcMain.handle('egsoft:set-window-title', (event, screenName: string) => {
   return { ok: true }
 })
 
+ipcMain.handle('egsoft:set-window-size', (event, width: number, height: number) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || win.isDestroyed()) return { ok: false, message: 'نافذة التطبيق غير متاحة.' }
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 800 || width > 3000 || height < 600 || height > 2000) {
+    return { ok: false, message: 'مقاس الشاشة يجب أن يكون بين 800×600 و3000×2000.' }
+  }
+  win.setFullScreen(false)
+  win.setSize(width, height, true)
+  win.center()
+  return { ok: true }
+})
+
 ipcMain.handle('egsoft:set-fullscreen', (event, enabled: boolean) => {
   const win = BrowserWindow.fromWebContents(event.sender)
   if (!win || win.isDestroyed()) return { ok: false }
