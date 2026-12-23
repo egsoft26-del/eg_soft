@@ -35,7 +35,7 @@ export default function App() {
   const canOpen = (permission: string) => {
     if (isOwner || permissionKeys.includes(permission)) return true;
     if (permission === 'users.view') return permissionKeys.includes('users.manage');
-    if (permission === 'menu.view') return permissionKeys.some(key => key.startsWith('menu.'));
+    if (permission === 'menu.view') return permissionKeys.some(key => key.startsWith('menu.') || key.startsWith('wifi.'));
     if (permission === 'inventory.view') return permissionKeys.some(key => key.startsWith('inventory.'));
     if (permission === 'printers.view') return permissionKeys.some(key => /^(printers|halls|tables|receipts)\\./.test(key));
     if (permission === 'employees.view') return permissionKeys.some(key => key.startsWith('employees.'));
@@ -43,7 +43,7 @@ export default function App() {
     if (permission === 'revenue.view') return permissionKeys.some(key => key.startsWith('revenue.'));
     if (permission === 'kds.view') return permissionKeys.includes('pos.view') || permissionKeys.some(key => key.startsWith('kds.'));
     if (permission === 'orders.view') return permissionKeys.includes('pos.view');
-    if (permission === 'wifi.view') return permissionKeys.includes('pos.view') || permissionKeys.includes('menu.view');
+    if (permission === 'wifi.view') return permissionKeys.includes('pos.view') || permissionKeys.includes('menu.view') || permissionKeys.some(key => key.startsWith('wifi.'));
     if (permission === 'menu.products.view' || permission === 'menu.categories.view' || permission === 'menu.partitions.view' || permission === 'menu.ingredients.view' || permission === 'menu.recipes.view' || permission === 'menu.charges.view') return permissionKeys.includes('menu.view');
     if (permission === 'inventory.items.view' || permission === 'inventory.purchases.view' || permission === 'inventory.stocktake.view' || permission === 'inventory.waste.view' || permission === 'inventory.movements.view') return permissionKeys.includes('inventory.view');
     if (permission === 'halls.view' || permission === 'tables.view' || permission === 'receipts.view') return permissionKeys.includes('printers.view');
@@ -53,6 +53,10 @@ export default function App() {
     if (permission.startsWith('inventory.purchases.') && permissionKeys.includes('inventory.purchases.manage')) return true;
     if (permission.startsWith('inventory.stocktake.') && permissionKeys.includes('inventory.stocktake')) return true;
     if (permission.startsWith('menu.') && permission.endsWith('.view') && permissionKeys.includes('menu.view')) return true;
+    if (permission.endsWith('.view')) {
+      const scope = permission.slice(0, -5);
+      if (permissionKeys.some(key => key.startsWith(scope + '.'))) return true;
+    }
     return false;
   }
 
