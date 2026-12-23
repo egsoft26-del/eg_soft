@@ -340,14 +340,14 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
           <div className="menu-form-actions"><button className="menu-cancel" onClick={resetProduct}>إلغاء</button><button className="menu-save" onClick={() => void saveProduct()} disabled={busy || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديلات' : 'حفظ الصنف'}</button></div>
         </section>}
 
-        <section className="menu-admin-card menu-v2-products">
+        {canOpen('menu.products.view')&&<section className="menu-admin-card menu-v2-products">
           <div className="menu-products-heading"><div><h2>الأصناف</h2><small>{visibleProducts.length} صنف</small></div><div className="menu-search"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
           <div className="menu-filter-tabs"><button className={activeCategory === 'all' ? 'active' : ''} onClick={() => setActiveCategory('all')}>الكل</button>{partitionCategories.map(c => <button key={c.id} className={activeCategory === c.id ? 'active' : ''} onClick={() => setActiveCategory(c.id)}>{c.name}</button>)}</div>
           {busy && !products.length ? <div className="menu-empty">جاري تحميل المنيو...</div> : visibleProducts.length ? <div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>الصنف / الجروب</th><th>القسم</th><th>النوع والاختيارات</th><th>السعر</th><th>الطابعة</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>{visibleProducts.map(p => {
             const pv = productVariants(p.id)
             return <tr key={p.id}><td><b>{p.name}</b>{p.sku && <small>{p.sku}</small>}</td><td>{categoryLabel(p.category_id)}</td><td>{pv.length ? <span className="menu-group-chip">{pv.length} اختيارات</span> : <span className="menu-single-chip">صنف عادي</span>}</td><td>{pv.length ? 'حسب الاختيار' : Number(p.base_price).toFixed(2) + ' ج.م'}</td><td>{pv.length ? 'حسب الاختيار' : (printers.find(pr => pr.id === p.printer_id)?.name || '—')}</td><td><span className={p.is_active ? 'menu-status on' : 'menu-status off'}>{p.is_active ? 'متاح' : 'متوقف'}</span></td><td className="menu-row-actions">{canOpen('menu.products.edit')&&<><button title="تعديل" onClick={() => startEditProduct(p)}><Pencil size={15}/></button><button title={p.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleProduct(p)}><Power size={15}/></button></>}{canOpen('menu.products.delete')&&<button title="حذف" onClick={() => void deleteProduct(p)}><Trash2 size={15}/></button>}</td></tr>
           })}</tbody></table></div> : <div className="menu-empty">{partitions.length ? 'لا توجد أصناف هنا حتى الآن. أضف أول صنف.' : 'أضف بارتشن ثم قسم وبعدها ابدأ إضافة الأصناف.'}</div>}
-        </section>
+        </section>}
       </main>
     </div>
   </div>
@@ -355,7 +355,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
 
 
 export default function MenuManagementPage({ onBack, canOpen }: Props) {
-  const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>(() => canOpen('menu.products.view') ? 'menu' : canOpen('menu.ingredients.view') ? 'materials' : canOpen('menu.recipes.view') ? 'recipes' : canOpen('menu.charges.view') ? 'charges' : 'wifi')
+  const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>(() => (canOpen('menu.products.view') || canOpen('menu.partitions.view') || canOpen('menu.categories.view')) ? 'menu' : canOpen('menu.ingredients.view') ? 'materials' : canOpen('menu.recipes.view') ? 'recipes' : canOpen('menu.charges.view') ? 'charges' : 'wifi')
   const [reloadKey, setReloadKey] = useState(0)
   return <div className="menu-workspace" dir="rtl">
     <header className="menu-workspace-header">
@@ -364,7 +364,7 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
       <button className="menu-refresh" onClick={() => setReloadKey(x => x + 1)}><RefreshCw size={16}/> تحديث العرض</button>
     </header>
     <nav className="inventory-tabs menu-workspace-tabs">
-      {canOpen('menu.products.view')&&<button className={tab === 'menu' ? 'active' : ''} onClick={() => setTab('menu')}><Package size={15}/> المنيو</button>}
+      {(canOpen('menu.products.view')||canOpen('menu.partitions.view')||canOpen('menu.categories.view'))&&<button className={tab === 'menu' ? 'active' : ''} onClick={() => setTab('menu')}><Package size={15}/> المنيو</button>}
       {canOpen('menu.ingredients.view')&&<button className={tab === 'materials' ? 'active' : ''} onClick={() => setTab('materials')}><Layers3 size={15}/> الخامات</button>}
       {canOpen('menu.recipes.view')&&<button className={tab === 'recipes' ? 'active' : ''} onClick={() => setTab('recipes')}><ChefHat size={15}/> الوصفات</button>}
       {canOpen('menu.charges.view')&&<button className={tab === 'charges' ? 'active' : ''} onClick={() => setTab('charges')}><Calculator size={15}/> الخدمة والضريبة</button>}
