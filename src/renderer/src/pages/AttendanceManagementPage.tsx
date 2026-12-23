@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props={onBack:()=>void}
+type Props={onBack:()=>void;canOpen:(permission:string)=>boolean}
 type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
 type Preview={employee_name:string;work_date:string;action:string;action_at:string;previous_work_date?:string|null;missingCheckin:boolean}
 const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
@@ -18,7 +18,8 @@ const actionLabel=(action:string)=>{
   return 'تسجيل حركة'
 }
 
-export default function AttendanceManagementPage({onBack}:Props){
+export default function AttendanceManagementPage({onBack,canOpen}:Props){
+  const canManage=canOpen('attendance.manage')
   const [pin,setPin]=useState('')
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
@@ -113,7 +114,7 @@ export default function AttendanceManagementPage({onBack}:Props){
       <button onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
       <div><h1><Fingerprint size={22}/> الحضور والانصراف</h1><p>تسجيل حضور وانصراف الموظفين بالرقم السري</p></div>
     </header>
-    <section className="attendance-register">
+    {canManage&&<section className="attendance-register">
       <div className="attendance-register-icon"><Fingerprint size={32}/></div>
       <h2>تسجيل حركة الموظف</h2>
       <p>اكتب PIN الموظف، والنظام هيحدد تلقائيًا هل الحركة حضور أو انصراف.</p>
@@ -140,16 +141,16 @@ export default function AttendanceManagementPage({onBack}:Props){
       {error&&<p className="attendance-message error">{error}</p>}
       {message&&<p className="attendance-message success">{message}</p>}
       <small>بعد 5 محاولات خاطئة يتم إيقاف المحاولة لمدة 15 دقيقة.</small>
-    </section>
-    <section className="attendance-register attendance-cutoff-card">
+    </section>}
+    {canOpen('attendance.cutoff.manage')&&<section className="attendance-register attendance-cutoff-card">
       <div className="attendance-list-head"><h2><Clock3 size={17}/> إعدادات يوم العمل</h2><small>تُطبق على المطعم بالكامل</small></div>
       <div className="attendance-cutoff-control">
         <label>بداية يوم العمل (ساعة القطع)<input type="number" min="0" max="23" value={cutoffHour} onChange={e=>setCutoffHour(e.target.value)}/></label>
         <button onClick={()=>void saveCutoff()} disabled={savingCutoff}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
         <small>الافتراضي 06:00. قبل ساعة القطع تُحسب الحركة على يوم العمل السابق. الغياب الأول بعد 16 ساعة عند عدم وجود أي حركة سابقة، وبعد الحضور ينتظر النظام 36 ساعة لإغلاق اليوم كنسيان انصراف وتسجيل غياب اليوم الجديد، وبعد الانصراف أو الغياب ينتظر 24 ساعة للحركة التالية.</small>
       </div>
-    </section>
-    <section className="attendance-list-panel attendance-active-panel">
+    </section>}
+    {canOpen('attendance.view')&&<section className="attendance-list-panel attendance-active-panel">
       <div className="attendance-list-head"><h2><UserRound size={17}/> الموظفون المسجل حضورهم حاليًا</h2><small>تظل البيانات ظاهرة حتى تسجيل الانصراف أو اعتماد تصحيح</small></div>
       {loadingActive?<p className="attendance-active-empty">جارٍ تحميل حالات الحضور...</p>:activeAttendances.length===0?<p className="attendance-active-empty">لا يوجد موظفون مسجلون حضور حاليًا.</p>:<div className="attendance-active-grid">
         {activeAttendances.map(item=><article className="attendance-active-card" key={item.id}>
@@ -159,7 +160,7 @@ export default function AttendanceManagementPage({onBack}:Props){
           <small>مسجل حضور — في انتظار الانصراف</small>
         </article>)}
       </div>}
-    </section>
+    </section>}
     <p className="attendance-footnote"><LogIn size={14}/> النظام يحدد الحركة من حالة السجل. ولو فيه يوم قديم مفتوح، هيطلب تأكيد إغلاقه قبل بدء يوم جديد.</p>
   </div>
 }
