@@ -5,7 +5,7 @@ export const permissionGroups: PermissionGroup[] = [
   { title: "الشاشات الرئيسية", items: [
     { key: "pos.view", label: "مشاهدة نقاط البيع" },
     { key: "menu.view", label: "مشاهدة إدارة المنيو" },
-    { key: "printers.view", label: "مشاهدة الطابعات والطاولات" },
+    { key: "printers.view", label: "مشاهدة قائمة الطابعات" },
     { key: "inventory.view", label: "مشاهدة المخزن" },
     { key: "billing.view", label: "مشاهدة إعدادات الحسابات" },
     { key: "revenue.view", label: "مشاهدة الإيراد اليومي" },
