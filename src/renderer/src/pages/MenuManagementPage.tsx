@@ -49,30 +49,31 @@ function MenuCatalogPage({ onBack }: Props) {
   const load = async () => {
     const db = supabase
     if (!db) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
-    setBusy(true); setError('')
-    const [rest, parts, cats, items, vars, printerRows] = await Promise.all([
-      db.from('restaurants').select('id').limit(1).maybeSingle(),
-      db.from('menu_partitions').select('id,restaurant_id,name,description,sort_order,is_active').order('sort_order').order('name'),
-      db.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
-      db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name,printer_id').order('sort_order').order('name'),
-      db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,printer_id,is_active,sort_order').order('sort_order'),
-      db.from('printers').select('id,name,printer_type,is_active').order('name')
-    ])
-    if (rest.error) setError('تعذر تحميل بيانات المطعم: ' + rest.error.message)
-    else if (rest.data?.id) setRestaurantId(rest.data.id)
-    if (parts.error) setError('تعذر تحميل البارتشنات: ' + parts.error.message)
-    else setPartitions((parts.data || []) as Partition[])
-    if (cats.error) setError('تعذر تحميل الأقسام: ' + cats.error.message)
-    else setCategories((cats.data || []) as Category[])
-    if (items.error) setError('تعذر تحميل الأصناف: ' + items.error.message)
-    else setProducts((items.data || []) as Product[])
-    if (vars.error) setError('تعذر تحميل اختيارات الأصناف: ' + vars.error.message)
-    else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;printer_id:string|null;is_active:boolean}>)
-    if (printerRows.error) setError('تعذر تحميل الطابعات: ' + printerRows.error.message)
-    else setPrinters((printerRows.data || []) as PrinterOption[])
-    setBusy(false)
+    setBusy(true)
+    setError('')
+    try {
+      const [rest, parts, cats, items, vars, printerRows] = await Promise.all([
+        db.from('restaurants').select('id').limit(1).maybeSingle(),
+        db.from('menu_partitions').select('id,restaurant_id,name,description,sort_order,is_active').order('sort_order').order('name'),
+        db.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
+        db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name,printer_id').order('sort_order').order('name'),
+        db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,printer_id,is_active,sort_order').order('sort_order'),
+        db.from('printers').select('id,name,printer_type,is_active').order('name')
+      ])
+      const failures = [rest.error && 'بيانات المطعم: ' + rest.error.message, parts.error && 'البارتشنات: ' + parts.error.message, cats.error && 'الأقسام: ' + cats.error.message, items.error && 'الأصناف: ' + items.error.message, vars.error && 'اختيارات الأصناف: ' + vars.error.message, printerRows.error && 'الطابعات: ' + printerRows.error.message].filter(Boolean)
+      if (failures.length) setError('تعذر تحميل بعض بيانات المنيو — ' + failures.join(' | '))
+      if (!rest.error && rest.data?.id) setRestaurantId(rest.data.id)
+      if (!parts.error) setPartitions((parts.data || []) as Partition[])
+      if (!cats.error) setCategories((cats.data || []) as Category[])
+      if (!items.error) setProducts((items.data || []) as Product[])
+      if (!vars.error) setDbVariants((vars.data || []) as typeof dbVariants)
+      if (!printerRows.error) setPrinters((printerRows.data || []) as PrinterOption[])
+    } catch (cause) {
+      setError('حصل خطأ غير متوقع أثناء تحميل المنيو: ' + (cause instanceof Error ? cause.message : String(cause)))
+    } finally {
+      setBusy(false)
+    }
   }
-
   useEffect(() => { void load() }, [])
   useEffect(() => {
     if (!activePartition && partitions.length) setActivePartition(partitions[0].id)
@@ -82,13 +83,24 @@ function MenuCatalogPage({ onBack }: Props) {
   }, [activePartition, categories, activeCategory])
 
   const partitionCategories = useMemo(() => categories.filter(c => c.partition_id === activePartition), [categories, activePartition])
-  const visibleProducts = useMemo(() => products.filter(p =>
-    (activeCategory === 'all' || p.category_id === activeCategory) &&
-    partitionCategories.some(c => c.id === p.category_id) &&
-    p.name.toLowerCase().includes(search.toLowerCase())
-  ), [products, activeCategory, partitionCategories, search])
-  const categoryLabel = (id: string) => categories.find(c => c.id === id)?.name || '—'
-  const productVariants = (productId: string) => dbVariants.filter(v => v.product_id === productId && v.is_active)
+  const partitionCategoryIds = useMemo(() => new Set(partitionCategories.map(c => c.id)), [partitionCategories])
+  const categoryNames = useMemo(() => new Map(categories.map(c => [c.id, c.name])), [categories])
+  const activeVariantsByProduct = useMemo(() => {
+    const grouped = new Map<string, typeof dbVariants>()
+    for (const variant of dbVariants) {
+      if (!variant.is_active) continue
+      const rows = grouped.get(variant.product_id)
+      if (rows) rows.push(variant)
+      else grouped.set(variant.product_id, [variant])
+    }
+    return grouped
+  }, [dbVariants])
+  const visibleProducts = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase()
+    return products.filter(p => (activeCategory === 'all' || p.category_id === activeCategory) && partitionCategoryIds.has(p.category_id) && (!term || p.name.toLocaleLowerCase().includes(term)))
+  }, [products, activeCategory, partitionCategoryIds, search])
+  const categoryLabel = (id: string) => categoryNames.get(id) || '—'
+  const productVariants = (productId: string) => activeVariantsByProduct.get(productId) || []
 
   const resetPartition = () => { setEditingPartition(null); setPartitionName(''); setPartitionEditorOpen(false) }
   const openNewPartition = () => { setEditingPartition(null); setPartitionName(''); setPartitionEditorOpen(true) }
