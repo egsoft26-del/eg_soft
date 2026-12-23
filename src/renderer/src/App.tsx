@@ -203,7 +203,7 @@ export default function App() {
               <PosPage canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} />
             </div>}
         {page === 'new-order' && (
-          (existingOrderId ? canOpen('orders.edit') : canOpen('orders.create'))
+          (existingOrderId ? canOpen('orders.edit') : canOpen('orders.create') && (canOpen('pos.hall')||canOpen('pos.takeaway')||canOpen('pos.delivery')))
             ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={(refresh) => { setExistingOrderId(''); setPage('pos'); if (refresh) window.setTimeout(() => window.dispatchEvent(new Event('egsoft:order-saved')), 350) }} />
             : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>
         )}
