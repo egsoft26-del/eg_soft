@@ -70,7 +70,15 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     }
     setLoading(false)
   }
-  useEffect(() => { void loadOrders() }, [kind])
+  useEffect(() => {
+    void loadOrders()
+    if (!supabase) return
+    const client = supabase
+    const channel = client.channel('orders-page-live-' + kind)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void loadOrders() })
+      .subscribe()
+    return () => { void client.removeChannel(channel) }
+  }, [kind])
 
   const selected = orders.find(o => o.id === selectedId)
   const driverNamesById = useMemo(() => new Map(deliveryDrivers.map(driver => [driver.id, driver.name] as const)), [deliveryDrivers])
