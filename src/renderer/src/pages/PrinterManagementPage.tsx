@@ -15,7 +15,7 @@ const blank = (): Draft => ({ name: '', printer_type: 'cashier', ip_address: '',
 const typeLabels: Record<PrinterType,string> = { cashier: 'كاشير / فواتير', kitchen: 'المطبخ', bar: 'البار / المشروبات', delivery: 'الدليفري', other: 'أخرى' }
 
 export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
-  const [activeTab, setActiveTab] = useState<'printers' | 'dining' | 'receipts'>('printers')
+  const [activeTab, setActiveTab] = useState<'printers' | 'dining' | 'receipts'>(() => canOpen('printers.view') ? 'printers' : (canOpen('halls.view') || canOpen('tables.view')) ? 'dining' : 'receipts')
   const [rows,setRows] = useState<PrinterRow[]>([])
   const [restaurantId,setRestaurantId] = useState('')
   const [draft,setDraft] = useState<Draft>(blank())
