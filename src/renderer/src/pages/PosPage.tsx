@@ -888,7 +888,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
-              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
             </div>
             <div className={cashReceived.trim()!=='' && Number(cashReceived)-cashDue<0?'hall-payment-balance negative':'hall-payment-balance'}>
               <span>الباقي / الزيادة</span>
@@ -908,7 +908,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={hallBusy}>نسبة مئوية %</button>
               <button type="button" className={discountKind==='amount'?'selected':''} onClick={()=>setDiscountKind('amount')} disabled={hallBusy}>مبلغ ثابت</button>
             </div>
-            <label className="discount-value-field">قيمة الخصم<input type="number" min="0" max={discountKind==='percent'?100:undefined} step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
+            <label className="discount-value-field">قيمة الخصم<input type="number" min="0" max={discountKind==='percent'?100:undefined} step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
             <div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))} ج.م</b></div>
             <div className="hall-payment-methods">
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><Banknote/><b>نقدي</b></button>
@@ -917,7 +917,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={Math.max(0,selectedHallGross-(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))-(selectedHallOrder?.paid||0)).toFixed(2)} readOnly/></label>
-              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
             </div>
             <div className={cashReceived.trim()!=='' && Number(cashReceived)-Math.max(0,selectedHallGross-(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))-(selectedHallOrder?.paid||0))<0?'hall-payment-balance negative':'hall-payment-balance'}>
               <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,selectedHallGross-(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))-(selectedHallOrder?.paid||0)))} ج.م</b>
