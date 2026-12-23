@@ -542,13 +542,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       notes:row.item.notes || null,kds_partition_id:row.item.kds_partition_id || null,kds_status:row.item.kds_status || 'pending',
       kds_started_at:row.item.kds_started_at || null,kds_ready_at:row.item.kds_ready_at || null,kds_delivered_at:row.item.kds_delivered_at || null
     }))
-    if (partialRows.length) {
-      const inserted = await supabase.from('order_items').insert(partialRows)
-      if (inserted.error) {
-        await supabase.from('orders').delete().eq('id',destinationId)
-        setHallActionError(inserted.error.message); setHallBusy(false); return
-      }
-    }
     const rollbackSplit = async () => {
       await Promise.all([
         ...queuedItems.map(row=>supabase!.from('order_items').update({order_id:selectedHallOrder.id,quantity:row.item.quantity,line_total:row.item.line_total}).eq('id',row.item.id)),
@@ -589,7 +582,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setHallActionError('تعذر تحديث إجماليات الفاتورتين، وتمت محاولة إرجاع الأصناف: '+(failure?.message || 'تعذر قراءة بيانات الفاتورة')); setHallBusy(false); return
     }
     const o:any = destinationUpdate.data
-    const source:any = sourceUpdate.data
     const splitOrder:PosOrder = {
       id:o.id,invoice:Number(o.invoice_number),order:Number(o.order_number),type:'صالة',time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),created_at:o.created_at,
       wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal||0),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount||0),tax_amount:Number(o.tax_amount||0),
