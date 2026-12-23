@@ -7,7 +7,6 @@ const MenuManagementPage = lazy(() => import('./pages/MenuManagementPage'))
 const AuthPage = lazy(() => import('./pages/AuthPage'))
 const PrinterManagementPage = lazy(() => import('./pages/PrinterManagementPage'))
 const InventoryManagementPage = lazy(() => import('./pages/InventoryManagementPage'))
-const BillingSettingsPage = lazy(() => import('./pages/BillingSettingsPage'))
 const EmployeesManagementPage = lazy(() => import('./pages/EmployeesManagementPage'))
 const AttendanceManagementPage = lazy(() => import('./pages/AttendanceManagementPage'))
 const DailyRevenuePage = lazy(() => import('./pages/DailyRevenuePage'))
@@ -17,8 +16,8 @@ const KdsScreenPage = lazy(() => import('./pages/KdsScreenPage'))
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
-type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen'
-const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen']
+type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen'
+const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen']
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -148,7 +147,6 @@ export default function App() {
     : page === 'users' ? (canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'attendance' ? (canOpen('attendance.view') ? <AttendanceManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الحضور والانصراف.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'employees' ? (canOpen('employees.view') ? <EmployeesManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة الموظفين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
-    : page === 'billing' ? (canOpen('billing.view') ? <BillingSettingsPage onBack={() => setPage('admin')} onOpenMenu={() => setPage('menu')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إعدادات الحسابات.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'inventory' ? (canOpen('inventory.view') ? <InventoryManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح المخزن.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'printers' ? (canOpen('printers.view') ? <PrinterManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الطابعات والطاولات.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'menu' ? (canOpen('menu.view') ? <MenuManagementPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة المنيو.<button onClick={() => setPage('admin')}>رجوع</button></div>)
