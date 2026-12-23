@@ -38,6 +38,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [selectedInvoice, setSelectedInvoice] = useState('')
   const [orders, setOrders] = useState<PosOrder[]>([])
   const [wifiSessions, setWifiSessions] = useState<PosWifiSession[]>([])
+  const [allWifiSession, setAllWifiSession] = useState<PosWifiSession | null>(null)
   const [wifiTiers, setWifiTiers] = useState<PosWifiTier[]>([])
   const [wifiChargingMode, setWifiChargingMode] = useState<'free'|'paid'>('paid')
   const [wifiNow, setWifiNow] = useState(Date.now())
@@ -222,11 +223,35 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       return updated.every((table,index) => table.occupied===old[index]?.occupied && table.amount===old[index]?.amount) ? old : updated
     })
   }, [orders, wifiSessions, diningTables.length])
+  const closeTableWifiSessions = async (tableId: string) => {
+    if (!supabase || !tableId) return null
+    const pending = await supabase.from('wifi_sessions').select('id,ended_at').eq('table_id', tableId).in('status', ['running','stopped'])
+    if (pending.error) return pending.error
+    const closedAt = new Date().toISOString()
+    for (const session of pending.data || []) {
+      const update = await supabase.from('wifi_sessions')
+        .update({ status: 'billed', ended_at: session.ended_at || closedAt })
+        .eq('id', session.id)
+        .in('status', ['running','stopped'])
+      if (update.error) return update.error
+    }
+    return null
+  }
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
   const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
   const selectedWifiCharge = selectedWifiSession ? Number((selectedWifiLines.reduce((sum,line)=>sum+line.amount,0)*(selectedWifiSession.billing_scope==='device'?selectedWifiSession.device_count:1)).toFixed(2)) : Number(selectedHallOrder?.wifi_amount||0)
+  const allWifiElapsed = allWifiSession ? Math.max(0, Math.floor(((allWifiSession.ended_at ? new Date(allWifiSession.ended_at).getTime() : wifiNow) - new Date(allWifiSession.started_at).getTime()) / 60000)) : 0
+  const allWifiLines = allWifiSession && wifiChargingMode === 'paid' ? wifiTiers.map((tier,index) => {
+    const from = Math.max(0, Number(tier.from_minute) || 0)
+    const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
+    const to = configuredTo === null ? allWifiElapsed : configuredTo
+    const minutes = Math.max(0, Math.min(allWifiElapsed, to) - from)
+    const duration = configuredTo === null ? 0 : Math.max(0, configuredTo - from)
+    const minutePrice = duration > 0 ? Number(tier.price) / duration : 0
+    return { id:tier.id, name:'واي فاي — الشريحة '+(index+1), minutes, minutePrice, amount:Number((tier.is_free ? 0 : minutes * minutePrice).toFixed(2)), isFree:tier.is_free }
+  }).filter(line => line.minutes > 0) : []
   const selectedHallGross = Number((selectedHallOrder ? selectedHallOrder.subtotal + selectedHallOrder.service_amount + selectedHallOrder.tax_amount + (selectedWifiSession?.order_id===selectedHallOrder.id ? selectedWifiCharge : Number(selectedHallOrder.wifi_amount||0)) : selectedWifiCharge).toFixed(2))
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
@@ -235,12 +260,25 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setAllPaymentSummary(selectedAllOrder ? (paymentMethodsByOrder[selectedAllOrder.id] || 'غير مسدد') : 'غير مسدد')
   }, [selectedAllOrder?.id, paymentMethodsByOrder])
   useEffect(() => {
+    let cancelled = false
     const loadAllItems = async () => {
-      if (!supabase || !selectedAllOrder) { setAllItems([]); return }
-      const result = await supabase.from('order_items').select('id,product_name,quantity,unit_price,line_total').eq('order_id',selectedAllOrder.id).order('created_at')
-      if (!result.error) setAllItems((result.data || []) as PosOrderItem[])
+      if (!supabase || !selectedAllOrder) {
+        setAllItems([])
+        setAllWifiSession(null)
+        return
+      }
+      const [itemsResult, wifiResult] = await Promise.all([
+        supabase.from('order_items').select('id,product_name,quantity,unit_price,line_total').eq('order_id',selectedAllOrder.id).order('created_at'),
+        Number(selectedAllOrder.wifi_amount || 0) > 0
+          ? supabase.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('order_id',selectedAllOrder.id).order('created_at',{ascending:false}).limit(1).maybeSingle()
+          : Promise.resolve({data:null,error:null})
+      ])
+      if (cancelled) return
+      if (!itemsResult.error) setAllItems((itemsResult.data || []) as PosOrderItem[])
+      if (!wifiResult.error) setAllWifiSession((wifiResult.data || null) as PosWifiSession | null)
     }
     void loadAllItems()
+    return () => { cancelled = true }
   }, [selectedAllOrder?.id, refreshVersion])
   useEffect(() => {
     const loadItems = async () => {
@@ -302,6 +340,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     if (result.error) setHallActionError(result.error.message)
     else {
+      const wifiTableId = paymentOrder?.table_id || wifiSessions.find(session => session.id === paymentWifiSessionId)?.table_id
+      if (wifiTableId) {
+        const closeError = await closeTableWifiSessions(wifiTableId)
+        if (closeError) setHallActionError('تم السداد لكن تعذر إغلاق جلسات الإنترنت القديمة: ' + closeError.message)
+      }
       setCashDialogOpen(false)
       setCashReceived('')
       setPaymentOrderId('')
@@ -351,6 +394,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         if (closed.error) { setHallActionError('تم تسوية الأوردر لكن تعذر إغلاق جلسة الإنترنت: '+closed.error.message); setHallBusy(false); await loadOrders(); return }
       }
     }
+    const wifiCloseError = selectedTable ? await closeTableWifiSessions(selectedTable) : null
+    if (wifiCloseError) setHallActionError('تم السداد لكن تعذر إغلاق جلسات الإنترنت القديمة: ' + wifiCloseError.message)
     setDiscountDialogOpen(false)
     setCashReceived('')
     await loadOrders()
@@ -382,7 +427,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       result=await supabase.rpc('settle_wifi_only_session',{p_wifi_session_id:selectedWifiSession!.id,p_amount:selectedWifiCharge,p_discount:0,p_method:'cash',p_notes:'إغلاق الطاولة وتحصيل خدمة الإنترنت نقدًا'})
     }
     if (result.error) setHallActionError(result.error.message)
-    else { setSelectedTable(''); await loadOrders(); await loadDining() }
+    else {
+      const wifiCloseError = selectedTable ? await closeTableWifiSessions(selectedTable) : null
+      if (wifiCloseError) setHallActionError('تم السداد لكن تعذر إغلاق جلسات الإنترنت القديمة: ' + wifiCloseError.message)
+      setSelectedTable('')
+      await loadOrders()
+      await loadDining()
+    }
     setHallBusy(false)
   }
   const openCancelHallOrder = () => {
@@ -762,7 +813,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إفراغ الطاولة</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
-                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
+                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}{allWifiSession && allWifiLines.map(line=><div className="all-item-row wifi-order-item-row" key={'all-wifi-'+line.id}><span>{line.name}</span><span>{money(line.minutePrice)} / دقيقة</span><span>{line.minutes} دقيقة</span><span>{money(line.amount*(allWifiSession.billing_scope==='device'?allWifiSession.device_count:1))}</span></div>)}{!allWifiSession && Number(selectedAllOrder?.wifi_amount||0)>0 && <div className="all-item-row wifi-order-item-row"><span>واي فاي</span><span>—</span><span>—</span><span>{money(selectedAllOrder?.wifi_amount||0)}</span></div>}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
                 <section className="panel all-movement-panel"><div className="all-movement-actions"><button disabled={!canOpen('orders.edit')} onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !selectedAllItemId || !canOpen('orders.edit')}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllItems()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>
