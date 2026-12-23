@@ -76,6 +76,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [queuedItems, setQueuedItems] = useState<Array<{item:PosOrderItem;quantity:number}>>([])
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
+  const [screenTestOpen, setScreenTestOpen] = useState(false)
+  const [screenPreset, setScreenPreset] = useState('1366x768')
+  const [customScreenWidth, setCustomScreenWidth] = useState('1366')
+  const [customScreenHeight, setCustomScreenHeight] = useState('768')
+  const [screenTestError, setScreenTestError] = useState('')
+  const screenPresets = [{ value: '1024x768', label: '1024 × 768' }, { value: '1280x720', label: '1280 × 720' }, { value: '1366x768', label: '1366 × 768' }, { value: '1600x900', label: '1600 × 900' }, { value: '1920x1080', label: '1920 × 1080' }, { value: '2560x1440', label: '2560 × 1440' }]
+  const applyScreenTestSize = async () => {
+    const [presetWidth, presetHeight] = screenPreset === 'custom' ? [Number(customScreenWidth), Number(customScreenHeight)] : screenPreset.split('x').map(Number)
+    const result = await window.egsoft.setWindowSize(presetWidth, presetHeight)
+    setScreenTestError(result.ok ? '' : result.message || 'تعذر تغيير مقاس النافذة.')
+  }
+  const exitScreenTest = async () => {
+    const result = await window.egsoft.setFullscreen(true)
+    if (result.ok) { setScreenTestOpen(false); setScreenTestError('') }
+  }
   const loadDining = async () => {
     if (!supabase) return
     setDiningLoading(true); setDiningError('')
@@ -941,6 +956,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
           <button className="primary-btn" disabled={(!canOpen('orders.create') && !canOpen('orders.edit')) || (section === 'hall' && !!selectedHallOrder?.cancel_review_status)} onClick={() => { if (section === 'hall' && !selectedTable) { setHallActionError('اختار طاولة الأول.'); return } if (selectedHallOrder && !canOpen('orders.edit')) { setHallActionError('ليس لديك صلاحية تعديل الأوردر.'); return } if (!selectedHallOrder && !canOpen('orders.create')) { setHallActionError('ليس لديك صلاحية إنشاء أوردر.'); return } onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined) }}><Plus size={17}/> طلب جديد</button>
+        </div>
+        <div className="screen-test-tools">
+          <button type="button" className="screen-test-toggle" onClick={() => { setScreenTestOpen(value => !value); setScreenTestError('') }}>اختبار أحجام الشاشات</button>
+          {screenTestOpen && <div className="screen-test-panel" dir="rtl">
+            <strong>اختبار مقاسات العرض</strong>
+            <label>المقاس الجاهز<select value={screenPreset} onChange={event => { setScreenPreset(event.target.value); if (event.target.value !== 'custom') { const [w,h] = event.target.value.split('x'); setCustomScreenWidth(w); setCustomScreenHeight(h) } }}><option value="1024x768">1024 × 768</option><option value="1280x720">1280 × 720</option><option value="1366x768">1366 × 768</option><option value="1600x900">1600 × 900</option><option value="1920x1080">1920 × 1080</option><option value="2560x1440">2560 × 1440</option><option value="custom">مقاس يدوي</option></select></label>
+            {screenPreset === 'custom' && <div className="screen-test-custom"><label>العرض<input type="number" min="800" max="3000" value={customScreenWidth} onChange={event => setCustomScreenWidth(event.target.value)}/></label><label>الارتفاع<input type="number" min="600" max="2000" value={customScreenHeight} onChange={event => setCustomScreenHeight(event.target.value)}/></label></div>}
+            {screenTestError && <small className="screen-test-error">{screenTestError}</small>}
+            <div className="screen-test-actions"><button type="button" onClick={() => void applyScreenTestSize()}>تطبيق المقاس</button><button type="button" onClick={() => void exitScreenTest()}>إنهاء الاختبار والعودة لملء الشاشة</button></div>
+          </div>}
         </div>
 
         {section === 'hall' ? (
