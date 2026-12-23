@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid,
   ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight,
@@ -228,13 +228,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     setDiningTables(old => {
       const updated = old.map(t => {
-        const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة' && !o.isSplitSettlement)
-        const wifi = wifiSessions.some(session => session.table_id===t.id)
+        const active = ordersByTable.get(t.id)
+        const wifi = wifiTableIds.has(t.id)
         return {...t,occupied:!!active || wifi,amount:active ? active.total : 0}
       })
       return updated.every((table,index) => table.occupied===old[index]?.occupied && table.amount===old[index]?.amount) ? old : updated
     })
-  }, [orders, wifiSessions, diningTables.length])
+  }, [ordersByTable, wifiTableIds, diningTables.length])
   const closeTableWifiSessions = async (tableId: string) => {
     if (!supabase || !tableId) return null
     const pending = await supabase.from('wifi_sessions').select('id,ended_at').eq('table_id', tableId).in('status', ['running','stopped'])
@@ -249,7 +249,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     return null
   }
-  const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة' && !o.isSplitSettlement)
+  const ordersByTable = useMemo(() => new Map(orders.filter(order => order.table_id && order.status === 'مفتوحة' && !order.isSplitSettlement).map(order => [order.table_id, order])), [orders])
+  const wifiTableIds = useMemo(() => new Set(wifiSessions.map(session => session.table_id)), [wifiSessions])
+  const selectedHallOrder = ordersByTable.get(selectedTable)
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
   const selectedWifiLines = selectedWifiSession ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
@@ -269,7 +271,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const discountDialogGross = discountTargetOrder ? Number((discountTargetOrder.subtotal + discountTargetOrder.delivery_fee + discountTargetOrder.service_amount + discountTargetOrder.tax_amount + discountTargetOrder.wifi_amount).toFixed(2)) : selectedHallGross
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
-  const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
+  const allFilteredOrders = useMemo(() => orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm))), [orders, orderTypeFilter, invoiceSearch, invoiceTerm])
 
   useEffect(() => {
     const handleOrderArrow = (event: KeyboardEvent) => {
@@ -279,7 +281,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
       const direction = event.key === 'ArrowDown' ? 1 : -1
       if (section === 'hall') {
-        const activeTables = diningTables.filter(table => orders.some(order => order.table_id === table.id && order.status === 'مفتوحة' && !order.isSplitSettlement) || wifiSessions.some(session => session.table_id === table.id))
+        const activeTables = diningTables.filter(table => ordersByTable.has(table.id) || wifiTableIds.has(table.id))
         if (!activeTables.length) return
         const currentIndex = activeTables.findIndex(table => table.id === selectedTable)
         const nextIndex = currentIndex < 0 ? (direction > 0 ? 0 : activeTables.length - 1) : Math.max(0, Math.min(activeTables.length - 1, currentIndex + direction))
@@ -301,7 +303,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     window.addEventListener('keydown', handleOrderArrow)
     return () => window.removeEventListener('keydown', handleOrderArrow)
-  }, [section, diningTables, orders, wifiSessions, selectedTable, allFilteredOrders, selectedInvoice])
+  }, [section, diningTables, ordersByTable, wifiTableIds, selectedTable, allFilteredOrders, selectedInvoice])
   useEffect(() => {
     setAllPaymentSummary(selectedAllOrder ? (paymentMethodsByOrder[selectedAllOrder.id] || 'غير مسدد') : 'غير مسدد')
   }, [selectedAllOrder?.id, paymentMethodsByOrder])
@@ -933,7 +935,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 const isPrinted = !!tableOrder?.printed_at
                 return <button key={table.id} data-table-id={table.id} onClick={() => {
                   setSelectedTable(table.id)
-                  const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة' && !order.isSplitSettlement)
+                  const openOrder = ordersByTable.get(table.id)
                   if (!openOrder && !tableWifi && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasActivity ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasActivity ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
@@ -1020,7 +1022,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 {hallItems.filter(item=>!queuedItems.some(row=>row.item.id===item.id)).map(item=>{
                   return <div className="item-action-line" key={item.id}>
                     <div><strong>{item.product_name}</strong><small>الكمية المتاحة {itemDialogMode==='settle'?'للسداد':'للنقل'}: {item.quantity} · السعر: {money(item.unit_price)}</small></div>
-                    <input type="number" min="0" max={item.quantity} step="1" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
+                    <input type="text" inputMode="numeric" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
                     <button onClick={()=>queueHallItem(item)}>إضافة</button>
                   </div>
                 })}
@@ -1063,7 +1065,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
-              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+              <label>المبلغ الذي دفعه العميل<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
             </div>
             <div className={cashReceived.trim()!=='' && Number(cashReceived)-cashDue<0?'hall-payment-balance negative':'hall-payment-balance'}>
               <span>الباقي / الزيادة</span>
@@ -1083,7 +1085,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={hallBusy}>نسبة مئوية %</button>
               <button type="button" className={discountKind==='amount'?'selected':''} onClick={()=>setDiscountKind('amount')} disabled={hallBusy}>مبلغ ثابت</button>
             </div>
-            <label className="discount-value-field">قيمة الخصم<input type="number" min="0" max={discountKind==='percent'?100:undefined} step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
+            <label className="discount-value-field">قيمة الخصم<input type="text" inputMode="decimal" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} onPointerDown={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>e.stopPropagation()} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
             <div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent'?discountDialogGross*Number(discountValue||0)/100:Number(discountValue||0))} ج.م</b></div>
             <div className="hall-payment-methods">
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><Banknote/><b>نقدي</b></button>
