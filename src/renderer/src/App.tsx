@@ -41,7 +41,8 @@ export default function App() {
     if (permission === 'menu.view') return hasScope('menu') || hasScope('wifi');
     if (permission === 'inventory.view') return hasScope('inventory');
     if (permission === 'printers.view') return hasScope('printers');
-    if (permission === 'employees.view') return hasScope('employees') || hasScope('attendance');
+    if (permission === 'employees.view') return hasScope('employees');
+    if (permission === 'employees.page.view') return hasScope('employees') || hasScope('attendance');
     if (permission === 'printers.page.view') return hasScope('printers') || hasScope('halls') || hasScope('tables') || hasScope('receipts');
     if (permission === 'attendance.view') return hasScope('attendance');
     if (permission === 'revenue.view') return hasScope('revenue');
@@ -188,7 +189,7 @@ export default function App() {
     {page === 'revenue' ? (canOpen('revenue.view') ? <DailyRevenuePage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الإيراد اليومي.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'users' ? (canOpen('users.view') || canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'attendance' ? (canOpen('attendance.view') ? <AttendanceManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الحضور والانصراف.<button onClick={() => setPage('admin')}>رجوع</button></div>)
-    : page === 'employees' ? (canOpen('employees.view') ? <EmployeesManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة الموظفين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'employees' ? (canOpen('employees.page.view') ? <EmployeesManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة الموظفين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'inventory' ? (canOpen('inventory.view') ? <InventoryManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح المخزن.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'printers' ? (canOpen('printers.page.view') ? <PrinterManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الطابعات والطاولات.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'menu' ? (canOpen('menu.view') ? <MenuManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة المنيو.<button onClick={() => setPage('admin')}>رجوع</button></div>)
