@@ -41,16 +41,25 @@ export default function App() {
 
   useEffect(() => {
     const handleDialogEnter = (event: KeyboardEvent) => {
-      if (event.key !== 'Enter' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key !== 'Enter' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return
       const target = event.target
       if (!(target instanceof HTMLElement) || target.tagName === 'TEXTAREA' || target.isContentEditable) return
       if (target.closest('button, a, [role="button"]')) return
-      const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]')
-      if (!dialog) return
-      const primary = dialog.querySelector<HTMLButtonElement>('button.primary-btn:not(:disabled), button[type="submit"]:not(:disabled), [data-dialog-primary]:not(:disabled)')
-        || dialog.querySelector<HTMLButtonElement>('.pos-dialog-actions button:last-child:not(:disabled), .dialog-actions button:last-child:not(:disabled), .modal-actions button:last-child:not(:disabled)')
+
+      const dialog = document.querySelector<HTMLElement>(
+        '[role="dialog"], [aria-modal="true"], .pos-dialog-backdrop, .modal-backdrop, .modal-overlay, .dialog-backdrop'
+      )
+      const form = target.closest('form')
+      const scope = dialog || form
+      if (!scope) return
+
+      const primary = scope.querySelector<HTMLButtonElement>(
+        'button.primary-btn:not(:disabled), button[type="submit"]:not(:disabled), [data-dialog-primary]:not(:disabled), .pos-dialog-actions button:last-child:not(:disabled), .dialog-actions button:last-child:not(:disabled), .modal-actions button:last-child:not(:disabled), .form-actions button[type="button"]:not(:disabled)'
+      ) || (form?.querySelector<HTMLButtonElement>('button:not(:disabled):last-of-type'))
+
       if (!primary) return
       event.preventDefault()
+      event.stopPropagation()
       event.stopImmediatePropagation()
       primary.click()
     }
