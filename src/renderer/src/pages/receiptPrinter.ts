@@ -209,7 +209,6 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   if (!wifiLines.length && Number(o.wifi_amount || 0) > 0) {
     wifiLines = [{ name: 'خدمة الإنترنت', minutes: 0, minutePrice: 0, amount: Number(o.wifi_amount) }]
   }
-  const wifiReceiptRows = wifiLines.map(line => meta(line.name + (line.minutes > 0 ? ' (' + line.minutes + ' دقيقة' + (line.minutePrice > 0 ? ' × ' + money(line.minutePrice) + ' / دقيقة' : '') + ')' : ''), money(line.amount), true)).join('')
   const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string; layout_sections?: {id:string;enabled:boolean;font_size:number;align:'right'|'center'|'left';bold:boolean}[] }
   const is58 = Number(printer.data.paper_width) === 58
   const width = is58 ? 384 : 512
@@ -270,6 +269,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     </div>`
 
   const createdAt = new Date(o.created_at)
+  const wifiReceiptRows = wifiLines.map(line => meta(line.name + (line.minutes > 0 ? ' (' + line.minutes + ' دقيقة' + (line.minutePrice > 0 ? ' × ' + money(line.minutePrice) + ' / دقيقة' : '') + ')' : ''), money(line.amount), true)).join('')
   const defaultLayout = [
     {id:'header',enabled:true,font_size:14,align:'center' as const,bold:true},
     {id:'order',enabled:true,font_size:12,align:'right' as const,bold:false},
