@@ -445,3 +445,72 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 
   if (!result.ok) throw new Error(result.message || 'تعذر إضافة الفاتورة لقائمة الطباعة')
 }
+
+
+export async function printWifiSessionReceipt(sessionId: string, tableLabel: string) {
+  if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
+
+  const [restaurant, session, printer, branch] = await Promise.all([
+    supabase.from('restaurants').select('id,name').limit(1).maybeSingle(),
+    supabase.from('wifi_sessions').select('id,branch_id,table_id,started_at,ended_at,status,billing_scope,device_count,charged_amount,printed_at').eq('id', sessionId).single(),
+    supabase.from('printers').select('ip_address,port,paper_width,copies').eq('printer_type', 'cashier').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
+    supabase.from('branches').select('name,address,phone').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
+  ])
+  if (restaurant.error || !restaurant.data?.id) throw new Error(restaurant.error?.message || 'بيانات المطعم غير متاحة')
+  if (session.error || !session.data) throw new Error(session.error?.message || 'جلسة الإنترنت غير متاحة للطباعة')
+  if (printer.error || !printer.data) throw new Error(printer.error?.message || 'لا توجد طابعة كاشير مفعلة')
+  if (branch.error) throw new Error(branch.error.message)
+
+  const settings = await supabase.from('wifi_settings').select('id').eq('restaurant_id', restaurant.data.id).maybeSingle()
+  if (settings.error) throw new Error(settings.error.message)
+  const tiersResult = settings.data?.id
+    ? await supabase.from('wifi_price_tiers').select('from_minute,to_minute,price,is_free,sort_order').eq('settings_id', settings.data.id).order('sort_order')
+    : { data: [], error: null }
+  if (tiersResult.error) throw new Error(tiersResult.error.message)
+
+  const s = session.data
+  const elapsed = Math.max(0, Math.floor(((s.ended_at ? new Date(s.ended_at).getTime() : Date.now()) - new Date(s.started_at).getTime()) / 60000))
+  const multiplier = s.billing_scope === 'device' ? Math.max(1, Number(s.device_count) || 1) : 1
+  const lines = (tiersResult.data || []).map((tier, index) => {
+    const from = Math.max(0, Number(tier.from_minute) || 0)
+    const to = tier.to_minute === null ? elapsed : Number(tier.to_minute)
+    const minutes = Math.max(0, Math.min(elapsed, to) - from)
+    const duration = tier.to_minute === null ? 0 : Math.max(0, Number(tier.to_minute) - from)
+    const minutePrice = duration > 0 ? Number(tier.price) / duration : 0
+    return { name: 'واي فاي — الشريحة ' + (index + 1), minutes, minutePrice, amount: Number(((tier.is_free ? 0 : minutes * minutePrice) * multiplier).toFixed(2)) }
+  }).filter(line => line.minutes > 0)
+  if (!lines.length) lines.push({ name: 'خدمة الإنترنت', minutes: elapsed, minutePrice: 0, amount: Number(s.charged_amount || 0) })
+  const calculated = Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2))
+  const total = calculated > 0 ? calculated : Number(s.charged_amount || 0)
+  const is58 = Number(printer.data.paper_width) === 58
+  const width = is58 ? 384 : 512
+  const pad = Math.round(width * 4 / 80)
+  const rows = lines.map(line => `<div class="line"><span>${esc(line.name)}${line.minutes ? ' (' + line.minutes + ' دقيقة)' : ''}</span><b>${money(line.amount)}</b></div>`).join('')
+  const started = new Date(s.started_at)
+  const html = `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
+@page{size:${is58 ? '58mm' : '80mm'} auto;margin:0}*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl}
+.receipt{width:${width}px;padding:14px ${pad}px 20px;font-size:${is58 ? 11 : 14}px;line-height:1.5}
+header{text-align:center;margin-bottom:10px}header strong{display:block;font-size:1.4em}
+.rule{border-top:1px dashed #000;margin:9px 0}.line{display:flex;justify-content:space-between;gap:8px;margin:7px 0}
+.line span{flex:1}.line b{white-space:nowrap}.total{font-size:1.25em;font-weight:bold;border-top:2px solid #000;padding-top:8px;margin-top:10px;display:flex;justify-content:space-between}
+.footer{text-align:center;margin-top:12px;font-size:.9em}
+</style></head><body><main class="receipt">
+<header><strong>${esc(restaurant.data.name || 'المطعم')}</strong><div>${esc(branch.data?.name || '')}</div><b>فاتورة خدمة الإنترنت</b></header>
+<div class="rule"></div>
+<div class="line"><span>الطاولة</span><b>${esc(tableLabel)}</b></div>
+<div class="line"><span>بداية الجلسة</span><b>${started.toLocaleString('ar-EG')}</b></div>
+<div class="line"><span>المدة</span><b>${elapsed} دقيقة</b></div>
+<div class="line"><span>عدد الأجهزة</span><b>${multiplier}</b></div>
+<div class="rule"></div>${rows}
+<div class="total"><span>الإجمالي</span><b>${money(total)} ج.م</b></div>
+<div class="footer">شكراً لزيارتكم</div>
+</main></body></html>`
+
+  const result = await window.egsoft.enqueueReceiptPrint({
+    id: 'wifi-receipt:' + sessionId,
+    args: { html, ipAddress: printer.data.ip_address, port: printer.data.port, paperWidth: Number(printer.data.paper_width), copies: Number(printer.data.copies || 1) },
+  })
+  if (!result.ok) throw new Error(result.message || 'تعذر إضافة فاتورة الإنترنت لقائمة الطباعة')
+}
