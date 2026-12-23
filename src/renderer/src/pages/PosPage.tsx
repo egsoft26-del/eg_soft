@@ -57,6 +57,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cashDialogOpen, setCashDialogOpen] = useState(false)
   const [paymentOrderId, setPaymentOrderId] = useState('')
+  const [paymentWifiSessionId, setPaymentWifiSessionId] = useState('')
   const [allPaymentSummary, setAllPaymentSummary] = useState('غير مسدد')
   const [paymentMethodsByOrder, setPaymentMethodsByOrder] = useState<Record<string,string>>({})
   const [paymentMethodLabelsByOrder, setPaymentMethodLabelsByOrder] = useState<Record<string,string>>({})
@@ -226,6 +227,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
   const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
   const selectedWifiCharge = selectedWifiSession ? Number((selectedWifiLines.reduce((sum,line)=>sum+line.amount,0)*(selectedWifiSession.billing_scope==='device'?selectedWifiSession.device_count:1)).toFixed(2)) : Number(selectedHallOrder?.wifi_amount||0)
+  const selectedHallGross = Number((selectedHallOrder ? selectedHallOrder.subtotal + selectedHallOrder.service_amount + selectedHallOrder.tax_amount + (selectedWifiSession?.order_id===selectedHallOrder.id ? selectedWifiCharge : Number(selectedHallOrder.wifi_amount||0)) : selectedWifiCharge).toFixed(2))
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   const allFilteredOrders = orders.filter(o=>(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
@@ -252,10 +254,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
 
 
   const openPaymentDialog = (order: PosOrder | undefined, method: 'cash'|'card'|'wallet' = 'cash') => {
-    if (!order || hallBusy || order.status !== 'مفتوحة') return
-    const remaining = Math.max(0, Number((order.total-order.paid).toFixed(2)))
+    if (hallBusy || (!order && !selectedWifiSession) || (order && order.status !== 'مفتوحة')) return
+    const linkedWifi = order && selectedWifiSession?.order_id===order.id ? selectedWifiSession : undefined
+    const adjustedTotal = order ? Number((order.total - (linkedWifi ? Number(order.wifi_amount||0) : 0) + (linkedWifi ? selectedWifiCharge : 0)).toFixed(2)) : selectedWifiCharge
+    const remaining = Math.max(0, Number((adjustedTotal-(order?.paid||0)).toFixed(2)))
     if (!remaining) return
-    setPaymentOrderId(order.id)
+    setPaymentOrderId(order?.id || '')
+    setPaymentWifiSessionId(linkedWifi?.id || (!order ? selectedWifiSession?.id || '' : ''))
     setHallPaymentMethod(method)
     setCashDue(remaining)
     setCashReceived('')
@@ -265,8 +270,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => openPaymentDialog(selectedHallOrder, method)
   const confirmCashPayment = async () => {
     const paymentOrder = orders.find(order => order.id === paymentOrderId)
-    if (!supabase || !paymentOrder || hallBusy) return
-    const due = Math.max(0, Number((paymentOrder.total-paymentOrder.paid).toFixed(2)))
+    if (!supabase || hallBusy || (!paymentOrder && !paymentWifiSessionId)) return
+    const due = cashDue
     const received = cashReceived.trim()==='' ? due : Number(cashReceived)
     if (!Number.isFinite(received) || received < 0) {
       setHallActionError('اكتب مبلغًا صحيحًا استلمه العميل')
@@ -279,20 +284,36 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     setHallBusy(true); setHallActionError('')
     const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
-    const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+    let result: any
+    if (!paymentOrder) {
+      result = await supabase.rpc('settle_wifi_only_session',{p_wifi_session_id:paymentWifiSessionId,p_amount:due,p_discount:0,p_method:hallPaymentMethod,p_notes:'تحصيل خدمة الإنترنت — '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+    } else {
+      const linkedWifi = wifiSessions.find(session=>session.id===paymentWifiSessionId && session.order_id===paymentOrder.id)
+      if (linkedWifi) {
+        const adjustedTotal=Number((paymentOrder.total-Number(paymentOrder.wifi_amount||0)+selectedWifiCharge).toFixed(2))
+        const update=await supabase.from('orders').update({wifi_amount:selectedWifiCharge,total:adjustedTotal,updated_at:new Date().toISOString()}).eq('id',paymentOrder.id)
+        if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
+      }
+      result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+      if (!result.error && linkedWifi) {
+        const closed=await supabase.from('wifi_sessions').update({status:'billed',ended_at:linkedWifi.ended_at || new Date().toISOString(),charged_amount:selectedWifiCharge}).eq('id',linkedWifi.id).in('status',['running','stopped'])
+        if (closed.error) { setHallActionError('تم تحصيل الأوردر لكن تعذر إغلاق جلسة الإنترنت: '+closed.error.message); setHallBusy(false); await loadOrders(); return }
+      }
+    }
     if (result.error) setHallActionError(result.error.message)
     else {
       setCashDialogOpen(false)
       setCashReceived('')
       setPaymentOrderId('')
-      if (paymentOrder.table_id) setSelectedTable('')
+      setPaymentWifiSessionId('')
+      if (paymentOrder?.table_id || !paymentOrder) setSelectedTable('')
       await loadOrders()
       await loadDining()
     }
     setHallBusy(false)
   }
   const discountHallOrder = async () => {
-    if (!selectedHallOrder || hallBusy) return
+    if ((!selectedHallOrder && !selectedWifiSession) || hallBusy) return
     setDiscountValue('')
     setDiscountKind('amount')
     setHallPaymentMethod('cash')
@@ -301,43 +322,54 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setDiscountDialogOpen(true)
   }
   const confirmDiscount = async () => {
-    if (!supabase || !selectedHallOrder || hallBusy) return
+    if (!supabase || (!selectedHallOrder && !selectedWifiSession) || hallBusy) return
     const value = Number(discountValue)
     if (!Number.isFinite(value) || value < 0 || (discountKind === 'percent' && value > 100)) { setHallActionError('قيمة الخصم غير صحيحة'); return }
-    const discount = Number((discountKind === 'percent' ? selectedHallOrder.subtotal * value / 100 : value).toFixed(2))
-    const gross = Number((selectedHallOrder.subtotal + selectedHallOrder.service_amount + selectedHallOrder.tax_amount).toFixed(2))
+    const discount = Number((discountKind === 'percent' ? selectedHallGross * value / 100 : value).toFixed(2))
+    const gross = selectedHallGross
     if (discount > gross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة'); return }
     const total = Number((gross-discount).toFixed(2))
-    if (total < selectedHallOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
-    const due = Math.max(0, Number((total-selectedHallOrder.paid).toFixed(2)))
+    if (selectedHallOrder && total < selectedHallOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
+    const due = Math.max(0, Number((total-(selectedHallOrder?.paid||0)).toFixed(2)))
     const received = cashReceived.trim()==='' ? due : Number(cashReceived)
     if (!Number.isFinite(received) || received < due || received < 0) { setHallActionError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
     const change = Number((received-due).toFixed(2))
     setHallBusy(true); setHallActionError('')
-    const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
-    if (due > 0) {
-      const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
-      const payment = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
-      if (payment.error) { setHallActionError(payment.error.message); setHallBusy(false); await loadOrders(); return }
+    const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
+    if (!selectedHallOrder) {
+      const settled = await supabase.rpc('settle_wifi_only_session',{p_wifi_session_id:selectedWifiSession!.id,p_amount:selectedWifiCharge,p_discount:discount,p_method:hallPaymentMethod,p_notes:'خصم وتسوية خدمة الإنترنت؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+      if (settled.error) { setHallActionError(settled.error.message); setHallBusy(false); return }
+    } else {
+      const update = await supabase.from('orders').update({wifi_amount:selectedWifiSession?.order_id===selectedHallOrder.id?selectedWifiCharge:selectedHallOrder.wifi_amount,discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+      if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
+      if (due > 0) {
+        const payment = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+        if (payment.error) { setHallActionError(payment.error.message); setHallBusy(false); await loadOrders(); return }
+      }
+      if (selectedWifiSession?.order_id===selectedHallOrder.id) {
+        const closed=await supabase.from('wifi_sessions').update({status:'billed',ended_at:selectedWifiSession.ended_at || new Date().toISOString(),charged_amount:selectedWifiCharge}).eq('id',selectedWifiSession.id).in('status',['running','stopped'])
+        if (closed.error) { setHallActionError('تم تسوية الأوردر لكن تعذر إغلاق جلسة الإنترنت: '+closed.error.message); setHallBusy(false); await loadOrders(); return }
+      }
     }
     setDiscountDialogOpen(false)
     setCashReceived('')
     await loadOrders()
-    if (selectedHallOrder.table_id) setSelectedTable('')
+    setSelectedTable('')
     await loadDining()
     setHallBusy(false)
   }
   const clearHallTableAsPaid = async () => {
-    if (!supabase || !selectedHallOrder || hallBusy) return
+    if (!supabase || (!selectedHallOrder && !selectedWifiSession) || hallBusy) return
     if (!window.confirm('تأكيد إفراغ الطاولة واعتبار الحساب مسددًا بالكامل؟')) return
     setHallBusy(true); setHallActionError('')
-    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
-    const result = remaining > 0
-      ? await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
-      : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+    const remaining = selectedHallOrder ? Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2))) : selectedWifiCharge
+    const result = selectedHallOrder
+      ? (remaining > 0
+        ? await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
+        : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id))
+      : await supabase.rpc('settle_wifi_only_session',{p_wifi_session_id:selectedWifiSession!.id,p_amount:selectedWifiCharge,p_discount:0,p_method:'cash',p_notes:'إغلاق الطاولة وتحصيل خدمة الإنترنت نقدًا'})
     if (result.error) setHallActionError(result.error.message)
-    else { setSelectedTable(''); await loadOrders() }
+    else { setSelectedTable(''); await loadOrders(); await loadDining() }
     setHallBusy(false)
   }
   const openCancelHallOrder = () => {
@@ -665,7 +697,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 return <button key={table.id} onClick={() => {
                   setSelectedTable(table.id)
                   const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
-                  if (!openOrder && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
+                  if (!openOrder && !tableWifi && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasActivity ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasActivity ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
               </button>
@@ -674,10 +706,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="bottom-grid">
               <section className="panel payment-panel">
                 <div className="action-grid">
-                  <button className="action-tile green" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
+                  <button className="action-tile green" disabled={(!selectedHallOrder && !selectedWifiSession) || !!selectedHallOrder?.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
+                  <button className="action-tile" disabled={(!selectedHallOrder && !selectedWifiSession) || !!selectedHallOrder?.cancel_review_status || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
+                  <button className="action-tile" disabled={(!selectedHallOrder && !selectedWifiSession) || !!selectedHallOrder?.cancel_review_status || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
                   <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel') || !!selectedHallOrder.cancel_review_status} onClick={openCancelHallOrder}><Trash2/> {selectedHallOrder?.cancel_review_status==='awaiting_response'?'بانتظار رد المسؤول':'إلغاء الطلب'}</button>
                 </div>
               </section>
@@ -801,28 +833,28 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           </section>
         </div>
       )}
-      {section === 'hall' && discountDialogOpen && selectedHallOrder && (
+      {section === 'hall' && discountDialogOpen && ( 
         <div className="pos-dialog-backdrop" role="presentation">
           <section className="pos-action-dialog hall-payment-dialog discount-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title">
             <h2 id="discount-dialog-title">الخصم والسداد</h2>
-            <p className="payment-dialog-invoice">فاتورة SH{selectedHallOrder.invoice}</p>
+            <p className="payment-dialog-invoice">{selectedHallOrder ? 'فاتورة SH'+selectedHallOrder.invoice : 'تسوية خدمة الإنترنت للطاولة'}</p>
             <div className="discount-kind-options">
               <button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={hallBusy}>نسبة مئوية %</button>
               <button type="button" className={discountKind==='amount'?'selected':''} onClick={()=>setDiscountKind('amount')} disabled={hallBusy}>مبلغ ثابت</button>
             </div>
             <label className="discount-value-field">قيمة الخصم<input type="number" min="0" max={discountKind==='percent'?100:undefined} step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
-            <div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))} ج.م</b></div>
+            <div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))} ج.م</b></div>
             <div className="hall-payment-methods">
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><Banknote/><b>نقدي</b></button>
               <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
               <button type="button" className={hallPaymentMethod==='wallet'?'selected':''} onClick={()=>setHallPaymentMethod('wallet')} disabled={hallBusy}><Smartphone/><b>محفظة إلكترونية</b></button>
             </div>
             <div className="hall-payment-fields">
-              <label>المبلغ المطلوب سداده<input value={Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid).toFixed(2)} readOnly/></label>
+              <label>المبلغ المطلوب سداده<input value={Math.max(0,selectedHallGross-(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))-(selectedHallOrder?.paid||0)).toFixed(2)} readOnly/></label>
               <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
             </div>
-            <div className={cashReceived.trim()!=='' && Number(cashReceived)-Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid)<0?'hall-payment-balance negative':'hall-payment-balance'}>
-              <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid))} ج.م</b>
+            <div className={cashReceived.trim()!=='' && Number(cashReceived)-Math.max(0,selectedHallGross-(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))-(selectedHallOrder?.paid||0))<0?'hall-payment-balance negative':'hall-payment-balance'}>
+              <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,selectedHallGross-(discountKind==='percent'?selectedHallGross*Number(discountValue||0)/100:Number(discountValue||0))-(selectedHallOrder?.paid||0)))} ج.م</b>
             </div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
             <div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
