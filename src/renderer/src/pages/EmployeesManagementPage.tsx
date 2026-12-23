@@ -226,7 +226,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         const paidLeaveDays=Number(reportEmployee.paid_leave_days||0)
         const paidLeavePay=paidLeaveDays*dailyRate
         const overtimeMinutes=completedRows.reduce((sum,row)=>sum+Number(row.overtime_minutes||0),0)
-        const shortageMinutes=reportRows.reduce((sum,row)=>sum+(row.check_in_at&&row.check_out_at?Number(row.shortage_minutes||0):Math.max(Number(row.shortage_minutes||0),Number(row.scheduled_minutes||0))),0)
+        const shortageMinutes=completedRows.reduce((sum,row)=>sum+Number(row.shortage_minutes||0),0)
         const netMinutes=overtimeMinutes-shortageMinutes
         const adjustment=netMinutes>=0?netMinutes/60*Number(reportEmployee.overtime_hour_rate||0):netMinutes/60*Number(reportEmployee.shortage_hour_rate||0)
         const totalSalary=workedPay+paidLeavePay+adjustment
@@ -235,8 +235,8 @@ export default function EmployeesManagementPage({ onBack }: Props) {
           <strong>سعر اليوم: {dailyRate.toFixed(2)} ج.م</strong>
           <strong>أجر أيام العمل: {workedPay.toFixed(2)} ج.م</strong>
           <strong>الإجازات المدفوعة: {paidLeaveDays} يوم = {paidLeavePay.toFixed(2)} ج.م</strong>
-          <strong>إجمالي الأوفر: {duration(overtimeMinutes)}</strong>
-          <strong>إجمالي العجز: {duration(shortageMinutes)}</strong>
+          <strong>إجمالي الأوفر في أيام العمل: {duration(overtimeMinutes)}</strong>
+          <strong>إجمالي العجز في أيام العمل: {duration(shortageMinutes)}</strong>
           <strong>صافي الساعات (الأوفر − العجز): {duration(Math.abs(netMinutes))} {netMinutes>0?'أوفر':netMinutes<0?'عجز':'متساوي'}</strong>
           <strong>تسوية الساعات: {adjustment>=0?'+':''}{adjustment.toFixed(2)} ج.م</strong>
           <strong>إجمالي المرتب: {totalSalary.toFixed(2)} ج.م</strong>
