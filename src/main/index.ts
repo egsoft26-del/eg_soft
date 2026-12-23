@@ -9,7 +9,7 @@ async function writeStartupLog(message: string) {
     const { appendFile, mkdir } = await import('node:fs/promises')
     const folder = join(app.getPath('userData'), 'logs')
     await mkdir(folder, { recursive: true })
-    await appendFile(join(folder, 'startup.log'), new Date().toISOString() + ' ' + message + '\\n', 'utf8')
+    await appendFile(join(folder, 'startup.log'), new Date().toISOString() + ' ' + message + '\n', 'utf8')
   } catch {
     // Startup diagnostics must never prevent the application from opening.
   }
