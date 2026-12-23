@@ -185,7 +185,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const tabEmployees=useMemo(()=>employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')),[employees,activeTab])
   const visible=useMemo(()=>tabEmployees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active)),[tabEmployees,filter])
   const field=(label:string,key:keyof EmployeeForm,type='text',required=false,permission='employees.edit')=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} disabled={permission==='employees.salary.edit'||permission==='employees.drivers.manage'?!canOpen(permission):!(editingId?canOpen('employees.edit'):canOpen('employees.create'))} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
-  const canViewSalary=canOpen('employees.salary.view')||canOpen('employees.salary.edit')
+  const canViewSalary=canOpen('employees.salary.view')||canOpen('employees.salary.edit')||canOpen('employees.payroll.view')||canOpen('employees.payroll.print')
 
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">
@@ -249,7 +249,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
       </div>}
       {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{audit.old_values.check_in_at?attendanceTime(String(audit.old_values.check_in_at)):'—'} / {audit.old_values.check_out_at?attendanceTime(String(audit.old_values.check_out_at)):'—'}</td><td>{audit.new_values.check_in_at?attendanceTime(String(audit.new_values.check_in_at)):'—'} / {audit.new_values.check_out_at?attendanceTime(String(audit.new_values.check_out_at)):'—'}</td></tr>)}</tbody></table></div></div>}
-      {canViewSalary&&canOpen('employees.payroll.view')&&(() => {
+      {canViewSalary&&(canOpen('employees.payroll.view')||canOpen('employees.payroll.print'))&&(() => {
         const completedRows=reportRows.filter(row=>Boolean(row.check_in_at&&row.check_out_at))
         const workedDays=completedRows.length
         const dailyRate=Number(reportEmployee.base_salary||0)/30
