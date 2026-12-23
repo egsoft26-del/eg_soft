@@ -569,11 +569,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         supabase!.from('orders').update({discount:selectedHallOrder.discount,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
       ])
     }
+    const db = supabase
     const itemWrites = await Promise.all([
       ...queuedItems.map(row=>row.quantity >= row.item.quantity
-        ? supabase.from('order_items').update({order_id:destinationId}).eq('id',row.item.id)
-        : supabase.from('order_items').update({quantity:Number((row.item.quantity-row.quantity).toFixed(3)),line_total:Number(((row.item.quantity-row.quantity)*row.item.unit_price).toFixed(2))}).eq('id',row.item.id)),
-      ...(partialRows.length ? [supabase.from('order_items').insert(partialRows)] : [])
+        ? db.from('order_items').update({order_id:destinationId}).eq('id',row.item.id)
+        : db.from('order_items').update({quantity:Number((row.item.quantity-row.quantity).toFixed(3)),line_total:Number(((row.item.quantity-row.quantity)*row.item.unit_price).toFixed(2))}).eq('id',row.item.id)),
+      ...(partialRows.length ? [db.from('order_items').insert(partialRows)] : [])
     ])
     const failedWrite = itemWrites.find(result=>result.error)
     if (failedWrite?.error) {
