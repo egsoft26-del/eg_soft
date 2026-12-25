@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="EGSOFT">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#061b49"/><stop offset=".55" stop-color="#075bc5"/><stop offset="1" stop-color="#16b8ff"/></linearGradient></defs>
+  <circle cx="120" cy="120" r="108" fill="#fff" stroke="url(#g)" stroke-width="12"/>
+  <path d="M35 151C65 197 153 202 197 148C220 119 208 72 177 48" fill="none" stroke="url(#g)" stroke-width="11" stroke-linecap="round"/>
+  <path d="M36 128L190 72" fill="none" stroke="#10a9f4" stroke-width="14" stroke-linecap="round"/>
+  <text x="116" y="143" text-anchor="middle" font-family="Arial,sans-serif" font-size="112" font-weight="800" letter-spacing="-12" fill="#08265d">EG</text>
+  <g fill="#0a8eea"><rect x="192" y="23" width="16" height="16" rx="3"/><rect x="211" y="44" width="12" height="12" rx="2"/><rect x="187" y="57" width="10" height="10" rx="2"/></g>
+</svg>
