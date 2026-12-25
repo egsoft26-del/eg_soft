@@ -25,7 +25,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [variants, setVariants] = useState<Variant[]>([])
   const [pendingVariantId, setPendingVariantId] = useState('')
   const [category, setCategory] = useState('')
-  const [type, setType] = useState(initialType)
+  const [type, setType] = useState<'صالة' | 'تيك أواي' | 'دليفري'>(initialType)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<{ productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number; notes?: string }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
@@ -125,17 +125,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   useEffect(() => {
     let active = true
-    let timer: ReturnType<typeof window.setTimeout> | undefined
+    let timer: number | undefined
     const digits = phone.replace(/\D/g, '')
     setCustomerLookupLoading(false)
     if (!supabase || !restaurantId || !showDeliveryCustomerModal || digits.length < 3) {
       if (digits.length < 3) setCustomerMatches([])
       return () => { active = false }
     }
+    const client = supabase
     timer = window.setTimeout(async () => {
       if (!active) return
       setCustomerLookupLoading(true)
-      const result = await supabase.from('customers')
+      const result = await client.from('customers')
         .select('id,name,phone,landline,secondary_phone')
         .eq('restaurant_id', restaurantId)
         .ilike('phone', `${digits}%`)
@@ -294,9 +295,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }, [existingOrderId])
   useEffect(() => {
     if (!supabase || type !== 'صالة' || !tableId) { setWifiSession(null); return }
+    const client = supabase
     let active = true
     const loadSession = async () => {
-      let sessionQuery = supabase.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
+      let sessionQuery = client.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
       sessionQuery = existingOrderId ? sessionQuery.eq('order_id',existingOrderId).in('status',['running','stopped']) : sessionQuery.eq('table_id',tableId).eq('status','running')
       const result = await sessionQuery.maybeSingle()
       if (active && !result.error && result.data) {
@@ -689,7 +691,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           {(wifiSettings?.is_enabled || wifiSession) && type==='صالة' && <section className="reference-side-section wifi-order-section">
             <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? 'الخدمة تعمل' : 'غير مفعلة للطاولة'}</small></div>
             {!wifiSession ? <div className="wifi-order-start">
-              {wifiSettings.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(e.target.value)||1))}/></label>}
+              {wifiSettings?.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(e.target.value)||1))}/></label>}
               <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'حفظ وتشغيل الواي فاي'}</button>
             </div> : <div className="wifi-order-running">
               <div><small>الوقت المستهلك</small><b>{formatWifiTime(wifiElapsedMinutes)}</b></div>
