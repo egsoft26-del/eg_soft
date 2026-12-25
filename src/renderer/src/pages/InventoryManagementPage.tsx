@@ -133,7 +133,7 @@ export default function InventoryManagementPage({ onBack }: Props) {
           ? window.egsoft.exportPdf(html, reportNames[printMode] || 'تقرير-المخزن')
           : window.egsoft.printDocument(html)
         void action.then(result => {
-          if (!result.ok && !result.canceled && result.message !== 'تم إلغاء الطباعة.') setError('تعذر تنفيذ العملية: ' + result.message)
+          if (!result.ok && !('canceled' in result && result.canceled) && result.message !== 'تم إلغاء الطباعة.') setError('تعذر تنفيذ العملية: ' + result.message)
           setPrintMode(null); setPrintOrder(null); setPrintStocktake(null); setPdfExport(false)
         }).catch(error => {
           setError('تعذر تجهيز المستند: ' + (error instanceof Error ? error.message : String(error)))
@@ -335,12 +335,13 @@ export default function InventoryManagementPage({ onBack }: Props) {
 
   const saveStocktake = async (stocktakeId: string, finalize: boolean) => {
     if (!supabase) return
+    const client = supabase
     if (stocktakeLines.some(line => line.actual_quantity === null || String(line.actual_quantity).trim() === '' || !Number.isFinite(Number(line.actual_quantity)) || Number(line.actual_quantity) < 0)) {
       setError('أدخل كمية فعلية صحيحة لكل الأصناف قبل الحفظ والاعتماد.'); return
     }
     setBusy(true); setError(''); setNotice('')
     const updates = await Promise.all(stocktakeLines.map(line =>
-      supabase.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
+      client.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
     ))
     const failed = updates.find(result => result.error)
     if (failed?.error) { setError('تعذر حفظ كميات الجرد: ' + failed.error.message); setBusy(false); return }
