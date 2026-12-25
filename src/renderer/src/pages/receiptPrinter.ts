@@ -80,7 +80,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
 @page{size:${paperWidth}mm auto;margin:0}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl}
-.receipt{width:${width}px;max-width:${width}px;padding:14px ${pad}px 20px;font-size:${is58 ? 11 : 14}px;line-height:1.45}
+.receipt{width:${width}px;max-width:${width}px;padding:14px ${pad}px 20px;font-size:${is58 ? 13 : 16}px;line-height:1.5}
 .head{text-align:center;margin-bottom:8px}
 .head strong{display:block;font-size:1.4em;font-weight:900}
 .head .subtitle{font-size:1.05em;font-weight:bold;margin-top:3px}
@@ -287,8 +287,8 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       width: ${width}px;
       max-width: ${width}px;
       padding: 14px ${pad}px 20px;
-      font-size: ${is58 ? 11 : 14}px;
-      line-height: 1.45;
+      font-size: ${is58 ? 13 : 16}px;
+      line-height: 1.5;
     }
     .head {
       text-align: center;
@@ -299,7 +299,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       font-size: 1.4em;
     }
     .small {
-      font-size: 0.85em;
+      font-size: 0.9em;
       overflow-wrap: break-word;
       word-break: normal;
     }
@@ -333,7 +333,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       white-space: nowrap;
       font-family: Consolas, monospace;
       font-variant-numeric: tabular-nums;
-      font-size: 0.92em;
+      font-size: 0.96em;
     }
     .rule {
       border-top: 1px dashed #000;
@@ -351,7 +351,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       border-bottom: 1px solid #777;
     }
     th {
-      font-size: 0.85em;
+      font-size: 0.9em;
       text-align: center;
     }
     th:first-child { text-align: right; }
@@ -363,7 +363,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     }
     .item small {
       display: block;
-      font-size: 0.8em;
+      font-size: 0.85em;
       font-weight: normal;
       padding-right: 6px;
       margin-top: 2px;
@@ -391,7 +391,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     .footer {
       text-align: center;
       margin-top: 12px;
-      font-size: 0.95em;
+      font-size: 1em;
     }
     .qr {
       width: 22mm;
