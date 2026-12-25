@@ -1539,3 +1539,24 @@ button:disabled {
   grid-auto-rows:minmax(92px,1fr);
   align-content:stretch;
 }
+
+
+/* EGSOFT About dialog and corporate identity */
+.egsoft-about-backdrop{position:fixed;inset:0;z-index:3000;background:rgba(15,23,42,.58);display:flex;align-items:center;justify-content:center;padding:18px;overflow:auto}
+.egsoft-about-dialog{position:relative;width:min(680px,96vw);max-height:92vh;overflow:auto;background:#fff;border:1px solid #e3eaf2;border-radius:18px;padding:26px;box-shadow:0 24px 70px rgba(0,0,0,.25);text-align:center;color:#202633;direction:ltr}
+.egsoft-about-close{position:absolute;top:12px;right:12px;width:34px;height:34px;border-radius:9px;background:#f1f5f9;color:#475569;display:grid;place-items:center}
+.egsoft-about-dialog>img{display:block;width:220px;height:110px;object-fit:contain;margin:0 auto 8px}
+.egsoft-about-dialog h2{margin:4px 0;font-size:24px}.egsoft-about-version{display:inline-block;color:#1478d4;font-size:13px;margin:4px 0 18px}
+.egsoft-about-contacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;text-align:left}
+.egsoft-about-contacts article{border:1px solid #e5eaf1;border-radius:12px;padding:14px;min-width:0}
+.egsoft-about-contacts h3{font-size:15px;margin:0 0 3px;overflow-wrap:anywhere}.egsoft-about-contacts small{color:#1478d4;font-weight:700}
+.egsoft-about-contacts nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 8px}
+.egsoft-about-contacts nav a{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;border-radius:8px;background:#edf5ff;color:#1268b8;text-decoration:none;font-size:11px;font-weight:700}
+.egsoft-about-contacts p{font-size:11px;color:#64748b;overflow-wrap:anywhere;margin:6px 0 0}
+.egsoft-about-dialog footer{margin-top:18px;color:#94a3b8;font-size:10px;letter-spacing:2px}
+.auth-about-link{width:100%;min-height:42px;margin-top:0;border:1px solid #1478d4;border-radius:9px;background:linear-gradient(135deg,#1688e8,#0866bd);color:#fff;font-weight:800;font-size:12px;padding:10px 14px;cursor:pointer;box-shadow:0 5px 14px #1478d433}
+.admin-about-button{width:100%;border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;display:flex;align-items:center;gap:8px;text-align:right}
+.auth-logo{width:76px;height:76px;margin:0 auto 10px;background:transparent;border-radius:0;padding:0}
+.auth-logo img{display:block;width:100%;height:100%;object-fit:contain}
+.admin-brand img{width:43px;height:43px;object-fit:contain}
+@media (max-width:760px){.egsoft-about-contacts{grid-template-columns:1fr}.egsoft-about-dialog{padding:20px}}
