@@ -85,7 +85,7 @@ export default function App() {
       if (profileResult.error || !profileResult.data || !profileResult.data.is_active) {
         setGlobalError('الحساب غير مفعل أو لم يتم تسجيله في إدارة المستخدمين.');
         setSession(null);
-        void supabase.auth.signOut();
+        if (supabase) void supabase.auth.signOut();
         setAccessLoading(false);
         return;
       }
