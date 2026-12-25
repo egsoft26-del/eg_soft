@@ -172,7 +172,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     })
   }, [orders, wifiSessions, diningTables.length])
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
-  const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
+  const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable && session.status==='running') || wifiSessions.find(session => session.table_id===selectedTable && session.status==='stopped' && !!selectedHallOrder && session.order_id===selectedHallOrder.id)
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
   const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:minutes*minutePrice).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
   const selectedWifiCharge = selectedWifiSession ? Number((selectedWifiLines.reduce((sum,line)=>sum+line.amount,0)*(selectedWifiSession.billing_scope==='device'?selectedWifiSession.device_count:1)).toFixed(2)) : Number(selectedHallOrder?.wifi_amount||0)
@@ -629,14 +629,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
                 const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
-                const tableWifi = wifiSessions.some(session => session.table_id===table.id)
+                const tableWifi = wifiSessions.some(session => session.table_id===table.id && session.status==='running')
                 const hasOpenOrder = !!tableOrder
                 const hasActivity = hasOpenOrder || tableWifi
                 const isPrinted = !!tableOrder?.printed_at
                 return <button key={table.id} onClick={() => {
                   setSelectedTable(table.id)
                   const openOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
-                  if (!openOrder && !tableWifi && canOpen('orders.create')) onNewOrder(table.id, undefined, 'صالة')
+                  if (!openOrder && canOpen('orders.create') && (!tableWifi || tableWifi)) onNewOrder(table.id, undefined, 'صالة')
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasActivity ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasActivity ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
               </button>
@@ -662,7 +662,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="totals"><div><small>المجموع</small><b>{money(selectedHallOrder?.subtotal || 0)}</b></div><div><small>الخدمة</small><b>{money(selectedHallOrder?.service_amount || 0)}</b></div><div><small>الضريبة</small><b>{money(selectedHallOrder?.tax_amount || 0)}</b></div><div><small>الخصم</small><b>{money(selectedHallOrder?.discount || 0)}</b></div><div className="grand-total"><small>الإجمالي</small><b>{money(selectedHallOrder ? selectedHallOrder.total-Number(selectedHallOrder.wifi_amount||0)+selectedWifiCharge : selectedWifiCharge)} ج.م</b></div></div>
               </section>
               <section className="panel movement-panel"><div className="action-grid">
-                <button className="action-tile" disabled={!selectedTable || !selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.edit')} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy || !canOpen('orders.edit')} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
+                <button className="action-tile" disabled={!selectedTable || !!selectedHallOrder?.cancel_review_status || hallBusy || (!selectedHallOrder && !selectedWifiSession) || !canOpen(selectedHallOrder ? 'orders.edit' : 'orders.create')} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy || !canOpen('orders.edit')} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
                 <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('move')}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('merge')}><Merge/> دمج الطاولتين</button>
                 <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={()=>openItemDialog('transfer')}><ReceiptText/> نقل أصناف</button>
               </div></section>
