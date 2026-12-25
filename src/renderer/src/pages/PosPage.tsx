@@ -165,7 +165,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setDiningTables(old => {
       const updated = old.map(t => {
         const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
-        const wifi = wifiSessions.some(session => session.table_id===t.id)
+        const wifi = wifiSessions.some(session => session.table_id===t.id && session.status==='running')
         return {...t,occupied:!!active || wifi,amount:active ? active.total : 0}
       })
       return updated.every((table,index) => table.occupied===old[index]?.occupied && table.amount===old[index]?.amount) ? old : updated
