@@ -201,6 +201,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
 
 
+  const stopPaidOrderWifiSessions = async (orderId: string) => {
+    if (!supabase) return null
+    const result = await supabase.from('wifi_sessions')
+      .update({ status: 'stopped', ended_at: new Date().toISOString() })
+      .eq('order_id', orderId)
+      .eq('status', 'running')
+    return result.error
+  }
+
   const openPaymentDialog = (order: PosOrder | undefined, method: 'cash'|'card'|'wallet' = 'cash') => {
     if (!order || hallBusy || order.status !== 'مفتوحة') return
     const remaining = Math.max(0, Number((order.total-order.paid).toFixed(2)))
@@ -232,6 +241,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
     if (result.error) setHallActionError(result.error.message)
     else {
+      const wifiError = await stopPaidOrderWifiSessions(paymentOrder.id)
+      if (wifiError) setHallActionError('تم السداد، لكن تعذر إيقاف جلسة الواي فاي: ' + wifiError.message)
       setCashDialogOpen(false)
       setCashReceived('')
       setPaymentOrderId('')
@@ -271,6 +282,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const payment = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
       if (payment.error) { setHallActionError(payment.error.message); setHallBusy(false); await loadOrders(); return }
     }
+    const wifiError = await stopPaidOrderWifiSessions(selectedHallOrder.id)
+    if (wifiError) setHallActionError('تم السداد، لكن تعذر إيقاف جلسة الواي فاي: ' + wifiError.message)
     setDiscountDialogOpen(false)
     setCashReceived('')
     await loadOrders()
@@ -287,7 +300,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       ? await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
       : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (result.error) setHallActionError(result.error.message)
-    else { setSelectedTable(''); await loadOrders() }
+    else {
+      const wifiError = await stopPaidOrderWifiSessions(selectedHallOrder.id)
+      if (wifiError) setHallActionError('تم السداد، لكن تعذر إيقاف جلسة الواي فاي: ' + wifiError.message)
+      setSelectedTable('')
+      await loadOrders()
+      await loadDining()
+    }
     setHallBusy(false)
   }
   const openCancelHallOrder = () => {
