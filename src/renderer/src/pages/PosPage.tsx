@@ -210,6 +210,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return result.error
   }
 
+  const refreshRunningWifiCharge = async (order: PosOrder) => {
+    if (!supabase || !order.table_id || order.table_id !== selectedTable || !selectedWifiSession || selectedWifiSession.status !== 'running') return order
+    const wifiAmount = selectedWifiCharge
+    const total = Number((order.total - Number(order.wifi_amount || 0) + wifiAmount).toFixed(2))
+    if (wifiAmount === Number(order.wifi_amount || 0) && total === order.total) return order
+    const updated = await supabase.from('orders').update({ wifi_amount:wifiAmount, total, updated_at:new Date().toISOString() }).eq('id',order.id)
+    if (updated.error) throw new Error('تعذر تحديث قيمة الواي فاي قبل العملية: ' + updated.error.message)
+    const refreshed = { ...order, wifi_amount:wifiAmount, total }
+    setOrders(old => old.map(item => item.id === order.id ? refreshed : item))
+    return refreshed
+  }
+
   const openPaymentDialog = (order: PosOrder | undefined, method: 'cash'|'card'|'wallet' = 'cash') => {
     if (!order || hallBusy || order.status !== 'مفتوحة') return
     const remaining = Math.max(0, Number((order.total-order.paid).toFixed(2)))
@@ -223,8 +235,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => openPaymentDialog(selectedHallOrder, method)
   const confirmCashPayment = async () => {
-    const paymentOrder = orders.find(order => order.id === paymentOrderId)
+    let paymentOrder = orders.find(order => order.id === paymentOrderId)
     if (!supabase || !paymentOrder || hallBusy) return
+    try {
+      paymentOrder = await refreshRunningWifiCharge(paymentOrder)
+    } catch (error) {
+      setHallActionError(error instanceof Error ? error.message : String(error))
+      return
+    }
     const due = Math.max(0, Number((paymentOrder.total-paymentOrder.paid).toFixed(2)))
     const received = cashReceived.trim()==='' ? due : Number(cashReceived)
     if (!Number.isFinite(received) || received < 0) {
@@ -472,7 +490,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!selectedHallOrder || hallBusy) return
     setHallBusy(true); setHallActionError('')
     try {
-      await printModernReceipt(selectedHallOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
+      const receiptOrder = await refreshRunningWifiCharge(selectedHallOrder)
+      await printModernReceipt(receiptOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
       await loadOrders()
     } catch(error) {
       setHallActionError(error instanceof Error ? error.message : String(error))
