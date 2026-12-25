@@ -142,11 +142,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   useEffect(() => {
     if (!supabase) return
-    const channel = supabase.channel('pos-order-status-live')
+    const client = supabase
+    const channel = client.channel('pos-order-status-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void loadOrders() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wifi_sessions' }, () => { void loadOrders() })
       .subscribe()
-    return () => { void supabase.removeChannel(channel) }
+    return () => { void client.removeChannel(channel) }
   }, [])
   useEffect(() => { void loadDining(); void loadOrders() }, [])
   useEffect(() => { void loadOrders() }, [section])
@@ -306,6 +307,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const openItemDialog = (mode:'transfer'|'delete') => {
     setItemDialogMode(mode); setItemQuantities({}); setQueuedItems([])
   }
+  const removeHallItem = () => openItemDialog('delete')
   const queueHallItem = (item:PosOrderItem) => {
     const quantity=Number(itemQuantities[item.id] || 0)
     if (!Number.isFinite(quantity) || quantity<=0 || quantity>item.quantity) { setHallActionError('الكمية غير صحيحة أو أكبر من كمية الصنف'); return }
@@ -335,7 +337,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (rows.error) { setHallActionError(rows.error.message); setHallBusy(false); return }
     const subtotal=(rows.data||[]).reduce((sum,row)=>sum+Number(row.line_total),0)
     const service=Number((rows.data||[]).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2)), tax=Number((rows.data||[]).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
-    const gross=Number((subtotal+Number(base.data.delivery_fee||0)+service+tax).toFixed(2))
+    const gross=Number((subtotal+Number(selectedHallOrder.delivery_fee||0)+service+tax).toFixed(2))
     const discount=Math.min(selectedHallOrder.discount,gross)
     const total=Number((gross-discount).toFixed(2))
     const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status:subtotal===0?'cancelled':'open',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
@@ -575,10 +577,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     await loadOrders()
   }
 
-  const tabs: { id: PosSection; label: string }[] = [
+  const allTabs: { id: PosSection; label: string }[] = [
     { id: 'hall', label: 'الصالة' }, { id: 'takeaway', label: 'التيك أواي' },
     { id: 'delivery', label: 'الدليفري' }, { id: 'all', label: 'الكل' }
-  ].filter(tab => canOpen(`pos.${tab.id}`))
+  ]
+  const tabs = allTabs.filter(tab => canOpen(`pos.${tab.id}`))
   const visibleTabIds = tabs.map(tab => tab.id).join('|')
   useEffect(() => {
     if (!canOpen(`pos.${section}`) && tabs.length) onSectionChange(tabs[0].id)
@@ -631,7 +634,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 </div>
               </section>
               <section className="panel detail-panel">
-                {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}{selectedHallOrder?.cancel_review_status==='awaiting_response' && <div className="hall-cancel-status">طلب الإلغاء مرسل للمسؤول — متبقي {Math.floor(cancelSecondsRemaining/60)}:{String(cancelSecondsRemaining%60).padStart(2,'0')}، وبعد انتهاء المهلة هيتنقل تلقائيًا لقائمة المراجعة</div>}<div className="hall-items-scroll">
+                {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}{selectedHallOrder?.cancel_review_status==='awaiting_response' && <div className="hall-cancel-status">طلب الإلغاء مرسل للمسؤول، وهيتنقل لقائمة المراجعة بعد انتهاء المهلة.</div>}<div className="hall-items-scroll">
                   <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
                   {hallItems.map(item => <div className={selectedHallItemId===item.id?'item-row selected-order-row':'item-row'} key={item.id} onClick={()=>setSelectedHallItemId(item.id)}><span>{item.product_name}</span><span>{item.quantity}</span><span>{money(item.unit_price)}</span><span>{money(item.line_total)}</span></div>)}
                    {selectedWifiSession && selectedWifiLines.map(line=><div className="item-row wifi-order-item-row" key={'wifi-'+line.id}><span>{line.name}</span><span>{line.minutes} دقيقة</span><span>{money(line.minutePrice)} / دقيقة</span><span>{money(line.amount*(selectedWifiSession.billing_scope==='device'?selectedWifiSession.device_count:1))}</span></div>)}
@@ -662,7 +665,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <section className="panel all-invoices-panel">
                 <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
-                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} className={selectedInvoice===o.invoice?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
+                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} className={selectedInvoice===String(o.invoice)?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إفراغ الطاولة</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
