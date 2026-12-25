@@ -281,45 +281,51 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const confirmDiscount = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
+    let discountOrder: PosOrder
+    try { discountOrder = await refreshRunningWifiCharge(selectedHallOrder) }
+    catch (error) { setHallActionError(error instanceof Error ? error.message : String(error)); return }
     const value = Number(discountValue)
     if (!Number.isFinite(value) || value < 0 || (discountKind === 'percent' && value > 100)) { setHallActionError('قيمة الخصم غير صحيحة'); return }
-    const discount = Number((discountKind === 'percent' ? selectedHallOrder.subtotal * value / 100 : value).toFixed(2))
-    const gross = Number((selectedHallOrder.subtotal + selectedHallOrder.service_amount + selectedHallOrder.tax_amount).toFixed(2))
+    const discount = Number((discountKind === 'percent' ? discountOrder.subtotal * value / 100 : value).toFixed(2))
+    const gross = Number((discountOrder.subtotal + discountOrder.service_amount + discountOrder.tax_amount).toFixed(2))
     if (discount > gross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة'); return }
     const total = Number((gross-discount).toFixed(2))
-    if (total < selectedHallOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
-    const due = Math.max(0, Number((total-selectedHallOrder.paid).toFixed(2)))
+    if (total < discountOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
+    const due = Math.max(0, Number((total-discountOrder.paid).toFixed(2)))
     const received = cashReceived.trim()==='' ? due : Number(cashReceived)
     if (!Number.isFinite(received) || received < due || received < 0) { setHallActionError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
     const change = Number((received-due).toFixed(2))
     setHallBusy(true); setHallActionError('')
-    const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+    const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',discountOrder.id)
     if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
     if (due > 0) {
       const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
-      const payment = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+      const payment = await supabase.rpc('add_order_payment',{p_order_id:discountOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
       if (payment.error) { setHallActionError(payment.error.message); setHallBusy(false); await loadOrders(); return }
     }
-    const wifiError = await stopPaidOrderWifiSessions(selectedHallOrder.id)
+    const wifiError = await stopPaidOrderWifiSessions(discountOrder.id)
     if (wifiError) setHallActionError('تم السداد، لكن تعذر إيقاف جلسة الواي فاي: ' + wifiError.message)
     setDiscountDialogOpen(false)
     setCashReceived('')
     await loadOrders()
-    if (selectedHallOrder.table_id) setSelectedTable('')
+    if (discountOrder.table_id) setSelectedTable('')
     await loadDining()
     setHallBusy(false)
   }
   const clearHallTableAsPaid = async () => {
     if (!supabase || !selectedHallOrder || hallBusy) return
+    let closeOrder: PosOrder
+    try { closeOrder = await refreshRunningWifiCharge(selectedHallOrder) }
+    catch (error) { setHallActionError(error instanceof Error ? error.message : String(error)); return }
     if (!window.confirm('تأكيد إفراغ الطاولة واعتبار الحساب مسددًا بالكامل؟')) return
     setHallBusy(true); setHallActionError('')
-    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
+    const remaining = Math.max(0, Number((closeOrder.total-closeOrder.paid).toFixed(2)))
     const result = remaining > 0
-      ? await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
-      : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+      ? await supabase.rpc('add_order_payment',{p_order_id:closeOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
+      : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',closeOrder.id)
     if (result.error) setHallActionError(result.error.message)
     else {
-      const wifiError = await stopPaidOrderWifiSessions(selectedHallOrder.id)
+      const wifiError = await stopPaidOrderWifiSessions(closeOrder.id)
       if (wifiError) setHallActionError('تم السداد، لكن تعذر إيقاف جلسة الواي فاي: ' + wifiError.message)
       setSelectedTable('')
       await loadOrders()
