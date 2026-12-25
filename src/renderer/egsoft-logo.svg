@@ -1,8 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 290" role="img" aria-label="EG SOFT POS SYSTEM">
-  <rect width="192" height="290" fill="#fff"/>
-  <circle cx="96" cy="118" r="66" fill="#0878df"/>
-  <text x="96" y="141" text-anchor="middle" font-family="Arial, sans-serif" font-size="67" font-weight="700" fill="#fff">EG</text>
-  <text x="95" y="224" text-anchor="middle" font-family="Arial, sans-serif" font-size="43" font-weight="800" letter-spacing="-2" fill="#151515">EG</text>
-  <text x="141" y="224" text-anchor="middle" font-family="Arial, sans-serif" font-size="43" font-weight="800" letter-spacing="-2" fill="#0878df" dx="34">SOFT</text>
-  <text x="96" y="253" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" letter-spacing="5" fill="#555">POS SYSTEM</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 260" role="img" aria-label="EGSOFT Smart Solutions for Your Business">
+  <defs>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#061b49"/><stop offset=".52" stop-color="#075bc5"/><stop offset="1" stop-color="#16b8ff"/></linearGradient>
+    <linearGradient id="swoosh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0874df"/><stop offset="1" stop-color="#16bfff"/></linearGradient>
+  </defs>
+  <g transform="translate(18 18)">
+    <circle cx="112" cy="112" r="104" fill="none" stroke="url(#blue)" stroke-width="12"/>
+    <path d="M32 145C62 190 150 197 191 145C216 114 204 68 174 45" fill="none" stroke="url(#blue)" stroke-width="10" stroke-linecap="round"/>
+    <path d="M34 126L180 72" fill="none" stroke="url(#swoosh)" stroke-width="13" stroke-linecap="round"/>
+    <text x="110" y="139" text-anchor="middle" font-family="Arial,sans-serif" font-size="100" font-weight="800" letter-spacing="-10" fill="#08265d">EG</text>
+    <g fill="#0a8eea"><rect x="192" y="23" width="15" height="15" rx="3"/><rect x="213" y="42" width="12" height="12" rx="2"/><rect x="188" y="56" width="10" height="10" rx="2"/></g>
+  </g>
+  <text x="285" y="142" font-family="Arial,sans-serif" font-size="104" font-weight="800" letter-spacing="-5" fill="#08265d">EG<tspan fill="#0878df">SOFT</tspan></text>
+  <path d="M290 168H820" stroke="#d7e8f8" stroke-width="2"/>
+  <text x="292" y="207" font-family="Arial,sans-serif" font-size="27" font-weight="700" letter-spacing="3" fill="#263e65">SMART SOLUTIONS</text>
+  <text x="292" y="239" font-family="Arial,sans-serif" font-size="23" font-weight="500" letter-spacing="2" fill="#61738f">FOR YOUR BUSINESS</text>
 </svg>
