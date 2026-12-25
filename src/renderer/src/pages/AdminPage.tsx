@@ -1,11 +1,15 @@
-import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor } from 'lucide-react'
+import { useState } from 'react'
+import AboutEgsoft from '../components/AboutEgsoft'
+import egsoftMark from '../../egsoft-mark.svg'
+import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor, Info } from 'lucide-react'
 
 type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenBilling: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
 
 export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onOpenBilling, onOpenEmployees, onOpenAttendance, onOpenRevenue, onOpenUsers, onOpenKds, onOpenInNewWindow, onLogout, canOpen }: Props) {
+  const [showAbout, setShowAbout] = useState(false)
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
-      <div className="admin-brand"><img src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EG SOFT</b><small>نظام إدارة المطاعم</small></div></div>
+      <div className="admin-brand"><img src={egsoftMark} alt="EGSOFT" /><div><b>EGSOFT</b><small>Smart Business Solutions</small></div></div>
       <div className="admin-restaurant"><span className="admin-restaurant-icon"><Store size={18}/></span><div><b>مطعم النخيل</b><small>فرع كفر الشيخ</small></div></div>
       <div className="admin-menu-title">القائمة الرئيسية</div>
       {canOpen("pos.view") && <div className="admin-menu-row"><button className="admin-menu-item active" onClick={onOpenPos}><LayoutDashboard size={19}/><span>الإدارة الشاملة</span><ChevronLeft size={16} className="admin-menu-arrow"/></button><button className="admin-open-window" type="button" title="فتح الإدارة الشاملة في نافذة جديدة" aria-label="فتح الإدارة الشاملة في نافذة جديدة" onClick={() => onOpenInNewWindow('pos')}><ExternalLink size={15}/></button></div>}
@@ -19,7 +23,7 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
       {canOpen("employees.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenEmployees}><Users size={18}/><span>إدارة الموظفين</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح إدارة الموظفين في نافذة جديدة" aria-label="فتح إدارة الموظفين في نافذة جديدة" onClick={() => onOpenInNewWindow('employees')}><ExternalLink size={15}/></button></div>}
       {canOpen("attendance.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenAttendance}><Clock3 size={18}/><span>الحضور والانصراف</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح الحضور والانصراف في نافذة جديدة" aria-label="فتح الحضور والانصراف في نافذة جديدة" onClick={() => onOpenInNewWindow('attendance')}><ExternalLink size={15}/></button></div>}
       {canOpen("users.manage") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenUsers}><ShieldCheck size={18}/><span>المستخدمون والصلاحيات</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح المستخدمون والصلاحيات في نافذة جديدة" aria-label="فتح المستخدمون والصلاحيات في نافذة جديدة" onClick={() => onOpenInNewWindow('users')}><ExternalLink size={15}/></button></div>}
-      <div className="admin-sidebar-footer"><ShieldCheck size={16}/> لوحة تحكم الإدارة</div>
+      <button className="admin-sidebar-footer admin-about-button" type="button" onClick={() => setShowAbout(true)}><Info size={16}/> About EGSOFT</button>
     </aside>
     <main className="admin-main">
       <header className="admin-topbar"><div><b>لوحة التحكم</b><small>مرحباً بك في نظام EG SOFT لإدارة المطاعم</small></div><div className="admin-user"><span>م</span><div><b>مدير النظام</b><small>Administrator</small></div><button className="admin-logout" onClick={onLogout}><LogOut size={15}/> تسجيل الخروج</button></div></header>
@@ -35,5 +39,6 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
         {canOpen("attendance.view") && <button className="admin-shortcut primary" onClick={onOpenAttendance}><span className="admin-shortcut-icon"><Clock3 size={23}/></span><span><b>الحضور والانصراف</b><small>تسجيل حركات الموظفين ومراجعتها</small></span><ChevronLeft size={18}/></button>}
       </section>
     </main>
+    {showAbout && <AboutEgsoft onClose={() => setShowAbout(false)} />}
   </div>
 }
