@@ -24,7 +24,7 @@ const currentMonth=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/C
 const duration=(minutes:number)=>Math.floor(minutes/60)+' س '+(minutes%60)+' د'
 const attendanceTime=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const emptyForm: EmployeeForm = {
-  employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'',
+  employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'', pin:'',
   base_salary:'0', delivery_commission_per_order:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', shift_start:'', shift_end:'', shift_hours:'8',
   break_minutes:'0', grace_minutes:'0', hire_date:'', branch_id:'', emergency_contact_name:'',
   emergency_contact_phone:'', notes:''
@@ -122,7 +122,8 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       : await supabase.from('employees').insert(payload).select('id').single()
     if(result.error)setError(result.error.message)
     else {
-      if(!editingId) employeeId=result.data.id
+      if(!editingId && result.data && 'id' in result.data) employeeId=result.data.id
+      if(!employeeId) { setError('تعذر تحديد رقم الموظف بعد الحفظ'); setSaving(false); await load(); return }
       if(form.pin.trim()) {
         const pinResult=await supabase.rpc('set_employee_pin',{p_employee_id:employeeId,p_pin:form.pin.trim()})
         if(pinResult.error){setError('تم حفظ بيانات الموظف لكن تعذر حفظ الرقم السري: '+pinResult.error.message);setSaving(false);await load();return}
