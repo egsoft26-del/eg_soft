@@ -148,7 +148,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
       <button className={activeTab === 'dining' ? 'active' : ''} onClick={() => setActiveTab('dining')}><Armchair size={16}/> إدارة الصالات والطاولات</button>
       <button className={activeTab === 'receipts' ? 'active' : ''} onClick={() => setActiveTab('receipts')}><Printer size={16}/> تصميم الإيصالات</button>
     </div>
-    {activeTab === 'dining' ? <DiningManagementPage /> : activeTab === 'receipts' ? <ReceiptDesignSettings /> : <>
+    {activeTab === 'dining' ? <DiningManagementPage canOpen={canOpen} /> : activeTab === 'receipts' ? <ReceiptDesignSettings /> : <>
     {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة. تأكد من ملف .env.</div>}
     {error && <div className="printer-alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="printer-notice"><CheckCircle2 size={16}/>{notice}</div>}
@@ -168,7 +168,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
         <label>عدد النسخ<input type="number" min="1" max="5" value={draft.copies} onChange={e=>update('copies',e.target.value)}/></label>
         <label className="printer-notes">ملاحظات (اختياري)<input value={draft.notes} onChange={e=>update('notes',e.target.value)} placeholder="مكان الطابعة أو اسم القسم"/></label>
       </div>
-      <div className="printer-form-actions"><button className="printer-cancel" onClick={close}>إلغاء</button><button className="printer-save" onClick={()=>void save()} disabled={busy}>{busy?'جاري الحفظ...':'حفظ الطابعة'}</button></div>
+      <div className="printer-form-actions"><button className="printer-cancel" onClick={close}>إلغاء</button><button className="printer-save" onClick={()=>void save()} disabled={busy || !canOpen('printers.manage')}>{busy?'جاري الحفظ...':'حفظ الطابعة'}</button></div>
     </section>}
     {rows.length ? <div className="printer-list">{rows.map(p=><article className="printer-card" key={p.id}>
       <div className="printer-card-icon"><Printer size={23}/></div>

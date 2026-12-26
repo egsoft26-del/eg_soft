@@ -120,8 +120,8 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
       <div className="attendance-pin-row">
         <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} placeholder="الرقم السري PIN" value={pin} onChange={e=>{setPin(e.target.value.replace(/[^0-9]/g,'').slice(0,8));setPending(null)}} />
         <div className="attendance-action-buttons">
-          <button onClick={()=>void previewAction(false)} disabled={saving}>{saving?'جارٍ التحقق...':'متابعة تسجيل الحركة'}</button>
-          <button onClick={()=>void previewAction(true)} disabled={saving}>انصراف بدون تسجيل حضور</button>
+          <button onClick={()=>void previewAction(false)} disabled={saving || !canOpen('attendance.manage')}>{saving?'جارٍ التحقق...':'متابعة تسجيل الحركة'}</button>
+          <button onClick={()=>void previewAction(true)} disabled={saving || !canOpen('attendance.manage')}>انصراف بدون تسجيل حضور</button>
         </div>
       </div>
       {pending&&<div className="attendance-confirm-panel">
@@ -133,7 +133,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
         {pending.action==='close_previous_and_check_in'&&<p className="attendance-confirm-warning">يوجد يوم سابق مفتوح بتاريخ {pending.previous_work_date}. سيتم إغلاقه كغياب تسجيل انصراف بصفر ساعات، ثم تسجيل حضور اليوم الجديد.</p>}
         {pending.action==='missing_checkin'&&<p className="attendance-confirm-warning">سيتم تسجيل الانصراف فقط، واعتبار الحضور غير مسجل لهذا اليوم.</p>}
         <div className="attendance-confirm-actions">
-          <button onClick={()=>void confirmRecord()} disabled={saving}><CheckCircle2 size={15}/>{saving?'جارٍ الحفظ...':'تأكيد وحفظ الحركة'}</button>
+          <button onClick={()=>void confirmRecord()} disabled={saving || !canOpen('attendance.manage')}><CheckCircle2 size={15}/>{saving?'جارٍ الحفظ...':'تأكيد وحفظ الحركة'}</button>
           <button onClick={()=>setPending(null)} disabled={saving}>إلغاء</button>
         </div>
       </div>}
@@ -145,7 +145,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
       <div className="attendance-list-head"><h2><Clock3 size={17}/> إعدادات يوم العمل</h2><small>تُطبق على المطعم بالكامل</small></div>
       <div className="attendance-cutoff-control">
         <label>بداية يوم العمل (ساعة القطع)<input type="number" min="0" max="23" value={cutoffHour} onChange={e=>setCutoffHour(e.target.value)}/></label>
-        <button onClick={()=>void saveCutoff()} disabled={savingCutoff}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
+        <button onClick={()=>void saveCutoff()} disabled={savingCutoff || !canOpen('attendance.manage')}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
         <small>الافتراضي 06:00. قبل ساعة القطع تُحسب الحركة على يوم العمل السابق. الغياب الأول بعد 16 ساعة عند عدم وجود أي حركة سابقة، وبعد الحضور ينتظر النظام 36 ساعة لإغلاق اليوم كنسيان انصراف وتسجيل غياب اليوم الجديد، وبعد الانصراف أو الغياب ينتظر 24 ساعة للحركة التالية.</small>
       </div>
     </section>
