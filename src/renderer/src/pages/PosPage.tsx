@@ -76,7 +76,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [targetTableId, setTargetTableId] = useState('')
   const [itemDialogMode, setItemDialogMode] = useState<'transfer'|'delete'|null>(null)
   const [itemQuantities, setItemQuantities] = useState<Record<string,string>>({})
-  const [queuedItems, setQueuedItems] = useState<Array<{item:PosOrderItem;quantity:number}>>([])
+  const [queuedItems, setQueuedItems] = useState<Array<{item:PosOrderItem;quantity:number;prepared:boolean}>>([])
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
   const orderQueryRef = useRef({ section, allFrom, allTo })
@@ -230,7 +230,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     const loadAllItems = async () => {
       if (!supabase || !selectedAllOrder) { setAllItems([]); return }
-      const result = await supabase.from('order_items').select('id,product_name,quantity,unit_price,line_total').eq('order_id',selectedAllOrder.id).order('created_at')
+      const result = await supabase.from('order_items').select('id,product_name,quantity,unit_price,line_total,kds_status').eq('order_id',selectedAllOrder.id).order('created_at')
       if (!result.error) setAllItems((result.data || []) as PosOrderItem[])
     }
     void loadAllItems()
@@ -426,7 +426,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const queueHallItem = (item:PosOrderItem) => {
     const quantity=Number(itemQuantities[item.id] || 0)
     if (!Number.isFinite(quantity) || quantity<=0 || quantity>item.quantity) { setHallActionError('الكمية غير صحيحة أو أكبر من كمية الصنف'); return }
-    setQueuedItems(old=>[...old.filter(row=>row.item.id!==item.id),{item,quantity}])
+    setQueuedItems(old=>[...old.filter(row=>row.item.id!==item.id),{item,quantity,prepared:false}])
     setItemQuantities(old=>({...old,[item.id]:''}))
     setHallActionError('')
   }
@@ -443,12 +443,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (selectedHallOrder.paid>0) { setHallActionError('لا يمكن حذف أصناف من طلب تم تحصيل مبلغ منه'); return }
     setHallBusy(true); setHallActionError('')
     try {
+    let preparedCount = 0
     for (const row of queuedItems) {
       const remaining=row.item.quantity-row.quantity
       const result=remaining===0
         ? await supabase.from('order_items').delete().eq('id',row.item.id)
         : await supabase.from('order_items').update({quantity:remaining,line_total:Number((remaining*row.item.unit_price).toFixed(2)),service_amount:Number((remaining*row.item.unit_price*Number(row.item.service_rate||0)/100).toFixed(2)),tax_amount:Number((remaining*row.item.unit_price*Number(row.item.tax_rate||0)/100).toFixed(2))}).eq('id',row.item.id)
       if (result.error) { setHallActionError(result.error.message); return }
+      // الصنف اللي اتحضر خاماته اتخصمت مرة واحدة وقت التحضير، فمش بنرجعها للمخزن تاني.
+      if (row.prepared) { preparedCount += 1; continue }
       const released = await supabase.rpc('release_order_item_stock',{p_order_item_id:row.item.id,p_removed_qty:row.quantity,p_original_qty:row.item.quantity})
       if (released.error) { setHallActionError('تم حذف الصنف من الأوردر لكن تعذر إرجاع خاماته للمخزن: ' + released.error.message + ' — راجع رصيد الخامات يدويًا.'); return }
     }
@@ -463,6 +466,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status:subtotal===0?'cancelled':'open',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (update.error) { setHallActionError('اتحذف الصنف لكن تعذر تحديث إجمالي الأوردر: ' + update.error.message + ' — أضف صنف أو حدّث الأوردر لإعادة الحساب.'); return }
     setItemDialogMode(null); setQueuedItems([]); setSelectedHallItemId('')
+    if (preparedCount > 0) setHallActionError('اتحذف ' + preparedCount + ' صنف كان متحضر: خاماته متترجعتش للمخزن ومحسبتش هالك. سجّلها من شاشة الهالك لو محتاج.')
     } finally {
       await loadOrders()
       setRefreshVersion(v=>v+1)
@@ -648,8 +652,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if(!window.confirm('حذف الصنف المحدد من الفاتورة؟'))return
     const del=await supabase.from('order_items').delete().eq('id',item.id)
     if(del.error){setHallActionError(del.error.message);return}
-    const released=await supabase.rpc('release_order_item_stock',{p_order_item_id:item.id,p_removed_qty:Number(item.quantity),p_original_qty:Number(item.quantity)})
-    if(released.error){setHallActionError('تم حذف الصنف من الفاتورة لكن تعذر إرجاع خاماته للمخزن: '+released.error.message+' — راجع رصيد الخامات يدويًا.');return}
+    const wasPrepared = ['preparing','ready','delivered'].includes(item.kds_status || '')
+    if (wasPrepared) {
+      setHallActionError('اتحذف الصنف وكان متحضر: خاماته متترجعتش للمخزن ومحسبتش هالك. سجّلها من شاشة الهالك لو محتاج.')
+    } else {
+      const released=await supabase.rpc('release_order_item_stock',{p_order_item_id:item.id,p_removed_qty:Number(item.quantity),p_original_qty:Number(item.quantity)})
+      if(released.error){setHallActionError('تم حذف الصنف من الفاتورة لكن تعذر إرجاع خاماته للمخزن: '+released.error.message+' — راجع رصيد الخامات يدويًا.');return}
+    }
     const rows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',selectedAllOrder.id)
     const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
     const base=await supabase.from('orders').select('delivery_fee,wifi_amount,service_amount,tax_amount,discount').eq('id',selectedAllOrder.id).single()
@@ -846,7 +855,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <div className="item-action-list"><b>أصناف الأوردر والكميات</b>
                 {hallItems.filter(item=>!queuedItems.some(row=>row.item.id===item.id)).map(item=>{
                   return <div className="item-action-line" key={item.id}>
-                    <div><strong>{item.product_name}</strong><small>الكمية المتاحة للنقل: {item.quantity} · السعر: {money(item.unit_price)}</small></div>
+                    <div><strong>{item.product_name}</strong><small>{itemDialogMode==='transfer'?'الكمية المتاحة للنقل':'الكمية المتاحة للحذف'}: {item.quantity} · السعر: {money(item.unit_price)}</small></div>
                     <input type="number" min="0" max={item.quantity} step="1" value={itemQuantities[item.id] || ''} onChange={e=>setItemQuantities(old=>({...old,[item.id]:e.target.value}))} placeholder="الكمية"/>
                     <button onClick={()=>queueHallItem(item)}>إضافة</button>
                   </div>
@@ -854,10 +863,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 {!hallItems.length && <small>مفيش أصناف متاحة للحذف في الأوردر ده.</small>}
               </div>
               <div className="item-action-list"><b>الأصناف المحددة {itemDialogMode==='transfer'?'للنقل':'للحذف'}</b>
-                {queuedItems.map(row=><div className="queued-item-line" key={row.item.id}><span>{row.item.product_name} × {row.quantity}</span><button onClick={()=>setQueuedItems(old=>old.filter(x=>x.item.id!==row.item.id))}>إزالة</button></div>)}
+                {queuedItems.map(row=><div className="queued-item-line" key={row.item.id}>{itemDialogMode==='delete' && <label className="queued-item-prepared" title="لو الصنف اتحضر في المطبخ خلاص، خاماته متترجعش للمخزن"><input type="checkbox" checked={row.prepared} onChange={e=>setQueuedItems(old=>old.map(x=>x.item.id===row.item.id?{...x,prepared:e.target.checked}:x))}/> اتحضر</label>}<span>{row.item.product_name} × {row.quantity}</span><button onClick={()=>setQueuedItems(old=>old.filter(x=>x.item.id!==row.item.id))}>إزالة</button></div>)}
                 {!queuedItems.length && <small>لم يتم اختيار أصناف بعد</small>}
               </div>
             </div>
+            {itemDialogMode==='delete' && <small className="item-action-hint">اللي عليه علامة «اتحضر» خاماته متترجعش للمخزن لأنه اتعمل خلاص، واللي من غير علامة كميته ترجع للمخزن.</small>}
             <div className="pos-dialog-actions"><button onClick={()=>setItemDialogMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void commitHallItemAction()} disabled={hallBusy || (itemDialogMode==='transfer' ? !canOpen('orders.transfer') : !canOpen('orders.edit'))}>{itemDialogMode==='transfer'?'اختيار الطاولة':'حذف المحدد'}</button></div>
           </section>
         </div>
