@@ -245,26 +245,20 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       setError('لا تكرر نفس الصنف في الطلبية؛ اجمع الكمية في سطر واحد.'); return
     }
     setBusy(true); setError(''); setNotice('')
-    const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, notes: orderNotes.trim() || null }).select('id').single()
+    const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, status: 'draft', notes: orderNotes.trim() || null }).select('id').single()
     if (header.error || !header.data) { setError('تعذر إنشاء الطلبية: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return }
     const lines = await supabase.from('purchase_order_items').insert(orderLines.map(l => ({ purchase_order_id: header.data.id, inventory_item_id: l.inventory_item_id, quantity: Number(l.quantity), unit_cost: 0 })))
     if (lines.error) {
       await supabase.from('purchase_orders').delete().eq('id', header.data.id)
       setError('تعذر حفظ أصناف الطلبية: ' + lines.error.message)
     } else {
-      const received = await supabase.rpc('receive_purchase_order', { p_order_id: header.data.id })
-      if (received.error) {
-        await supabase.from('purchase_orders').delete().eq('id', header.data.id)
-        setError('تم حفظ الأصناف لكن تعذر إضافتها للمخزن: ' + received.error.message)
-      } else {
-        setNotice('تم تسجيل الوارد وإضافة الكميات لرصيد المخزن')
-        resetOrder(); setTab('orders'); await load()
-      }
+      setNotice('تم حفظ الطلبية كمسودة. رصيد المخزن هيزيد لما تسجل استلام من تبويب سجلات الوارد.')
+      resetOrder(); setTab('orders'); await load()
     }
     setBusy(false)
   }
   const receiveOrder = async (order: PurchaseOrder) => {
-    if (!supabase || !window.confirm('تأكيد إضافة كميات هذا السجل إلى رصيد المخزن؟')) return
+    if (!supabase || !window.confirm('تأكيد استلام الطلبية وإضافة كمياتها لرصيد المخزن؟')) return
     setBusy(true); setError(''); setNotice('')
     const result = await supabase.rpc('receive_purchase_order', { p_order_id: order.id })
     if (result.error) setError('تعذر تسجيل الوارد: ' + result.error.message)
@@ -465,12 +459,12 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
           <label>الكمية<input type="number" min="0.001" step="0.001" value={line.quantity} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, quantity: e.target.value } : r))}/></label>
           <button className="inventory-remove-line" disabled={orderLines.length === 1} onClick={() => setOrderLines(rows => rows.filter((_, i) => i !== index))}><Trash2 size={15}/></button>
         </div>)}
-        <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetOrder}>إلغاء</button><button className="inventory-primary" disabled={busy || !canOpen('inventory.purchases.manage')} onClick={() => void saveOrder()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الطلبية'}</button></div>
+        <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetOrder}>إلغاء</button><button className="inventory-primary" disabled={busy || !canOpen('inventory.purchases.manage')} onClick={() => void saveOrder()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الطلبية كمسودة'}</button></div>
       </div>}
       <div className="inventory-orders-list">
         {orders.map(order => <article className="inventory-order-card" key={order.id}>
           <div className="inventory-order-card-head"><div><b>وارد مخزن</b><small>تاريخ الوارد: {order.order_date} · {order.purchase_order_items.length} أصناف</small></div><span className={'inventory-status ' + (order.status === 'received' ? 'on' : order.status === 'cancelled' ? 'off' : 'pending')}>{order.status === 'received' ? 'تم الاستلام' : order.status === 'cancelled' ? 'ملغاة' : 'مسودة'}</span></div>
-          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => setViewOrderId(viewOrderId === order.id ? null : order.id)}><Eye size={14}/>{viewOrderId === order.id ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPdfExport(true); setPrintMode('order') }}><Printer size={14}/> تصدير PDF</button>{order.status === 'draft' && <><button className="inventory-primary" disabled={busy} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> إضافة للمخزن</button><button className="inventory-danger" onClick={() => void cancelOrder(order)}>إلغاء</button></>}</div></div>
+          <div className="inventory-order-card-foot"><b>{order.purchase_order_items.reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => setViewOrderId(viewOrderId === order.id ? null : order.id)}><Eye size={14}/>{viewOrderId === order.id ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPdfExport(true); setPrintMode('order') }}><Printer size={14}/> تصدير PDF</button>{order.status === 'draft' && <><button className="inventory-primary" disabled={busy} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> تسجيل استلام</button><button className="inventory-danger" onClick={() => void cancelOrder(order)}>إلغاء</button></>}</div></div>
           {viewOrderId === order.id && <div className="inventory-order-details">
             <div className="inventory-order-details-head"><b>تفاصيل الوارد</b><span>{order.received_at ? 'تاريخ الإضافة: ' + new Date(order.received_at).toLocaleString('ar-EG') : 'لم تتم الإضافة للمخزن بعد'}</span></div>
             <table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>
