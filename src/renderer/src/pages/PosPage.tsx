@@ -126,7 +126,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedInvoice(''); return }
     const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
-    if (!result.error) { const loaded = (result.data || []).map((o:any) => ({
+    if (!result.error) {
+      const staleOpen = (result.data || []).filter((o:any) => o.status === 'open' && Number(o.total) <= 0 && !wifiOrderIds.has(o.id))
+      if (staleOpen.length) {
+        await supabase.from('orders').update({status:'cancelled', updated_at:new Date().toISOString()}).in('id', staleOpen.map((o:any) => o.id))
+        for (const stale of staleOpen) stale.status = 'cancelled'
+      }
+      const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),

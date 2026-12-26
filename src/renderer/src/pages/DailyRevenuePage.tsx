@@ -512,7 +512,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
     setClosing(true); setError('')
     const openOrdersResult = await supabase.from('orders')
-      .select('id,invoice_number,order_number')
+      .select('id,invoice_number,order_number,total')
       .eq('business_day_id', businessDay.id)
       .neq('status', 'paid')
       .neq('status', 'cancelled')
@@ -520,7 +520,21 @@ export default function DailyRevenuePage({ onBack }: Props) {
       setError('تعذر التحقق من حالة الأوردرات قبل الإقفال: ' + openOrdersResult.error.message)
       setClosing(false); return
     }
-    const openOrders = openOrdersResult.data || []
+    let openOrders = openOrdersResult.data || []
+    if (openOrders.length) {
+      const zeroTotal = openOrders.filter(order => Number(order.total) <= 0)
+      if (zeroTotal.length) {
+        const zeroIds = zeroTotal.map(order => order.id)
+        const runningWifi = await supabase.from('wifi_sessions').select('order_id').in('order_id', zeroIds).eq('status','running')
+        const busyWithWifi = new Set(((runningWifi.data || []) as { order_id: string | null }[]).map(row => row.order_id).filter(Boolean) as string[])
+        const closableIds = zeroIds.filter(id => !busyWithWifi.has(id))
+        if (closableIds.length) {
+          const cancelled = await supabase.from('orders').update({status:'cancelled', updated_at:new Date().toISOString()}).in('id', closableIds)
+          if (cancelled.error) { setError('تعذر إغلاق الأوردرات الفارغة قبل الإقفال: ' + cancelled.error.message); setClosing(false); return }
+          openOrders = openOrders.filter(order => !closableIds.includes(order.id))
+        }
+      }
+    }
     if (openOrders.length) {
       const orderNumbers = openOrders.slice(0, 5).map(order => 'SH' + (order.invoice_number ?? order.order_number ?? '—')).join('، ')
       setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم الأول. ' + (orderNumbers ? 'الأوردرات: ' + orderNumbers : ''))
