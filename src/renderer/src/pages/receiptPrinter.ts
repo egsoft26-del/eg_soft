@@ -80,7 +80,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
 @page{size:${paperWidth}mm auto;margin:0}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.receipt{width:${width}px;max-width:${width}px;padding:14px ${pad}px 20px;font-size:${is58 ? 12 : 15}px;line-height:1.5;font-weight:700}
+.receipt{width:${width}px;max-width:${width}px;padding:14px ${pad}px 20px;font-size:${is58 ? 14 : 19}px;line-height:1.5;font-weight:700}
 .head{text-align:center;margin-bottom:8px}
 .head strong{display:block;font-size:1.4em;font-weight:900}
 .head .subtitle{font-size:1.05em;font-weight:bold;margin-top:3px}
@@ -265,7 +265,8 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     payment: `<section>${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}${meta('المدفوع', money(paid), true)}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
     footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${(receiptConfig.footer_lines || []).filter(Boolean).map(line => `<div class="small">${esc(line)}</div>`).join('')}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="small">QR: ${esc(receiptConfig.qr_value)}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? `<div class="small">Barcode: ${esc(receiptConfig.barcode_value)}</div>` : ''}</footer>`
   }
-  const renderedSections = layout.filter(section => section.enabled && sections[section.id]).map(section => `<div style="font-size:${Math.max(8,Math.min(24,Number(section.font_size)||12))}px;text-align:${section.align};font-weight:${section.bold?'900':'700'}">${sections[section.id]}</div>`).join('')
+  const fontScale = is58 ? 1.2 : 1.45
+  const renderedSections = layout.filter(section => section.enabled && sections[section.id]).map(section => `<div style="font-size:${Math.round(Math.max(8,Math.min(24,Number(section.font_size)||12)) * fontScale)}px;text-align:${section.align};font-weight:${section.bold?'900':'700'}">${sections[section.id]}</div>`).join('')
 
   const html = `<!doctype html>
 <html lang="ar" dir="rtl">
@@ -292,7 +293,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       width: ${width}px;
       max-width: ${width}px;
       padding: 14px ${pad}px 20px;
-      font-size: ${is58 ? 12 : 15}px;
+      font-size: ${is58 ? 14 : 19}px;
       line-height: 1.5;
       font-weight: 700;
     }
