@@ -527,7 +527,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
         const zeroIds = zeroTotal.map(order => order.id)
         const runningWifi = await supabase.from('wifi_sessions').select('order_id').in('order_id', zeroIds).eq('status','running')
         const busyWithWifi = new Set(((runningWifi.data || []) as { order_id: string | null }[]).map(row => row.order_id).filter(Boolean) as string[])
-        const closableIds = zeroIds.filter(id => !busyWithWifi.has(id))
+        const itemRows = await supabase.from('order_items').select('order_id').in('order_id', zeroIds)
+        const idsWithItems = new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id))
+        const closableIds = zeroIds.filter(id => !busyWithWifi.has(id) && !idsWithItems.has(id))
         if (closableIds.length) {
           const cancelled = await supabase.from('orders').update({status:'cancelled', updated_at:new Date().toISOString()}).in('id', closableIds)
           if (cancelled.error) { setError('تعذر إغلاق الأوردرات الفارغة قبل الإقفال: ' + cancelled.error.message); setClosing(false); return }

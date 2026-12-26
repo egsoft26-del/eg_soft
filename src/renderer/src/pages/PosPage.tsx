@@ -62,6 +62,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [hallPaymentMethod, setHallPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
+  const [clockTick, setClockTick] = useState(Date.now())
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
   const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
@@ -127,10 +128,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedInvoice(''); return }
     const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
     if (!result.error) {
-      const staleOpen = (result.data || []).filter((o:any) => o.status === 'open' && Number(o.total) <= 0 && !wifiOrderIds.has(o.id))
-      if (staleOpen.length) {
-        await supabase.from('orders').update({status:'cancelled', updated_at:new Date().toISOString()}).in('id', staleOpen.map((o:any) => o.id))
-        for (const stale of staleOpen) stale.status = 'cancelled'
+      const zeroCandidates = (result.data || []).filter((o:any) => o.status === 'open' && Number(o.total) <= 0 && !wifiOrderIds.has(o.id))
+      if (zeroCandidates.length) {
+        const candidateIds = zeroCandidates.map((o:any) => o.id)
+        const itemRows = await supabase.from('order_items').select('order_id').in('order_id', candidateIds)
+        const idsWithItems = new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id))
+        const staleOpen = zeroCandidates.filter((o:any) => !idsWithItems.has(o.id))
+        if (staleOpen.length) {
+          await supabase.from('orders').update({status:'cancelled', updated_at:new Date().toISOString()}).in('id', staleOpen.map((o:any) => o.id))
+          for (const stale of staleOpen) stale.status = 'cancelled'
+        }
       }
       const loaded = (result.data || []).map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
@@ -169,6 +176,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return () => { window.clearInterval(refreshTimer) }
   }, [])
   useEffect(() => { void loadDining(); void loadOrders() }, [])
+  useEffect(() => { const id = window.setInterval(() => setClockTick(Date.now()), 1000); return () => window.clearInterval(id) }, [])
   useEffect(() => { void loadOrders() }, [section])
   const refreshPos = async () => {
     if (diningLoading) return
@@ -218,6 +226,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     void loadItems()
   }, [selectedHallOrder?.id, refreshVersion])
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
+  const cancelSecondsRemaining = selectedHallOrder?.cancel_requested_at
+    ? Math.max(0, 180 - Math.floor((clockTick - new Date(selectedHallOrder.cancel_requested_at).getTime()) / 1000))
+    : 0
 
 
   const findRunningWifi = (order: PosOrder) => wifiSessions.find(session => session.status === 'running' && (session.order_id === order.id || (!!order.table_id && session.table_id === order.table_id)))
@@ -709,7 +720,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="totals"><div><small>المجموع</small><b>{money(selectedHallOrder?.subtotal || 0)}</b></div><div><small>الخدمة</small><b>{money(selectedHallOrder?.service_amount || 0)}</b></div><div><small>الضريبة</small><b>{money(selectedHallOrder?.tax_amount || 0)}</b></div><div><small>الخصم</small><b>{money(selectedHallOrder?.discount || 0)}</b></div><div className="grand-total"><small>الإجمالي</small><b>{money(selectedHallOrder ? selectedHallOrder.total-Number(selectedHallOrder.wifi_amount||0)+selectedWifiCharge : selectedWifiCharge)} ج.م</b></div></div>
               </section>
               <section className="panel movement-panel"><div className="action-grid">
-                <button className="action-tile" disabled={!selectedTable || !selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.edit')} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy || !canOpen('orders.edit')} onClick={() => void removeHallItem()}><Trash2/> حذف أصناف من الطلب</button>
+                <button className="action-tile" disabled={!selectedTable || !selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.edit')} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy || !canOpen('orders.edit')} onClick={() => openItemDialog('delete')}><Trash2/> حذف أصناف من الطلب</button>
                 <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('move')}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('merge')}><Merge/> دمج الطاولتين</button>
                 <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={()=>openItemDialog('transfer')}><ReceiptText/> نقل أصناف</button>
               </div></section>
