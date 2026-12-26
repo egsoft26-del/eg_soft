@@ -238,8 +238,9 @@
 @media(max-width:1050px){.menu-admin-columns{grid-template-columns:1fr}.menu-form-column{display:grid;grid-template-columns:1fr 1fr}.menu-admin-page{padding:16px}.menu-admin-header{flex-wrap:wrap}}
 
 /* Supabase authentication */
-.auth-page{min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(135deg,#eef4fb,#f7f9fc);font-family:inherit}
-.auth-card{width:min(430px,100%);padding:34px;background:#fff;border:1px solid #e7edf4;border-radius:18px;box-shadow:0 18px 55px #243b5314;display:flex;flex-direction:column;gap:14px}
+/* كارت الدخول بيتوسّط لو فاضي، وبيتنزل بالسكرول لو أطول من الشاشة */
+.auth-page{overflow-y:auto;min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:24px;background:linear-gradient(135deg,#eef4fb,#f7f9fc);font-family:inherit}
+.auth-card{margin:auto;width:min(430px,100%);padding:34px;background:#fff;border:1px solid #e7edf4;border-radius:18px;box-shadow:0 18px 55px #243b5314;display:flex;flex-direction:column;gap:14px}
 .auth-logo{width:56px;height:56px;border-radius:15px;background:#eaf4ff;color:#1478d4;display:grid;place-items:center;margin-bottom:3px}
 .auth-eyebrow{font-size:9px;letter-spacing:1.1px;color:#8b98a9}
 .auth-card h1{font-size:22px;margin:0;color:#263244}
@@ -1604,14 +1605,14 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .orders-table td.cancelled-amount{color:#b91c1c;font-weight:700}
 
 /* سطر التطوير أسفل كارت الدخول، هادي ومش بينافس الفورم */
-.auth-maker{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #eef1f6;font-size:9px;color:#8e97a5}
-.auth-contact{display:flex;flex-direction:column;gap:4px;background:#f8fafc;border:1px solid #eef1f6;border-radius:8px;padding:8px 10px}
+.auth-maker{display:flex;flex-direction:column;gap:5px;margin-top:8px;padding-top:8px;border-top:1px solid #eef1f6;font-size:9px;color:#8e97a5}
+.auth-contact{display:flex;flex-direction:column;gap:2px;background:#f8fafc;border:1px solid #eef1f6;border-radius:8px;padding:5px 8px}
 .auth-contact-who{display:flex;align-items:baseline;gap:6px;justify-content:space-between}
 .auth-contact-who b{font-size:10px;color:#5c6675;font-weight:700}
 .auth-contact-who small{font-size:8px;color:#a0a9b6;letter-spacing:.04em;text-transform:uppercase}
 .auth-contact-lines{display:flex;flex-direction:column;align-items:flex-start;gap:1px;font-size:8.5px;color:#98a1ae;direction:ltr;overflow-wrap:anywhere}
-.auth-contact-actions{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
-.auth-contact-chip{border:1px solid #e2e8f0;background:#fff;color:#5c6675;border-radius:20px;padding:3px 8px;font-size:8.5px;line-height:1.4;cursor:pointer}
+.auth-contact-actions{display:flex;flex-wrap:wrap;gap:3px;justify-content:flex-end;margin-top:1px}
+.auth-contact-chip{border:1px solid #e2e8f0;background:#fff;color:#5c6675;border-radius:20px;padding:2px 7px;font-size:8px;line-height:1.35;cursor:pointer}
 .auth-contact-chip:hover{border-color:#1478d4;color:#1478d4}
 .auth-maker-credit{display:flex;align-items:center;justify-content:space-between;font-size:9px;color:#a0a9b6}
 .auth-maker-credit small{font-size:9px;color:#b3bcc8}
