@@ -1408,6 +1408,8 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .hall-cancel-status{margin:0 0 6px;padding:7px 10px;border-radius:7px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:11px;font-weight:700}
 .hall-cancel-status.pending{background:#fef2f2;border-color:#fca5a5;color:#991b1b}
 .cancel-review-help{margin:8px 0;padding:10px;border-radius:8px;background:#fff7ed;color:#92400e;font-size:12px;line-height:1.7}
+.cancel-prepared-field{display:flex;align-items:center;gap:8px;margin:10px 0;padding:9px 10px;border-radius:8px;background:#f1f5f9;color:#1f2d3d;font-size:12px;font-weight:700;cursor:pointer}
+.cancel-prepared-field input{width:16px;height:16px;margin:0;accent-color:#0f766e}
 .kds-cancel-request{display:flex;flex-direction:column;gap:2px;flex:0 0 auto;margin:0 9px 5px;padding:6px 8px;border:1px solid #b45309;background:#422006;color:#fde68a;border-radius:6px;font-size:10px}
 .kds-cancel-request span{color:#fff7ed}
 .kds-cancel-request small{color:#fcd34d;font-size:9px}
