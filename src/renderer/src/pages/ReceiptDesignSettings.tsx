@@ -15,7 +15,7 @@ const defaultLayout: LayoutSection[] = [
 ]
 const emptyCustomer: Customer = { layout_sections: defaultLayout, place_number:'',place_name:'',branch_name:'',address:'',phone:'',tax_number:'',footer_lines:['شكراً لزيارتكم'],qr_enabled:false,qr_value:'',barcode_enabled:false,barcode_value:'' }
 
-export default function ReceiptDesignSettings() {
+export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permission: string) => boolean }) {
   const [restaurantId,setRestaurantId]=useState('')
   const [customer,setCustomer]=useState<Customer>(emptyCustomer)
   const [departments,setDepartments]=useState<Department[]>([])
@@ -82,7 +82,7 @@ export default function ReceiptDesignSettings() {
   const addDepartment=()=>setDepartments(old=>[...old,{id:crypto.randomUUID(),name:'قسم جديد',number:'',printer_id:'',copies:'1',footer:''}])
   const updateDepartment=(id:string,key:keyof Department,value:string)=>setDepartments(old=>old.map(d=>d.id===id?{...d,[key]:value}:d))
   return <section className="receipt-design-page" dir="rtl">
-    <header className="receipt-design-heading"><div><h2>إدارة تصميم الإيصالات</h2><p>إعداد بيانات إيصال العميل وإيصالات أقسام التشغيل.</p></div><button onClick={()=>void save()} disabled={busy}><Save size={16}/>{busy?'جاري الحفظ...':'حفظ الإعدادات'}</button></header>
+    <header className="receipt-design-heading"><div><h2>إدارة تصميم الإيصالات</h2><p>إعداد بيانات إيصال العميل وإيصالات أقسام التشغيل.</p></div><button onClick={()=>void save()} disabled={busy || !canOpen('printers.manage')}><Save size={16}/>{busy?'جاري الحفظ...':'حفظ الإعدادات'}</button></header>
     {error&&<div className="receipt-design-message error">{error}</div>}
     {message&&<div className="receipt-design-message success"><CheckCircle2 size={16}/>{message}</div>}
     <section className="receipt-design-card">

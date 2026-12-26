@@ -33,7 +33,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [category, setCategory] = useState('')
   const [type, setType] = useState(initialType)
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<{ productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number; notes?: string }[]>([])
+  const [selected, setSelected] = useState<{ uid: string; productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number; notes?: string }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
   const [restaurantId, setRestaurantId] = useState('')
   const [chargeRules, setChargeRules] = useState<ChargeRule[]>([])
@@ -74,7 +74,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [customerSaveLoading, setCustomerSaveLoading] = useState(false)
   const [customerError, setCustomerError] = useState('')
   const [quantity, setQuantity] = useState('1')
-  const [editingIndex, setEditingIndex] = useState<number | null>(null)
+  const [editingUid, setEditingUid] = useState<string | null>(null)
   const [lastAddedProductId, setLastAddedProductId] = useState('')
   const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
   const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])
@@ -436,12 +436,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
     const foundIndex = separateNextItem ? -1 : old.findIndex(item => item.productId === p.id && item.variantId === p.variantId && !item.notes)
-    return foundIndex >= 0 ? old.map((item,index) => index === foundIndex ? { ...item, qty: item.qty + amount } : item) : [...old, { productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount, notes:'' }]
+    return foundIndex >= 0 ? old.map((item,index) => index === foundIndex ? { ...item, qty: item.qty + amount } : item) : [...old, { uid: crypto.randomUUID(), productId: p.id, variantId:p.variantId, variantName:p.variantName, name: p.name, price: Number(p.price), qty: amount, notes:'' }]
   })
 
   const handleProductClick = (product: Product) => {
     const productVariants = variants.filter(v => v.product_id === product.id)
-    setEditingIndex(null)
+    setEditingUid(null)
     setPending({ id: product.id, name: product.name, price: Number(product.base_price), category })
     setPendingVariantId('')
     if (productVariants.length) return
@@ -454,10 +454,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const confirmAdd = () => {
     const amount = Math.max(1, Number(quantity) || 1)
-    if (editingIndex !== null) {
-      const target = editingIndex
-      setSelected(old => old.map((item, index) => index === target ? { ...item, qty: amount } : item).filter(item => item.qty > 0))
-      setEditingIndex(null)
+    if (editingUid !== null) {
+      const target = editingUid
+      setSelected(old => old.map(item => item.uid === target ? { ...item, qty: amount } : item).filter(item => item.qty > 0))
+      setEditingUid(null)
       setPending(null)
       setQuantity('1')
       return
@@ -465,21 +465,21 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (pending) { const variant=variants.find(v=>v.id===pendingVariantId && v.product_id===pending.id); const price=variant ? Number(variant.price_override ?? (Number(pending.price)+Number(variant.price_delta))) : pending.price; add({...pending,price,variantId:variant?.id,variantName:variant?.name}); setPending(null); setPendingVariantId(''); setQuantity('1') }
   }
 
-  const editItem = (index: number) => {
-    const item = selected[index]
+  const editItem = (uid: string) => {
+    const item = selected.find(row => row.uid === uid)
     if (!item) return
-    setEditingIndex(index)
+    setEditingUid(uid)
     setPending(null)
     setQuantity(String(item.qty))
   }
 
-  const removeItem = (index: number) => {
-    setSelected(old => old.filter((_, position) => position !== index))
-    if (editingIndex === index) { setEditingIndex(null); setQuantity('1') }
+  const removeItem = (uid: string) => {
+    setSelected(old => old.filter(item => item.uid !== uid))
+    if (editingUid === uid) { setEditingUid(null); setQuantity('1') }
   }
 
   const openExistingComment = (item: ExistingOrderLine) => { setCommentTarget({kind:'existing',id:item.id}); setItemComment(item.notes || '') }
-  const openNewComment = (item: typeof selected[number], index: number) => { setCommentTarget({kind:'new',key:item.productId + (item.variantId || '') + index}); setItemComment(item.notes || '') }
+  const openNewComment = (item: typeof selected[number], index: number) => { setCommentTarget({kind:'new',key:item.uid}); setItemComment(item.notes || '') }
   const saveItemComment = async () => {
     if (!commentTarget) return
     setCommentSaving(true)
@@ -489,7 +489,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (result.error) { setSaveError('تعذر حفظ تعليق الصنف: ' + result.error.message); setCommentSaving(false); return }
       setExistingOrderItems(old=>old.map(item=>item.id===commentTarget.id?{...item,notes:itemComment.trim() || null}:item))
     } else {
-      setSelected(old=>old.map((item,index)=>item.productId + (item.variantId || '') + index===commentTarget.key?{...item,notes:itemComment.trim()}:item))
+      setSelected(old=>old.map(item=>item.uid===commentTarget.key?{...item,notes:itemComment.trim()}:item))
     }
     setCommentTarget(null); setItemComment(''); setCommentSaving(false)
   }
@@ -661,10 +661,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="quantity-display"><small>الكمية المدخلة</small><b>{quantity}</b></div>
         <div className="keypad">{['9','8','7','6','5','4','3','2','1','مسح','0','⌫'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(k === 'مسح' ? '0' : k === '⌫' ? quantity.slice(0, -1) || '0' : quantity === '0' ? k : quantity + k)}>{k}</button>)}</div>
         <div className="quick-qty">{['1+','2+','5+','10+'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(String(Number(quantity) + Number(k[0])))}>{k}</button>)}</div>
-        {editingIndex !== null && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected[editingIndex]}><Save/> حفظ تعديل الكمية</button>}
+        {editingUid !== null && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected.some(item => item.uid === editingUid)}><Save/> حفظ تعديل الكمية</button>}
         <div className="selected-product">
           <small>الصنف المحدد</small>
-          {editingIndex !== null ? <p>{selected[editingIndex]?.name}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
+          {editingUid !== null ? <p>{selected.find(item => item.uid === editingUid)?.name}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
           {pendingVariants.length > 0 && <select className="pending-variant-select" value={pendingVariantId} onChange={e => {
             const variant = pendingVariants.find(v => v.id === e.target.value)
             setPendingVariantId(e.target.value)
@@ -678,12 +678,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
               setQuantity('1')
             }
           }}><option value="">اختر النوع لإضافته</option>{pendingVariants.map(v => <option key={v.id} value={v.id}>{v.name} · {Number(v.price_override ?? (pending!.price + Number(v.price_delta))).toFixed(2)} ج.م</option>)}</select>}
-          <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : selected[editingIndex ?? -1]?.price.toFixed(2) || '0.00'} ج.م</strong>
+          <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : selected.find(item => item.uid === editingUid)?.price.toFixed(2) || '0.00'} ج.م</strong>
         </div>
         <div className="keypad-cart">
-          {selected.length ? selected.map((item, index) => <div className={editingIndex === index ? 'selected-line editing' : 'selected-line'} key={item.productId + (item.variantId || '') + index}>
+          {selected.length ? selected.map(item => <div className={editingUid === item.uid ? 'selected-line editing' : 'selected-line'} key={item.uid}>
             <span>{item.name} × {item.qty}</span>
-            <div><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => editItem(index)}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => removeItem(index)}><Trash2/></button></div>
+            <div><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => editItem(item.uid)}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => removeItem(item.uid)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + wifiCharge + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
@@ -700,9 +700,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
                 {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row" onClick={()=>openExistingComment(item)} title="اضغط لإضافة تعليق للصنف">
                   <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td>{item.notes ? '📝' : '＋'}</td>
                 </tr>)}
-                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingIndex === index ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
+                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingUid === item.uid ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
                   <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
-                  <td><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();editItem(index)}}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();removeItem(index)}}><Trash2/></button></td>
+                  <td><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();editItem(item.uid)}}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();removeItem(item.uid)}}><Trash2/></button></td>
                 </tr>)}
                 {wifiSession && wifiTierLines.map((line,index)=><tr key={'wifi-tier-'+line.id} className="wifi-order-item-row">
                   <td>{existingOrderItems.length + selected.length + index + 1}</td><td>{line.name}</td><td className="order-item-comment-cell">{line.usedMinutes} دقيقة مستخدمة{line.isFree?' — مجانية':''}</td><td>{line.minutePrice.toFixed(4)} / دقيقة</td><td>{line.usedMinutes}</td><td>{(line.amount * (wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2)}</td><td>—</td>

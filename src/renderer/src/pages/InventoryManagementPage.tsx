@@ -86,16 +86,20 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     setBusinessDays(loadedDays)
     if (openDay && (!selectedBusinessDayId || selectedBusinessDayId === currentBusinessDayId)) setSelectedBusinessDayId(openDay.id)
     setCurrentBusinessDayId(openDay?.id || '')
-    const [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows] = await Promise.all([
+    let [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows] = await Promise.all([
       supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
       supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,movement_type,quantity_delta,reference_type,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
-      supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
+      supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,unit_cost,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
       supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
       supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,quantity_delta,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
     ])
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
     if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
+    if (orderRows.error && /unit_cost/i.test(orderRows.error.message || '')) {
+      const retry = await supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
+      if (!retry.error) orderRows = retry as unknown as typeof orderRows
+    }
     if (orderRows.error) setError('تعذر تحميل الطلبيات: ' + orderRows.error.message)
     if (unitRows.error) setError('تعذر تحميل وحدات القياس: ' + unitRows.error.message)
     if (stocktakeRows.error) setError('تعذر تحميل سجلات الجرد: ' + stocktakeRows.error.message)

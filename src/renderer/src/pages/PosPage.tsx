@@ -24,7 +24,7 @@ type PosWifiSession = { id:string; table_id:string; order_id:string|null; starte
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
 type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
-type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null }
+type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null; kds_status?:string|null }
 
 
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -191,7 +191,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [])
   useEffect(() => { void loadDining(); void loadOrders({ heal: true }) }, [])
   useEffect(() => { const id = window.setInterval(() => setClockTick(Date.now()), 1000); return () => window.clearInterval(id) }, [])
-  useEffect(() => { void loadOrders({ heal: true }) }, [section])
+  const sectionHealReadyRef = useRef(false)
+  useEffect(() => {
+    if (!sectionHealReadyRef.current) { sectionHealReadyRef.current = true; return }
+    void loadOrders({ heal: true })
+  }, [section])
   const refreshPos = async () => {
     if (diningLoading) return
     setDiningLoading(true)
@@ -231,10 +235,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     void loadAllItems()
   }, [selectedAllOrder?.id, refreshVersion])
+  useEffect(() => { setSelectedHallItemId('') }, [selectedHallOrder?.id])
   useEffect(() => {
     const loadItems = async () => {
       if (!supabase || !selectedHallOrder) { setHallItems([]); setSelectedHallItemId(''); return }
-      const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,printer_id,notes').eq('order_id',selectedHallOrder.id).order('created_at')
+      const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,printer_id,notes,kds_status').eq('order_id',selectedHallOrder.id).order('created_at')
       if (!result.error) setHallItems((result.data || []) as PosOrderItem[])
     }
     void loadItems()
@@ -243,7 +248,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const cancelSecondsRemaining = selectedHallOrder?.cancel_requested_at
     ? Math.max(0, 180 - Math.floor((clockTick - new Date(selectedHallOrder.cancel_requested_at).getTime()) / 1000))
     : 0
-  const discountGross = selectedHallOrder ? Number((selectedHallOrder.subtotal + Number(selectedHallOrder.delivery_fee || 0) + selectedHallOrder.service_amount + selectedHallOrder.tax_amount + Number(selectedHallOrder.wifi_amount || 0)).toFixed(2)) : 0
+  const discountGross = selectedHallOrder ? Number((selectedHallOrder.total - Number(selectedHallOrder.wifi_amount || 0) + selectedWifiCharge).toFixed(2)) : 0
   const discountPreview = Number((discountKind === 'percent' ? (selectedHallOrder?.subtotal || 0) * Number(discountValue || 0) / 100 : Number(discountValue || 0)).toFixed(2))
   const discountDialogDue = Math.max(0, Number((discountGross - discountPreview - Number(selectedHallOrder?.paid || 0)).toFixed(2)))
 
@@ -306,7 +311,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const collectHallOrder = async (method: PaymentMethod = 'cash') => {
     if (!selectedHallOrder || hallBusy) return
     const running = findRunningWifi(selectedHallOrder)
-    if (!running) { openPaymentDialog(selectedHallOrder, method); return }
+    if (!running) {
+      if (Number((selectedHallOrder.total - selectedHallOrder.paid).toFixed(2)) <= 0) { await settleTableDirect(selectedHallOrder); return }
+      openPaymentDialog(selectedHallOrder, method); return
+    }
     setHallBusy(true); setHallActionError('')
     const charged = await stopRunningWifi(selectedHallOrder)
     setHallBusy(false)
@@ -357,19 +365,26 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const value = Number(discountValue)
     if (!Number.isFinite(value) || value < 0 || (discountKind === 'percent' && value > 100)) { setHallActionError('قيمة الخصم غير صحيحة'); return }
     const discount = Number((discountKind === 'percent' ? selectedHallOrder.subtotal * value / 100 : value).toFixed(2))
+    const hadRunningWifi = !!findRunningWifi(selectedHallOrder)
+    const estimatedWifi = hadRunningWifi ? selectedWifiCharge : Number(selectedHallOrder.wifi_amount || 0)
+    const estimatedGross = Number((selectedHallOrder.total - Number(selectedHallOrder.wifi_amount || 0) + estimatedWifi).toFixed(2))
+    if (discount > estimatedGross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة'); return }
+    const estimatedTotal = Number((estimatedGross-discount).toFixed(2))
+    if (estimatedTotal < selectedHallOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
+    const estimatedDue = Math.max(0, Number((estimatedTotal-selectedHallOrder.paid).toFixed(2)))
+    const received = cashReceived.trim()==='' ? estimatedDue : Number(cashReceived)
+    if (!Number.isFinite(received) || received < estimatedDue || received < 0) { setHallActionError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
     setHallBusy(true); setHallActionError('')
     try {
-    const hadRunningWifi = !!findRunningWifi(selectedHallOrder)
     const chargedWifi = hadRunningWifi ? await stopRunningWifi(selectedHallOrder) : null
     if (hadRunningWifi && chargedWifi === null) return
     const wifiAmount = chargedWifi === null ? Number(selectedHallOrder.wifi_amount || 0) : chargedWifi
-    const gross = Number((selectedHallOrder.subtotal + Number(selectedHallOrder.delivery_fee || 0) + selectedHallOrder.service_amount + selectedHallOrder.tax_amount + wifiAmount).toFixed(2))
+    const gross = Number((selectedHallOrder.total - Number(selectedHallOrder.wifi_amount || 0) + wifiAmount).toFixed(2))
     if (discount > gross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة'); return }
     const total = Number((gross-discount).toFixed(2))
     if (total < selectedHallOrder.paid) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
     const due = Math.max(0, Number((total-selectedHallOrder.paid).toFixed(2)))
-    const received = cashReceived.trim()==='' ? due : Number(cashReceived)
-    if (!Number.isFinite(received) || received < due || received < 0) { setHallActionError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
+    if (received < due) { setHallActionError('المبلغ المستلم أقل من المطلوب بعد احتساب الواي فاي'); return }
     const change = Number((received-due).toFixed(2))
     const update = await supabase.from('orders').update({discount,total,wifi_amount:wifiAmount,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (update.error) { setHallActionError(update.error.message); return }
@@ -416,7 +431,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallActionError('')
   }
   const commitHallItemAction = async () => {
-    if (!supabase || !selectedHallOrder || !queuedItems.length || !itemDialogMode || hallBusy) return
+    if (!supabase || !selectedHallOrder || !itemDialogMode || hallBusy) return
+    if (!queuedItems.length) { setHallActionError(itemDialogMode==='delete' ? 'اختار الأصناف والكميات اللي عايز تحذفها الأول.' : 'اختار الأصناف والكميات اللي عايز تنقلها الأول.'); return }
     if (itemDialogMode==='transfer') {
       const totalQty=hallItems.reduce((sum,item)=>sum+item.quantity,0)
       const selectedQty=queuedItems.reduce((sum,row)=>sum+row.quantity,0)
@@ -428,13 +444,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(true); setHallActionError('')
     try {
     for (const row of queuedItems) {
-      const released = await supabase.rpc('release_order_item_stock',{p_order_item_id:row.item.id,p_removed_qty:row.quantity,p_original_qty:row.item.quantity})
-      if (released.error) { setHallActionError('تعذر إرجاع خامات الصنف للمخزن: ' + released.error.message); return }
       const remaining=row.item.quantity-row.quantity
       const result=remaining===0
         ? await supabase.from('order_items').delete().eq('id',row.item.id)
         : await supabase.from('order_items').update({quantity:remaining,line_total:Number((remaining*row.item.unit_price).toFixed(2)),service_amount:Number((remaining*row.item.unit_price*Number(row.item.service_rate||0)/100).toFixed(2)),tax_amount:Number((remaining*row.item.unit_price*Number(row.item.tax_rate||0)/100).toFixed(2))}).eq('id',row.item.id)
-      if (result.error) { setHallActionError(result.error.message); setHallBusy(false); return }
+      if (result.error) { setHallActionError(result.error.message); return }
+      const released = await supabase.rpc('release_order_item_stock',{p_order_item_id:row.item.id,p_removed_qty:row.quantity,p_original_qty:row.item.quantity})
+      if (released.error) { setHallActionError('تم حذف الصنف من الأوردر لكن تعذر إرجاع خاماته للمخزن: ' + released.error.message + ' — راجع رصيد الخامات يدويًا.'); return }
     }
     const rows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',selectedHallOrder.id)
     if (rows.error) { setHallActionError(rows.error.message); setHallBusy(false); return }
@@ -445,7 +461,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const discount=Math.min(selectedHallOrder.discount,gross)
     const total=Number((gross-discount).toFixed(2))
     const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status:subtotal===0?'cancelled':'open',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
-    if (update.error) { setHallActionError(update.error.message); return }
+    if (update.error) { setHallActionError('اتحذف الصنف لكن تعذر تحديث إجمالي الأوردر: ' + update.error.message + ' — أضف صنف أو حدّث الأوردر لإعادة الحساب.'); return }
     setItemDialogMode(null); setQueuedItems([]); setSelectedHallItemId('')
     } finally {
       await loadOrders()
@@ -472,14 +488,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (create.error) { setHallActionError(create.error.message); setHallBusy(false); return }
       destinationId=create.data.id
     }
+    const invalidRow = queuedItems.find(row => !Number.isFinite(row.quantity) || row.quantity<=0 || row.quantity>row.item.quantity)
+    if (invalidRow) { setHallActionError('كمية الصنف المحددة غير صحيحة'); setHallBusy(false); return }
     for (const row of queuedItems) {
-      await supabase.rpc('release_order_item_stock',{p_order_item_id:row.item.id,p_removed_qty:row.quantity,p_original_qty:row.item.quantity})
       const remaining=Number((row.item.quantity-row.quantity).toFixed(3))
-      if (!Number.isFinite(row.quantity) || row.quantity<=0 || remaining<0) {
-        setHallActionError('كمية الصنف المحددة غير صحيحة')
-        setHallBusy(false)
-        return
-      }
       const movedLineTotal=Number((row.quantity*row.item.unit_price).toFixed(2))
       const targetInsert=await supabase.from('order_items').insert({
         order_id:destinationId,product_id:row.item.product_id || null,variant_id:row.item.variant_id || null,
@@ -487,7 +499,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         unit_price:row.item.unit_price,line_total:movedLineTotal,
         service_rate:Number(row.item.service_rate||0),service_amount:Number((movedLineTotal*Number(row.item.service_rate||0)/100).toFixed(2)),
         tax_rate:Number(row.item.tax_rate||0),tax_amount:Number((movedLineTotal*Number(row.item.tax_rate||0)/100).toFixed(2)),
-        kds_partition_id:(row.item as any).kds_partition_id || null,
+        // الصنف المنقول مقصود إنه ميرجعش لشاشة المطبخ تاني: القسم استلمه مرة واحدة من الطاولة الأصلية،
+        // ولو ظهر على الطاولة الجديدة هيتعمل مرتين. بننقل حالة التجهيز زي ما هي وبنسيبه من غير بارتشن.
+        kds_status:row.item.kds_status || 'pending',
         printer_id:row.item.printer_id || null,notes:row.item.notes || null
       })
       if (targetInsert.error) { setHallActionError(targetInsert.error.message); setHallBusy(false); return }
@@ -582,8 +596,20 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const link = document.createElement('a'); link.href=url; link.download='egsoft-orders.csv'; link.click(); URL.revokeObjectURL(url)
   }
   const collectSelectedOrder = async (method: PaymentMethod = paymentMethod) => {
-    if (!selectedAllOrder || selectedAllOrder.status!=='مفتوحة') return
-    openPaymentDialog(selectedAllOrder, method)
+    const order = selectedAllOrder
+    if (!order || order.status!=='مفتوحة' || hallBusy) return
+    const running = findRunningWifi(order)
+    if (!running) {
+      if (Number((order.total - order.paid).toFixed(2)) <= 0) { await settleTableDirect(order); return }
+      openPaymentDialog(order, method); return
+    }
+    setHallBusy(true); setHallActionError('')
+    const charged = await stopRunningWifi(order)
+    setHallBusy(false)
+    if (charged === null) return
+    const patched: PosOrder = { ...order, wifi_amount: charged, total: Number((order.total - Number(order.wifi_amount || 0) + charged).toFixed(2)) }
+    if (patched.total - patched.paid <= 0) { await settleTableDirect(patched); return }
+    openPaymentDialog(patched, method)
   }
   const discountSelectedOrder = async () => {
     if (!supabase || !selectedAllOrder) return
@@ -620,10 +646,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const item=allItems.find(i=>i.id===selectedAllItemId)
     if(!item)return
     if(!window.confirm('حذف الصنف المحدد من الفاتورة؟'))return
-    const released=await supabase.rpc('release_order_item_stock',{p_order_item_id:item.id,p_removed_qty:Number(item.quantity),p_original_qty:Number(item.quantity)})
-    if(released.error){setHallActionError('تعذر إرجاع خامات الصنف للمخزن: '+released.error.message);return}
     const del=await supabase.from('order_items').delete().eq('id',item.id)
     if(del.error){setHallActionError(del.error.message);return}
+    const released=await supabase.rpc('release_order_item_stock',{p_order_item_id:item.id,p_removed_qty:Number(item.quantity),p_original_qty:Number(item.quantity)})
+    if(released.error){setHallActionError('تم حذف الصنف من الفاتورة لكن تعذر إرجاع خاماته للمخزن: '+released.error.message+' — راجع رصيد الخامات يدويًا.');return}
     const rows=await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',selectedAllOrder.id)
     const subtotal=(rows.data||[]).reduce((n,r)=>n+Number(r.line_total),0)
     const base=await supabase.from('orders').select('delivery_fee,wifi_amount,service_amount,tax_amount,discount').eq('id',selectedAllOrder.id).single()
@@ -636,6 +662,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const update=await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,status:subtotal===0?'cancelled':undefined,updated_at:new Date().toISOString()}).eq('id',selectedAllOrder.id)
       if(update.error)setHallActionError(update.error.message)
     }
+    setSelectedAllItemId('')
     await loadOrders()
   }
   const moveSelectedAllOrder = async () => {
@@ -763,7 +790,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="totals"><div><small>المجموع</small><b>{money(selectedHallOrder?.subtotal || 0)}</b></div><div><small>الخدمة</small><b>{money(selectedHallOrder?.service_amount || 0)}</b></div><div><small>الضريبة</small><b>{money(selectedHallOrder?.tax_amount || 0)}</b></div><div><small>الخصم</small><b>{money(selectedHallOrder?.discount || 0)}</b></div><div className="grand-total"><small>الإجمالي</small><b>{money(selectedHallOrder ? selectedHallOrder.total-Number(selectedHallOrder.wifi_amount||0)+selectedWifiCharge : selectedWifiCharge)} ج.م</b></div></div>
               </section>
               <section className="panel movement-panel"><div className="action-grid">
-                <button className="action-tile" disabled={!selectedTable || !selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.edit')} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || selectedHallOrder.paid>0 || !selectedHallItemId || hallBusy || !canOpen('orders.edit')} onClick={() => openItemDialog('delete')}><Trash2/> حذف أصناف من الطلب</button>
+                <button className="action-tile" disabled={!selectedTable || !selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.edit')} onClick={() => onNewOrder(selectedTable, selectedHallOrder?.id)}><Plus/> إضافة أصناف إلى الطلب</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || selectedHallOrder.paid>0 || hallBusy || !canOpen('orders.edit')} onClick={() => openItemDialog('delete')}><Trash2/> حذف أصناف من الطلب</button>
                 <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('move')}><ArrowLeftRight/> نقل الطاولة إلى طاولة أخرى</button><button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={() => openTablePicker('merge')}><Merge/> دمج الطاولتين</button>
                 <button className="action-tile" disabled={!selectedHallOrder || !!selectedHallOrder.cancel_review_status || hallBusy || !canOpen('orders.transfer')} onClick={()=>openItemDialog('transfer')}><ReceiptText/> نقل أصناف</button>
               </div></section>
@@ -824,13 +851,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                     <button onClick={()=>queueHallItem(item)}>إضافة</button>
                   </div>
                 })}
+                {!hallItems.length && <small>مفيش أصناف متاحة للحذف في الأوردر ده.</small>}
               </div>
               <div className="item-action-list"><b>الأصناف المحددة {itemDialogMode==='transfer'?'للنقل':'للحذف'}</b>
                 {queuedItems.map(row=><div className="queued-item-line" key={row.item.id}><span>{row.item.product_name} × {row.quantity}</span><button onClick={()=>setQueuedItems(old=>old.filter(x=>x.item.id!==row.item.id))}>إزالة</button></div>)}
                 {!queuedItems.length && <small>لم يتم اختيار أصناف بعد</small>}
               </div>
             </div>
-            <div className="pos-dialog-actions"><button onClick={()=>setItemDialogMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void commitHallItemAction()} disabled={!queuedItems.length || hallBusy || (itemDialogMode==='transfer' ? !canOpen('orders.transfer') : !canOpen('orders.edit'))}>{itemDialogMode==='transfer'?'اختيار الطاولة':'حذف المحدد'}</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setItemDialogMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void commitHallItemAction()} disabled={hallBusy || (itemDialogMode==='transfer' ? !canOpen('orders.transfer') : !canOpen('orders.edit'))}>{itemDialogMode==='transfer'?'اختيار الطاولة':'حذف المحدد'}</button></div>
           </section>
         </div>
       )}

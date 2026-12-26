@@ -215,12 +215,12 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       <aside className="menu-structure">
         <div className="menu-structure-title"><FolderTree size={17}/><b>هيكل المنيو</b></div>
         <div className="menu-side-section">
-          <div className="menu-side-heading"><span>البارتشنات</span><button onClick={openNewPartition} title="بارتشن جديد"><Plus size={15}/></button></div>
+          <div className="menu-side-heading"><span>البارتشنات</span><button onClick={openNewPartition} disabled={!canOpen('menu.partitions.manage')} title="بارتشن جديد"><Plus size={15}/></button></div>
           {partitions.map(p => <div key={p.id} className={'menu-side-item ' + (activePartition === p.id ? 'selected' : '')}>
             <button className="menu-side-select" onClick={() => { setActivePartition(p.id); setActiveCategory('all') }}><Layers3 size={15}/><span>{p.name}</span></button>
             <button title="تعديل" onClick={() => editPartition(p)} disabled={!canOpen('menu.partitions.manage')}><Pencil size={13}/></button><button title="حذف" onClick={() => void deletePartition(p)} disabled={!canOpen('menu.partitions.manage')}><Trash2 size={13}/></button>
           </div>)}
-          {partitionEditorOpen ? <div className="menu-inline-editor"><input value={partitionName} onChange={e => setPartitionName(e.target.value)} placeholder="اسم البارتشن"/><div><button onClick={() => void savePartition()} disabled={busy || !partitionName.trim()}>حفظ</button><button onClick={resetPartition}><X size={14}/></button></div></div> : null}
+          {partitionEditorOpen ? <div className="menu-inline-editor"><input value={partitionName} onChange={e => setPartitionName(e.target.value)} placeholder="اسم البارتشن"/><div><button onClick={() => void savePartition()} disabled={busy || !canOpen('menu.partitions.manage') || !partitionName.trim()}>حفظ</button><button onClick={resetPartition}><X size={14}/></button></div></div> : null}
           <div className="menu-side-empty">{partitions.length ? '' : 'ابدأ بإضافة أول بارتشن'}</div>
         </div>
         <div className="menu-side-section">

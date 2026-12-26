@@ -47,6 +47,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
   const [historyOrders, setHistoryOrders] = useState<Order[]>([])
+  const [historyCommissionOrders, setHistoryCommissionOrders] = useState<Order[]>([])
   const [historyPayments, setHistoryPayments] = useState<Payment[]>([])
   const [historyItems, setHistoryItems] = useState<Item[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
@@ -147,7 +148,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       ids.length ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', ids) : Promise.resolve({ data: [], error: null })
     ])
     if (paymentsResult.error || itemsResult.error) { setError('تعذر تحميل تفاصيل الفترة: ' + (paymentsResult.error || itemsResult.error)?.message); setHistoryLoading(false); return }
-    setHistoryDays(days); setHistoryOrders(validOrders)
+    const cancelledReceived = ((ordersResult.data || []) as Order[]).filter(order => order.status === 'cancelled' && order.order_type === 'delivery' && order.delivery_driver_received)
+    setHistoryDays(days); setHistoryOrders(validOrders); setHistoryCommissionOrders([...validOrders, ...cancelledReceived])
     setHistoryPayments((paymentsResult.data || []) as Payment[])
     setHistoryItems((itemsResult.data || []) as Item[])
     setHistorySearched(true); setHistoryLoading(false)
@@ -300,7 +302,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     partitionRows.sort((a,b) => b.amount-a.amount || a.name.localeCompare(b.name,'ar'))
     return { totals, partitionRows, orderCount: historyOrders.length }
   }, [historyPayments, historyOrders, historyItems, products, categories, partitions])
-  const historyDeliveryCommissionTotal = historyOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
+  const historyDeliveryCommissionTotal = historyCommissionOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
   const historyItemsByOrder = useMemo(() => {
     const map = new Map<string, Item[]>()
     for (const item of historyItems) map.set(item.order_id, [...(map.get(item.order_id) || []), item])

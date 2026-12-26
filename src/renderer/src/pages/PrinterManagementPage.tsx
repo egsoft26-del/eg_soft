@@ -154,7 +154,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
       <button className={activeTab === 'dining' ? 'active' : ''} onClick={() => setActiveTab('dining')}><Armchair size={16}/> إدارة الصالات والطاولات</button>
       <button className={activeTab === 'receipts' ? 'active' : ''} onClick={() => setActiveTab('receipts')}><Printer size={16}/> تصميم الإيصالات</button>
     </div>
-    {activeTab === 'dining' ? <DiningManagementPage canOpen={canOpen} /> : activeTab === 'receipts' ? <ReceiptDesignSettings /> : <>
+    {activeTab === 'dining' ? <DiningManagementPage canOpen={canOpen} /> : activeTab === 'receipts' ? <ReceiptDesignSettings canOpen={canOpen} /> : <>
     {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة. تأكد من ملف .env.</div>}
     {error && <div className="printer-alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="printer-notice"><CheckCircle2 size={16}/>{notice}</div>}
@@ -179,7 +179,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
     {rows.length ? <div className="printer-list">{rows.map(p=><article className="printer-card" key={p.id}>
       <div className="printer-card-icon"><Printer size={23}/></div>
       <div className="printer-card-main"><div className="printer-card-name"><b>{p.name}</b><span className={p.is_active?'printer-status on':'printer-status off'}>{p.is_active?'مفعلة':'متوقفة'}</span></div><p>{typeLabels[p.printer_type]} · {p.paper_width} مم · {p.copies} نسخة</p><div className="printer-endpoint" dir="ltr"><Wifi size={13}/>{p.ip_address}:{p.port}</div>{p.notes&&<small>{p.notes}</small>}</div>
-      <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={testing===p.id}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button className="printer-test" onClick={()=>void testReceipt(p)} disabled={testing===p.id}><Printer size={15}/>فاتورة تجريبية 80 مم</button><button title="تعديل" onClick={()=>edit(p)}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)}><Trash2 size={15}/></button></div>
+      <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={testing===p.id}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button className="printer-test" onClick={()=>void testReceipt(p)} disabled={testing===p.id}><Printer size={15}/>فاتورة تجريبية 80 مم</button><button title="تعديل" onClick={()=>edit(p)} disabled={!canOpen('printers.manage')}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)} disabled={!canOpen('printers.manage')}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)} disabled={!canOpen('printers.manage')}><Trash2 size={15}/></button></div>
     </article>)}</div> : <div className="printer-empty"><Printer size={35}/><b>لسه مفيش طابعات متسجلة</b><p>اضغط «إضافة طابعة» وسجل عنوان IP الموجود على نفس شبكة الكمبيوتر.</p></div>}
     <div className="printer-footnote">ملحوظة: اختبار الطباعة بيرسل ورقة تجريبية نصية للطابعة. لازم الطابعة تكون داعمة للطباعة الشبكية المباشرة ESC/POS على المنفذ المحدد؛ بعض الموديلات بتحتاج إعداد مختلف.</div>
     </>}

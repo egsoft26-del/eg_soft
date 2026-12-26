@@ -6,7 +6,7 @@ type Partition = { id: string; name: string }
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; is_active: boolean; sort_order: number; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type Props = { onBack: () => void }
 
-export default function KdsManagementPage({ onBack }: Props) {
+export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
   const [restaurantId, setRestaurantId] = useState('')
   const [branchId, setBranchId] = useState('')
   const [partitions, setPartitions] = useState<Partition[]>([])
@@ -88,7 +88,7 @@ export default function KdsManagementPage({ onBack }: Props) {
         <label>اسم الشاشة<input value={name} onChange={e => setName(e.target.value)} placeholder="مثال: شاشة المطبخ الرئيسية" /></label>
         <label>نوع الشاشة<select value={stationType} onChange={e => setStationType(e.target.value as 'department' | 'reception')}><option value="department">شاشة قسم تشغيل</option><option value="reception">شاشة الريسيبشن / الاستلام</option></select></label>
         {stationType === 'department' && <label>القسم المسؤول<select value={partitionId} onChange={e => setPartitionId(e.target.value)}><option value="">اختار القسم</option>{partitions.map(part => <option key={part.id} value={part.id}>{part.name}</option>)}</select></label>}
-        <button type="button" className="kds-primary-btn" disabled={busy} onClick={() => void addStation()}><Plus size={17}/> إضافة الشاشة</button>
+        <button type="button" className="kds-primary-btn" disabled={busy || !canOpen('pos.view')} onClick={() => void addStation()}><Plus size={17}/> إضافة الشاشة</button>
       </div>
       {stationType === 'department' && partitions.length === 0 && <p className="kds-warning">لا توجد أقسام منيو نشطة. أضف الأقسام أولاً من إدارة المنيو.</p>}
     </section>
@@ -99,10 +99,10 @@ export default function KdsManagementPage({ onBack }: Props) {
       {stations.length === 0 ? <div className="kds-empty">لسه مفيش شاشات مضافة. ابدأ بإضافة شاشة مطبخ أو بار أو ريسيبشن.</div> : <div className="kds-station-list">
         {stations.map(station => <article className={'kds-station-row' + (!station.is_active ? ' is-disabled' : '')} key={station.id}>
           <div className="kds-station-icon"><Monitor size={22}/></div>
-          <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام وتسليم الطلبات' : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small><div className="kds-grid-settings"><label>بالطول (صفوف)<input type="number" min="1" max="6" value={gridDrafts[station.id]?.rows ?? 2} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), rows: Math.min(6, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><label>بالعرض (أعمدة)<input type="number" min="1" max="8" value={gridDrafts[station.id]?.columns ?? 3} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), columns: Math.min(8, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><label>تنبيه بعد (دقيقة)<input type="number" min="1" max="240" value={gridDrafts[station.id]?.alertMinutes ?? 10} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), alertMinutes: Math.min(240, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><button type="button" disabled={busy} onClick={() => void saveGrid(station)}>حفظ الإعدادات</button><small>هيظهر { (gridDrafts[station.id]?.rows ?? 2) * (gridDrafts[station.id]?.columns ?? 3) } أوردر كحد أقصى</small></div></div>
+          <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام وتسليم الطلبات' : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small><div className="kds-grid-settings"><label>بالطول (صفوف)<input type="number" min="1" max="6" value={gridDrafts[station.id]?.rows ?? 2} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), rows: Math.min(6, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><label>بالعرض (أعمدة)<input type="number" min="1" max="8" value={gridDrafts[station.id]?.columns ?? 3} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), columns: Math.min(8, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><label>تنبيه بعد (دقيقة)<input type="number" min="1" max="240" value={gridDrafts[station.id]?.alertMinutes ?? 10} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), alertMinutes: Math.min(240, Math.max(1, Number(e.target.value) || 1)) } }))} /></label><button type="button" disabled={busy || !canOpen('pos.view')} onClick={() => void saveGrid(station)}>حفظ الإعدادات</button><small>هيظهر { (gridDrafts[station.id]?.rows ?? 2) * (gridDrafts[station.id]?.columns ?? 3) } أوردر كحد أقصى</small></div></div>
           <div className="kds-station-actions">
             <button type="button" className="kds-open-btn" disabled={!station.is_active} onClick={() => void openStation(station)}><ExternalLink size={16}/> فتح الشاشة</button>
-            <button type="button" className="kds-toggle-btn" disabled={busy} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button>
+            <button type="button" className="kds-toggle-btn" disabled={busy || !canOpen('pos.view')} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button>
           </div>
         </article>)}
       </div>}
