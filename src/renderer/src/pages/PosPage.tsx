@@ -36,7 +36,7 @@ const money = (value: number) => value.toLocaleString('en-US', { minimumFraction
 // صفحة القايمة التاريخية في تاب الكل. الأوردرات المفتوحة مش داخلة تحت أي حد.
 const HISTORY_PAGE_SIZE = 300
 // عدد السطور اللي بتترسم مرة واحدة في القوايم الطويلة؛ الباقي بيظهر بزر «عرض المزيد».
-const ROWS_PAGE_SIZE = 60
+const ROWS_PAGE_SIZE = 50
 const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
@@ -106,6 +106,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [historyTruncated, setHistoryTruncated] = useState(false)
   // كام سطر من قايمة الكل مرسوم دلوقتي. القايمة الطويلة بترسم أول 60 بس والباقي بزر.
   const [allVisibleRows, setAllVisibleRows] = useState(ROWS_PAGE_SIZE)
+  const allListRef = useRef<HTMLDivElement | null>(null)
   const [dayMissing, setDayMissing] = useState(false)
   const [allFrom, setAllFrom] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [allTo, setAllTo] = useState(() => new Date().toLocaleDateString('en-CA'))
@@ -475,6 +476,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [allVisibleOrders, diningTables])
   // أي تغيير في الفلتر أو البحث أو المدة بيرجّع القايمة لأول صفحة.
   useEffect(() => { setAllVisibleRows(ROWS_PAGE_SIZE) }, [orderTypeFilter, invoiceSearch, allFrom, allTo, section])
+  // أول ما ينزل تحت، الدفعة اللي بعدها بتتضاف لوحدها من غير أي زر.
+  const loadMoreAllRows = () => {
+    const node = allListRef.current
+    if (!node) return
+    if (node.scrollTop + node.clientHeight < node.scrollHeight - 240) return
+    setAllVisibleRows(value => value < allFilteredOrders.length ? Math.min(value + ROWS_PAGE_SIZE, allFilteredOrders.length) : value)
+  }
   useEffect(() => {
     setAllPaymentSummary(selectedAllOrder ? (paymentMethodsByOrder[selectedAllOrder.id] || 'غير مسدد') : 'غير مسدد')
   }, [selectedAllOrder?.id, paymentMethodsByOrder])
@@ -1014,7 +1022,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <section className="panel all-invoices-panel">
                 <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
-                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} onSelect={selectInvoice} />)}</tbody></table>{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة</span><button type="button" className="pos-refresh-btn" onClick={()=>setAllVisibleRows(value=>value+ROWS_PAGE_SIZE)}>عرض المزيد</button></div>}</div>
+                <div className="orders-table-wrap" ref={allListRef} onScroll={loadMoreAllRows}><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} onSelect={selectInvoice} />)}</tbody></table>{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة — باقي الفواتير بتنزل لوحدها وانت بتنزل</span></div>}</div>
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('wallet');void collectSelectedOrder('wallet')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Smartphone/> محفظة إلكترونية</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void openCancelOrder(selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إلغاء الأوردر</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>

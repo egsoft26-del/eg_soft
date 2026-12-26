@@ -20,7 +20,7 @@ const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : sta
 const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
 // عدد السطور اللي بتترسم مرة واحدة؛ الباقي بزر «عرض المزيد».
-const ROWS_PAGE_SIZE = 60
+const ROWS_PAGE_SIZE = 50
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
 // سطر الفاتورة: مكوّن محفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
@@ -60,6 +60,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState<number | null>(null)
   const [visibleRows, setVisibleRows] = useState(ROWS_PAGE_SIZE)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
@@ -205,6 +206,13 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     return names
   }, [deliveryDrivers])
   useEffect(() => { setVisibleRows(ROWS_PAGE_SIZE) }, [filter, search, kind])
+  // النزول لتحت بيجيب الدفعة اللي بعدها لوحده، مفيش زر.
+  const loadMoreRows = () => {
+    const node = listRef.current
+    if (!node) return
+    if (node.scrollTop + node.clientHeight < node.scrollHeight - 240) return
+    setVisibleRows(value => value < filtered.length ? Math.min(value + ROWS_PAGE_SIZE, filtered.length) : value)
+  }
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
   const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && selected?.status !== 'paid' && selected?.status !== 'cancelled' && !selected?.delivery_driver_received
   const driverDiscountNumber = Number(driverDiscountValue || 0)
@@ -275,9 +283,9 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     <section className="panel orders-panel kind-orders-list">
       <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div></div>
       {error && <p className="form-error">{error}</p>}
-      <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+      <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
         {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} onSelect={setSelectedId} />)}
-      </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة</span><button type="button" className="pos-refresh-btn" onClick={()=>setVisibleRows(value=>value+ROWS_PAGE_SIZE)}>عرض المزيد</button></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
+      </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة — الباقي بينزل لوحده وانت بتنزل</span></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
     {selected && <div className="kind-order-bottom">
       <section className="panel kind-detail-panel">
