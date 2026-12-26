@@ -412,6 +412,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (selectedHallOrder.paid>0) { setHallActionError('لا يمكن حذف أصناف من طلب تم تحصيل مبلغ منه'); return }
     setHallBusy(true); setHallActionError('')
     for (const row of queuedItems) {
+      await supabase.rpc('release_order_item_stock',{p_order_item_id:row.item.id,p_removed_qty:row.quantity,p_original_qty:row.item.quantity})
       const remaining=row.item.quantity-row.quantity
       const result=remaining===0
         ? await supabase.from('order_items').delete().eq('id',row.item.id)
@@ -450,6 +451,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       destinationId=create.data.id
     }
     for (const row of queuedItems) {
+      await supabase.rpc('release_order_item_stock',{p_order_item_id:row.item.id,p_removed_qty:row.quantity,p_original_qty:row.item.quantity})
       const remaining=Number((row.item.quantity-row.quantity).toFixed(3))
       if (!Number.isFinite(row.quantity) || row.quantity<=0 || remaining<0) {
         setHallActionError('كمية الصنف المحددة غير صحيحة')
