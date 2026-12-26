@@ -1,15 +1,31 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { MakerContactDialog } from '../components/MakerContact'
+import { supabase } from '../lib/supabase'
 import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor } from 'lucide-react'
 
 type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenBilling: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
 
 export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onOpenBilling, onOpenEmployees, onOpenAttendance, onOpenRevenue, onOpenUsers, onOpenKds, onOpenInNewWindow, onLogout, canOpen }: Props) {
   const [makerOpen, setMakerOpen] = useState(false)
+  // اسم المطعم والفرع من قاعدة البيانات، مش مكتوبين في الكود.
+  const [restaurantName, setRestaurantName] = useState('')
+  const [branchName, setBranchName] = useState('')
+  useEffect(() => {
+    const loadNames = async () => {
+      if (!supabase) return
+      const [restaurant, branch] = await Promise.all([
+        supabase.from('restaurants').select('name').limit(1).maybeSingle(),
+        supabase.from('branches').select('name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+      ])
+      setRestaurantName(String((restaurant.data as { name?: string | null } | null)?.name || ''))
+      setBranchName(String((branch.data as { name?: string | null } | null)?.name || ''))
+    }
+    void loadNames()
+  }, [])
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
       <div className="admin-brand"><img src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EG SOFT</b><small>نظام إدارة المطاعم</small></div></div>
-      <div className="admin-restaurant"><span className="admin-restaurant-icon"><Store size={18}/></span><div><b>مطعم النخيل</b><small>فرع كفر الشيخ</small></div></div>
+      <div className="admin-restaurant"><span className="admin-restaurant-icon"><Store size={18}/></span><div><b>{restaurantName || 'مطعم'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
       <div className="admin-menu-title">القائمة الرئيسية</div>
       {canOpen("pos.view") && <div className="admin-menu-row"><button className="admin-menu-item active" onClick={onOpenPos}><LayoutDashboard size={19}/><span>الإدارة الشاملة</span><ChevronLeft size={16} className="admin-menu-arrow"/></button><button className="admin-open-window" type="button" title="فتح الإدارة الشاملة في نافذة جديدة" aria-label="فتح الإدارة الشاملة في نافذة جديدة" onClick={() => onOpenInNewWindow('pos')}><ExternalLink size={15}/></button></div>}
       <div className="admin-menu-title admin-menu-title-spaced">إعدادات النظام</div>

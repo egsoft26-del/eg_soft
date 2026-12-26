@@ -10,6 +10,7 @@ import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { MakerContactDialog } from '../components/MakerContact'
+import { LiveClock } from '../components/LiveClock'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 
 type Props = {
@@ -32,6 +33,8 @@ type PosOrderItem = { id:string; product_name:string; quantity:number; unit_pric
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 // مقارنة بسيطة قبل أي setState: لو الاستعلام رجع نفس البيانات مش بنعمل إعادة رسم للصفحة كلها.
+// صفحة القايمة التاريخية في تاب الكل. الأوردرات المفتوحة مش داخلة تحت أي حد.
+const HISTORY_PAGE_SIZE = 300
 const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
@@ -73,6 +76,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null)
+  // اسم المطعم والفرع بيتقروا من قاعدة البيانات، مش مكتوبين في الكود.
+  const [restaurantName, setRestaurantName] = useState('')
+  const [branchName, setBranchName] = useState('')
+  const [shiftOpen, setShiftOpen] = useState(false)
+  // لما عدد الأوردرات المقفولة يعدي الصفحة، بنقول للمستخدم بدل ما نخبي أوردرات من غير ما يعرف.
+  const [historyTruncated, setHistoryTruncated] = useState(false)
   const [dayMissing, setDayMissing] = useState(false)
   const [allFrom, setAllFrom] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [allTo, setAllTo] = useState(() => new Date().toLocaleDateString('en-CA'))
@@ -167,9 +176,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     ordersInFlightRef.current = true
     try {
     const heal = options?.heal === true
-    const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data?.id) { ordersFailedAtRef.current = Date.now(); setOrders(previous => previous.length ? [] : previous); setSelectedInvoice(''); return }
+    const branch = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+    if (branch.error || !branch.data?.id) { ordersFailedAtRef.current = Date.now(); setOrders(previous => previous.length ? [] : previous); setSelectedInvoice(''); setShiftOpen(false); return }
+    const branchLabel = String(branch.data.name || '')
+    setBranchName(previous => previous === branchLabel ? previous : branchLabel)
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    const dayIsOpen = Boolean(openDay.data?.id)
+    setShiftOpen(previous => previous === dayIsOpen ? previous : dayIsOpen)
     const wifiColumns = 'id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount'
     const db2 = supabase
     const readWifiSessions = async (build: (columns: string) => any) => {
@@ -215,7 +228,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setWifiSessions(previous => sameData(previous, runningRows) ? previous : runningRows)
     }
     const wifiOrderIds = new Set(((activeWifi.data || []) as PosWifiSession[]).map(session => session.order_id).filter(Boolean) as string[])
-    const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    const restaurant = await supabase.from('restaurants').select('id,name').limit(1).maybeSingle()
+    if (restaurant.data) {
+      const restaurantLabel = String((restaurant.data as { name?: string | null }).name || '')
+      setRestaurantName(previous => previous === restaurantLabel ? previous : restaurantLabel)
+    }
     if (restaurant.data?.id) {
       const settings = await supabase.from('wifi_settings').select('id,charging_mode').eq('restaurant_id',restaurant.data.id).maybeSingle()
       if (settings.data?.id) {
@@ -233,13 +250,38 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,delivery_driver_received,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
     const db = supabase
     if (!db) return
-    const runOrderQuery = (columns: string) => wantsHistory
-      ? db.from('orders').select(columns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).order('created_at',{ascending:false}).limit(500)
-      : db.from('orders').select(columns).eq('business_day_id', openDay.data!.id).order('created_at',{ascending:false}).limit(500)
-    let result = await runOrderQuery(orderColumns)
-    // عمود لسه مش موجود على قاعدة البيانات بيكسر الاستعلام كله، فبنجرب من غيره بدل ما القراءة تفشل كل مرة.
-    if (result.error && /delivery_driver_received/i.test(result.error.message || '')) {
-      result = await runOrderQuery(orderColumns.replace(',delivery_driver_received', ''))
+    // الأوردرات المفتوحة بتتجاب كلها من غير أي حد أقصى، عشان مفيش أوردر مفتوح يختفي أبدًا.
+    const openColumns = orderColumns
+    const runOpenQuery = (columns: string) => wantsHistory
+      ? db.from('orders').select(columns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).eq('status','open').order('created_at',{ascending:false})
+      : db.from('orders').select(columns).eq('business_day_id', openDay.data!.id).eq('status','open').order('created_at',{ascending:false})
+    // القايمة التاريخية بس هي اللي بتتقص على صفحة، وبنقرا سطر زيادة عشان نعرف لو فيه أقدم منها.
+    const runHistoryQuery = (columns: string) => db.from('orders').select(columns)
+      .gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString())
+      .neq('status','open').order('created_at',{ascending:false}).limit(HISTORY_PAGE_SIZE + 1)
+    let result: { data: any[] | null; error: any } = { data: null, error: null }
+    if (wantsHistory) {
+      let openResult = await runOpenQuery(openColumns)
+      let closedResult = await runHistoryQuery(orderColumns)
+      // عمود لسه مش موجود على قاعدة البيانات بيكسر الاستعلام كله، فبنجرب من غيره بدل ما القراءة تفشل كل مرة.
+      if ((openResult.error && /delivery_driver_received/i.test(openResult.error.message || '')) || (closedResult.error && /delivery_driver_received/i.test(closedResult.error.message || ''))) {
+        openResult = await runOpenQuery(openColumns.replace(',delivery_driver_received', ''))
+        closedResult = await runHistoryQuery(orderColumns.replace(',delivery_driver_received', ''))
+      }
+      if (openResult.error || closedResult.error) result = { data: null, error: openResult.error || closedResult.error }
+      else {
+        const closedRows = (closedResult.data || []) as any[]
+        const truncated = closedRows.length > HISTORY_PAGE_SIZE
+        setHistoryTruncated(previous => previous === truncated ? previous : truncated)
+        // بنشيل أي تكرار بالـ id (لو أوردر اتقفل بين القراءتين)، فمفيش سطر بيتكرر.
+        const merged = Array.from(new Map([...((openResult.data || []) as any[]), ...closedRows.slice(0, HISTORY_PAGE_SIZE)].map(row => [row.id, row])).values())
+        merged.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        result = { data: merged, error: null }
+      }
+    } else {
+      result = await runOpenQuery(openColumns)
+      if (result.error && /delivery_driver_received/i.test(result.error.message || '')) result = await runOpenQuery(openColumns.replace(',delivery_driver_received', ''))
+      setHistoryTruncated(previous => previous ? false : previous)
     }
     if (result.error) { ordersFailedAtRef.current = Date.now(); setHallActionError('تعذر تحديث الأوردرات: ' + result.error.message) }
     else {
@@ -266,8 +308,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       // نفس البيانات؟ مفيش إعادة رسم خالص، فالأوردرات والطاولات مش بتتحرك من مكانها ولا الحقول بتتمسح.
       setOrders(previous => sameData(previous, loaded) ? previous : loaded)
       setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
-      // بنعرف الأوردرات اللي فيها أصناف فعلًا، عشان الأوردر الملغي الفاضي مايظهرش في القايمة.
-      if (loaded.length) {
+      // أصناف الأوردرات بتتجاب في تاب الكل بس (عشان الأوردر الملغي الفاضي مايظهرش)؛
+      // الصالة مش محتاجاها كل 4 ثواني، وده اللي كان بيبطّأ الشاشة.
+      if (wantsHistory && loaded.length) {
         const itemRows = await supabase.from('order_items').select('order_id').in('order_id', loaded.map(order => order.id))
         if (!itemRows.error) {
           const withItems = new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id))
@@ -829,10 +872,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
       <header className="topbar">
-        <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EGSOFT</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+        <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
         <div className="global-search"><Search size={17}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
-        <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
-        <div className="clock"><Clock3 size={15}/> 22:58</div>
+        <div className={shiftOpen ? 'shift' : 'shift closed'}><span className={shiftOpen ? 'live-dot' : 'live-dot closed'}/> {shiftOpen ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}</div>
+        <div className="clock"><LiveClock/></div>
       </header>
 
       <main className="workspace pos-fixed-workspace">
@@ -841,7 +884,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
           {/* الكل بيقرأ التاريخ مرة واحدة، والتحديث بزر، ومكتوب آخر تحديث حصل إمتى. */}
-          {section === 'all' && <div className="pos-sync"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastSyncAt)}</span><button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}><RefreshCw size={15}/> تحديث</button></div>}
+          {section === 'all' && <div className="pos-sync">{historyTruncated && <span className="pos-last-updated">بيتم عرض آخر {HISTORY_PAGE_SIZE} أوردر مقفول. ضيّق المدة لعرض الأقدم.</span>}<span className="pos-last-updated">آخر تحديث: {timeLabel(lastSyncAt)}</span><button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}><RefreshCw size={15}/> تحديث</button></div>}
           <button className="primary-btn" disabled={!canOpen('orders.create') && !canOpen('orders.edit')} onClick={() => { if (section === 'hall' && !selectedTable) { setHallActionError('اختار طاولة الأول.'); return } if (selectedHallOrder && !canOpen('orders.edit')) { setHallActionError('ليس لديك صلاحية تعديل الأوردر.'); return } if (!selectedHallOrder && !canOpen('orders.create')) { setHallActionError('ليس لديك صلاحية إنشاء أوردر.'); return } onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined) }}><Plus size={17}/> طلب جديد</button>
         </div>
 
@@ -1017,7 +1060,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       )}
       {section === 'hall' && (
       <aside className="right-rail">
-        <div className="rail-brand"><div className="rail-user">EG</div><div><b>EGSOFT</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+        <div className="rail-brand"><div className="rail-user">EG</div><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
         <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>

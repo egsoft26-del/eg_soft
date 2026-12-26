@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2, Wifi } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } from './receiptPrinter'
+import { LiveClock } from '../components/LiveClock'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
 
@@ -36,6 +37,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [selected, setSelected] = useState<{ uid: string; productId: string; variantId?: string; variantName?: string; name: string; price: number; qty: number; notes?: string }[]>([])
   const [pending, setPending] = useState<{ id: string; name: string; price: number; category: string } | null>(null)
   const [restaurantId, setRestaurantId] = useState('')
+  // اسم المطعم والفرع من قاعدة البيانات، وحالة الوردية من يوم التشغيل المفتوح.
+  const [restaurantName, setRestaurantName] = useState('')
+  const [branchName, setBranchName] = useState('')
+  const [shiftOpen, setShiftOpen] = useState(false)
   const [chargeRules, setChargeRules] = useState<ChargeRule[]>([])
   const [categoryPartitionIds, setCategoryPartitionIds] = useState<Record<string,string>>({})
   const [branchId, setBranchId] = useState('')
@@ -93,12 +98,14 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const loadMenu = async () => {
       if (!supabase) return
       const [rest, cats, items, branch, variantRows] = await Promise.all([
-        supabase.from('restaurants').select('id').limit(1).maybeSingle(),
+        supabase.from('restaurants').select('id,name').limit(1).maybeSingle(),
         supabase.from('menu_categories').select('id,name,is_active,sort_order,partition_id').eq('is_active', true).order('sort_order'),
         supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order,printer_id').eq('is_active', true).order('sort_order'),
-        supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle(),
+        supabase.from('branches').select('id,name').eq('is_active', true).limit(1).maybeSingle(),
         supabase.from('product_variants').select('id,product_id,name,price_delta,price_override,is_active,printer_id').eq('is_active',true).order('sort_order')
       ])
+      if (rest.data) setRestaurantName(String((rest.data as { name?: string | null }).name || ''))
+      if (branch.data) setBranchName(String((branch.data as { name?: string | null }).name || ''))
       if (rest.data?.id) {
         setRestaurantId(rest.data.id)
         const [rules, wifi] = await Promise.all([
@@ -114,6 +121,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       }
       if (branch.data?.id) {
         setBranchId(branch.data.id)
+        const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status','open').order('opened_at',{ascending:false}).limit(1).maybeSingle()
+        setShiftOpen(Boolean(openDay.data?.id))
         const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
         if (halls.data?.length) {
           const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
@@ -657,10 +666,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   return <div className="new-order-page" dir="rtl">
     <header className="topbar new-order-topbar" dir="rtl">
-      <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT"/><div><b>مطعم النخيل</b><small>فرع كفر الشيخ · وردية مسائية</small></div></div>
+      <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT"/><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
       <div className="header-breadcrumb"><b>طلب جديد</b><span>/</span><small>إضافة طلب</small></div>
-      <div className="clock"><span>22:58</span><span>◷</span></div>
-      <div className="shift"><span className="live-dot"/> الوردية مفتوحة</div>
+      <div className="clock"><LiveClock withIcon={false}/></div>
+      <div className={shiftOpen ? 'shift' : 'shift closed'}><span className={shiftOpen ? 'live-dot' : 'live-dot closed'}/> {shiftOpen ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}</div>
       <nav className="new-order-nav"><button className="tab">الصالة 35</button><button className="tab">التيك أواي 4</button><button className="tab active">الدليفري 2</button><button className="tab">الكل</button></nav>
       <div className="new-order-top-actions">
         <button className="new-order-cancel-action" onClick={requestCancelOrder} disabled={saving || customerSaveLoading}>تراجع عن الأوردر</button>
