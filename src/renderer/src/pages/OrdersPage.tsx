@@ -44,6 +44,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [linesItems, setLinesItems] = useState<ActionLine[]>([])
   const [linesError, setLinesError] = useState('')
   const [cancelItems, setCancelItems] = useState<ActionLine[]>([])
+  const [ordersWithItems, setOrdersWithItems] = useState<Set<string>>(new Set())
 
   const printSelectedReceipt = () => {
     if (!selected) return
@@ -73,6 +74,11 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     else {
       const rows = (result.data || []) as Order[]
       setOrders(rows)
+      // الأوردر الملغي الفاضي مايظهرش في القايمة.
+      if (rows.length) {
+        const itemRows = await supabase.from('order_items').select('order_id').in('order_id', rows.map(row => row.id))
+        if (!itemRows.error) setOrdersWithItems(new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id)))
+      }
       setSelectedId(old => rows.some(o => o.id === old) ? old : rows[0]?.id || '')
     }
     setLoading(false)
@@ -144,10 +150,11 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   }, [selectedId])
 
   const filtered = useMemo(() => orders.filter(o => {
+    if (o.status === 'cancelled' && !ordersWithItems.has(o.id) && Number(o.total) === 0) return false
     const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
     const term = search.trim()
     return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
-  }), [orders, filter, search])
+  }), [orders, filter, search, ordersWithItems])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
   const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && selected?.status !== 'paid' && selected?.status !== 'cancelled' && !selected?.delivery_driver_received
   const driverDiscountNumber = Number(driverDiscountValue || 0)

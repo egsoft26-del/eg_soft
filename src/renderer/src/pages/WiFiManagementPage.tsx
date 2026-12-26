@@ -11,6 +11,7 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
   const [restaurantId, setRestaurantId] = useState('')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [tiers, setTiers] = useState<Tier[]>(defaultTiers)
+  const [loadedTierIds, setLoadedTierIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -41,8 +42,10 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
     setSettings(current)
     const rows = await supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id', current.id).order('sort_order')
     if (rows.error) setError(rows.error.message)
-    else if (rows.data?.length) setTiers(rows.data.map((row:any)=>({ id:row.id, from_minute:Number(row.from_minute), to_minute:row.to_minute===null?null:Number(row.to_minute), price:Number(row.price), is_free:Boolean(row.is_free), sort_order:Number(row.sort_order) })))
-    else setTiers(defaultTiers)
+    else if (rows.data?.length) {
+      setTiers(rows.data.map((row:any)=>({ id:row.id, from_minute:Number(row.from_minute), to_minute:row.to_minute===null?null:Number(row.to_minute), price:Number(row.price), is_free:Boolean(row.is_free), sort_order:Number(row.sort_order) })))
+      setLoadedTierIds(rows.data.map((row:any)=>String(row.id)))
+    } else { setTiers(defaultTiers); setLoadedTierIds([]) }
     setLoading(false)
   }
   useEffect(() => { void load() }, [])
@@ -56,15 +59,16 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
     setSaving(true); setError(''); setNotice('')
     const updated = await supabase.from('wifi_settings').update({ is_enabled:settings.is_enabled, charging_mode:settings.charging_mode, billing_scope:settings.billing_scope, updated_at:new Date().toISOString() }).eq('id',settings.id)
     if (updated.error) { setError(updated.error.message); setSaving(false); return }
-    const previousIds = tiers.map(tier => tier.id).filter(Boolean)
-    // الشرائح القديمة بتتشال الأول، عشان لو الحفظ اتعاد مايتعملش نسخة مكررة من نفس الشرائح.
-    if (previousIds.length) {
-      const removed = await supabase.from('wifi_price_tiers').delete().in('id',previousIds)
-      if (removed.error) { setError(removed.error.message); setSaving(false); return }
-    }
+    // بنضيف الجديد الأول وبعدين نمسح القديم: لو الإضافة فشلت المحل مايفضلش من غير شرائح.
+    // والمسح بيشمل كل الشرائح اللي كانت محمّلة، فالشريحة اللي اتشالت بالزرار ما ترجعش بعد الريفريش.
     if (settings.charging_mode === 'paid') {
       const inserted = await supabase.from('wifi_price_tiers').insert(sorted.map((tier,index)=>({ settings_id:settings.id, from_minute:tier.from_minute, to_minute:tier.to_minute, price:tier.is_free?0:tier.price, is_free:tier.is_free, sort_order:index })))
       if (inserted.error) { setError(inserted.error.message); setSaving(false); return }
+    }
+    const previousIds = [...new Set([...loadedTierIds, ...tiers.map(tier => tier.id).filter(Boolean)])]
+    if (previousIds.length) {
+      const removed = await supabase.from('wifi_price_tiers').delete().in('id',previousIds)
+      if (removed.error) { setError('الشرائح الجديدة اتحفظت لكن تعذر مسح القديمة: ' + removed.error.message); setSaving(false); await load(); return }
     }
     setNotice('تم حفظ إعدادات خدمة الواي فاي')
     setSaving(false); await load()

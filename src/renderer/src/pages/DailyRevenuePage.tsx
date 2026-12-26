@@ -43,6 +43,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [cancelBlockedItems, setCancelBlockedItems] = useState<ActionLine[]>([])
   const [cancelBlockedBusy, setCancelBlockedBusy] = useState(false)
   const [cancelBlockedError, setCancelBlockedError] = useState('')
+  const [cancelledPaymentsTotal, setCancelledPaymentsTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
   const [error, setError] = useState('')
@@ -104,20 +105,24 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setDrivers((driverResult.data || []) as DeliveryDriver[])
     const validIds = new Set(validOrders.map(o => o.id))
     const cancelledDriverIds = receivedDriverOrders.filter(o => o.status === 'cancelled').map(o => o.id)
-    const [paymentResult, cancelledCommissionResult, itemResult, productResult, categoryResult] = await Promise.all([
+    // مدفوعات الأوردرات الملغية بتظهر في سطر لوحدها، عشان الفلوس اللي دخلت الدرج ما تختفيش من التقرير.
+    const cancelledOrderIds = allOrders.filter(o => o.status === 'cancelled').map(o => o.id)
+    const [paymentResult, cancelledCommissionResult, cancelledPaymentResult, itemResult, productResult, categoryResult] = await Promise.all([
       validIds.size ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
       cancelledDriverIds.length ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', cancelledDriverIds).eq('payment_method', 'driver_commission') : Promise.resolve({ data: [], error: null }),
+      cancelledOrderIds.length ? await supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', cancelledOrderIds).neq('payment_method', 'driver_commission') : Promise.resolve({ data: [], error: null }),
       validIds.size ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
       supabase.from('products').select('id,category_id'),
       supabase.from('menu_categories').select('id,partition_id')
     ])
-    if (paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error) {
+    if (paymentResult.error || cancelledCommissionResult.error || cancelledPaymentResult.error || itemResult.error || productResult.error || categoryResult.error) {
       setError('تعذر تحميل تفاصيل المبيعات: ' + (paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error)?.message)
       setLoading(false); return
     }
     setOrders(validOrders)
     setDriverOrders(receivedDriverOrders)
     setPayments([...(paymentResult.data || []), ...(cancelledCommissionResult.data || [])] as Payment[])
+    setCancelledPaymentsTotal(((cancelledPaymentResult.data || []) as Payment[]).reduce((sum, row) => sum + Number(row.amount || 0), 0))
     setItems((itemResult.data || []) as Item[])
     setProducts((productResult.data || []) as Product[])
     setCategories((categoryResult.data || []) as Category[])
@@ -241,13 +246,14 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       return {
         id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrdersForDriver,
         total: driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-        openBalance: Math.max(0, totalDue - commissionOutstandingForBalance),
+        openBalance: Number((totalDue - commissionOutstandingForBalance).toFixed(2)),
         commissionTotal
       }
     }).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [driverOrders, drivers, driverCommissionPaidByOrder])
 
-  const deliveryCommissionTotal = driverSettlements.reduce((sum, driver) => sum + driver.commissionTotal, 0)
+  // العمولة بتتحسب على نفس الأوردرات اللي دخلت في المبيعات: الأوردر الملغي بعد استلام الطيار مش من ضمن المبيعات، فكوميشنها مش بيتخصم.
+  const deliveryCommissionTotal = driverSettlements.reduce((sum, driver) => sum + driver.orders.filter(order => order.status !== 'cancelled').reduce((total, order) => total + Math.max(0, Number(order.delivery_driver_commission_amount || 0)), 0), 0)
 
   const archivedDriverSettlements = useMemo<ArchivedDriverSettlement[]>(() => historyDays.flatMap(day => {
     const raw = day.closing_report?.driver_settlements
@@ -528,6 +534,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }
   const runCancelBlocked = async (prepared: boolean, reason: string) => {
     if (!supabase || !cancelBlockedOrder || cancelBlockedBusy) return
+    const paidRow = await supabase.from('orders').select('paid_amount').eq('id', cancelBlockedOrder.id).maybeSingle()
+    if (paidRow.error) { setCancelBlockedError(paidRow.error.message); return }
+    if (Number(paidRow.data?.paid_amount || 0) > 0) { setCancelBlockedError('الأوردر مدفوع جزء منه. سدّد أو ارجع المبلغ الأول قبل الإلغاء.'); return }
     setCancelBlockedBusy(true); setCancelBlockedError('')
     try {
       const outcome = await cancelOrderNow(cancelBlockedOrder.id, prepared, reason)
@@ -573,6 +582,16 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         }
       }
     }
+    // جلسة واي فاي شغالة على أوردر ملغي كانت بتعدي الإقفال، فبنمنعه لحد ما تتقفل.
+    const dayOrderIds = (await supabase.from('orders').select('id').eq('business_day_id', businessDay.id)).data?.map(row => row.id) || []
+    if (dayOrderIds.length) {
+      const runningSessions = await supabase.from('wifi_sessions').select('id,order_id').eq('status','running').in('order_id', dayOrderIds)
+      if (runningSessions.error) { setError('تعذر التحقق من جلسات الواي فاي قبل الإقفال: ' + runningSessions.error.message); setClosing(false); return }
+      if ((runningSessions.data || []).length) {
+        setError('مينفعش تقفل اليوم؛ فيه ' + (runningSessions.data || []).length + ' جلسة واي فاي لسه شغالة. اقفلها الأول من شاشة الصالة أو ألغِ الأوردر بتاعها.')
+        setClosing(false); return
+      }
+    }
     if (openOrders.length) {
       // بنعرض الأوردرات اللي واقفة في طريق الإقفال، وكل واحد منها بيتلغي من هنا على طول.
       setBlockedOrders(openOrders.map(order => ({
@@ -590,6 +609,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       partitions: report.partitionRows,
       closed_from: businessDay.opened_at,
       delivery_commissions_total: deliveryCommissionTotal,
+      cancelled_payments_total: cancelledPaymentsTotal,
       net_sales_after_delivery_commissions: report.totals.all - deliveryCommissionTotal,
       driver_settlements: driverSettlements.map(driver => ({
         driver_id: driver.id, driver_name: driver.name, order_count: driver.orders.length, total: driver.total, commission_total: driver.commissionTotal,
@@ -654,6 +674,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <div className="daily-revenue-row"><span><Utensils size={15}/> الصالة</span><b>{money(report.totals.dineIn)}</b></div>
             <div className="daily-revenue-row"><span><ShoppingBag size={15}/> تيكاوي</span><b>{money(report.totals.takeaway)}</b></div>
             <div className="daily-revenue-row"><span><Bike size={15}/> دليفري</span><b>{money(report.totals.delivery)}</b></div>
+            {cancelledPaymentsTotal > 0 && <div className="daily-revenue-row"><span>مدفوعات أوردرات ملغية (دخلت الدرج)</span><b>{money(cancelledPaymentsTotal)}</b></div>}
             {report.totals.unknown > 0 && <div className="daily-revenue-row"><span>غير محدد</span><b>{money(report.totals.unknown)}</b></div>}
           </div>
         </article>
@@ -750,11 +771,12 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th><th>المتبقي</th></tr></thead><tbody>
             {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.status === 'cancelled' ? 0 : Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0))}</td></tr>)}
           </tbody></table></div>
-          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && canOpen('revenue.driver_settlement') && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{Math.abs(driver.openBalance) > 0.009 && canOpen('revenue.driver_settlement') && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
         {settlingDriver && <div className="daily-driver-settle-overlay"><section className="daily-driver-settle-dialog" dir="rtl">
           <h3>تصفية حساب الطيار: {settlingDriver.name}</h3>
           <p>إجمالي الأوردرات: {money(settlingDriver.total)} · عمولة الطيار: {money(settlingDriver.commissionTotal)} · المطلوب تسليمه للمطعم بعد خصم العمولة: <strong>{money(settlingDriver.openBalance)}</strong></p>
+          {settlingDriver.openBalance < -0.009 && <p className="daily-driver-settle-negative">المطعم مدين للطيار بمبلغ {money(Math.abs(settlingDriver.openBalance))} ج.م. سجّل المبلغ اللي اتدفع له في الخانات تحت.</p>}
           <div className="daily-driver-settle-fields">
             <label>محفظة <input type="number" min="0" step="0.01" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:event.target.value}))}/></label>
             <label>نقدي <input type="number" min="0" step="0.01" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:event.target.value}))}/></label>

@@ -37,8 +37,9 @@ export async function recalcOrderTotals(orderId: string): Promise<ActionResult> 
   const service = Number((items.data || []).reduce((sum, row) => sum + Number(row.service_amount || 0), 0).toFixed(2))
   const tax = Number((items.data || []).reduce((sum, row) => sum + Number(row.tax_amount || 0), 0).toFixed(2))
   const gross = Number((subtotal + Number(order.data.delivery_fee || 0) + Number(order.data.wifi_amount || 0) + service + tax).toFixed(2))
-  // الخصم المتفق عليه بيفضل زي ما هو، والتقليل بيحصل على الإجمالي المحسوب بس.
-  const discount = Number(order.data.discount || 0)
+  // الخصم المتفق عليه بيفضل زي ما هو، ولو بقى أكبر من الإجمالي بنسجل المطبّق بس عشان الرقم ما يبقاش مبالغ فيه.
+  const recordedDiscount = Number(order.data.discount || 0)
+  const discount = Number(Math.min(recordedDiscount, gross).toFixed(2))
   const total = Number(Math.max(0, gross - discount).toFixed(2))
   let status: string | undefined
   let notice: string | undefined

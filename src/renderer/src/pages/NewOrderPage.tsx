@@ -367,6 +367,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       billing_scope:wifiSettings.billing_scope, device_count:wifiSettings.billing_scope==='device'?Math.max(1,wifiDeviceCount):1,
       started_at:new Date().toISOString(), status:'running'
     }
+    // ممنوع جلسة تانية شغالة على نفس الطاولة: نافذة تانية ممكن تكون بدأت واحدة قبل كده.
+    const alreadyRunning = await supabase.from('wifi_sessions').select('id').eq('table_id', tableId).eq('status','running').limit(1)
+    if (!alreadyRunning.error && (alreadyRunning.data || []).length) {
+      setSaveError('فيه جلسة واي فاي شغالة على الطاولة دي بالفعل. اقفلها الأول أو استخدم الجلسة الموجودة.')
+      setWifiBusy(false); return
+    }
     let result = await supabase.from('wifi_sessions').insert({ ...sessionPayload, price_snapshot:snapshot }).select('id,started_at,ended_at,device_count,billing_scope,status').single()
     if (result.error && /price_snapshot/i.test(result.error.message || '')) {
       result = await supabase.from('wifi_sessions').insert(sessionPayload).select('id,started_at,ended_at,device_count,billing_scope,status').single()
