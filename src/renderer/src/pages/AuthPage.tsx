@@ -2,6 +2,12 @@ import { FormEvent, useEffect, useState } from 'react'
 import { LockKeyhole, UserRound, Eye, EyeOff } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
+// عدّل السطور دي بس: اسم الشركة، سطر التطوير، الإصدار، ورقم الدعم لو حبيت يظهر تحت الفورم.
+const AUTH_COMPANY = 'EG SOFT'
+const AUTH_DEVELOPER = 'تطوير: نادر علاء'
+const AUTH_VERSION = '1.0.0'
+const AUTH_SUPPORT = ''
+
 type LoginUser = { username: string; display_name: string }
 
 export default function AuthPage() {

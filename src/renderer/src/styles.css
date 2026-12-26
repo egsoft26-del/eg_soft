@@ -1602,3 +1602,7 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 
 /* الأوردر الملغي بيتعرض بمبلغه بالسالب عشان يبان إنه مخصوم من المبيعات */
 .orders-table td.cancelled-amount{color:#b91c1c;font-weight:700}
+
+/* سطر التطوير أسفل كارت الدخول، هادي ومش بينافس الفورم */
+.auth-maker{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:10px;padding-top:10px;border-top:1px solid #eef1f6;font-size:9px;color:#a0a9b6;text-align:center}
+.auth-maker small{font-size:9px;color:#b3bcc8}

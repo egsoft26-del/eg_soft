@@ -228,7 +228,12 @@ ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
   return { ok: true }
 })
 
+let firstWindowCreated = false
+
 function createWindow(page?: AppWindowPage, stationId?: string) {
+  // أول نافذة بس هي اللي بتمسح جلسة الدخول القديمة، وباقي النوافذ بتشارك نفس الجلسة.
+  const freshLogin = !firstWindowCreated
+  firstWindowCreated = true
   const win = new BrowserWindow({
     width: 1600,
     height: 1000,
@@ -242,7 +247,8 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      additionalArguments: freshLogin ? ['--egsoft-fresh-login'] : []
     }
   })
 
