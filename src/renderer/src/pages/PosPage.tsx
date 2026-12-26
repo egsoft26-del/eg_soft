@@ -63,6 +63,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
   const [clockTick, setClockTick] = useState(Date.now())
+  const [dayMissing, setDayMissing] = useState(false)
+  const [allFrom, setAllFrom] = useState(() => new Date().toLocaleDateString('en-CA'))
+  const [allTo, setAllTo] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
   const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
@@ -125,8 +128,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       }
     }
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
-    if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedInvoice(''); return }
-    const result = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason').eq('business_day_id', openDay.data.id).order('created_at',{ascending:false}).limit(500)
+    const wantsHistory = section === 'all'
+    if (!wantsHistory && (openDay.error || !openDay.data?.id)) { setOrders([]); setSelectedInvoice(''); setDayMissing(true); return }
+    setDayMissing(false)
+    const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason'
+    const result = wantsHistory
+      ? await supabase.from('orders').select(orderColumns).gte('created_at', new Date(allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(allTo + 'T23:59:59.999').toISOString()).order('created_at',{ascending:false}).limit(500)
+      : await supabase.from('orders').select(orderColumns).eq('business_day_id', openDay.data!.id).order('created_at',{ascending:false}).limit(500)
     if (!result.error) {
       const zeroCandidates = (result.data || []).filter((o:any) => o.status === 'open' && Number(o.total) <= 0 && !wifiOrderIds.has(o.id))
       if (zeroCandidates.length) {
@@ -693,6 +701,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       </header>
 
       <main className="workspace pos-fixed-workspace">
+        {dayMissing && <div className="dining-pos-error" style={{ marginBottom: 12 }}>مفيش يوم تشغيل مفتوح. افتح يوم من شاشة الإيراد اليومي الأول، وبعدها الأوردرات هتظهر هنا.</div>}
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
@@ -750,8 +759,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="all-orders-page">
               <section className="panel all-filter-panel">
                 <div className="all-filter-row">
-                  <label>من تاريخ<input type="date" defaultValue="2026-12-17"/></label>
-                  <label>إلى تاريخ<input type="date" defaultValue="2026-12-17"/></label>
+                  <label>من تاريخ<input type="date" value={allFrom} onChange={e=>setAllFrom(e.target.value)}/></label>
+                  <label>إلى تاريخ<input type="date" value={allTo} onChange={e=>setAllTo(e.target.value)}/></label>
                   <label>نوع الطلب<select value={orderTypeFilter} onChange={e=>setOrderTypeFilter(e.target.value)}><option>الكل</option><option>صالة</option><option>دليفري</option><option>تيك أواي</option></select></label>
                   <label>اسم المطبخ<select defaultValue="الكل"><option>الكل</option></select></label>
                   
