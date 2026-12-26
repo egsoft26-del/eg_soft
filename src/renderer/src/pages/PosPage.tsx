@@ -142,8 +142,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setDiningTables(rows)
       setSelectedTable('')
     }
-    setDiningLoading(false)
-    } finally { diningInFlightRef.current = false; setDiningLoading(false) }
+    } catch (error) {
+      // أي خطأ غير متوقع لازم يظهر على الشاشة، ومش يسيب "جارٍ تحميل الطاولات" شغالة للأبد.
+      setDiningError('تعذر تحميل الطاولات: ' + (error instanceof Error ? error.message : String(error)))
+    } finally {
+      setDiningLoading(false)
+      diningInFlightRef.current = false
+    }
   }
   const loadOrders = async (options?: { heal?: boolean }) => {
     if (!supabase) return
