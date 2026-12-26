@@ -1,4 +1,4 @@
-﻿# Downloads the binaries the app needs to run its own database, and puts them in place.
+# Downloads the binaries the app needs to run its own database, and puts them in place.
 # Run it once (or let `npm run dist:win` run it for you). It skips anything already there.
 param(
   [string]$PostgresUrl = 'https://get.enterprisedb.com/postgresql/postgresql-17.12-2-windows-x64-binaries.zip',
@@ -20,6 +20,17 @@ function Stop-Build([string]$message) {
   exit 1
 }
 
+function Download-File([string]$url, [string]$out) {
+  if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+    Write-Host "Downloading $url"
+    & curl.exe -L --fail --retry 3 --retry-delay 2 -C - -o $out $url
+    if ($LASTEXITCODE -ne 0) { Stop-Build "could not download $url (curl exit code $LASTEXITCODE)" }
+  } else {
+    Write-Host "Downloading $url"
+    Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing
+  }
+}
+
 New-Item -ItemType Directory -Force -Path $backend, $pgTarget, $binTarget, $work | Out-Null
 
 # ---------- PostgreSQL 17 ----------
@@ -30,7 +41,7 @@ if (Test-Path $postgresExe) {
   Write-Host 'Downloading PostgreSQL 17 (about 300 MB, this takes a few minutes)...'
   $zip = Join-Path $work 'postgres.zip'
   try {
-    Invoke-WebRequest -Uri $PostgresUrl -OutFile $zip -UseBasicParsing
+    Download-File $PostgresUrl $zip
   } catch {
     Stop-Build "could not download PostgreSQL from $PostgresUrl"
   }
@@ -56,7 +67,7 @@ if (Test-Path $postgrestExe) {
   Write-Host 'Downloading PostgREST 12.2.12...'
   $zip = Join-Path $work 'postgrest.zip'
   try {
-    Invoke-WebRequest -Uri $PostgrestUrl -OutFile $zip -UseBasicParsing
+    Download-File $PostgrestUrl $zip
   } catch {
     Stop-Build "could not download PostgREST from $PostgrestUrl"
   }
