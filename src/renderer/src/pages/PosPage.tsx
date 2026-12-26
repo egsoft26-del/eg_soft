@@ -98,15 +98,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
     const activeWifi = await supabase.from('wifi_sessions').select('id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running')
     if (!activeWifi.error) {
-      const orphans = (activeWifi.data || []).filter((session:any) => !session.order_id)
-      for (const orphan of orphans) {
-        const openOnTable = await supabase.from('orders').select('id').eq('table_id', orphan.table_id).eq('status','open').order('created_at',{ascending:false}).limit(1).maybeSingle()
+      const runningSessions = (activeWifi.data || []) as any[]
+      for (const session of runningSessions) {
+        const openOnTable = await supabase.from('orders').select('id').eq('table_id', session.table_id).eq('status','open').order('created_at',{ascending:false}).limit(1).maybeSingle()
         let healedOrderId = openOnTable.data?.id || ''
         if (!healedOrderId) {
-          const opened = await supabase.from('orders').insert({ restaurant_id: orphan.restaurant_id, branch_id: orphan.branch_id, order_type:'dine_in', table_id: orphan.table_id, subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open' }).select('id').single()
+          const opened = await supabase.from('orders').insert({ restaurant_id: session.restaurant_id, branch_id: session.branch_id, order_type:'dine_in', table_id: session.table_id, subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open' }).select('id').single()
           healedOrderId = opened.data?.id || ''
         }
-        if (healedOrderId) { await supabase.from('wifi_sessions').update({order_id:healedOrderId}).eq('id',orphan.id); orphan.order_id = healedOrderId }
+        if (healedOrderId && session.order_id !== healedOrderId) {
+          await supabase.from('wifi_sessions').update({order_id: healedOrderId}).eq('id', session.id)
+          session.order_id = healedOrderId
+        }
       }
       setWifiSessions((activeWifi.data || []) as PosWifiSession[])
     }
