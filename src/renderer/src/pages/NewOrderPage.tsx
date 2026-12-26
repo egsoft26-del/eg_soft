@@ -26,6 +26,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [products, setProducts] = useState<Product[]>([])
   const [variants, setVariants] = useState<Variant[]>([])
   const [pendingVariantId, setPendingVariantId] = useState('')
+  const [groupPop, setGroupPop] = useState<{ id:string; top:number; left:number } | null>(null)
   const [category, setCategory] = useState('')
   const [type, setType] = useState(initialType)
   const [query, setQuery] = useState('')
@@ -678,7 +679,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
         <section className="new-order-products">
           <div className="reference-section-head"><div className="category-heading-with-check"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><label className="separate-item-check separate-category-check"><input type="checkbox" checked={separateNextItem} onChange={e=>setSeparateNextItem(e.target.checked)}/> إضافة كصنف مستقل</label></div><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.id} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="product-grid">{shown.map(p => <button key={p.id} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)} onMouseEnter={e => { const rect = e.currentTarget.getBoundingClientRect(); setGroupPop({ id: p.id, top: Math.min(rect.bottom + 6, window.innerHeight - 240), left: Math.max(8, Math.min(rect.left, window.innerWidth - 290)) }) }} onMouseLeave={() => setGroupPop(null)}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          {groupPop && (() => { const hoveredProduct = products.find(product => product.id === groupPop.id); const hoveredVariants = variants.filter(variant => variant.product_id === groupPop.id); if (!hoveredProduct || !hoveredVariants.length) return null; return <div className="product-group-pop" style={{ top: groupPop.top, left: groupPop.left }}><b>{hoveredProduct.name}</b>{hoveredVariants.map(variant => <div className="product-group-pop-row" key={variant.id}><span>{variant.name}</span><strong>{Number(variant.price_override ?? (Number(hoveredProduct.base_price) + Number(variant.price_delta))).toFixed(2)} ج.م</strong></div>)}</div> })()}
         </section>
       </main>
 

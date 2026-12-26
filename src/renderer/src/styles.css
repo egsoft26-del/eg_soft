@@ -1511,3 +1511,8 @@ textarea:disabled,
     transition: none;
   }
 }
+
+.product-group-pop{position:fixed;z-index:80;min-width:190px;max-width:280px;background:#fff;border:1px solid #cfe0f2;border-radius:10px;box-shadow:0 12px 30px #25385833;padding:9px 11px;display:flex;flex-direction:column;gap:7px;pointer-events:none}
+.product-group-pop>b{font-size:12px;color:#1478d4;font-weight:800;padding-bottom:5px;border-bottom:1px solid #eef2f7}
+.product-group-pop-row{display:flex;align-items:center;justify-content:space-between;gap:14px;font-size:12px;color:#33415a}
+.product-group-pop-row strong{font-size:12px;color:#1478d4;font-weight:800;white-space:nowrap}
