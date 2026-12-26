@@ -14,7 +14,7 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
     const loadNames = async () => {
       if (!supabase) return
       const [restaurant, branch] = await Promise.all([
-        supabase.from('restaurants').select('name').limit(1).maybeSingle(),
+        supabase.from('restaurants').select('name').order('is_active',{ascending:false}).limit(1).maybeSingle(),
         supabase.from('branches').select('name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
       ])
       setRestaurantName(String((restaurant.data as { name?: string | null } | null)?.name || ''))

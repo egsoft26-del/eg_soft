@@ -21,8 +21,11 @@ const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
 // عدد السطور اللي بتترسم مرة واحدة، والباقي بينزل لوحده مع النزول.
 const ROWS_PAGE_SIZE = 50
-// آخر فواتير محمّلة لكل تاب (تيك أواي / دليفري)، عشان التاب يفتح على طول باللي كان معروض والتحديث يمشي في الهدوء.
-const ordersCache: Record<string, Order[]> = {}
+// آخر فواتير محمّلة لكل تاب (تيك أواي / دليفري)، مربوطة بيوم التشغيل اللي اتقروا منه،
+// عشان التاب يفتح على طول باللي كان معروض من غير ما يورّي فواتير يوم تاني.
+type CachedOrders = { dayId: string; rows: Order[] }
+const ordersCache: Record<string, CachedOrders> = {}
+export const clearOrdersCache = () => { for (const key of Object.keys(ordersCache)) delete ordersCache[key] }
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
 // سطر الفاتورة: مكوّن محفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
@@ -43,9 +46,9 @@ const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery,
 })
 
 export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string; canOpen: (permission:string)=>boolean }) {
-  const [orders, setOrders] = useState<Order[]>(() => ordersCache[kind] || [])
+  const [orders, setOrders] = useState<Order[]>(() => ordersCache[kind]?.rows || [])
   const [items, setItems] = useState<OrderItem[]>([])
-  const [selectedId, setSelectedId] = useState(() => ordersCache[kind]?.[0]?.id || '')
+  const [selectedId, setSelectedId] = useState(() => ordersCache[kind]?.rows?.[0]?.id || '')
   const [filter, setFilter] = useState('الكل')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
@@ -59,7 +62,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [driverDiscountKind, setDriverDiscountKind] = useState<'amount'|'percent'>('amount')
   const [selectedDriverId, setSelectedDriverId] = useState('')
   const [driverReceivedUnpaid, setDriverReceivedUnpaid] = useState(false)
-  const [loading, setLoading] = useState(() => !ordersCache[kind]?.length)
+  const [loading, setLoading] = useState(() => !ordersCache[kind]?.rows?.length)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [lastUpdated, setLastUpdated] = useState<number | null>(null)
   const [visibleRows, setVisibleRows] = useState(ROWS_PAGE_SIZE)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -88,11 +92,12 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     // نفس الحماية: لو الطلب علّق، القفل بيتفك لوحده بدل ما زرار التحديث يبقى مش شغال.
     const releaseGuard = window.setTimeout(() => { loadInFlightRef.current = false }, 20000)
     try {
-    if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
+    if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoadFailed(true); setLoading(false); return }
     if (!silent) { setLoading(true); setError('') }
     const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     // لو حصلت مشكلة بنسيب اللي معروض زي ما هو بدل ما الشاشة تفضى.
-    if (branch.error || !branch.data?.id) { setLoading(false); return }
+    // لو قراءة الفرع فشلت، مالناش نقول «لا توجد فواتير» — بنقول إن التحميل فشل.
+    if (branch.error || !branch.data?.id) { setLoadFailed(true); setError(branch.error?.message || 'تعذر قراءة الفرع'); setLoading(false); return }
     // الطيارين ويوم التشغيل بيتقروا مع بعض، والفواتير بتترسم أول ما توصل.
     const [drivers, openDay] = await Promise.all([
       kind === 'دليفري'
@@ -107,17 +112,24 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
         setDeliveryDrivers(previous => sameData(previous, driverRows) ? previous : driverRows)
       }
     } else setDeliveryDrivers([])
-    if (openDay.error || !openDay.data?.id) { setLoading(false); return }
+    if (openDay.error) { setLoadFailed(true); setError(openDay.error.message); setLoading(false); return }
+    if (!openDay.data?.id) { setLoadFailed(false); setOrders([]); setSelectedId(''); setOrdersWithItems(new Set()); setLoading(false); return }
+    // لو الكاش من يوم تشغيل تاني، بنمسحه فورًا قبل ما نعرض أي حاجة.
+    if (ordersCache[kind] && ordersCache[kind].dayId !== openDay.data.id) {
+      delete ordersCache[kind]
+      setOrders([]); setSelectedId(''); setOrdersWithItems(new Set()); setLoading(true)
+    }
     const result = await supabase.from('orders')
       .select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount')
       .eq('business_day_id', openDay.data.id)
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
       .order('invoice_number', { ascending: false })
-    if (result.error) setError(result.error.message)
+    if (result.error) { setError(result.error.message); setLoadFailed(true) }
     else {
       const rows = (result.data || []) as Order[]
-      ordersCache[kind] = rows
+      setLoadFailed(false)
+      ordersCache[kind] = { dayId: openDay.data.id, rows }
       setOrders(previous => sameData(previous, rows) ? previous : rows)
       setLoading(false)
       // الأوردر الملغي الفاضي مايظهرش في القايمة.
@@ -224,6 +236,15 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (node.scrollTop + node.clientHeight < node.scrollHeight - 240) return
     setVisibleRows(value => value < filtered.length ? Math.min(value + ROWS_PAGE_SIZE, filtered.length) : value)
   }
+  // لو الدفعة اللي نزلت مش مالية الشاشة، بنكمّل لوحدنا لحد ما تملأ أو تخلص.
+  useEffect(() => {
+    if (hiddenCount <= 0) return
+    const node = listRef.current
+    if (!node) return
+    if (node.scrollTop + node.clientHeight < node.scrollHeight - 240) return
+    const timer = window.setTimeout(() => setVisibleRows(value => Math.min(value + ROWS_PAGE_SIZE, filtered.length)), 80)
+    return () => window.clearTimeout(timer)
+  }, [hiddenCount, visibleRows, filtered.length])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
   const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && selected?.status !== 'paid' && selected?.status !== 'cancelled' && !selected?.delivery_driver_received
   const driverDiscountNumber = Number(driverDiscountValue || 0)
@@ -296,7 +317,9 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       {error && <p className="form-error">{error}</p>}
       <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
         {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} onSelect={setSelectedId} />)}
-      </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة — الباقي بينزل لوحده وانت بتنزل</span></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
+      </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة — الباقي بينزل لوحده وانت بتنزل</span></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && (loadFailed
+          ? <div className="empty-order-items">تعذر تحميل الفواتير. <button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()}>إعادة المحاولة</button></div>
+          : <div className="empty-order-items">لا توجد فواتير مسجلة</div>)}</div>
     </section>
     <div className="kind-order-bottom">{selected ? (<>
       <section className="panel kind-detail-panel">

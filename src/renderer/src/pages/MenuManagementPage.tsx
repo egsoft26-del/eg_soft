@@ -51,7 +51,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     if (!db) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
     setBusy(true); setError('')
     const [rest, parts, cats, items, vars, printerRows] = await Promise.all([
-      db.from('restaurants').select('id').limit(1).maybeSingle(),
+      db.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle(),
       db.from('menu_partitions').select('id,restaurant_id,name,description,sort_order,is_active').order('sort_order').order('name'),
       db.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
       db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name,printer_id').order('sort_order').order('name'),

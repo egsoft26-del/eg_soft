@@ -26,7 +26,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
   const [error,setError]=useState('')
   useEffect(()=>{ void (async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');return}
-    const rest=await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    const rest=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
     if(rest.error||!rest.data){setError(rest.error?.message||'بيانات المطعم غير متاحة');return}
     setRestaurantId(rest.data.id)
     const [saved,ps,parts]=await Promise.all([

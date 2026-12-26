@@ -140,7 +140,7 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
 export async function printModernReceipt(orderId: string, tableLabel?: string) {
   if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
 
-  const restaurant = await supabase.from('restaurants').select('id,name').limit(1).maybeSingle()
+  const restaurant = await supabase.from('restaurants').select('id,name').order('is_active',{ascending:false}).limit(1).maybeSingle()
   if (restaurant.error || !restaurant.data?.id) {
     throw new Error(restaurant.error?.message || 'بيانات المطعم غير متاحة')
   }

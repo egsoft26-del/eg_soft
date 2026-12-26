@@ -28,7 +28,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
   const load = async () => {
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
     setBusy(true); setError('')
-    const rest = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    const rest = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
     if (rest.error) setError(rest.error.message)
     if (!rest.data?.id) { setError('لم يتم العثور على المطعم في قاعدة البيانات.'); setBusy(false); return }
     setRestaurantId(rest.data.id)

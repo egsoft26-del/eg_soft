@@ -101,9 +101,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // اسم المطعم والفرع بيتقروا من قاعدة البيانات، مش مكتوبين في الكود.
   const [restaurantName, setRestaurantName] = useState('')
   const [branchName, setBranchName] = useState('')
-  const [shiftOpen, setShiftOpen] = useState(false)
+  // null = لسه مابنعرفش. الفشل مايتحولش لـ«مقفولة» أبدًا.
+  const [shiftOpen, setShiftOpen] = useState<boolean | null>(null)
   // لما عدد الأوردرات المقفولة يعدي الصفحة، بنقول للمستخدم بدل ما نخبي أوردرات من غير ما يعرف.
   const [historyTruncated, setHistoryTruncated] = useState(false)
+  // آخر تحميل فشل؟ بنقولها للمستخدم بدل ما الشاشة تفضل كاتبة «جارٍ التحميل» للأبد.
+  const [loadFailed, setLoadFailed] = useState(false)
+  const lastLoadErrorRef = useRef('')
   // كام سطر من قايمة الكل مرسوم دلوقتي. القايمة الطويلة بترسم أول 60 بس والباقي بزر.
   const [allVisibleRows, setAllVisibleRows] = useState(ROWS_PAGE_SIZE)
   const allListRef = useRef<HTMLDivElement | null>(null)
@@ -194,6 +198,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       diningInFlightRef.current = false
     }
   }
+  // نفس الرسالة ما تتكررش كل 4 ثواني؛ بنطلعها أول مرة بس.
+  const reportLoadError = (message: string) => {
+    if (lastLoadErrorRef.current === message) return
+    lastLoadErrorRef.current = message
+    setHallActionError(message)
+  }
   const loadOrders = async (options?: { heal?: boolean }) => {
     if (!supabase) return
     if (ordersInFlightRef.current) return
@@ -205,12 +215,26 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const heal = options?.heal === true
     const branch = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     // لو القراءة فشلت بنسيب اللي معروض زي ما هو، الشاشة مابتتفضاش عشان تحديث فاشل.
-    if (branch.error || !branch.data?.id) { ordersFailedAtRef.current = Date.now(); setShiftOpen(false); return }
+    if (branch.error || !branch.data?.id) {
+      ordersFailedAtRef.current = Date.now()
+      setLoadFailed(true)
+      reportLoadError('تعذر تحميل بيانات الفرع: ' + (branch.error?.message || 'لا يوجد فرع نشط'))
+      return
+    }
     const branchLabel = String(branch.data.name || '')
     setBranchName(previous => previous === branchLabel ? previous : branchLabel)
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    // لو قراءة يوم التشغيل نفسها فشلت، مالناش نعلن «مفيش وردية» ولا نسيب أوردرات قديمة من غير ما نقول.
+    if (openDay.error) {
+      ordersFailedAtRef.current = Date.now()
+      setShiftOpen(previous => previous === null ? previous : null)
+      setLoadFailed(true)
+      reportLoadError('تعذر قراءة يوم التشغيل: ' + openDay.error.message)
+      return
+    }
     const dayIsOpen = Boolean(openDay.data?.id)
     setShiftOpen(previous => previous === dayIsOpen ? previous : dayIsOpen)
+    setLoadFailed(false)
     const wifiColumns = 'id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount'
     const db2 = supabase
     const readWifiSessions = async (build: (columns: string) => any) => {
@@ -256,7 +280,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setWifiSessions(previous => sameData(previous, runningRows) ? previous : runningRows)
     }
     const wifiOrderIds = new Set(((activeWifi.data || []) as PosWifiSession[]).map(session => session.order_id).filter(Boolean) as string[])
-    const restaurant = await supabase.from('restaurants').select('id,name').limit(1).maybeSingle()
+    // بنفضّل المطعم المفعّل لو فيه أكتر من صف.
+    const restaurant = await supabase.from('restaurants').select('id,name').order('is_active', { ascending: false }).limit(1).maybeSingle()
     if (restaurant.data) {
       const restaurantLabel = String((restaurant.data as { name?: string | null }).name || '')
       setRestaurantName(previous => previous === restaurantLabel ? previous : restaurantLabel)
@@ -273,7 +298,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       }
     }
     const wantsHistory = orderQueryRef.current.section === 'all'
-    if (!wantsHistory && (openDay.error || !openDay.data?.id)) { setDayMissing(true); return }
+    if (!wantsHistory && !openDay.data?.id) { setDayMissing(true); return }
     setDayMissing(false)
     const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,delivery_driver_received,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
     const db = supabase
@@ -312,7 +337,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (result.error && /delivery_driver_received/i.test(result.error.message || '')) result = await runOpenQuery(openColumns.replace(',delivery_driver_received', ''))
       setHistoryTruncated(previous => previous ? false : previous)
     }
-    if (result.error) { ordersFailedAtRef.current = Date.now(); setHallActionError('تعذر تحديث الأوردرات: ' + result.error.message) }
+    if (result.error) { ordersFailedAtRef.current = Date.now(); setLoadFailed(true); reportLoadError('تعذر تحديث الأوردرات: ' + result.error.message) }
     else {
       const orderRows = (result.data || []) as any[]
       const zeroCandidates = heal ? orderRows.filter((o:any) => o.status === 'open' && Number(o.total) <= 0 && !wifiOrderIds.has(o.id)) : []
@@ -352,11 +377,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           setOrdersWithItems(previous => previous.size ? new Set<string>() : previous)
         }
       }
+      // لو أي دفعة من المدفوعات أو جلسات الويفي فشلت، مالناش نكتب «آخر تحديث» كأن كل حاجة تمام.
+      let stoppedFailed = false
+      let paymentsFailed = false
       const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
       if (openOrderIds.length) {
         // جلسات الواي فاي المقفولة بتتجاب على دفعات كمان، عشان الطلب مايبقاش ضخم في يوم فيه أوردرات كتير.
         const stoppedRows: PosWifiSession[] = []
-        let stoppedFailed = false
         for (let start = 0; start < openOrderIds.length; start += 100) {
           const batch = openOrderIds.slice(start, start + 100)
           const stoppedWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id',branch.data!.id).eq('status','stopped').in('order_id',batch))
@@ -375,7 +402,6 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         // المدفوعات بتتجاب على دفعات، عشان الطلب مايبقاش ضخم لما يكون في اليوم 300 أوردر.
         const paymentIds = loaded.map(order => order.id)
         const paymentRows: { order_id: string; payment_method: string; amount: number }[] = []
-        let paymentsFailed = false
         for (let start = 0; start < paymentIds.length; start += 100) {
           const payments = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id', paymentIds.slice(start, start + 100)).order('created_at')
           if (payments.error) { paymentsFailed = true; break }
@@ -399,7 +425,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         setPaymentMethodsByOrder(previous => Object.keys(previous).length ? {} : previous)
         setPaymentMethodLabelsByOrder(previous => Object.keys(previous).length ? {} : previous)
       }
-      setLastSyncAt(Date.now())
+      // بنكتب «آخر تحديث» بس لو كل الأجزاء (المدفوعات وجلسات الويفي) رجعت سليمة.
+      if (!paymentsFailed && !stoppedFailed) { lastLoadErrorRef.current = ''; setLastSyncAt(Date.now()) }
+      else setLoadFailed(true)
     }
     } catch (error) {
       ordersFailedAtRef.current = Date.now()
@@ -423,6 +451,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const sectionHealReadyRef = useRef(false)
   useEffect(() => {
     if (!sectionHealReadyRef.current) { sectionHealReadyRef.current = true; return }
+    // سطر «أكتر من 300» بيمسح مع تغيير التاب، فمايظهرش من زيارة قديمة.
+    setHistoryTruncated(false)
     void loadOrders({ heal: true })
   }, [section])
   const refreshPos = async () => {
@@ -477,7 +507,29 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return labels
   }, [allVisibleOrders, diningTables])
   // أي تغيير في الفلتر أو البحث أو المدة بيرجّع القايمة لأول صفحة.
-  useEffect(() => { setAllVisibleRows(ROWS_PAGE_SIZE) }, [orderTypeFilter, invoiceSearch, allFrom, allTo, section])
+  useEffect(() => {
+    setAllVisibleRows(ROWS_PAGE_SIZE)
+    // أي تغيير في الفلتر بيرجّع القايمة لأولها، مش بيسيب الشاشة تحت.
+    allListRef.current?.scrollTo({ top: 0 })
+  }, [orderTypeFilter, invoiceSearch, allFrom, allTo, section])
+  // الفاتورة المختارة لو برّه الصفحة المرسومة، بنوسّع الصفحة لحدها وبعدين ننزل عليها.
+  useEffect(() => {
+    if (section !== 'all' || !selectedInvoice) return
+    const index = allFilteredOrders.findIndex(order => String(order.invoice) === selectedInvoice)
+    if (index < 0) return
+    if (index >= allVisibleRows) { setAllVisibleRows(index + 1); return }
+    const row = allListRef.current?.querySelector('.selected-order-row')
+    if (row) (row as HTMLElement).scrollIntoView({ block: 'nearest' })
+  }, [selectedInvoice, allFilteredOrders, allVisibleRows, section])
+  // القايمة بتكمّل تحميل لوحدها لحد ما تملأ الشاشة أو توصل لآخرها.
+  useEffect(() => {
+    if (section !== 'all' || allHiddenCount <= 0) return
+    const node = allListRef.current
+    if (!node) return
+    if (node.scrollTop + node.clientHeight < node.scrollHeight - 240) return
+    const timer = window.setTimeout(() => setAllVisibleRows(value => Math.min(value + ROWS_PAGE_SIZE, allFilteredOrders.length)), 80)
+    return () => window.clearTimeout(timer)
+  }, [section, allHiddenCount, allVisibleRows, allFilteredOrders.length])
   // أول ما ينزل تحت، الدفعة اللي بعدها بتتضاف لوحدها من غير أي زر.
   const loadMoreAllRows = () => {
     const node = allListRef.current
@@ -525,12 +577,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return { deliveryFee: Number(row.data?.delivery_fee || 0), wifiAmount: Number(row.data?.wifi_amount || 0) }
   }
   const findRunningWifi = (order: PosOrder) => wifiSessions.find(session => session.status === 'running' && (session.order_id === order.id || (!!order.table_id && session.table_id === order.table_id)))
-  const stopRunningWifi = async (order: PosOrder): Promise<number | null> => {
+  // حساب قيمة جلسة الواي فاي الشغالة من غير أي كتابة، عشان نراجع الأرقام قبل ما نغيّر أي حاجة.
+  const estimateRunningWifi = async (order: PosOrder): Promise<{ session: PosWifiSession; charged: number } | null> => {
     if (!supabase) return null
     const running = findRunningWifi(order)
     if (!running) return null
-    const endedAt = new Date().toISOString()
-    const minutes = Math.max(0, Math.floor((new Date(endedAt).getTime() - new Date(running.started_at).getTime()) / 60000))
+    const minutes = Math.max(0, Math.floor((Date.now() - new Date(running.started_at).getTime()) / 60000))
     let snapshotData: { price_snapshot?: PosWifiTier[] | null } | null = null
     if (priceSnapshotRef.current) {
       const snapshotRow = await supabase.from('wifi_sessions').select('price_snapshot').eq('id', running.id).maybeSingle()
@@ -550,6 +602,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       return covered * minutePrice
     }).reduce((sum, value) => sum + value, 0)
     const charged = Number((unitAmount * (running.billing_scope === 'device' ? running.device_count : 1)).toFixed(2))
+    return { session: running, charged }
+  }
+  const stopRunningWifi = async (order: PosOrder): Promise<number | null> => {
+    if (!supabase) return null
+    const estimate = await estimateRunningWifi(order)
+    if (!estimate) return null
+    const running = estimate.session
+    const charged = estimate.charged
+    const endedAt = new Date().toISOString()
     const stopped = await supabase.from('wifi_sessions').update({status:'stopped', ended_at:endedAt, charged_amount:charged}).eq('id', running.id).eq('status','running')
     if (stopped.error) { setHallActionError(stopped.error.message); return null }
     const current = await supabase.from('orders').select('total,wifi_amount').eq('id', order.id).single()
@@ -823,9 +884,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const mergeOrdersInto = async (sourceOrder: PosOrder, targetOrder: PosOrder) => {
     if (!supabase) return
     const db = supabase
-    // جلسة الواي فاي الشغالة على الطاولة المصدر بتتقفل، وقيمتها بتتحمل على الأوردر اللي هيتجمع فيه.
-    const runningWifiCharge = (await stopRunningWifi(sourceOrder)) || 0
-    const sourceWifiCharge = Math.max(runningWifiCharge, Number(sourceOrder.wifi_amount || 0))
+    // بنقدّر قيمة جلسة الواي فاي الأول من غير ما نقفلها، فالمراجعة كلها بتحصل قبل أي تغيير.
+    const wifiEstimate = await estimateRunningWifi(sourceOrder)
+    const estimatedWifiCharge = wifiEstimate ? wifiEstimate.charged : 0
     const [sourceRow, targetRow, sourceLines, targetLines, sourcePayments, targetPayments, sourceSessions] = await Promise.all([
       db.from('orders').select('status,discount,wifi_amount,delivery_fee,subtotal,service_amount,tax_amount,total,paid_amount').eq('id', sourceOrder.id).maybeSingle(),
       db.from('orders').select('status,discount,wifi_amount,delivery_fee,subtotal,service_amount,tax_amount,total,paid_amount').eq('id', targetOrder.id).maybeSingle(),
@@ -854,13 +915,19 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const service = Number((sourceTotals.service + targetTotals.service).toFixed(2))
     const tax = Number((sourceTotals.tax + targetTotals.tax).toFixed(2))
     const deliveryFee = Number(targetData.delivery_fee || 0)
-    const mergedWifi = Number((Number(targetData.wifi_amount || 0) + Math.max(sourceWifiCharge, Number(sourceData.wifi_amount || 0))).toFixed(2))
+    const sourceWifiCharge = Math.max(estimatedWifiCharge, Number(sourceData.wifi_amount || 0))
+    const mergedWifi = Number((Number(targetData.wifi_amount || 0) + sourceWifiCharge).toFixed(2))
     const discount = Number((Number(targetData.discount || 0) + Number(sourceData.discount || 0)).toFixed(2))
     const gross = Number((subtotal + service + tax + deliveryFee + mergedWifi).toFixed(2))
     // المراجعة قبل أي كتابة: مفيش نقل ولا دفع بيتحرك قبل ما الأرقام تتأكد.
     if (discount > gross) { setHallActionError('خصم الأوردرين أكبر من إجمالي الفاتورة بعد الدمج، فمفيش دمج حصل.'); return }
     const total = Number(Math.max(0, gross - discount).toFixed(2))
     if (paid > total + 0.009) { setHallActionError('إجمالي المدفوعات (' + money(paid) + ' ج.م) أكبر من قيمة الطلب بعد الدمج (' + money(total) + ' ج.م)، فمفيش دمج حصل. راجع المدفوعات الأول.'); return }
+    // المراجعة عدّت، فدلوقتي بس بنقفل جلسة الواي فاي على الطاولة المصدر.
+    if (wifiEstimate) {
+      const stoppedWifiCharge = await stopRunningWifi(sourceOrder)
+      if (stoppedWifiCharge === null) { setHallActionError('تعذر إيقاف جلسة الواي فاي على الطاولة المصدر، فمفيش دمج حصل.'); return }
+    }
     const sourceItemIds = (sourceLines.data || []).map(row => row.id)
     const sourcePaymentIds = (sourcePayments.data || []).map(row => row.id)
     const sourceSessionIds = (sourceSessions.data || []).map(row => row.id)
@@ -906,8 +973,28 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     printModernReceiptInBackground(selectedHallOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
     void loadOrders()
   }
-  const exportOrders = () => {
-    const rows = [['التاريخ','رقم الفاتورة','رقم الطلب','النوع','الإجمالي','المدفوع','الخصم','الحالة'], ...allFilteredOrders.map(o=>[new Date(o.created_at).toLocaleString('en-GB'),'SH'+String(o.invoice),String(o.order),o.type,String(o.total),String(o.paid),String(o.discount),o.status])]
+  // التصدير بياخد كل المدة المختارة من قاعدة البيانات، مش الصفحة اللي على الشاشة بس.
+  const exportOrders = async () => {
+    if (!supabase) { setHallActionError('قاعدة البيانات غير متصلة'); return }
+    const db = supabase
+    const pageSize = 1000
+    const collected: { invoice_number: number; order_number: number; order_type: string; created_at: string; total: number; paid_amount: number; discount: number; status: string }[] = []
+    for (let from = 0; ; from += pageSize) {
+      const chunk = await db.from('orders').select('invoice_number,order_number,order_type,created_at,total,paid_amount,discount,status')
+        .gte('created_at', new Date(allFrom + 'T00:00:00').toISOString())
+        .lte('created_at', new Date(allTo + 'T23:59:59.999').toISOString())
+        .order('created_at', { ascending: true }).order('invoice_number', { ascending: true })
+        .range(from, from + pageSize - 1)
+      if (chunk.error) { setHallActionError('تعذر تجهيز ملف التصدير: ' + chunk.error.message); return }
+      collected.push(...((chunk.data || []) as typeof collected))
+      if ((chunk.data || []).length < pageSize) break
+    }
+    const typeLabel = (value: string) => value === 'dine_in' ? 'صالة' : value === 'takeaway' ? 'تيك أواي' : 'دليفري'
+    const statusLabel = (value: string) => value === 'paid' ? 'مقفولة' : value === 'cancelled' ? 'ملغية' : 'مفتوحة'
+    const rowsToExport = collected.filter(order =>
+      (orderTypeFilter === 'الكل' || typeLabel(order.order_type) === orderTypeFilter) &&
+      (!invoiceTerm || String(order.invoice_number).includes(invoiceTerm) || String(order.order_number).includes(invoiceTerm)))
+    const rows = [['التاريخ','رقم الفاتورة','رقم الطلب','النوع','الإجمالي','المدفوع','الخصم','الحالة'], ...rowsToExport.map(order => [new Date(order.created_at).toLocaleString('en-GB'), 'SH' + String(order.invoice_number), String(order.order_number), typeLabel(order.order_type), String(order.total), String(order.paid_amount), String(order.discount), statusLabel(order.status)])]
     const csv = '\uFEFF' + rows.map(row=>row.map(cell=>'"'+String(cell).replace(/"/g,'""')+'"').join(',')).join('\n')
     const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}))
     const link = document.createElement('a'); link.href=url; link.download='egsoft-orders.csv'; link.click(); URL.revokeObjectURL(url)
@@ -947,17 +1034,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       <header className="topbar">
         <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
         <div className="global-search"><Search size={17}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
-        <div className={shiftOpen ? 'shift' : 'shift closed'}><span className={shiftOpen ? 'live-dot' : 'live-dot closed'}/> {shiftOpen ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}</div>
+        <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>
         <div className="clock"><LiveClock/></div>
       </header>
 
       <main className="workspace pos-fixed-workspace">
         {dayMissing && <div className="dining-pos-error" style={{ marginBottom: 12 }}>مفيش يوم تشغيل مفتوح. افتح يوم من شاشة الإيراد اليومي الأول، وبعدها الأوردرات هتظهر هنا.</div>}
+        {loadFailed && <div className="dining-pos-error" style={{ marginBottom: 12 }}>تعذر تحديث البيانات، واللي معروض ممكن يكون قديم. <button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}>إعادة المحاولة</button></div>}
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
           {/* الكل بيقرأ التاريخ مرة واحدة، والتحديث بزر، ومكتوب آخر تحديث حصل إمتى. */}
-          {section === 'all' && <div className="pos-sync">{historyTruncated && <span className="pos-last-updated">بيتم عرض آخر {HISTORY_PAGE_SIZE} أوردر مقفول. ضيّق المدة لعرض الأقدم.</span>}<span className="pos-last-updated">آخر تحديث: {timeLabel(lastSyncAt)}</span><button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}><RefreshCw size={15}/> تحديث</button></div>}
+          {section === 'all' && <div className="pos-sync">{historyTruncated && <span className="pos-last-updated">القايمة فيها {allFilteredOrders.filter(order=>order.status!=='مفتوحة').length} أوردر مقفول بس (الحد الأقصى {HISTORY_PAGE_SIZE})، وفيه أقدم منهم. ضيّق المدة لعرض الأقدم.</span>}<span className="pos-last-updated">آخر تحديث: {timeLabel(lastSyncAt)}</span><button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}><RefreshCw size={15}/> تحديث</button></div>}
           <button className="primary-btn" disabled={!canOpen('orders.create') && !canOpen('orders.edit')} onClick={() => { if (section === 'hall' && !selectedTable) { setHallActionError('اختار طاولة الأول.'); return } if (selectedHallOrder && !canOpen('orders.edit')) { setHallActionError('ليس لديك صلاحية تعديل الأوردر.'); return } if (!selectedHallOrder && !canOpen('orders.create')) { setHallActionError('ليس لديك صلاحية إنشاء أوردر.'); return } onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined) }}><Plus size={17}/> طلب جديد</button>
         </div>
 
@@ -1018,13 +1106,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <label>نوع الطلب<select value={orderTypeFilter} onChange={e=>setOrderTypeFilter(e.target.value)}><option>الكل</option><option>صالة</option><option>دليفري</option><option>تيك أواي</option></select></label>
                   <label>اسم المطبخ<select defaultValue="الكل"><option>الكل</option></select></label>
                   
-                  <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button>{canOpen('orders.export') && <button className="export-btn" onClick={exportOrders}>تصدير</button>}
+                  <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button>{canOpen('orders.export') && <button className="export-btn" onClick={()=>void exportOrders()}>تصدير</button>}
                 </div>
                 {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
               </section>
               <section className="panel all-invoices-panel">
                 <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
-                <div className="orders-table-wrap" ref={allListRef} onScroll={loadMoreAllRows}><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} onSelect={selectInvoice} />)}</tbody></table>{!allVisibleOrders.length && <div className="empty-order-items">{lastSyncAt ? 'لا توجد فواتير في المدة المختارة' : 'جارٍ تحميل الفواتير...'}</div>}{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة — باقي الفواتير بتنزل لوحدها وانت بتنزل</span></div>}</div>
+                <div className="orders-table-wrap" ref={allListRef} onScroll={loadMoreAllRows}><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} onSelect={selectInvoice} />)}</tbody></table>{!allVisibleOrders.length && (loadFailed
+                  ? <div className="empty-order-items">تعذر تحميل الفواتير. <button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}>إعادة المحاولة</button></div>
+                  : <div className="empty-order-items">{lastSyncAt ? 'لا توجد فواتير في المدة المختارة' : 'جارٍ تحميل الفواتير...'}</div>)}{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة — باقي الفواتير بتنزل لوحدها وانت بتنزل</span></div>}</div>
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('wallet');void collectSelectedOrder('wallet')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Smartphone/> محفظة إلكترونية</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void openCancelOrder(selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إلغاء الأوردر</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>

@@ -1,3 +1,4 @@
+import { clearOrdersCache } from './pages/OrdersPage'
 import { useEffect, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import PosPage from './pages/PosPage'
@@ -119,6 +120,8 @@ export default function App() {
   }, [session?.user.id]);
 
   const logout = async () => {
+    // كاش الفواتير بيتفضّى مع الخروج، فمايفضلش من حساب لتاني.
+    clearOrdersCache()
     await window.egsoft.closeOtherWindows()
     setPage('admin')
     if (supabase) await supabase.auth.signOut()

@@ -69,7 +69,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
     setBusy(true)
     setError('')
-    const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    const restaurant = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
     if (restaurant.error || !restaurant.data?.id) {
       setError('تعذر تحديد المطعم: ' + (restaurant.error?.message || 'لا يوجد مطعم مسجل'))
       setBusy(false)

@@ -20,7 +20,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة.');return}
     setBusy(true);setError('')
-    const restaurant=await supabase.from('restaurants').select('id').limit(1).single()
+    const restaurant=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).single()
     if(restaurant.error||!restaurant.data?.id){
       setError('تعذر تحديد المطعم الحالي.')
       setBusy(false)
@@ -51,7 +51,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
     let result
     if(editing) result=await supabase.from('menu_ingredients').update({name:name.trim(),base_unit:selectedUnit}).eq('id',editing)
     else {
-      const restaurant=await supabase.from('restaurants').select('id').limit(1).single()
+      const restaurant=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).single()
       if(restaurant.error||!restaurant.data?.id){setError('تعذر تحديد المطعم الحالي.');setBusy(false);return}
       result=await supabase.from('menu_ingredients').insert({name:name.trim(),base_unit:selectedUnit,restaurant_id:restaurant.data.id})
     }

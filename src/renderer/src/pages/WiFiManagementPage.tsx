@@ -20,7 +20,7 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
   const load = async () => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة.'); setLoading(false); return }
     setLoading(true); setError('')
-    const rest = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
+    const rest = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
     if (rest.error || !rest.data) { setError(rest.error?.message || 'لم يتم العثور على المطعم'); setLoading(false); return }
     setRestaurantId(rest.data.id)
     const found = await supabase.from('wifi_settings').select('id,is_enabled,charging_mode,billing_scope').eq('restaurant_id', rest.data.id).maybeSingle()

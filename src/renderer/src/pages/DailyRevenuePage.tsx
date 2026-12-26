@@ -97,7 +97,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if (branchResult.error || !branchResult.data?.id) {
       setError(branchResult.error?.message || 'لا يوجد فرع نشط'); setLoading(false); return
     }
-    const restaurantResult = await supabase.from('restaurants').select('name').limit(1).maybeSingle()
+    const restaurantResult = await supabase.from('restaurants').select('name').order('is_active',{ascending:false}).limit(1).maybeSingle()
     setRestaurantName(String((restaurantResult.data as { name?: string | null } | null)?.name || ''))
     const activeBranchId = branchResult.data.id as string
     let dayResult = await supabase.from('business_days')

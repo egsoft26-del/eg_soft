@@ -40,7 +40,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   // اسم المطعم والفرع من قاعدة البيانات، وحالة الوردية من يوم التشغيل المفتوح.
   const [restaurantName, setRestaurantName] = useState('')
   const [branchName, setBranchName] = useState('')
-  const [shiftOpen, setShiftOpen] = useState(false)
+  const [shiftOpen, setShiftOpen] = useState<boolean | null>(null)
   const [chargeRules, setChargeRules] = useState<ChargeRule[]>([])
   const [categoryPartitionIds, setCategoryPartitionIds] = useState<Record<string,string>>({})
   const [branchId, setBranchId] = useState('')
@@ -98,7 +98,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const loadMenu = async () => {
       if (!supabase) return
       const [rest, cats, items, branch, variantRows] = await Promise.all([
-        supabase.from('restaurants').select('id,name').limit(1).maybeSingle(),
+        supabase.from('restaurants').select('id,name').order('is_active',{ascending:false}).limit(1).maybeSingle(),
         supabase.from('menu_categories').select('id,name,is_active,sort_order,partition_id').eq('is_active', true).order('sort_order'),
         supabase.from('products').select('id,name,base_price,category_id,is_active,sort_order,printer_id').eq('is_active', true).order('sort_order'),
         supabase.from('branches').select('id,name').eq('is_active', true).limit(1).maybeSingle(),
@@ -121,8 +121,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       }
       if (branch.data?.id) {
         setBranchId(branch.data.id)
-        const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status','open').order('opened_at',{ascending:false}).limit(1).maybeSingle()
-        setShiftOpen(Boolean(openDay.data?.id))
         const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
         if (halls.data?.length) {
           const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
@@ -138,6 +136,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   useEffect(() => {
     if (type === 'دليفري' && !existingOrderId && !deliveryCustomerReady) setShowDeliveryCustomerModal(true)
   }, [type, existingOrderId, deliveryCustomerReady])
+
+  // حالة الوردية بتتقرأ كل شوية، فالشارة بتفضل صح لو اليوم اتفتح أو اتقفل والشاشة مفتوحة.
+  useEffect(() => {
+    if (!supabase || !branchId) return
+    const db = supabase
+    let active = true
+    const readShift = async () => {
+      const openDay = await db.from('business_days').select('id').eq('branch_id', branchId).eq('status','open').order('opened_at',{ascending:false}).limit(1).maybeSingle()
+      if (!active) return
+      // قراءة فاشلة معناها «مش عارفين»، مش «مفيش وردية».
+      setShiftOpen(openDay.error ? null : Boolean(openDay.data?.id))
+    }
+    void readShift()
+    const timer = window.setInterval(() => { void readShift() }, 15000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [branchId])
 
   useEffect(() => {
     let active = true
@@ -669,7 +683,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT"/><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
       <div className="header-breadcrumb"><b>طلب جديد</b><span>/</span><small>إضافة طلب</small></div>
       <div className="clock"><LiveClock withIcon={false}/></div>
-      <div className={shiftOpen ? 'shift' : 'shift closed'}><span className={shiftOpen ? 'live-dot' : 'live-dot closed'}/> {shiftOpen ? 'الوردية مفتوحة' : 'مفيش وردية مفتوحة'}</div>
+      <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>
       <nav className="new-order-nav"><button className="tab">الصالة 35</button><button className="tab">التيك أواي 4</button><button className="tab active">الدليفري 2</button><button className="tab">الكل</button></nav>
       <div className="new-order-top-actions">
         <button className="new-order-cancel-action" onClick={requestCancelOrder} disabled={saving || customerSaveLoading}>تراجع عن الأوردر</button>
