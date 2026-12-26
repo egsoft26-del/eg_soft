@@ -115,10 +115,17 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
+  // طلب واحد بس في الهوا لكل مورد، وفشل قريب مايعملش محاولة جديدة على طول.
+  const priceSnapshotRef = useRef(true)
+  const ordersInFlightRef = useRef(false)
+  const ordersFailedAtRef = useRef(0)
   const orderQueryRef = useRef({ section, allFrom, allTo })
   orderQueryRef.current = { section, allFrom, allTo }
+  const diningInFlightRef = useRef(false)
   const loadDining = async () => {
-    if (!supabase) return
+    if (!supabase || diningInFlightRef.current) return
+    diningInFlightRef.current = true
+    try {
     setDiningLoading(true); setDiningError('')
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     if (branch.error || !branch.data?.id) { setDiningError(branch.error?.message || 'لم يتم إعداد فرع للمطعم بعد.'); setDiningLoading(false); return }
@@ -135,16 +142,30 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setDiningTables(rows)
       setSelectedTable('')
     }
-    setDiningLoading(false)
+    } finally { diningInFlightRef.current = false }
   }
   const loadOrders = async (options?: { heal?: boolean }) => {
     if (!supabase) return
+    if (ordersInFlightRef.current) return
+    if (Date.now() - ordersFailedAtRef.current < 4000) return
+    ordersInFlightRef.current = true
+    try {
     const heal = options?.heal === true
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
+    if (branch.error || !branch.data?.id) { ordersFailedAtRef.current = Date.now(); setOrders([]); setSelectedInvoice(''); return }
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
-    const activeWifi = await supabase.from('wifi_sessions').select('id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount,price_snapshot').eq('branch_id', branch.data.id).eq('status','running')
-    if (activeWifi.error) setHallActionError('تعذر تحديث جلسات الواي فاي: ' + activeWifi.error.message)
+    const wifiColumns = 'id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount'
+    const db2 = supabase
+    const readWifiSessions = async (build: (columns: string) => any) => {
+      const first = await build(priceSnapshotRef.current ? wifiColumns + ',price_snapshot' : wifiColumns)
+      if (first.error && /price_snapshot/i.test(first.error.message || '')) {
+        priceSnapshotRef.current = false
+        return await build(wifiColumns)
+      }
+      return first
+    }
+    const activeWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id', branch.data!.id).eq('status','running'))
+    if (activeWifi.error) { ordersFailedAtRef.current = Date.now(); setHallActionError('تعذر تحديث جلسات الواي فاي: ' + activeWifi.error.message) }
     else {
       const runningSessions = (activeWifi.data || []) as any[]
       const healedOff = new Set<string>()
@@ -190,12 +211,20 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!wantsHistory && (openDay.error || !openDay.data?.id)) { setOrders([]); setSelectedInvoice(''); setDayMissing(true); return }
     setDayMissing(false)
     const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,delivery_driver_received,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
-    const result = wantsHistory
-      ? await supabase.from('orders').select(orderColumns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).order('created_at',{ascending:false}).limit(500)
-      : await supabase.from('orders').select(orderColumns).eq('business_day_id', openDay.data!.id).order('created_at',{ascending:false}).limit(500)
-    if (result.error) setHallActionError('تعذر تحديث الأوردرات: ' + result.error.message)
+    const db = supabase
+    if (!db) return
+    const runOrderQuery = (columns: string) => wantsHistory
+      ? db.from('orders').select(columns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).order('created_at',{ascending:false}).limit(500)
+      : db.from('orders').select(columns).eq('business_day_id', openDay.data!.id).order('created_at',{ascending:false}).limit(500)
+    let result = await runOrderQuery(orderColumns)
+    // عمود لسه مش موجود على قاعدة البيانات بيكسر الاستعلام كله، فبنجرب من غيره بدل ما القراءة تفشل كل مرة.
+    if (result.error && /delivery_driver_received/i.test(result.error.message || '')) {
+      result = await runOrderQuery(orderColumns.replace(',delivery_driver_received', ''))
+    }
+    if (result.error) { ordersFailedAtRef.current = Date.now(); setHallActionError('تعذر تحديث الأوردرات: ' + result.error.message) }
     else {
-      const zeroCandidates = heal ? (result.data || []).filter((o:any) => o.status === 'open' && Number(o.total) <= 0 && !wifiOrderIds.has(o.id)) : []
+      const orderRows = (result.data || []) as any[]
+      const zeroCandidates = heal ? orderRows.filter((o:any) => o.status === 'open' && Number(o.total) <= 0 && !wifiOrderIds.has(o.id)) : []
       if (zeroCandidates.length) {
         const candidateIds = zeroCandidates.map((o:any) => o.id)
         const itemRows = await supabase.from('order_items').select('order_id').in('order_id', candidateIds)
@@ -206,7 +235,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           for (const stale of staleOpen) stale.status = 'cancelled'
         }
       }
-      const loaded = (result.data || []).map((o:any) => ({
+      const loaded = orderRows.map((o:any) => ({
       id:o.id, invoice:Number(o.invoice_number), order:Number(o.order_number),
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
@@ -221,7 +250,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       }
       const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
       if (openOrderIds.length) {
-        const stoppedWifi = await supabase.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount,price_snapshot').eq('branch_id',branch.data.id).eq('status','stopped').in('order_id',openOrderIds)
+        const stoppedWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id',branch.data!.id).eq('status','stopped').in('order_id',openOrderIds))
         if (stoppedWifi.error) setHallActionError('تعذر تحديث جلسات الواي فاي: ' + stoppedWifi.error.message)
         else setWifiSessions([...(activeWifi.data || []),...(stoppedWifi.data || [])] as PosWifiSession[])
       } else if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[]);
@@ -240,6 +269,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           setPaymentMethodLabelsByOrder(Object.fromEntries(Object.entries(methodNames).map(([id,values])=>[id,values.join(' + ')])))
         }
       } else { setPaymentMethodsByOrder({}); setPaymentMethodLabelsByOrder({}) }
+    }
+    } catch (error) {
+      ordersFailedAtRef.current = Date.now()
+      setHallActionError('تعذر تحديث الشاشة: ' + (error instanceof Error ? error.message : String(error)))
+    } finally {
+      ordersInFlightRef.current = false
     }
   }
   useEffect(() => {
@@ -324,8 +359,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!running) return null
     const endedAt = new Date().toISOString()
     const minutes = Math.max(0, Math.floor((new Date(endedAt).getTime() - new Date(running.started_at).getTime()) / 60000))
-    const snapshotRow = await supabase.from('wifi_sessions').select('price_snapshot').eq('id', running.id).maybeSingle()
-    const sessionTiers: PosWifiTier[] = Array.isArray(snapshotRow.data?.price_snapshot) ? snapshotRow.data.price_snapshot as PosWifiTier[] : wifiTiers
+    let snapshotData: { price_snapshot?: PosWifiTier[] | null } | null = null
+    if (priceSnapshotRef.current) {
+      const snapshotRow = await supabase.from('wifi_sessions').select('price_snapshot').eq('id', running.id).maybeSingle()
+      if (snapshotRow.error && /price_snapshot/i.test(snapshotRow.error.message || '')) priceSnapshotRef.current = false
+      else snapshotData = snapshotRow.data as { price_snapshot?: PosWifiTier[] | null } | null
+    }
+    const sessionTiers: PosWifiTier[] = Array.isArray(snapshotData?.price_snapshot) ? snapshotData.price_snapshot as PosWifiTier[] : wifiTiers
     const unitAmount = wifiChargingMode === 'free' ? 0 : sessionTiers.map(tier => {
       const from = Math.max(0, Number(tier.from_minute) || 0)
       const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
@@ -494,7 +534,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const buildDestinations = (order: PosOrder): Destination[] => {
     const open = orders.filter(row => row.id !== order.id && row.status === 'مفتوحة')
-    if (order.table_id) return open.filter(row => row.table_id).map(row => { const table = diningTables.find(t => t.id === row.table_id); return { id: row.id, label: (table ? 'طاولة ' + table.number : 'أوردر') + ' — فاتورة SH' + row.invoice } })
+    if (order.table_id) return open.filter(row => row.table_id)
+      .map(row => { const table = diningTables.find(t => t.id === row.table_id); return { id: row.id, number: table?.number ?? 0, label: (table ? 'طاولة ' + table.number : 'أوردر') + ' — فاتورة SH' + row.invoice } })
+      .sort((a, b) => a.number - b.number)
+      .map(({ id, label }) => ({ id, label }))
     return open.filter(row => row.type === order.type).map(row => ({ id: row.id, label: 'فاتورة SH' + row.invoice }))
   }
   const loadItemDialogLines = async (orderId: string) => {

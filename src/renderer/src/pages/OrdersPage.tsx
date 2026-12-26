@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { printModernReceiptInBackground } from './receiptPrinter'
@@ -53,7 +53,11 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     void loadOrders()
   }
 
+  const loadInFlightRef = useRef(false)
   const loadOrders = async (silent = false) => {
+    if (loadInFlightRef.current) return
+    loadInFlightRef.current = true
+    try {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
     if (!silent) { setLoading(true); setError('') }
     const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
@@ -82,6 +86,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       setSelectedId(old => rows.some(o => o.id === old) ? old : rows[0]?.id || '')
     }
     setLoading(false)
+    } finally { loadInFlightRef.current = false }
   }
   useEffect(() => { void loadOrders() }, [kind])
   useEffect(() => { const id = window.setInterval(() => { void loadOrders(true) }, 15000); return () => window.clearInterval(id) }, [kind])

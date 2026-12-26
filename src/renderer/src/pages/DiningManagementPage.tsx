@@ -57,7 +57,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     setSelectedArea(areaId)
     let tableQuery = supabase.from('dining_tables').select('id,hall_id,area_id,table_number,table_name,seats,sort_order,is_active').eq('hall_id', hallId)
     tableQuery = areaId ? tableQuery.eq('area_id', areaId) : tableQuery.is('area_id', null)
-    const tableResult = await tableQuery.order('table_number')
+    const tableResult = await tableQuery.order('table_number', { ascending: true })
     if (tableResult.error) setError('تعذر تحميل الطاولات: ' + tableResult.error.message)
     else setTables((tableResult.data || []) as DiningTable[])
     setBusy(false)
@@ -95,6 +95,9 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     const number = Number(tableNumber), seats = Number(tableSeats)
     if (!Number.isInteger(number) || number < 1 || !Number.isInteger(seats) || seats < 1) return setError('راجع رقم الطاولة وعدد الكراسي.')
     setBusy(true); setError('')
+    // رقم الطاولة ميتكررش داخل نفس المنطقة، وأول رقم فاضي هو الاقتراح الافتراضي.
+    const duplicate = tables.some(t => t.table_number === number && t.id !== editingTable)
+    if (duplicate) { setError('فيه طاولة بنفس الرقم (' + number + ') في المنطقة دي. اختار رقم تاني، وأول رقم فاضي عندك ' + nextNumber + '.'); return }
     const payload = { table_number: number, table_name: tableName.trim() || null, seats }
     const result = editingTable
       ? await supabase.from('dining_tables').update(payload).eq('id', editingTable)

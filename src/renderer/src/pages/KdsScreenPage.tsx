@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
@@ -22,7 +22,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const [error, setError] = useState('')
   const [clock, setClock] = useState(Date.now())
 
-  const load = useCallback(async () => {
+  const loadInner = useCallback(async () => {
     if (!supabase || !stationId) { setError('بيانات الشاشة غير مكتملة'); setLoading(false); return }
     setError('')
     const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
@@ -64,6 +64,13 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     setLoading(false)
   }, [stationId])
 
+  // طلب واحد بس في الهوا: الفشل مايعملش محاولة تانية على طول ولا يكدس طلبات.
+  const inFlightRef = useRef(false)
+  const load = useCallback(async () => {
+    if (inFlightRef.current) return
+    inFlightRef.current = true
+    try { await loadInner() } finally { inFlightRef.current = false }
+  }, [loadInner])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
     if (!supabase) return
