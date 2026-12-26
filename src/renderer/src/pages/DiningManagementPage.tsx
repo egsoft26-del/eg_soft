@@ -13,6 +13,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const [halls, setHalls] = useState<Hall[]>([])
   const [areas, setAreas] = useState<Area[]>([])
   const [tables, setTables] = useState<DiningTable[]>([])
+  const [branchTables, setBranchTables] = useState<Array<{ id: string; table_number: number }>>([])
   const [selectedHall, setSelectedHall] = useState('')
   const [selectedArea, setSelectedArea] = useState('')
   const [hallName, setHallName] = useState('')
@@ -60,12 +61,17 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     const tableResult = await tableQuery.order('table_number', { ascending: true })
     if (tableResult.error) setError('تعذر تحميل الطاولات: ' + tableResult.error.message)
     else setTables((tableResult.data || []) as DiningTable[])
+    // أرقام كل طاولات الفرع: الرقم ميتكررش في أي صالة، مش في الصالة دي بس.
+    const allTablesResult = hallRows.length
+      ? await supabase.from('dining_tables').select('id,table_number').in('hall_id', hallRows.map(hall => hall.id)).eq('is_active', true)
+      : { data: [], error: null }
+    if (!allTablesResult.error) setBranchTables(((allTablesResult.data || []) as { id: string; table_number: number }[]))
     setBusy(false)
   }
 
   useEffect(() => { void load() }, [])
 
-  const nextNumber = useMemo(() => tables.reduce((max, t) => Math.max(max, t.table_number), 0) + 1, [tables])
+  const nextNumber = useMemo(() => (branchTables.length ? branchTables : tables).reduce((max, t) => Math.max(max, t.table_number), 0) + 1, [branchTables, tables])
   const refresh = () => void load(branchId)
 
   const saveHall = async () => {
@@ -96,8 +102,8 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     if (!Number.isInteger(number) || number < 1 || !Number.isInteger(seats) || seats < 1) return setError('راجع رقم الطاولة وعدد الكراسي.')
     setBusy(true); setError('')
     // رقم الطاولة ميتكررش داخل نفس المنطقة، وأول رقم فاضي هو الاقتراح الافتراضي.
-    const duplicate = tables.some(t => t.table_number === number && t.id !== editingTable)
-    if (duplicate) { setError('فيه طاولة بنفس الرقم (' + number + ') في المنطقة دي. اختار رقم تاني، وأول رقم فاضي عندك ' + nextNumber + '.'); return }
+    const duplicate = (branchTables.length ? branchTables : tables).some(t => Number(t.table_number) === number && t.id !== editingTable)
+    if (duplicate) { setError('فيه طاولة بنفس الرقم (' + number + ') في المطعم. الأرقام لازم تكون مختلفة في كل الصالات، وأول رقم فاضي عندك ' + nextNumber + '.'); return }
     const payload = { table_number: number, table_name: tableName.trim() || null, seats }
     const result = editingTable
       ? await supabase.from('dining_tables').update(payload).eq('id', editingTable)
