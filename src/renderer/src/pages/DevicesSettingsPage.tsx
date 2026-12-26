@@ -1,8 +1,25 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, Copy, Database, Laptop, Monitor, RefreshCw, Save, Server, Wifi } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Monitor, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
+type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
+
+const backupTime = (iso: string) => {
+  if (!iso) return 'لسه مفيش نسخة'
+  const date = new Date(iso)
+  const diffMinutes = (Date.now() - date.getTime()) / 60000
+  const label = date.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  if (diffMinutes < 2) return 'دلوقتي · ' + label
+  if (diffMinutes < 60) return 'من ' + Math.round(diffMinutes) + ' دقيقة · ' + label
+  if (diffMinutes < 60 * 24) return 'من ' + Math.round(diffMinutes / 60) + ' ساعة · ' + label
+  return label
+}
+const backupSize = (bytes: number) => {
+  if (!bytes) return '—'
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' كيلوبايت'
+  return (bytes / (1024 * 1024)).toFixed(1) + ' ميجابايت'
+}
 
 const buildLink = (url: string, key: string) => 'egsoft://connect?url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(key)
 const parseLink = (value: string) => {
@@ -28,6 +45,8 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [autostart, setAutostart] = useState(false)
   const [managed, setManaged] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [backup, setBackup] = useState<BackupSnapshot | null>(null)
+  const [backupBusy, setBackupBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
 
@@ -40,6 +59,8 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       setAutostart(Boolean(result.autostart))
       const backendConfig = await window.egsoft?.backendManaged?.()
       if (backendConfig) setManaged(Boolean(backendConfig.managed))
+      const backupResult = await window.egsoft?.backupStatus?.()
+      if (backupResult) setBackup(backupResult)
     }
     void load()
   }, [])
@@ -151,6 +172,32 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       }}/> البرنامج يشغّل قاعدة البيانات وخدمة الاتصال بنفسه (الجهاز الرئيسي)</label>
       <small className="devices-hint">لما تكون معلّمة، البرنامج بيشغّل قاعدة البيانات مع فتحه ويستنى لحد ما تجهز قبل شاشة الدخول. الأجهزة الفرعية مالهاش دعوة بالإعداد ده.</small>
     </section>
+
+    {role === 'server' && <section className="panel devices-card">
+      <h2><HardDriveDownload size={17}/> النسخ الاحتياطية</h2>
+      <p className="devices-hint">البرنامج بيعمل نسخة من قاعدة البيانات لوحده كل مرة تقفل البرنامج، ومرة كل يوم لو سايبه فاتح. بيحتفظ بآخر 14 نسخة ويمسح الأقدم.</p>
+      <div className="devices-summary devices-backup-summary">
+        <div><span>آخر نسخة</span><b>{backup ? backupTime(backup.lastBackupAt) : '...'}</b></div>
+        <div><span>حجمها</span><b>{backup ? backupSize(backup.lastBackupSize) : '...'}</b></div>
+        <div><span>عدد النسخ المحفوظة</span><b>{backup ? backup.count : '...'}</b></div>
+      </div>
+      {backup?.error && <div className="devices-error">{backup.error}</div>}
+      <div className="devices-actions">
+        <button type="button" className="printer-test" disabled={backupBusy} onClick={async () => {
+          setBackupBusy(true); setNotice(''); setError('')
+          const result = await window.egsoft?.backupNow?.()
+          if (result) setBackup(result)
+          setBackupBusy(false)
+          if (result && !result.error) setNotice('اتعملت نسخة احتياطية جديدة.')
+          else setError(result?.error || 'النسخة ما كملتش. اتأكد إن قاعدة البيانات شغالة.')
+        }}><HardDriveDownload size={15}/> {backupBusy ? 'بناخد نسخة...' : 'خد نسخة دلوقتي'}</button>
+        <button type="button" className="printer-test" onClick={async () => {
+          const result = await window.egsoft?.openBackupsFolder?.()
+          if (result && !result.ok) setError('مش قادر أفتح المجلد: ' + (result.message || ''))
+        }}><FolderOpen size={15}/> افتح مجلد النسخ</button>
+      </div>
+      <small className="devices-hint">النسخ محفوظة في مجلد بيانات التطبيق على الجهاز ده. انسخهم على فلاشة أو الهارد من وقت للتاني، عشان لو الجهاز باظ تبقى البيانات معاك.</small>
+    </section>}
 
     <section className="panel devices-card">
       <h2><RefreshCw size={17}/> التشغيل مع الويندوز</h2>

@@ -40,6 +40,9 @@ contextBridge.exposeInMainWorld('egsoft', {
   backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
   setBackendManaged: (managed: boolean): Promise<{ ok: boolean; managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed-set', managed),
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-state'),
+  backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
+  backupNow: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-now'),
+  openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),
   backendStart: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-start'),
   onBackendProgress: (callback: (state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => void) => {
     const listener = (_event: unknown, state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => callback(state)
@@ -69,7 +72,11 @@ export type EgsoftBridge = {
   backendState: () => Promise<BackendSnapshot>
   backendStart: () => Promise<BackendSnapshot>
   onBackendProgress: (callback: (state: BackendSnapshot) => void) => () => void
+  backupStatus: () => Promise<BackupSnapshot>
+  backupNow: () => Promise<BackupSnapshot>
+  openBackupsFolder: () => Promise<{ ok: boolean; message?: string }>
 }
+type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
 type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }
 
 declare global {

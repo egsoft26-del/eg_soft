@@ -3,6 +3,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { backendState, startBackend, stopBackend } from './backend'
+import { backupStatus, backupsDir, runBackup, startDailyBackup } from './backup'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
@@ -353,18 +354,49 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
   }
 }
 
+// النسخ الاحتياطية: الحالة، نسخة فورية، وفتح المجلد.
+ipcMain.handle('egsoft:backup-status', async () => ({ ...backupStatus(), enabled: readBackendConfig().managed }))
+ipcMain.handle('egsoft:backup-now', async () => {
+  if (!readBackendConfig().managed) return { ...backupStatus(), enabled: false }
+  return { ...(await runBackup('manual')), enabled: true }
+})
+ipcMain.handle('egsoft:backup-open-folder', async () => {
+  try {
+    const { shell } = await import('electron')
+    const folder = backupsDir()
+    const result = await shell.openPath(folder)
+    return result ? { ok: false, message: result } : { ok: true }
+  } catch (error) {
+    return { ok: false, message: String(error) }
+  }
+})
+
 app.whenReady().then(() => {
   // ويندوز بيستخدم المعرّف ده لشريط المهام والأيقونة، وبيتظبط كمان من إعدادات البناء.
   if (process.platform === 'win32') app.setAppUserModelId('com.egsoft.pos')
   // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.
-  if (readBackendConfig().managed) void startBackend()
+  if (readBackendConfig().managed) {
+    void startBackend().then(() => startDailyBackup())
+  }
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
-app.on('before-quit', () => { stopBackend() })
+// عند القفل: بنعمل نسخة احتياطية بعد ما النوافذ تتقفل، وبعدها بنقفل قاعدة البيانات.
+// لو النسخة خدت وقت، بنقفل على أي حال بعد ما تخلص أو بعد مهلة الأداة نفسها.
+let quitting = false
+app.on('before-quit', (event) => {
+  if (quitting) return
+  const managed = readBackendConfig().managed
+  if (!managed) { stopBackend(); return }
+  event.preventDefault()
+  quitting = true
+  void runBackup('quit')
+    .catch(error => console.warn('[backup] quit', error))
+    .finally(() => { stopBackend(); app.quit() })
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
