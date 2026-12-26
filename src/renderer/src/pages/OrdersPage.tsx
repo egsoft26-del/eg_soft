@@ -105,6 +105,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       .eq('business_day_id', openDay.data.id)
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
+      .order('invoice_number', { ascending: false })
     if (result.error) setError(result.error.message)
     else {
       const rows = (result.data || []) as Order[]

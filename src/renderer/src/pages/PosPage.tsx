@@ -280,12 +280,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     // الأوردرات المفتوحة بتتجاب كلها من غير أي حد أقصى، عشان مفيش أوردر مفتوح يختفي أبدًا.
     const openColumns = orderColumns
     const runOpenQuery = (columns: string) => wantsHistory
-      ? db.from('orders').select(columns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).eq('status','open').order('created_at',{ascending:false})
-      : db.from('orders').select(columns).eq('business_day_id', openDay.data!.id).eq('status','open').order('created_at',{ascending:false})
+      ? db.from('orders').select(columns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).eq('status','open').order('created_at',{ascending:false}).order('invoice_number',{ascending:false})
+      : db.from('orders').select(columns).eq('business_day_id', openDay.data!.id).eq('status','open').order('created_at',{ascending:false}).order('invoice_number',{ascending:false})
     // القايمة التاريخية بس هي اللي بتتقص على صفحة، وبنقرا سطر زيادة عشان نعرف لو فيه أقدم منها.
     const runHistoryQuery = (columns: string) => db.from('orders').select(columns)
       .gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString())
-      .neq('status','open').order('created_at',{ascending:false}).limit(HISTORY_PAGE_SIZE + 1)
+      .neq('status','open').order('created_at',{ascending:false}).order('invoice_number',{ascending:false}).limit(HISTORY_PAGE_SIZE + 1)
     let result: { data: any[] | null; error: any } = { data: null, error: null }
     if (wantsHistory) {
       let openResult = await runOpenQuery(openColumns)
@@ -302,7 +302,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         setHistoryTruncated(previous => previous === truncated ? previous : truncated)
         // بنشيل أي تكرار بالـ id (لو أوردر اتقفل بين القراءتين)، فمفيش سطر بيتكرر.
         const merged = Array.from(new Map([...((openResult.data || []) as any[]), ...closedRows.slice(0, HISTORY_PAGE_SIZE)].map(row => [row.id, row])).values())
-        merged.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        // الأحدث فوق دايمًا، ورقم الفاتورة بيفصل لو الوقتين متساويين، فالترتيب ثابت ومابيتغيرش بين التحديثات.
+        merged.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime() || Number(b.invoice_number || 0) - Number(a.invoice_number || 0))
         result = { data: merged, error: null }
       }
     } else {
