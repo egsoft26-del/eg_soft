@@ -826,7 +826,7 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .pos-refresh-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e8f0;background:#fff;color:#5c6675;border-radius:8px;padding:7px 11px;font-size:11px;cursor:pointer}
 .pos-refresh-btn:hover{border-color:#1478d4;color:#1478d4}
 .pos-refresh-btn svg{width:15px;height:15px}
-.orders-heading-tools{display:flex;align-items:center;gap:10px}
+.orders-heading-tools{display:flex;align-items:center;gap:10px}.orders-load-more{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px 6px 4px;font-size:11px;color:#8d96a5}
 .orders-heading-tools .filters{margin:0}
 .pos-fixed-workspace>.kind-page{gap:10px}
 .pos-fixed-workspace .kind-orders-list{flex:3;min-height:0;padding:12px}

@@ -13,6 +13,24 @@ type Item = { order_id: string; product_id: string | null; product_name?: string
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
 type Partition = { id: string; name: string; is_active: boolean; sort_order: number }
+// الطلبات اللي فيها أسماء كل أوردرات اليوم بتتقسم على دفعات، لأن الطلب الواحد الطويل بيرجع "Failed to fetch".
+const IN_CHUNK = 100
+const fetchInChunks = async <T,>(ids: string[], run: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>): Promise<{ data: T[]; error: { message?: string } | null }> => {
+  const rows: T[] = []
+  for (let start = 0; start < ids.length; start += IN_CHUNK) {
+    const result = await run(ids.slice(start, start + IN_CHUNK))
+    if (result.error) return { data: rows, error: result.error }
+    rows.push(...((result.data || []) as T[]))
+  }
+  return { data: rows, error: null }
+}
+// رسالة مفهومة بدل نص الخطأ الخام.
+const describeLoadError = (error: { message?: string } | null | undefined) => {
+  const message = error?.message || ''
+  if (/failed to fetch|networkerror|load failed|fetch failed/i.test(message)) return 'تعذر الاتصال بقاعدة البيانات. اتأكد من الشبكة واضغط تحديث.'
+  return message || 'خطأ غير معروف'
+}
+
 type BusinessDay = { id: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
 type Totals = { all: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
 
@@ -73,6 +91,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
 
   const load = useCallback(async () => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
+    const db = supabase
     setLoading(true); setError('')
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
     if (branchResult.error || !branchResult.data?.id) {
@@ -97,7 +116,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
-      setError('تعذر تحميل بيانات الإيراد: ' + (orderResult.error || partitionResult.error)?.message)
+      setError('تعذر تحميل بيانات الإيراد: ' + describeLoadError(orderResult.error || partitionResult.error))
       setLoading(false); return
     }
     const allOrders = (orderResult.data || []) as Order[]
@@ -112,15 +131,15 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     // مدفوعات الأوردرات الملغية بتظهر في سطر لوحدها، عشان الفلوس اللي دخلت الدرج ما تختفيش من التقرير.
     const cancelledOrderIds = allOrders.filter(o => o.status === 'cancelled').map(o => o.id)
     const [paymentResult, cancelledCommissionResult, cancelledPaymentResult, itemResult, productResult, categoryResult] = await Promise.all([
-      validIds.size ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
-      cancelledDriverIds.length ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', cancelledDriverIds).eq('payment_method', 'driver_commission') : Promise.resolve({ data: [], error: null }),
-      cancelledOrderIds.length ? await supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', cancelledOrderIds).neq('payment_method', 'driver_commission') : Promise.resolve({ data: [], error: null }),
-      validIds.size ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
+      fetchInChunks<Payment>([...validIds], batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch)),
+      fetchInChunks<Payment>(cancelledDriverIds, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch).eq('payment_method', 'driver_commission')),
+      fetchInChunks<Payment>(cancelledOrderIds, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch).neq('payment_method', 'driver_commission')),
+      fetchInChunks<Item>([...validIds], batch => db.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', batch)),
       supabase.from('products').select('id,category_id'),
       supabase.from('menu_categories').select('id,partition_id')
     ])
     if (paymentResult.error || cancelledCommissionResult.error || cancelledPaymentResult.error || itemResult.error || productResult.error || categoryResult.error) {
-      setError('تعذر تحميل تفاصيل المبيعات: ' + (paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error)?.message)
+      setError('تعذر تحميل تفاصيل المبيعات: ' + describeLoadError(paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error))
       setLoading(false); return
     }
     setOrders(validOrders)
@@ -139,6 +158,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const searchHistory = async () => {
     if (!supabase || !fromDate || !toDate) { setError('اختار تاريخ البداية والنهاية الأول'); return }
     if (fromDate > toDate) { setError('تاريخ البداية لازم يكون قبل تاريخ النهاية'); return }
+    const db = supabase
     setHistoryLoading(true); setError(''); setHistorySearched(false)
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
     if (branchResult.error || !branchResult.data?.id) { setError(branchResult.error?.message || 'لا يوجد فرع نشط'); setHistoryLoading(false); return }
@@ -159,10 +179,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const validOrders = ((ordersResult.data || []) as Order[]).filter(order => order.status !== 'cancelled')
     const ids = validOrders.map(order => order.id)
     const [paymentsResult, itemsResult] = await Promise.all([
-      ids.length ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', ids) : Promise.resolve({ data: [], error: null }),
-      ids.length ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', ids) : Promise.resolve({ data: [], error: null })
+      fetchInChunks<Payment>(ids, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch)),
+      fetchInChunks<Item>(ids, batch => db.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', batch))
     ])
-    if (paymentsResult.error || itemsResult.error) { setError('تعذر تحميل تفاصيل الفترة: ' + (paymentsResult.error || itemsResult.error)?.message); setHistoryLoading(false); return }
+    if (paymentsResult.error || itemsResult.error) { setError('تعذر تحميل تفاصيل الفترة: ' + describeLoadError(paymentsResult.error || itemsResult.error)); setHistoryLoading(false); return }
     const cancelledReceived = ((ordersResult.data || []) as Order[]).filter(order => order.status === 'cancelled' && order.order_type === 'delivery' && order.delivery_driver_received)
     setHistoryDays(days); setHistoryOrders(validOrders); setHistoryCommissionOrders([...validOrders, ...cancelledReceived])
     setHistoryPayments((paymentsResult.data || []) as Payment[])

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid,
   ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark,
@@ -35,9 +35,31 @@ const money = (value: number) => value.toLocaleString('en-US', { minimumFraction
 // مقارنة بسيطة قبل أي setState: لو الاستعلام رجع نفس البيانات مش بنعمل إعادة رسم للصفحة كلها.
 // صفحة القايمة التاريخية في تاب الكل. الأوردرات المفتوحة مش داخلة تحت أي حد.
 const HISTORY_PAGE_SIZE = 300
+// عدد السطور اللي بتترسم مرة واحدة في القوايم الطويلة؛ الباقي بيظهر بزر «عرض المزيد».
+const ROWS_PAGE_SIZE = 60
 const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
+
+// سطر الفاتورة في تاب الكل: مكوّن مستقل ومحفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
+const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel, paymentLabel, onSelect }: {
+  order: PosOrder; selected: boolean; tableLabel: string; paymentLabel: string; onSelect: (invoice: string) => void
+}) {
+  return <tr className={selected ? 'selected-order-row' : ''} onClick={() => onSelect(String(order.invoice))}>
+    <td>{new Date(order.created_at).toLocaleDateString('en-CA')}</td>
+    <td>{'SH' + order.invoice}</td>
+    <td>{order.order}</td>
+    <td>{order.type}</td>
+    <td>{tableLabel}</td>
+    <td>{paymentLabel}</td>
+    <td>{order.time}</td>
+    <td className={order.status === 'ملغية' ? 'cancelled-amount' : ''}>{order.status === 'ملغية' ? '−' + money(order.total) : money(order.total)}</td>
+    <td>{money(order.discount)}</td>
+    <td>{money(order.paid)}</td>
+    <td>{money(Math.max(0, order.total - order.paid))}</td>
+    <td><span className={order.status === 'مفتوحة' ? 'invoice-open' : 'invoice-closed'}>{order.status}</span></td>
+  </tr>
+})
 
 type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
 const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
@@ -82,6 +104,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [shiftOpen, setShiftOpen] = useState(false)
   // لما عدد الأوردرات المقفولة يعدي الصفحة، بنقول للمستخدم بدل ما نخبي أوردرات من غير ما يعرف.
   const [historyTruncated, setHistoryTruncated] = useState(false)
+  // كام سطر من قايمة الكل مرسوم دلوقتي. القايمة الطويلة بترسم أول 60 بس والباقي بزر.
+  const [allVisibleRows, setAllVisibleRows] = useState(ROWS_PAGE_SIZE)
   const [dayMissing, setDayMissing] = useState(false)
   const [allFrom, setAllFrom] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [allTo, setAllTo] = useState(() => new Date().toLocaleDateString('en-CA'))
@@ -436,6 +460,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // أوردر ملغي من غير أصناف ومن غير فلوس مش بيتعرض: مفيش حاجة على الطاولة أصلًا.
   const isHiddenEmptyCancelled = (order: PosOrder) => order.status === 'ملغية' && !ordersWithItems.has(order.id) && Number(order.total) === 0
   const allFilteredOrders = orders.filter(o=>!isHiddenEmptyCancelled(o)&&(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
+  const allVisibleOrders = allFilteredOrders.slice(0, allVisibleRows)
+  const allHiddenCount = Math.max(0, allFilteredOrders.length - allVisibleOrders.length)
+  const selectInvoice = useCallback((invoice: string) => setSelectedInvoice(invoice), [])
+  // اسم الطاولة لكل سطر بيتحسب مرة واحدة، فالسطر نفسه بياخد نص جاهز ومابيتأثرش بأي تحديث تاني.
+  const tableLabelsByOrderId = useMemo(() => {
+    const labels: Record<string, string> = {}
+    for (const order of allVisibleOrders) {
+      if (order.type !== 'صالة') { labels[order.id] = '—'; continue }
+      const table = diningTables.find(row => row.id === order.table_id)
+      labels[order.id] = table ? `طاولة ${table.number} - ${table.hallName}` : '—'
+    }
+    return labels
+  }, [allVisibleOrders, diningTables])
+  // أي تغيير في الفلتر أو البحث أو المدة بيرجّع القايمة لأول صفحة.
+  useEffect(() => { setAllVisibleRows(ROWS_PAGE_SIZE) }, [orderTypeFilter, invoiceSearch, allFrom, allTo, section])
   useEffect(() => {
     setAllPaymentSummary(selectedAllOrder ? (paymentMethodsByOrder[selectedAllOrder.id] || 'غير مسدد') : 'غير مسدد')
   }, [selectedAllOrder?.id, paymentMethodsByOrder])
@@ -975,7 +1014,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <section className="panel all-invoices-panel">
                 <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
-                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} className={selectedInvoice===o.invoice?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td className={o.status==='ملغية'?'cancelled-amount':''}>{o.status==='ملغية' ? '−' + money(o.total) : money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
+                <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} onSelect={selectInvoice} />)}</tbody></table>{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة</span><button type="button" className="pos-refresh-btn" onClick={()=>setAllVisibleRows(value=>value+ROWS_PAGE_SIZE)}>عرض المزيد</button></div>}</div>
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('wallet');void collectSelectedOrder('wallet')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Smartphone/> محفظة إلكترونية</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void openCancelOrder(selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إلغاء الأوردر</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>

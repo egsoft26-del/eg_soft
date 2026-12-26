@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { printModernReceiptInBackground } from './receiptPrinter'
@@ -19,7 +19,26 @@ const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : sta
 // لو القراءة رجعت نفس البيانات مش بنعيد رسم الجدول، فالصفوف والاختيار بيفضلوا زي ما هما.
 const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
+// عدد السطور اللي بتترسم مرة واحدة؛ الباقي بزر «عرض المزيد».
+const ROWS_PAGE_SIZE = 60
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
+
+// سطر الفاتورة: مكوّن محفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
+const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery, driverName, onSelect }: {
+  order: Order; selected: boolean; isDelivery: boolean; driverName: string; onSelect: (id: string) => void
+}) {
+  return <tr onClick={() => onSelect(order.id)} className={selected ? 'selected-order-row' : ''}>
+    <td>{new Date(order.created_at).toLocaleDateString('en-CA')}</td>
+    <td>{'SH' + order.invoice_number}</td>
+    <td>{order.order_number}</td>
+    <td>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</td>
+    <td>{order.customer_name || '—'}</td>
+    <td>{money(Number(order.total))}</td>
+    <td>{money(Number(order.paid_amount))}</td>
+    <td>{money(Math.max(0, Number(order.total) - Number(order.paid_amount)))}</td>
+    <td><span className={order.status === 'paid' ? 'status-pill closed' : 'status-pill'}>{statusLabel(order.status)}</span>{isDelivery && order.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {driverName || 'الطيار'}</small>}</td>
+  </tr>
+})
 
 export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string; canOpen: (permission:string)=>boolean }) {
   const [orders, setOrders] = useState<Order[]>([])
@@ -40,6 +59,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [driverReceivedUnpaid, setDriverReceivedUnpaid] = useState(false)
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState<number | null>(null)
+  const [visibleRows, setVisibleRows] = useState(ROWS_PAGE_SIZE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
@@ -177,6 +197,14 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     const term = search.trim()
     return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
   }), [orders, filter, search, ordersWithItems])
+  const visibleOrders = filtered.slice(0, visibleRows)
+  const hiddenCount = Math.max(0, filtered.length - visibleOrders.length)
+  const driverNameById = useMemo(() => {
+    const names: Record<string, string> = {}
+    for (const driver of deliveryDrivers) names[driver.id] = driver.name
+    return names
+  }, [deliveryDrivers])
+  useEffect(() => { setVisibleRows(ROWS_PAGE_SIZE) }, [filter, search, kind])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
   const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && selected?.status !== 'paid' && selected?.status !== 'cancelled' && !selected?.delivery_driver_received
   const driverDiscountNumber = Number(driverDiscountValue || 0)
@@ -248,10 +276,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div></div>
       {error && <p className="form-error">{error}</p>}
       <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
-        {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
-          <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status)}</span>{kind==='دليفري' && o.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {deliveryDrivers.find(driver=>driver.id===o.delivery_driver_id)?.name || 'الطيار'}</small>}</td>
-        </tr>)}
-      </tbody></table>{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
+        {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} onSelect={setSelectedId} />)}
+      </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة</span><button type="button" className="pos-refresh-btn" onClick={()=>setVisibleRows(value=>value+ROWS_PAGE_SIZE)}>عرض المزيد</button></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
     {selected && <div className="kind-order-bottom">
       <section className="panel kind-detail-panel">
