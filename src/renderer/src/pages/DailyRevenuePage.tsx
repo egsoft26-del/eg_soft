@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown } from 'lucide-react'
+import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
@@ -13,7 +13,7 @@ type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
 type Partition = { id: string; name: string; is_active: boolean; sort_order: number }
 type BusinessDay = { id: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
-type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
+type Totals = { all: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
 
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
@@ -24,13 +24,15 @@ const driverOrderRemaining = (order: Order, commissionPaid = 0) => {
   const commission = Math.min(unpaid, Math.max(0, Number(order.delivery_driver_commission_amount || 0) - commissionPaid))
   return Math.max(0, unpaid - commission)
 }
-const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | null => {
+const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | 'instapay' | 'bank' | 'other' | null => {
   if (method === 'driver_commission') return null
   const value = method.toLowerCase()
   if (value === 'cash' || value.includes('نقد')) return 'cash'
   if (['visa', 'card', 'credit_card', 'debit_card', 'bank_card'].includes(value) || value.includes('فيزا') || value.includes('بطاق')) return 'visa'
   if (['wallet', 'vodafone_cash', 'vodafone', 'mobile_wallet'].includes(value) || value.includes('محفظ') || value.includes('فودافون')) return 'wallet'
-  return 'wallet'
+  if (['instapay', 'insta_pay', 'insta-pay', 'ipn'].includes(value) || value.includes('انستا') || value.includes('إنستا')) return 'instapay'
+  if (['bank_transfer', 'bank-transfer', 'banktransfer', 'bank', 'transfer', 'wire'].includes(value) || value.includes('تحويل') || value.includes('بنك')) return 'bank'
+  return 'other'
 }
 
 export default function DailyRevenuePage({ onBack, canOpen }: Props) {
@@ -152,7 +154,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }
 
   const report = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -252,7 +254,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }), [historyDays])
 
   const historyReport = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -329,7 +331,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       '<h1>مطعم النخيل | EG SOFT</h1><h2>تقرير الأوردرات من ' + escapeHtml(fromDate) + ' إلى ' + escapeHtml(toDate) + '</h2>' +
       '<div class="meta">عدد الأوردرات: ' + escapeHtml(historyOrders.length) + ' | عدد أيام التشغيل: ' + escapeHtml(historyDays.length) + '</div>' +
       '<div class="summary"><strong>إجمالي المبيعات: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>نقدي: ' + escapeHtml(money(historyReport.totals.cash)) +
-      '</strong><strong>بطاقة / فيزا: ' + escapeHtml(money(historyReport.totals.visa)) + '</strong></div>' +
+      '</strong><strong>بطاقة / فيزا: ' + escapeHtml(money(historyReport.totals.visa)) +
+      '</strong><strong>انستا باي: ' + escapeHtml(money(historyReport.totals.instapay)) +
+      '</strong><strong>تحويل بنكي: ' + escapeHtml(money(historyReport.totals.bank)) + '</strong></div>' +
       '<h2>تفاصيل الأوردرات والأصناف</h2>' + (orderSections || '<p>لا توجد أوردرات في الفترة المحددة.</p>') + '</body></html>'
   }
 
@@ -414,6 +418,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       '</b></div><div class="box">المحصل نقدي<b>' + escapeHtml(money(report.totals.cash)) +
       '</b></div><div class="box">المحصل بطاقة / فيزا<b>' + escapeHtml(money(report.totals.visa)) +
       '</b></div><div class="box">المحصل فودافون كاش<b>' + escapeHtml(money(report.totals.wallet)) +
+      '</b></div><div class="box">المحصل انستا باي<b>' + escapeHtml(money(report.totals.instapay)) +
+      '</b></div><div class="box">المحصل تحويل بنكي<b>' + escapeHtml(money(report.totals.bank)) +
+      (report.totals.other > 0 ? '</b></div><div class="box">المحصل طرق أخرى<b>' + escapeHtml(money(report.totals.other)) : '') +
       '</b></div><div class="box">مبيعات الدليفري<b>' + escapeHtml(money(report.totals.delivery)) + '</b></div></div>' +
       '<h2>المبيعات حسب نوع الطلب</h2><table><tbody><tr><td>الصالة</td><td>' + escapeHtml(money(report.totals.dineIn)) +
       '</td></tr><tr><td>تيكاوي</td><td>' + escapeHtml(money(report.totals.takeaway)) +
@@ -587,6 +594,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(report.totals.cash)}</b></article>
         <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(report.totals.visa)}</b></article>
         <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(report.totals.wallet)}</b></article>
+        <article><span><Zap size={18}/> المحصل انستا باي</span><b>{money(report.totals.instapay)}</b></article>
+        <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(report.totals.bank)}</b></article>
+        {report.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(report.totals.other)}</b></article>}
         <article><span><Bike size={18}/> إجمالي عمولات الدليفري</span><b>{money(deliveryCommissionTotal)}</b></article>
       </section>
       <section className="daily-revenue-cards">
@@ -640,6 +650,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(historyReport.totals.cash)}</b></article>
             <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(historyReport.totals.visa)}</b></article>
             <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(historyReport.totals.wallet)}</b></article>
+            <article><span><Zap size={18}/> المحصل انستا باي</span><b>{money(historyReport.totals.instapay)}</b></article>
+            <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(historyReport.totals.bank)}</b></article>
+            {historyReport.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(historyReport.totals.other)}</b></article>}
             <article><span><Bike size={18}/> عمولات الدليفري</span><b>{money(historyDeliveryCommissionTotal)}</b></article>
           </section>
           <section className="daily-revenue-cards">

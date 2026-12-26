@@ -207,6 +207,8 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     cash: 'كاش',
     card: 'فيزا',
     wallet: 'محفظة إلكترونية',
+    instapay: 'انستا باي',
+    bank_transfer: 'تحويل بنكي',
   }
   const methods = [...new Set((payments.data || []).map((p) => methodMap[p.payment_method] || p.payment_method))]
 

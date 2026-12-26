@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid,
-  ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight,
+  ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark,
   UserRound, ChevronDown, Filter, CalendarDays
 } from 'lucide-react'
 import type { PosSection } from '../App'
@@ -29,6 +29,9 @@ type PosOrderItem = { id:string; product_name:string; quantity:number; unit_pric
 
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
+const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
+
 export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
   const [selectedTable, setSelectedTable] = useState('')
@@ -52,14 +55,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const [orderTypeFilter, setOrderTypeFilter] = useState('الكل')
   const [invoiceSearch, setInvoiceSearch] = useState('')
-  const [paymentMethod, setPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [refreshVersion, setRefreshVersion] = useState(0)
   const [cashDialogOpen, setCashDialogOpen] = useState(false)
   const [paymentOrderId, setPaymentOrderId] = useState('')
   const [allPaymentSummary, setAllPaymentSummary] = useState('غير مسدد')
   const [paymentMethodsByOrder, setPaymentMethodsByOrder] = useState<Record<string,string>>({})
   const [paymentMethodLabelsByOrder, setPaymentMethodLabelsByOrder] = useState<Record<string,string>>({})
-  const [hallPaymentMethod, setHallPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
+  const [hallPaymentMethod, setHallPaymentMethod] = useState<PaymentMethod>('cash')
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
   const [clockTick, setClockTick] = useState(Date.now())
@@ -163,7 +166,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (loaded.length) {
         const payments = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
         if (!payments.error) {
-          const labels:Record<string,string>={cash:'كاش',card:'فيزا',wallet:'محفظة إلكترونية'}
+          const labels:Record<string,string>={cash:'كاش',card:'فيزا',wallet:'محفظة إلكترونية',instapay:'انستا باي',bank_transfer:'تحويل بنكي'}
           const grouped:Record<string,string[]>={}
           const methodNames:Record<string,string[]>={}
           for (const payment of payments.data||[]) {
@@ -281,7 +284,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     else { if (order.table_id) setSelectedTable(''); await loadOrders(); await loadDining() }
     setHallBusy(false)
   }
-  const openPaymentDialog = (order: PosOrder | undefined, method: 'cash'|'card'|'wallet' = 'cash') => {
+  const openPaymentDialog = (order: PosOrder | undefined, method: PaymentMethod = 'cash') => {
     if (!order || hallBusy || order.status !== 'مفتوحة') return
     const remaining = Math.max(0, Number((order.total-order.paid).toFixed(2)))
     if (!remaining) return
@@ -292,7 +295,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallActionError('')
     setCashDialogOpen(true)
   }
-  const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => {
+  const collectHallOrder = async (method: PaymentMethod = 'cash') => {
     if (!selectedHallOrder || hallBusy) return
     const running = findRunningWifi(selectedHallOrder)
     if (!running) { openPaymentDialog(selectedHallOrder, method); return }
@@ -319,7 +322,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       return
     }
     setHallBusy(true); setHallActionError('')
-    const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
+    const methodLabel = paymentMethodLabels[hallPaymentMethod]
     const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
     if (result.error) setHallActionError(result.error.message)
     else {
@@ -358,7 +361,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (update.error) { setHallActionError(update.error.message); setHallBusy(false); return }
     if (due > 0) {
-      const methodLabel = hallPaymentMethod==='cash'?'نقدي':hallPaymentMethod==='card'?'فيزا':'محفظة إلكترونية'
+      const methodLabel = paymentMethodLabels[hallPaymentMethod]
       const payment = await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
       if (payment.error) { setHallActionError(payment.error.message); setHallBusy(false); await loadOrders(); return }
     }
@@ -579,7 +582,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}))
     const link = document.createElement('a'); link.href=url; link.download='egsoft-orders.csv'; link.click(); URL.revokeObjectURL(url)
   }
-  const collectSelectedOrder = async (method: 'cash'|'card'|'wallet' = paymentMethod) => {
+  const collectSelectedOrder = async (method: PaymentMethod = paymentMethod) => {
     if (!selectedAllOrder || selectedAllOrder.status!=='مفتوحة') return
     openPaymentDialog(selectedAllOrder, method)
   }
@@ -773,7 +776,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} className={selectedInvoice===o.invoice?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
               </section>
               <div className="all-order-bottom">
-                <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إفراغ الطاولة</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
+                <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void cancelSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إفراغ الطاولة</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
                 <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
                 <section className="panel all-movement-panel"><div className="all-movement-actions"><button disabled={!canOpen('orders.edit')} onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void removeSelectedAllItem()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !selectedAllItemId || !canOpen('orders.edit')}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void transferSelectedAllItems()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
@@ -844,6 +847,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><CreditCard/><b>نقدي</b></button>
               <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
               <button type="button" className={hallPaymentMethod==='wallet'?'selected':''} onClick={()=>setHallPaymentMethod('wallet')} disabled={hallBusy}><CreditCard/><b>محفظة إلكترونية</b></button>
+              <button type="button" className={hallPaymentMethod==='instapay'?'selected':''} onClick={()=>setHallPaymentMethod('instapay')} disabled={hallBusy}><Zap/><b>انستا باي</b></button>
+              <button type="button" className={hallPaymentMethod==='bank_transfer'?'selected':''} onClick={()=>setHallPaymentMethod('bank_transfer')} disabled={hallBusy}><Landmark/><b>تحويل بنكي</b></button>
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
@@ -873,6 +878,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><Banknote/><b>نقدي</b></button>
               <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
               <button type="button" className={hallPaymentMethod==='wallet'?'selected':''} onClick={()=>setHallPaymentMethod('wallet')} disabled={hallBusy}><Smartphone/><b>محفظة إلكترونية</b></button>
+              <button type="button" className={hallPaymentMethod==='instapay'?'selected':''} onClick={()=>setHallPaymentMethod('instapay')} disabled={hallBusy}><Zap/><b>انستا باي</b></button>
+              <button type="button" className={hallPaymentMethod==='bank_transfer'?'selected':''} onClick={()=>setHallPaymentMethod('bank_transfer')} disabled={hallBusy}><Landmark/><b>تحويل بنكي</b></button>
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={Math.max(0,selectedHallOrder.subtotal+selectedHallOrder.service_amount+selectedHallOrder.tax_amount-(discountKind==='percent'?selectedHallOrder.subtotal*Number(discountValue||0)/100:Number(discountValue||0))-selectedHallOrder.paid).toFixed(2)} readOnly/></label>
