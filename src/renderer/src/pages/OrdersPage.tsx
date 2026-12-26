@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight } from 'lucide-react'
+import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
@@ -16,6 +16,10 @@ const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFra
 type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
 const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
 const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
+// لو القراءة رجعت نفس البيانات مش بنعيد رسم الجدول، فالصفوف والاختيار بيفضلوا زي ما هما.
+const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
+const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
 export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string; canOpen: (permission:string)=>boolean }) {
   const [orders, setOrders] = useState<Order[]>([])
@@ -35,6 +39,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [selectedDriverId, setSelectedDriverId] = useState('')
   const [driverReceivedUnpaid, setDriverReceivedUnpaid] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
@@ -65,7 +70,10 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (kind === 'دليفري') {
       const drivers = await supabase.from('employees').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).in('employee_type', ['driver','external_driver']).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
       if (drivers.error) setError(drivers.error.message)
-      else setDeliveryDrivers((drivers.data || []) as DeliveryDriver[])
+      else {
+        const driverRows = (drivers.data || []) as DeliveryDriver[]
+        setDeliveryDrivers(previous => sameData(previous, driverRows) ? previous : driverRows)
+      }
     } else setDeliveryDrivers([])
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
@@ -77,19 +85,23 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (result.error) setError(result.error.message)
     else {
       const rows = (result.data || []) as Order[]
-      setOrders(rows)
+      setOrders(previous => sameData(previous, rows) ? previous : rows)
       // الأوردر الملغي الفاضي مايظهرش في القايمة.
       if (rows.length) {
         const itemRows = await supabase.from('order_items').select('order_id').in('order_id', rows.map(row => row.id))
-        if (!itemRows.error) setOrdersWithItems(new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id)))
+        if (!itemRows.error) {
+          const withItems = new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id))
+          setOrdersWithItems(previous => sameSet(previous, withItems) ? previous : withItems)
+        }
       }
       setSelectedId(old => rows.some(o => o.id === old) ? old : rows[0]?.id || '')
+      setLastUpdated(Date.now())
     }
     setLoading(false)
     } finally { loadInFlightRef.current = false }
   }
+  // تحميل مرة واحدة عند فتح الشاشة (أو تغيير النوع). مفيش تحديث تلقائي هنا: الزر اللي تحت هو اللي بيحدّث.
   useEffect(() => { void loadOrders() }, [kind])
-  useEffect(() => { const id = window.setInterval(() => { void loadOrders(true) }, 15000); return () => window.clearInterval(id) }, [kind])
 
   const selected = orders.find(o => o.id === selectedId)
   const requestCancel = async (prepared: boolean, reason: string) => {
@@ -149,7 +161,10 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       if (!supabase || !selectedId) { setItems([]); return }
       const result = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total').eq('order_id', selectedId).order('created_at')
       if (result.error) setError(result.error.message)
-      else setItems((result.data || []) as OrderItem[])
+      else {
+        const itemRows = (result.data || []) as OrderItem[]
+        setItems(previous => sameData(previous, itemRows) ? previous : itemRows)
+      }
     }
     void loadItems()
   }, [selectedId])
@@ -214,7 +229,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
 
   return <section className="kind-page">
     <section className="panel orders-panel kind-orders-list">
-      <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div>
+      <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div></div>
       {error && <p className="form-error">{error}</p>}
       <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
         {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>

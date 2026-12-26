@@ -7,6 +7,10 @@ type OrderRow = { id: string; invoice_number: number; order_number: number; orde
 type ItemRow = { id: string; order_id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null; kds_status: string; kds_partition_id: string | null; kds_started_at: string | null; kds_ready_at: string | null; kds_delivered_at: string | null; cancel_burned: boolean | null }
 type TableRow = { id: string; table_number: number; table_name: string | null }
 
+// نفس البيانات اللي راجعة من الاستعلام مش بتعمل إعادة رسم للكروت.
+const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const keepIfSame = <T,>(previous: T, next: T) => sameData(previous, next) ? previous : next
+
 const orderTypeLabel = (type: string) => type === 'dine_in' ? 'صالة' : type === 'takeaway' ? 'تيك أواي' : 'دليفري'
 const statusLabel = (status: string) => status === 'pending' ? 'جديد' : status === 'preparing' ? 'جاري التحضير' : status === 'ready' ? 'جاهز' : 'تم التسليم'
 const formatElapsed = (totalSeconds: number) => { const hours = Math.floor(totalSeconds / 3600); const minutes = Math.floor((totalSeconds % 3600) / 60); const seconds = totalSeconds % 60; return hours > 0 ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` }
@@ -28,16 +32,16 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
     if (stationResult.error || !stationResult.data) { setError(stationResult.error?.message || 'الشاشة غير موجودة'); setLoading(false); return }
     const currentStation = stationResult.data as Station
-    setStation(currentStation)
-    if (!currentStation.is_active) { setOrders([]); setItems([]); setLoading(false); return }
+    setStation(previous => keepIfSame(previous, currentStation))
+    if (!currentStation.is_active) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setLoading(false); return }
     const openDayResult = await supabase.from('business_days').select('id').eq('branch_id', currentStation.branch_id).eq('status','open').order('opened_at',{ascending:false}).limit(1).maybeSingle()
     const openDayId = openDayResult.data?.id || ''
-    if (!openDayId) { setOrders([]); setItems([]); setTables([]); setLoading(false); return }
+    if (!openDayId) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setTables(previous => previous.length ? [] : previous); setLoading(false); return }
     const orderResult = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,table_id,status,kds_completed_at,cancel_reason,cancel_requested_at').eq('branch_id', currentStation.branch_id).eq('business_day_id', openDayId).neq('status', 'cancelled').is('kds_completed_at', null).order('created_at', { ascending: true }).limit(100)
     if (orderResult.error) { setError(orderResult.error.message); setLoading(false); return }
     const orderRows = (orderResult.data || []) as OrderRow[]
     const ids = orderRows.map(row => row.id)
-    if (!ids.length) { setOrders([]); setItems([]); setTables([]); setLoading(false); return }
+    if (!ids.length) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setTables(previous => previous.length ? [] : previous); setLoading(false); return }
     const [itemResult, tableResult] = await Promise.all([
       supabase.from('order_items').select('id,order_id,product_name,variant_name,quantity,notes,kds_status,kds_partition_id,kds_started_at,kds_ready_at,kds_delivered_at,cancel_burned').in('order_id', ids).order('created_at'),
       supabase.from('dining_tables').select('id,table_number,table_name').in('id', orderRows.map(row => row.table_id).filter((id): id is string => Boolean(id)))
@@ -53,14 +57,16 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
         if (startResult.error) { setError(startResult.error.message); setLoading(false); return }
         allItems = allItems.map(item => pendingIds.includes(item.id) && item.kds_status === 'pending' ? { ...item, kds_status: 'preparing', kds_started_at: startedAt } : item)
       }
-      setItems(allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered'))
-      setOrders(orderRows.filter(order => allItems.some(item => item.order_id === order.id && item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered')))
+      const visibleItems = allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered')
+      const visibleOrderRows = orderRows.filter(order => allItems.some(item => item.order_id === order.id && item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered'))
+      setItems(previous => keepIfSame(previous, visibleItems))
+      setOrders(previous => keepIfSame(previous, visibleOrderRows))
     } else {
       // الريسيبشن يعرض الأوردر فور إنشائه، ويتابع حالة كل صنف حتى يكتمل.
-      setItems(allItems)
-      setOrders(orderRows)
+      setItems(previous => keepIfSame(previous, allItems))
+      setOrders(previous => keepIfSame(previous, orderRows))
     }
-    setTables((tableResult.data || []) as TableRow[])
+    setTables(previous => keepIfSame(previous, (tableResult.data || []) as TableRow[]))
     setLoading(false)
   }, [stationId])
 
@@ -75,9 +81,11 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   useEffect(() => {
     if (!supabase) return
     const clockTimer = window.setInterval(() => setClock(Date.now()), 1000)
-    // التحديث اللحظي: بدل الاشتراك في Realtime، بنعيد تحميل الشاشة كل ثانيتين.
-    const refreshTimer = window.setInterval(() => { void load() }, 2000)
-    return () => { window.clearInterval(clockTimer); window.clearInterval(refreshTimer) }
+    // المطبخ لحظي: إعادة تحميل كل 3 ثواني، ووقفة لما تكون النافذة مش ظاهرة، وتحميل واحد أول ما ترجع.
+    const refreshTimer = window.setInterval(() => { if (document.hidden) return; void load() }, 3000)
+    const onVisibility = () => { if (!document.hidden) void load() }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => { window.clearInterval(clockTimer); window.clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onVisibility) }
   }, [stationId, load])
 
   const visibleOrders = useMemo(() => orders.map(order => ({

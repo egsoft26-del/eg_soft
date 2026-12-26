@@ -31,6 +31,11 @@ type PosOrderItem = { id:string; product_name:string; quantity:number; unit_pric
 
 const money = (value: number) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
+// مقارنة بسيطة قبل أي setState: لو الاستعلام رجع نفس البيانات مش بنعمل إعادة رسم للصفحة كلها.
+const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
+const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
+
 type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
 const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
 
@@ -67,7 +72,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [hallPaymentMethod, setHallPaymentMethod] = useState<PaymentMethod>('cash')
   const [cashReceived, setCashReceived] = useState('')
   const [cashDue, setCashDue] = useState(0)
-  const [clockTick, setClockTick] = useState(Date.now())
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(null)
   const [dayMissing, setDayMissing] = useState(false)
   const [allFrom, setAllFrom] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [allTo, setAllTo] = useState(() => new Date().toLocaleDateString('en-CA'))
@@ -141,8 +146,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     else {
       const hallOrder = new Map(halls.map((h, index) => [h.id, index]))
       const rows = (tablesResult.data || []).map(t => ({ id:t.id, hallId:t.hall_id, number:t.table_number, hallName:hallNames.get(t.hall_id) || '', name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 })).sort((x, y) => (hallOrder.get(x.hallId) ?? 0) - (hallOrder.get(y.hallId) ?? 0) || x.number - y.number)
-      setDiningTables(rows)
-      setSelectedTable('')
+      setDiningTables(previous => sameData(previous, rows) ? previous : rows)
+      // الطاولة المختارة تفضل مختارة بعد أي تحديث، طالما لسه موجودة.
+      setSelectedTable(previous => rows.some(table => table.id === previous) ? previous : '')
     }
     } catch (error) {
       // أي خطأ غير متوقع لازم يظهر على الشاشة، ومش يسيب "جارٍ تحميل الطاولات" شغالة للأبد.
@@ -160,7 +166,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     try {
     const heal = options?.heal === true
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data?.id) { ordersFailedAtRef.current = Date.now(); setOrders([]); setSelectedInvoice(''); return }
+    if (branch.error || !branch.data?.id) { ordersFailedAtRef.current = Date.now(); setOrders(previous => previous.length ? [] : previous); setSelectedInvoice(''); return }
     const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     const wifiColumns = 'id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount'
     const db2 = supabase
@@ -203,7 +209,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           session.order_id = healedOrderId
         }
       }
-      setWifiSessions(((activeWifi.data || []) as PosWifiSession[]).filter(session => !healedOff.has(session.id)))
+      const runningRows = ((activeWifi.data || []) as PosWifiSession[]).filter(session => !healedOff.has(session.id))
+      setWifiSessions(previous => sameData(previous, runningRows) ? previous : runningRows)
     }
     const wifiOrderIds = new Set(((activeWifi.data || []) as PosWifiSession[]).map(session => session.order_id).filter(Boolean) as string[])
     const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
@@ -212,11 +219,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       if (settings.data?.id) {
         setWifiChargingMode(settings.data.charging_mode === 'free' ? 'free' : 'paid')
         const tiers = await supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id',settings.data.id).order('sort_order')
-        if (!tiers.error) setWifiTiers((tiers.data || []) as PosWifiTier[])
+        if (!tiers.error) {
+          const tierRows = (tiers.data || []) as PosWifiTier[]
+          setWifiTiers(previous => sameData(previous, tierRows) ? previous : tierRows)
+        }
       }
     }
     const wantsHistory = orderQueryRef.current.section === 'all'
-    if (!wantsHistory && (openDay.error || !openDay.data?.id)) { setOrders([]); setSelectedInvoice(''); setDayMissing(true); return }
+    if (!wantsHistory && (openDay.error || !openDay.data?.id)) { setOrders(previous => previous.length ? [] : previous); setSelectedInvoice(''); setDayMissing(true); return }
     setDayMissing(false)
     const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,delivery_driver_received,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
     const db = supabase
@@ -250,18 +260,30 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
       table_id:o.table_id,delivery_driver_received:Boolean(o.delivery_driver_received),customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at
-    } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
+    } as PosOrder))
+      // نفس البيانات؟ مفيش إعادة رسم خالص، فالأوردرات والطاولات مش بتتحرك من مكانها ولا الحقول بتتمسح.
+      setOrders(previous => sameData(previous, loaded) ? previous : loaded)
+      setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
       // بنعرف الأوردرات اللي فيها أصناف فعلًا، عشان الأوردر الملغي الفاضي مايظهرش في القايمة.
       if (loaded.length) {
         const itemRows = await supabase.from('order_items').select('order_id').in('order_id', loaded.map(order => order.id))
-        if (!itemRows.error) setOrdersWithItems(new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id)))
+        if (!itemRows.error) {
+          const withItems = new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id))
+          setOrdersWithItems(previous => sameSet(previous, withItems) ? previous : withItems)
+        }
       }
       const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
       if (openOrderIds.length) {
         const stoppedWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id',branch.data!.id).eq('status','stopped').in('order_id',openOrderIds))
         if (stoppedWifi.error) setHallActionError('تعذر تحديث جلسات الواي فاي: ' + stoppedWifi.error.message)
-        else setWifiSessions([...(activeWifi.data || []),...(stoppedWifi.data || [])] as PosWifiSession[])
-      } else if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[]);
+        else {
+          const sessionRows = [...(activeWifi.data || []),...(stoppedWifi.data || [])] as PosWifiSession[]
+          setWifiSessions(previous => sameData(previous, sessionRows) ? previous : sessionRows)
+        }
+      } else if (!activeWifi.error) {
+        const sessionRows = (activeWifi.data || []) as PosWifiSession[]
+        setWifiSessions(previous => sameData(previous, sessionRows) ? previous : sessionRows)
+      }
       if (loaded.length) {
         const payments = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
         if (!payments.error) {
@@ -273,10 +295,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             ;(grouped[payment.order_id] ||= []).push(`${label} ${money(Number(payment.amount))} ج.م`)
             if (!(methodNames[payment.order_id] || []).includes(label)) (methodNames[payment.order_id] ||= []).push(label)
           }
-          setPaymentMethodsByOrder(Object.fromEntries(Object.entries(grouped).map(([id,values])=>[id,values.join(' + ')])))
-          setPaymentMethodLabelsByOrder(Object.fromEntries(Object.entries(methodNames).map(([id,values])=>[id,values.join(' + ')])))
+          const paymentText = Object.fromEntries(Object.entries(grouped).map(([id,values])=>[id,values.join(' + ')]))
+          const methodText = Object.fromEntries(Object.entries(methodNames).map(([id,values])=>[id,values.join(' + ')]))
+          setPaymentMethodsByOrder(previous => sameData(previous, paymentText) ? previous : paymentText)
+          setPaymentMethodLabelsByOrder(previous => sameData(previous, methodText) ? previous : methodText)
         }
-      } else { setPaymentMethodsByOrder({}); setPaymentMethodLabelsByOrder({}) }
+      } else {
+        setPaymentMethodsByOrder(previous => Object.keys(previous).length ? {} : previous)
+        setPaymentMethodLabelsByOrder(previous => Object.keys(previous).length ? {} : previous)
+      }
+      setLastSyncAt(Date.now())
     }
     } catch (error) {
       ordersFailedAtRef.current = Date.now()
@@ -286,13 +314,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
   }
   useEffect(() => {
-    if (!supabase) return
-    // التحديث اللحظي: بدل الاشتراك في Realtime، بنعيد تحميل الأوردرات كل 5 ثواني بدون أي كتابة على قاعدة البيانات.
-    const refreshTimer = window.setInterval(() => { void loadOrders() }, 5000)
-    return () => { window.clearInterval(refreshTimer) }
-  }, [])
+    // الصالة بس هي الشاشة اللحظية (كل 4 ثواني). باقي التابات بتتحمل مرة واحدة والتحديث بإيد المستخدم.
+    // والتحديث بيقف خالص لما تكون النافذة مش ظاهرة، ويرجع يعمل تحميل واحد أول ما ترجع.
+    if (!supabase || section !== 'hall') return
+    const tick = () => { if (document.hidden) return; void loadOrders() }
+    const refreshTimer = window.setInterval(tick, 4000)
+    const onVisibility = () => { if (!document.hidden) void loadOrders() }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => { window.clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onVisibility) }
+  }, [section])
   useEffect(() => { void loadDining(); void loadOrders({ heal: true }) }, [])
-  useEffect(() => { const id = window.setInterval(() => setClockTick(Date.now()), 1000); return () => window.clearInterval(id) }, [])
   const sectionHealReadyRef = useRef(false)
   useEffect(() => {
     if (!sectionHealReadyRef.current) { sectionHealReadyRef.current = true; return }
@@ -304,10 +335,17 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     await Promise.all([loadDining(), loadOrders({ heal: true })])
     setRefreshVersion(value => value + 1)
   }
+  const refreshCurrentSection = async () => {
+    await loadOrders({ heal: true })
+    setRefreshVersion(value => value + 1)
+  }
+  const hasRunningWifi = wifiSessions.some(session => session.status === 'running')
   useEffect(() => {
+    // عداد الواي فاي بيشتغل بس لما تكون فيه جلسة شغالة، عشان الصفحة ماتعملش إعادة رسم كل ثانية من غير داعي.
+    if (!hasRunningWifi) return
     const timer=window.setInterval(()=>setWifiNow(Date.now()),1000)
     return ()=>window.clearInterval(timer)
-  },[])
+  },[hasRunningWifi])
   useEffect(() => {
     setDiningTables(old => {
       const updated = old.map(t => {
@@ -733,6 +771,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="toolbar">
           <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
           {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
+          {/* الكل بيقرأ التاريخ مرة واحدة، والتحديث بزر، ومكتوب آخر تحديث حصل إمتى. */}
+          {section === 'all' && <div className="pos-sync"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastSyncAt)}</span><button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}><RefreshCw size={15}/> تحديث</button></div>}
           <button className="primary-btn" disabled={!canOpen('orders.create') && !canOpen('orders.edit')} onClick={() => { if (section === 'hall' && !selectedTable) { setHallActionError('اختار طاولة الأول.'); return } if (selectedHallOrder && !canOpen('orders.edit')) { setHallActionError('ليس لديك صلاحية تعديل الأوردر.'); return } if (!selectedHallOrder && !canOpen('orders.create')) { setHallActionError('ليس لديك صلاحية إنشاء أوردر.'); return } onNewOrder(section === 'hall' ? selectedTable : undefined, section === 'hall' ? selectedHallOrder?.id : undefined) }}><Plus size={17}/> طلب جديد</button>
         </div>
 

@@ -1,8 +1,10 @@
 import { X } from 'lucide-react'
+import packageInfo from '../../../../package.json'
 
 // كل بيانات الشركة المصنعة والدعم في مكان واحد، عدّلها من هنا بس.
 export const MAKER_COMPANY = 'EG SOFT'
-export const MAKER_VERSION = '1.0.0'
+// رقم الإصدار بييجي من package.json نفسه، فمفيش رقم مكتوب في أكتر من مكان.
+export const MAKER_VERSION = packageInfo.version
 export const MAKER_SUPPORT = ''
 export type MakerContact = { name: string; role: string; phone: string; tel: string; whatsapp: string; email: string }
 export const MAKER_CONTACTS: MakerContact[] = [

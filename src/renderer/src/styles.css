@@ -821,6 +821,13 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .pos-invoice-search{height:38px;flex:1;max-width:560px;min-width:220px;margin-inline:auto;display:flex;align-items:center;gap:9px;padding:0 12px;border:1px solid #e7ebf0;border-radius:9px;background:#f8fafc;color:#929baa}
 .pos-invoice-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#344256;font:inherit;font-size:12px}
 .pos-invoice-search input::placeholder{color:#9aa3b1}
+.pos-sync{display:flex;align-items:center;gap:8px;margin-inline:6px;flex-shrink:0}
+.pos-last-updated{font-size:10px;color:#8d96a5;white-space:nowrap}
+.pos-refresh-btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e8f0;background:#fff;color:#5c6675;border-radius:8px;padding:7px 11px;font-size:11px;cursor:pointer}
+.pos-refresh-btn:hover{border-color:#1478d4;color:#1478d4}
+.pos-refresh-btn svg{width:15px;height:15px}
+.orders-heading-tools{display:flex;align-items:center;gap:10px}
+.orders-heading-tools .filters{margin:0}
 .pos-fixed-workspace>.kind-page{gap:10px}
 .pos-fixed-workspace .kind-orders-list{flex:3;min-height:0;padding:12px}
 .pos-fixed-workspace .kind-order-bottom{flex:1;min-height:150px}
