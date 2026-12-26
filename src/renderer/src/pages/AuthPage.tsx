@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { LockKeyhole, UserRound, Eye, EyeOff } from 'lucide-react'
+import { LockKeyhole, UserRound, Eye, EyeOff, Headset } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { MakerContactCard } from '../components/MakerContact'
+import { MakerContactDialog, MAKER_COMPANY, MAKER_VERSION, MAKER_SUPPORT } from '../components/MakerContact'
 
 type LoginUser = { username: string; display_name: string }
 
@@ -13,6 +13,7 @@ export default function AuthPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [makerOpen, setMakerOpen] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -64,8 +65,10 @@ export default function AuthPage() {
       <label className="auth-field"><span>كلمة المرور</span><div><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="كلمة المرور" autoComplete="current-password" required/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
       {error && <div className="auth-error">{error}</div>}
       <button className="auth-submit" type="submit" disabled={busy || loadingUsers || !selectedUser || !password}>{busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}</button>
-      <small className="auth-footnote">يتم التحقق من الحساب من خلال قاعدة بيانات Supabase.</small>
-      <MakerContactCard />
+      {/* بيانات الشركة المصنعة مش ظاهرة على طول: زر صغير بيفتح نفس نافذة التواصل. */}
+      <button type="button" className="auth-maker-btn" onClick={() => setMakerOpen(true)}><Headset size={15}/> بيانات الشركة المصنعة</button>
+      <div className="auth-page-credit"><span>{MAKER_COMPANY}</span><small>الإصدار {MAKER_VERSION}{MAKER_SUPPORT ? ' · ' + MAKER_SUPPORT : ''}</small></div>
     </form>
+    <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
   </main>
 }

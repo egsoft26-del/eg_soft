@@ -1625,3 +1625,8 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .maker-dialog-card{margin-top:0}
 .maker-dialog .auth-contact-lines{justify-content:flex-start;direction:ltr}
 .maker-dialog .auth-contact-actions{justify-content:flex-start}
+.auth-maker-btn{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:10px;padding:9px 12px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#5c6675;font-size:11px;cursor:pointer;width:100%}
+.auth-maker-btn:hover{border-color:#1478d4;color:#1478d4}
+.auth-maker-btn svg{width:15px;height:15px}
+.auth-page-credit{display:flex;align-items:center;justify-content:space-between;margin-top:10px;padding-top:9px;border-top:1px solid #eef1f6;font-size:9px;color:#a0a9b6}
+.auth-page-credit small{font-size:9px;color:#b3bcc8}
