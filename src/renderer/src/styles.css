@@ -1575,15 +1575,25 @@ textarea:disabled,
 
 /* الصالة على الشاشات القصيرة: الصف السفلي بياخد ارتفاعه الطبيعي والطاولات بتتقلص، مش العكس */
 .hall-workspace-content>.tables-panel{flex:1 1 0;min-height:150px}
-.hall-workspace-content>.bottom-grid{flex:0 0 auto;height:clamp(200px,38vh,330px);min-height:200px}
+.hall-workspace-content>.bottom-grid{flex:0 0 auto;height:250px;min-height:150px}
 .hall-workspace-content .payment-panel .action-grid,
 .hall-workspace-content .movement-panel .action-grid{grid-template-rows:repeat(3,minmax(46px,1fr))}
 .hall-workspace-content .action-tile{min-height:46px}
 @media(max-height:820px){
-  .hall-workspace-content>.bottom-grid{height:clamp(190px,40vh,280px)}
   .hall-workspace-content .action-tile{font-size:10px;padding:4px}
   .hall-workspace-content .action-tile svg{width:16px;height:16px}
 }
 
 /* الصالة بتحافظ على التلات أعمدة في صف واحد على الشاشات الضيقة كمان */
 .hall-workspace-content .movement-panel{grid-column:auto}
+
+/* مقبض سحب بين الطاولات والشريط السفلي في شاشة الصالة */
+.hall-splitter{flex:0 0 12px;height:12px;display:flex;align-items:center;justify-content:center;cursor:row-resize;touch-action:none;border-radius:6px}
+.hall-splitter span{display:block;width:56px;height:4px;border-radius:3px;background:#cfd8e3;transition:background .15s,width .15s}
+.hall-splitter:hover span,.hall-splitter:focus-visible span{background:#1478d4;width:76px}
+.hall-splitter:active span{background:#1478d4;width:96px}
+body.pos-strip-dragging{cursor:row-resize;user-select:none}
+body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important}
+
+/* عدد أعمدة الطاولات بيتظبط على المساحة المتاحة بدل رقم ثابت */
+@media(max-width:1250px){.hall-workspace-content>.tables-panel>.tables-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}}

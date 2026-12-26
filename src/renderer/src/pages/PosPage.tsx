@@ -24,7 +24,7 @@ type DiningTableCard = { id: string; number: number; hallName: string; name: str
 type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number ; price_snapshot?: PosWifiTier[] | null}
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
-type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; }
+type PosOrder = { id:string; delivery_driver_received?:boolean; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null; kds_status?:string|null }
 
 
@@ -80,6 +80,38 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [itemDialogOrderId, setItemDialogOrderId] = useState('')
   const [itemDialogItems, setItemDialogItems] = useState<ActionLine[]>([])
   const [cancelItems, setCancelItems] = useState<ActionLine[]>([])
+  // ارتفاع الشريط السفلي بيتحفظ في المتصفح، فبيفضل زي ما ظبطه على أي شاشة وبعد إعادة التشغيل.
+  const [bottomStripHeight, setBottomStripHeight] = useState(() => {
+    const saved = Number(window.localStorage.getItem('egsoft.pos.bottomStrip'))
+    return Number.isFinite(saved) && saved >= 150 ? saved : 250
+  })
+  const stripRef = useRef<HTMLDivElement | null>(null)
+  const dragRef = useRef<{ startY: number; startHeight: number } | null>(null)
+  const clampStrip = (value: number) => {
+    const container = stripRef.current?.parentElement
+    const available = container ? container.getBoundingClientRect().height : 600
+    const max = Math.max(220, available - 180)
+    return Math.max(150, Math.min(value, max))
+  }
+  const startStripDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    dragRef.current = { startY: event.clientY, startHeight: bottomStripHeight }
+    document.body.classList.add('pos-strip-dragging')
+    const move = (moveEvent: PointerEvent) => {
+      if (!dragRef.current) return
+      const next = clampStrip(dragRef.current.startHeight + (dragRef.current.startY - moveEvent.clientY))
+      setBottomStripHeight(next)
+    }
+    const up = () => {
+      dragRef.current = null
+      document.body.classList.remove('pos-strip-dragging')
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      setBottomStripHeight(current => { window.localStorage.setItem('egsoft.pos.bottomStrip', String(Math.round(current))); return current })
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
   const orderQueryRef = useRef({ section, allFrom, allTo })
@@ -148,7 +180,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const wantsHistory = orderQueryRef.current.section === 'all'
     if (!wantsHistory && (openDay.error || !openDay.data?.id)) { setOrders([]); setSelectedInvoice(''); setDayMissing(true); return }
     setDayMissing(false)
-    const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
+    const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,delivery_driver_received,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
     const result = wantsHistory
       ? await supabase.from('orders').select(orderColumns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).order('created_at',{ascending:false}).limit(500)
       : await supabase.from('orders').select(orderColumns).eq('business_day_id', openDay.data!.id).order('created_at',{ascending:false}).limit(500)
@@ -170,7 +202,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
-      table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at
+      table_id:o.table_id,delivery_driver_received:Boolean(o.delivery_driver_received),customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
       const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
       if (openOrderIds.length) {
@@ -221,14 +253,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setDiningTables(old => {
       const updated = old.map(t => {
         const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
-        const wifi = wifiSessions.some(session => session.table_id===t.id)
+        const wifi = wifiSessions.some(session => session.table_id===t.id && session.status==='running')
         return {...t,occupied:!!active || wifi,amount:active ? active.total : 0}
       })
       return updated.every((table,index) => table.occupied===old[index]?.occupied && table.amount===old[index]?.amount) ? old : updated
     })
   }, [orders, wifiSessions, diningTables.length])
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
-  const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
+  const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable && session.status==='running')
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
   const selectedWifiTiers = selectedWifiSession && Array.isArray(selectedWifiSession.price_snapshot) && selectedWifiSession.price_snapshot.length ? selectedWifiSession.price_snapshot as PosWifiTier[] : wifiTiers
   const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? selectedWifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;const openEnded=configuredTo===null&&selectedWifiElapsed>=from;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:(openEnded?Number(tier.price):minutes*minutePrice)).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
@@ -300,7 +332,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const settleTableDirect = async (order: PosOrder) => {
     if (!supabase || hallBusy) return
     setHallBusy(true); setHallActionError('')
-    await stopRunningWifi(order)
+    const stoppedCharge = await stopRunningWifi(order)
+    if (stoppedCharge === null && findRunningWifi(order)) { setHallActionError('تعذر إيقاف جلسة الواي فاي، فالأوردر لسه مفتوح. جرب تاني.'); setHallBusy(false); return }
     const update = await supabase.from('orders').update({status:'paid', updated_at:new Date().toISOString()}).eq('id', order.id)
     if (update.error) setHallActionError(update.error.message)
     else { if (order.table_id) setSelectedTable(''); await loadOrders(); await loadDining() }
@@ -493,12 +526,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (tablePickerMode==='move') {
       const result = await supabase.from('orders').update({table_id:target.id,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
       if (result.error) setHallActionError(result.error.message)
-      else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
+      else {
+        // جلسات الواي فاي بتمشي مع الأوردر للطاولة الجديدة، وإلا الطاولة القديمة تفضل مشغولة للأبد.
+        await supabase.from('wifi_sessions').update({table_id:target.id}).eq('order_id',selectedHallOrder.id)
+        setSelectedTable(target.id); setTablePickerMode(null); await loadOrders()
+      }
       setHallBusy(false); return
     }
     if (!targetOrder) { setHallBusy(false); return }
     // جلسة الواي فاي الشغالة على الطاولة المصدر بتتقفل، وقيمتها بتتحمل على الأوردر اللي هيتجمع فيه.
-    const sourceWifiCharge = (await stopRunningWifi(selectedHallOrder)) || 0
+    const runningWifiCharge = (await stopRunningWifi(selectedHallOrder)) || 0
+    const sourceStoredWifi = Number(selectedHallOrder.wifi_amount || 0)
+    const sourceWifiCharge = Math.max(runningWifiCharge, sourceStoredWifi)
     const moveItems = await supabase.from('order_items').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
     if (moveItems.error) { setHallActionError(moveItems.error.message); setHallBusy(false); return }
     const movePayments = await supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
@@ -519,7 +558,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const updateTarget = await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,paid_amount:paid,wifi_amount:mergedWifi,status:paid>=total?'paid':paid>0?'confirmed':'open',updated_at:new Date().toISOString()}).eq('id',targetOrder.id)
     if (updateTarget.error) { setHallActionError(updateTarget.error.message); setHallBusy(false); return }
     // جلسات الواي فاي اللي كانت على الطاولة المصدر بقت مربوطة بالأوردر الجديد عشان قيمتها تفضل ظاهرة عليه.
-    await supabase.from('wifi_sessions').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id).eq('status','stopped')
+    await supabase.from('wifi_sessions').update({order_id:targetOrder.id, table_id:target.id}).eq('order_id',selectedHallOrder.id)
     const cancelSource = await supabase.from('orders').update({status:'cancelled',subtotal:0,service_amount:0,tax_amount:0,total:0,discount:0,paid_amount:0,wifi_amount:0,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (cancelSource.error) setHallActionError(cancelSource.error.message)
     else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
@@ -655,7 +694,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </button>
               })}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
             </section>
-            <div className="bottom-grid">
+            <div className="hall-splitter" role="separator" aria-orientation="horizontal" title="اسحب لتغيير ارتفاع الشريط السفلي" onPointerDown={startStripDrag}><span/></div>
+            <div className="bottom-grid" ref={stripRef} style={{ height: bottomStripHeight, minHeight: bottomStripHeight }}>
               <section className="panel payment-panel">
                 <div className="action-grid">
                   <button className="action-tile green" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
@@ -712,6 +752,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <CancelOrderDialog
           invoiceLabel={'فاتورة SH' + cancelTarget.invoice}
           items={cancelItems}
+          driverReceived={Boolean(cancelTarget.delivery_driver_received)}
           busy={hallBusy}
           error={hallActionError}
           onClose={() => setCancelDialogOpen(false)}

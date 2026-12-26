@@ -17,12 +17,15 @@ const money = (value: number) => Number(value || 0).toLocaleString('en-US', { mi
 
 // حالة الصنف في المطبخ: متحضر يعني خاماته اتخصمت خلاص.
 export const preparedStatuses = ['preparing', 'ready', 'delivered']
-export const madeStatuses = ['ready', 'delivered']
+// الأكل بيتحسب اتعمل بمجرد ما يدخل التحضير: preparing أو ready أو delivered.
+export const madeStatuses = ['preparing', 'ready', 'delivered']
 export const kdsStatusLabel = (status?: string | null) => status === 'preparing' ? 'بيتحضر' : status === 'ready' ? 'جاهز' : status === 'delivered' ? 'اتسلم' : 'لسه متعملش'
 
 // سطور اتخصمت خاماتها خلاص في المحاولة اللي فاتت — بنحتفظ بيها عشان إعادة المحاولة ما تكررش الإرجاع للمخزن.
 const releasedLines = new Set<string>()
 const releaseKey = (orderId: string, lineId: string, quantity: number) => orderId + ':' + lineId + ':' + quantity
+// بعد نجاح العملية بنمسح مفاتيح الأوردر، فلو حصل حذف تاني بنفس الكمية بعدين الخامات ترجع عادي.
+const clearReleased = (orderId: string) => { for (const key of Array.from(releasedLines)) if (key.startsWith(orderId + ':')) releasedLines.delete(key) }
 
 export async function recalcOrderTotals(orderId: string): Promise<ActionResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
@@ -50,18 +53,37 @@ export async function recalcOrderTotals(orderId: string): Promise<ActionResult> 
   return notice ? { notice } : {}
 }
 
+const staleOrderMessage = 'الأوردر بقى مقفول أو ملغي، اقفل النافذة واختار أوردر مفتوح.'
+const readOpenOrder = async (orderId: string): Promise<{ status?: string; error?: string }> => {
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
+  const order = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
+  if (order.error) return { error: order.error.message }
+  if (!order.data) return { error: staleOrderMessage }
+  if (order.data.status !== 'open') return { status: order.data.status, error: staleOrderMessage }
+  return { status: order.data.status }
+}
+
 export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Promise<ActionResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
+  const orderState = await readOpenOrder(orderId)
+  if (orderState.error) return { error: orderState.error }
   for (const row of rows) {
-    const key = releaseKey(orderId, row.line.id, row.quantity)
+    // بنقرا الكمية الحالية تاني قبل أي كتابة، لأن حد تاني ممكن يكون قللها من نافذة تانية.
+    const fresh = await supabase.from('order_items').select('id,quantity').eq('id', row.line.id).maybeSingle()
+    if (fresh.error) return { error: fresh.error.message }
+    if (!fresh.data) return { error: 'الصنف اتشال من الأوردر خلاص. اقفل النافذة وافتحها تاني.' }
+    const currentQuantity = Number(fresh.data.quantity || 0)
+    const quantity = Math.min(row.quantity, currentQuantity)
+    if (quantity <= 0) return { error: 'كمية الصنف بقت صفر. اقفل النافذة وافتحها تاني.' }
+    const key = releaseKey(orderId, row.line.id, quantity)
     // الخامات بترجع قبل الحذف أو التقليل، لأن دالة الإرجاع بتحتاج سطر الصنف موجود.
     // اللي عليه علامة اتحضر خاماته اتخصمت وقت التحضير، فمش بنرجعها للمخزن تاني.
     if (!row.prepared && !releasedLines.has(key)) {
-      const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: row.line.id, p_removed_qty: row.quantity, p_original_qty: row.line.quantity })
+      const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: row.line.id, p_removed_qty: quantity, p_original_qty: currentQuantity })
       if (released.error) return { error: 'تعذر إرجاع خامات الصنف للمخزن: ' + released.error.message + ' — مفيش حاجة اتغيرت في الأوردر، جرب تاني.' }
       releasedLines.add(key)
     }
-    const remaining = Number((row.line.quantity - row.quantity).toFixed(3))
+    const remaining = Number((currentQuantity - quantity).toFixed(3))
     const result = remaining === 0
       ? await supabase.from('order_items').delete().eq('id', row.line.id)
       : await supabase.from('order_items').update({
@@ -72,13 +94,17 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
         }).eq('id', row.line.id)
     if (result.error) return { error: result.error.message }
   }
-  return recalcOrderTotals(orderId)
+  const outcome = await recalcOrderTotals(orderId)
+  if (!outcome.error) clearReleased(orderId)
+  return outcome
 }
 
 export async function cancelOrderNow(orderId: string, prepared: boolean, reason: string): Promise<ActionResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
-  const orderRow = await supabase.from('orders').select('table_id,delivery_driver_received').eq('id', orderId).maybeSingle()
+  const orderRow = await supabase.from('orders').select('table_id,delivery_driver_received,status').eq('id', orderId).maybeSingle()
   if (orderRow.error) return { error: orderRow.error.message }
+  if (!orderRow.data) return { error: staleOrderMessage }
+  if (orderRow.data.status !== 'open') return { error: staleOrderMessage }
   const tableId = orderRow.data?.table_id || null
   // أوردر دليفري خرج مع الطيار: الأكل اتعمل وساب المحل، فالخامات مش بترجع للمخزن مهما كان اختيار اتحضر.
   const driverTookIt = Boolean(orderRow.data?.delivery_driver_received)
@@ -100,16 +126,21 @@ export async function cancelOrderNow(orderId: string, prepared: boolean, reason:
   const stopPayload = { status: 'stopped', ended_at: endedAt, charged_amount: 0 }
   const byOrder = await supabase.from('wifi_sessions').update(stopPayload).eq('order_id', orderId).eq('status', 'running')
   if (byOrder.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + byOrder.error.message }
+  // بنقفل جلسات الأوردر ده بس، أو جلسة على نفس الطاولة لسه مش مربوطة بأوردر.
   if (tableId) {
-    const byTable = await supabase.from('wifi_sessions').update(stopPayload).eq('table_id', tableId).eq('status', 'running')
+    const byTable = await supabase.from('wifi_sessions').update(stopPayload).eq('table_id', tableId).is('order_id', null).eq('status', 'running')
     if (byTable.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + byTable.error.message }
   }
   const result = await supabase.from('orders').update({ status: 'cancelled', wifi_amount: 0, cancel_requested_at: null, cancel_reason: reason.trim() || null, updated_at: endedAt }).eq('id', orderId)
-  return result.error ? { error: result.error.message } : {}
+  if (result.error) return { error: result.error.message }
+  clearReleased(orderId)
+  return {}
 }
 
 export async function transferOrderLines(sourceOrderId: string, destinationOrderId: string, rows: QueuedLine[]): Promise<ActionResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
+  const sourceState = await readOpenOrder(sourceOrderId)
+  if (sourceState.error) return { error: sourceState.error }
   // بنقرا الأوردر اللي هينقل إليه من جديد، لأنه ممكن يكون اتقفل أو اتلغى بعد ما النافذة اتفتحت.
   const destination = await supabase.from('orders').select('id,status,kds_completed_at').eq('id', destinationOrderId).maybeSingle()
   if (destination.error) return { error: destination.error.message }
@@ -118,7 +149,14 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
     return { error: 'الأوردر اللي بتنقل إليه مقفول أو ملغي. اقفل النافذة واختار أوردر مفتوح.' }
   }
   for (const row of rows) {
-    const lineTotal = Number((row.quantity * row.line.unit_price).toFixed(2))
+    // الكمية الحالية للصنف في الأوردر الأصلي، مفيش نقل أكتر منها.
+    const fresh = await supabase.from('order_items').select('id,quantity').eq('id', row.line.id).maybeSingle()
+    if (fresh.error) return { error: fresh.error.message }
+    if (!fresh.data) return { error: 'الصنف اتشال من الأوردر خلاص. اقفل النافذة وافتحها تاني.' }
+    const currentQuantity = Number(fresh.data.quantity || 0)
+    const quantity = Math.min(row.quantity, currentQuantity)
+    if (quantity <= 0) return { error: 'كمية الصنف بقت صفر. اقفل النافذة وافتحها تاني.' }
+    const lineTotal = Number((quantity * row.line.unit_price).toFixed(2))
     const status = row.line.kds_status || 'pending'
     // الصنف اللي لسه بيتحضر لازم يفضل ظاهر في المطبخ عشان يتعمل، فبننقل بارتشن القسم معاه.
     // أما اللي خلص خلاص (جاهز أو اتسلم) فبينزل من غير بارتشن عشان مايرجعش يتعمل تاني.
@@ -127,7 +165,7 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
       order_id: destinationOrderId,
       product_id: row.line.product_id || null, variant_id: row.line.variant_id || null,
       product_name: row.line.product_name, variant_name: row.line.variant_name || null,
-      quantity: row.quantity, unit_price: row.line.unit_price, line_total: lineTotal,
+      quantity, unit_price: row.line.unit_price, line_total: lineTotal,
       service_rate: Number(row.line.service_rate || 0), service_amount: Number((lineTotal * Number(row.line.service_rate || 0) / 100).toFixed(2)),
       tax_rate: Number(row.line.tax_rate || 0), tax_amount: Number((lineTotal * Number(row.line.tax_rate || 0) / 100).toFixed(2)),
       printer_id: row.line.printer_id || null, notes: row.line.notes || null,
@@ -136,7 +174,7 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
     }).select('id').single()
     if (inserted.error) return { error: inserted.error.message }
     const insertedId = inserted.data?.id
-    const remaining = Number((row.line.quantity - row.quantity).toFixed(3))
+    const remaining = Number((currentQuantity - quantity).toFixed(3))
     const sourceChange = remaining === 0
       ? await supabase.from('order_items').delete().eq('id', row.line.id)
       : await supabase.from('order_items').update({
@@ -153,6 +191,7 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
   }
   const sourceResult = await recalcOrderTotals(sourceOrderId)
   if (sourceResult.error) return sourceResult
+  clearReleased(sourceOrderId)
   const destinationResult = await recalcOrderTotals(destinationOrderId)
   if (destinationResult.error) return destinationResult
   return sourceResult.notice ? { notice: sourceResult.notice } : {}
@@ -198,7 +237,7 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
   const queue = (line: ActionLine) => {
     const quantity = Number(quantities[line.id] || 0)
     if (!Number.isFinite(quantity) || quantity <= 0 || quantity > line.quantity) { setLocalError('الكمية غير صحيحة أو أكبر من كمية الصنف'); return }
-    setQueued(old => [...old.filter(row => row.line.id !== line.id), { line, quantity, prepared: false }])
+    setQueued(old => [...old.filter(row => row.line.id !== line.id), { line, quantity, prepared: madeStatuses.includes(line.kds_status || '') }])
     setQuantities(old => ({ ...old, [line.id]: '' }))
     setLocalError('')
   }
