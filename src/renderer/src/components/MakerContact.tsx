@@ -8,8 +8,8 @@ export const MAKER_VERSION = packageInfo.version
 export const MAKER_SUPPORT = ''
 export type MakerContact = { name: string; role: string; phone: string; tel: string; whatsapp: string; email: string }
 export const MAKER_CONTACTS: MakerContact[] = [
-  { name: 'م. نادر علاء عبدالواحد', role: 'Owner', phone: '01028808164', tel: '+201028808164', whatsapp: '201028808164', email: 'naderalaaabdelwahed@gmail.com' },
-  { name: 'م. لارين علي هشام', role: 'فريق الدعم', phone: '01550802154', tel: '+201550802154', whatsapp: '201550802154', email: 'egsoft26@gmail.com' }
+  { name: 'Eng. Nader Alaa Abdelwahed', role: 'Owner', phone: '01028808164', tel: '+201028808164', whatsapp: '201028808164', email: 'naderalaaabdelwahed@gmail.com' },
+  { name: 'Eng. Larin Aly Hesham', role: 'فريق الدعم', phone: '01550802154', tel: '+201550802154', whatsapp: '201550802154', email: 'egsoft26@gmail.com' }
 ]
 
 const openContactLink = (target: string) => {
