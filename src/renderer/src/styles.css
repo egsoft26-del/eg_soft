@@ -1604,5 +1604,23 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .orders-table td.cancelled-amount{color:#b91c1c;font-weight:700}
 
 /* سطر التطوير أسفل كارت الدخول، هادي ومش بينافس الفورم */
-.auth-maker{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:10px;padding-top:10px;border-top:1px solid #eef1f6;font-size:9px;color:#a0a9b6;text-align:center}
-.auth-maker small{font-size:9px;color:#b3bcc8}
+.auth-maker{display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #eef1f6;font-size:9px;color:#8e97a5}
+.auth-contact{display:flex;flex-direction:column;gap:4px;background:#f8fafc;border:1px solid #eef1f6;border-radius:8px;padding:8px 10px}
+.auth-contact-who{display:flex;align-items:baseline;gap:6px;justify-content:space-between}
+.auth-contact-who b{font-size:10px;color:#5c6675;font-weight:700}
+.auth-contact-who small{font-size:8px;color:#a0a9b6;letter-spacing:.04em;text-transform:uppercase}
+.auth-contact-lines{display:flex;flex-direction:column;align-items:flex-start;gap:1px;font-size:8.5px;color:#98a1ae;direction:ltr;overflow-wrap:anywhere}
+.auth-contact-actions{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}
+.auth-contact-chip{border:1px solid #e2e8f0;background:#fff;color:#5c6675;border-radius:20px;padding:3px 8px;font-size:8.5px;line-height:1.4;cursor:pointer}
+.auth-contact-chip:hover{border-color:#1478d4;color:#1478d4}
+.auth-maker-credit{display:flex;align-items:center;justify-content:space-between;font-size:9px;color:#a0a9b6}
+.auth-maker-credit small{font-size:9px;color:#b3bcc8}
+
+/* نافذة الشركة المصنعة: نفس لغة الكارت، هادية ومش بتعطل أي شغل */
+.maker-dialog{width:min(460px,calc(100vw - 32px))}
+.maker-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.maker-dialog-head h2{font-size:15px;margin:0}
+.maker-dialog-close{background:#f3f5f8;border:0;border-radius:8px;width:28px;height:28px;display:grid;place-items:center;cursor:pointer;color:#687386}
+.maker-dialog-card{margin-top:0}
+.maker-dialog .auth-contact-lines{justify-content:flex-start;direction:ltr}
+.maker-dialog .auth-contact-actions{justify-content:flex-start}

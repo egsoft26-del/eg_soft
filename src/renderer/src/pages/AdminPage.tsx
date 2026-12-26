@@ -1,8 +1,11 @@
+import { useState } from 'react'
+import { MakerContactDialog } from '../components/MakerContact'
 import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor } from 'lucide-react'
 
 type Props = { onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenBilling: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
 
 export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onOpenBilling, onOpenEmployees, onOpenAttendance, onOpenRevenue, onOpenUsers, onOpenKds, onOpenInNewWindow, onLogout, canOpen }: Props) {
+  const [makerOpen, setMakerOpen] = useState(false)
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
       <div className="admin-brand"><img src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EG SOFT</b><small>نظام إدارة المطاعم</small></div></div>
@@ -19,6 +22,7 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
       {canOpen("employees.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenEmployees}><Users size={18}/><span>إدارة الموظفين</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح إدارة الموظفين في نافذة جديدة" aria-label="فتح إدارة الموظفين في نافذة جديدة" onClick={() => onOpenInNewWindow('employees')}><ExternalLink size={15}/></button></div>}
       {canOpen("attendance.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenAttendance}><Clock3 size={18}/><span>الحضور والانصراف</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح الحضور والانصراف في نافذة جديدة" aria-label="فتح الحضور والانصراف في نافذة جديدة" onClick={() => onOpenInNewWindow('attendance')}><ExternalLink size={15}/></button></div>}
       {canOpen("users.manage") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenUsers}><ShieldCheck size={18}/><span>المستخدمون والصلاحيات</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح المستخدمون والصلاحيات في نافذة جديدة" aria-label="فتح المستخدمون والصلاحيات في نافذة جديدة" onClick={() => onOpenInNewWindow('users')}><ExternalLink size={15}/></button></div>}
+      <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}><ShieldCheck size={16}/> الشركة المصنعة</button>
       <div className="admin-sidebar-footer"><ShieldCheck size={16}/> لوحة تحكم الإدارة</div>
     </aside>
     <main className="admin-main">
@@ -35,5 +39,6 @@ export default function AdminPage({ onOpenPos, onOpenMenu, onOpenPrinters, onOpe
         {canOpen("attendance.view") && <button className="admin-shortcut primary" onClick={onOpenAttendance}><span className="admin-shortcut-icon"><Clock3 size={23}/></span><span><b>الحضور والانصراف</b><small>تسجيل حركات الموظفين ومراجعتها</small></span><ChevronLeft size={18}/></button>}
       </section>
     </main>
+    <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
   </div>
 }

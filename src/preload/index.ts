@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   closeOtherWindows: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:close-other-windows'),
   setFullscreen: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-fullscreen', enabled),
   appName: 'EGSOFT',
+  openExternal: (url: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-external', url),
   freshLogin: process.argv.includes('--egsoft-fresh-login'),
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
@@ -41,6 +42,7 @@ export type EgsoftBridge = {
   closeOtherWindows: () => Promise<{ ok: boolean }>;
   setFullscreen: (enabled: boolean) => Promise<{ ok: boolean }>;
   appName: string;
+  openExternal: (url: string) => Promise<{ ok: boolean; message?: string }>;
   freshLogin: boolean;
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>

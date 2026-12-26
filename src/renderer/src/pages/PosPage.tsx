@@ -9,6 +9,7 @@ import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
 import { printModernReceiptInBackground } from './receiptPrinter'
+import { MakerContactDialog } from '../components/MakerContact'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 
 type Props = {
@@ -80,6 +81,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [itemDialogOrderId, setItemDialogOrderId] = useState('')
   const [itemDialogItems, setItemDialogItems] = useState<ActionLine[]>([])
   const [cancelItems, setCancelItems] = useState<ActionLine[]>([])
+  const [makerOpen, setMakerOpen] = useState(false)
   const [ordersWithItems, setOrdersWithItems] = useState<Set<string>>(new Set())
   // ارتفاع الشريط السفلي بيتحفظ في المتصفح، فبيفضل زي ما ظبطه على أي شاشة وبعد إعادة التشغيل.
   const [bottomStripHeight, setBottomStripHeight] = useState(() => {
@@ -912,9 +914,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         {canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
+        <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}>الشركة المصنعة</button>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
       )}
+      <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
     </div>
   )
 }

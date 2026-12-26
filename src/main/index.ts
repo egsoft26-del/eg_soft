@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 
@@ -203,6 +203,19 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
 })
 
 type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen'
+
+// فتح روابط الاتصال بالبريد أو التليفون من برنامج سطح المكتب، ببروتوكولات محددة بس.
+ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
+  const allowed = ['http:', 'https:', 'tel:', 'mailto:']
+  try {
+    const url = new URL(String(target || ''))
+    if (!allowed.includes(url.protocol)) return { ok: false, message: 'رابط غير مسموح' }
+    await shell.openExternal(url.toString())
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : 'رابط غير صالح' }
+  }
+})
 
 ipcMain.handle('egsoft:set-fullscreen', (event, enabled: boolean) => {
   const win = BrowserWindow.fromWebContents(event.sender)
