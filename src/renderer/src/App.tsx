@@ -30,6 +30,20 @@ export default function App() {
   const [newOrderTableId, setNewOrderTableId] = useState('')
   const [existingOrderId, setExistingOrderId] = useState('')
   const [globalError, setGlobalError] = useState('')
+  const [printNotice, setPrintNotice] = useState('')
+  useEffect(() => {
+    const onPrintFailed = (event: Event) => {
+      const detail = (event as CustomEvent<{ label?: string; message?: string }>).detail || {}
+      setPrintNotice((detail.label || 'الطباعة') + ' لم تتم: ' + (detail.message || 'الطابعة غير متاحة'))
+    }
+    window.addEventListener('egsoft:print-failed', onPrintFailed as EventListener)
+    return () => window.removeEventListener('egsoft:print-failed', onPrintFailed as EventListener)
+  }, [])
+  useEffect(() => {
+    if (!printNotice) return
+    const timer = window.setTimeout(() => setPrintNotice(''), 8000)
+    return () => window.clearTimeout(timer)
+  }, [printNotice])
   const [accessLoading, setAccessLoading] = useState(true)
   const [isOwner, setIsOwner] = useState(false)
   const [permissionKeys, setPermissionKeys] = useState<string[]>([])
@@ -129,5 +143,6 @@ export default function App() {
     : page === 'admin' ? <AdminPage onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
       : page === 'pos' ? (canOpen('pos.view') ? <PosPage canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
+    {printNotice && <div className="print-failed-notice" dir="rtl" role="status"><span>{printNotice}</span><button onClick={() => setPrintNotice('')}>إخفاء</button></div>}
   </div>
 }

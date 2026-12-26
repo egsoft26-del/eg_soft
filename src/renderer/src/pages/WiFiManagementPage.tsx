@@ -57,13 +57,14 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
     const updated = await supabase.from('wifi_settings').update({ is_enabled:settings.is_enabled, charging_mode:settings.charging_mode, billing_scope:settings.billing_scope, updated_at:new Date().toISOString() }).eq('id',settings.id)
     if (updated.error) { setError(updated.error.message); setSaving(false); return }
     const previousIds = tiers.map(tier => tier.id).filter(Boolean)
-    if (settings.charging_mode === 'paid') {
-      const inserted = await supabase.from('wifi_price_tiers').insert(sorted.map((tier,index)=>({ settings_id:settings.id, from_minute:tier.from_minute, to_minute:tier.to_minute, price:tier.is_free?0:tier.price, is_free:tier.is_free, sort_order:index })))
-      if (inserted.error) { setError(inserted.error.message); setSaving(false); return }
-    }
+    // الشرائح القديمة بتتشال الأول، عشان لو الحفظ اتعاد مايتعملش نسخة مكررة من نفس الشرائح.
     if (previousIds.length) {
       const removed = await supabase.from('wifi_price_tiers').delete().in('id',previousIds)
       if (removed.error) { setError(removed.error.message); setSaving(false); return }
+    }
+    if (settings.charging_mode === 'paid') {
+      const inserted = await supabase.from('wifi_price_tiers').insert(sorted.map((tier,index)=>({ settings_id:settings.id, from_minute:tier.from_minute, to_minute:tier.to_minute, price:tier.is_free?0:tier.price, is_free:tier.is_free, sort_order:index })))
+      if (inserted.error) { setError(inserted.error.message); setSaving(false); return }
     }
     setNotice('تم حفظ إعدادات خدمة الواي فاي')
     setSaving(false); await load()

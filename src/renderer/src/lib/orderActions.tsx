@@ -1,38 +1,66 @@
-import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Plus } from 'lucide-react'
 import { supabase } from './supabase'
 
 // كل الأصناف والأوردرات بتتحرك من هنا: نفس قواعد الحذف والنقل والإلغاء في الصالة والتيك أواي والدليفري.
 
 export type ActionLine = {
   id: string; product_name: string; variant_name?: string | null; quantity: number; unit_price: number
-  service_rate?: number | null; tax_rate?: number | null; kds_status?: string | null
+  service_rate?: number | null; tax_rate?: number | null; kds_status?: string | null; kds_partition_id?: string | null
   product_id?: string | null; variant_id?: string | null; printer_id?: string | null; notes?: string | null
 }
 export type QueuedLine = { line: ActionLine; quantity: number; prepared: boolean }
 export type Destination = { id: string; label: string }
+export type ActionResult = { error?: string; notice?: string }
 
 const money = (value: number) => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export async function recalcOrderTotals(orderId: string): Promise<string | null> {
-  if (!supabase) return 'قاعدة البيانات غير متصلة'
+// حالة الصنف في المطبخ: متحضر يعني خاماته اتخصمت خلاص.
+export const preparedStatuses = ['preparing', 'ready', 'delivered']
+export const madeStatuses = ['ready', 'delivered']
+export const kdsStatusLabel = (status?: string | null) => status === 'preparing' ? 'بيتحضر' : status === 'ready' ? 'جاهز' : status === 'delivered' ? 'اتسلم' : 'لسه متعملش'
+
+// سطور اتخصمت خاماتها خلاص في المحاولة اللي فاتت — بنحتفظ بيها عشان إعادة المحاولة ما تكررش الإرجاع للمخزن.
+const releasedLines = new Set<string>()
+const releaseKey = (orderId: string, lineId: string, quantity: number) => orderId + ':' + lineId + ':' + quantity
+
+export async function recalcOrderTotals(orderId: string): Promise<ActionResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const items = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id', orderId)
-  if (items.error) return items.error.message
+  if (items.error) return { error: items.error.message }
   const order = await supabase.from('orders').select('delivery_fee,wifi_amount,discount').eq('id', orderId).single()
-  if (order.error) return order.error.message
+  if (order.error) return { error: order.error.message }
   const subtotal = Number((items.data || []).reduce((sum, row) => sum + Number(row.line_total), 0).toFixed(2))
   const service = Number((items.data || []).reduce((sum, row) => sum + Number(row.service_amount || 0), 0).toFixed(2))
   const tax = Number((items.data || []).reduce((sum, row) => sum + Number(row.tax_amount || 0), 0).toFixed(2))
   const gross = Number((subtotal + Number(order.data.delivery_fee || 0) + Number(order.data.wifi_amount || 0) + service + tax).toFixed(2))
-  const discount = Math.min(Number(order.data.discount || 0), gross)
-  const total = Number((gross - discount).toFixed(2))
-  const update = await supabase.from('orders').update({ subtotal, service_amount: service, tax_amount: tax, discount, total, status: subtotal === 0 ? 'cancelled' : undefined, updated_at: new Date().toISOString() }).eq('id', orderId)
-  return update.error ? update.error.message : null
+  // الخصم المتفق عليه بيفضل زي ما هو، والتقليل بيحصل على الإجمالي المحسوب بس.
+  const discount = Number(order.data.discount || 0)
+  const total = Number(Math.max(0, gross - discount).toFixed(2))
+  let status: string | undefined
+  let notice: string | undefined
+  if (subtotal === 0) {
+    // أوردر بقى فاضي: بنقفله بس لو مفيش جلسة واي فاي شغالة ولا مبلغ واي فاي محسوب عليه.
+    const running = await supabase.from('wifi_sessions').select('id').eq('order_id', orderId).eq('status', 'running').limit(1)
+    const hasWifi = Number(order.data.wifi_amount || 0) > 0 || (running.data || []).length > 0
+    if (!hasWifi) { status = 'cancelled'; notice = 'الأوردر اتقفل تلقائيًا لأنه بقى فاضي مفيش فيه أصناف.' }
+  }
+  const update = await supabase.from('orders').update({ subtotal, service_amount: service, tax_amount: tax, discount, total, ...(status ? { status } : {}), updated_at: new Date().toISOString() }).eq('id', orderId)
+  if (update.error) return { error: update.error.message }
+  return notice ? { notice } : {}
 }
 
-export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Promise<string | null> {
-  if (!supabase) return 'قاعدة البيانات غير متصلة'
+export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Promise<ActionResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   for (const row of rows) {
+    const key = releaseKey(orderId, row.line.id, row.quantity)
+    // الخامات بترجع قبل الحذف أو التقليل، لأن دالة الإرجاع بتحتاج سطر الصنف موجود.
+    // اللي عليه علامة اتحضر خاماته اتخصمت وقت التحضير، فمش بنرجعها للمخزن تاني.
+    if (!row.prepared && !releasedLines.has(key)) {
+      const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: row.line.id, p_removed_qty: row.quantity, p_original_qty: row.line.quantity })
+      if (released.error) return { error: 'تعذر إرجاع خامات الصنف للمخزن: ' + released.error.message + ' — مفيش حاجة اتغيرت في الأوردر، جرب تاني.' }
+      releasedLines.add(key)
+    }
     const remaining = Number((row.line.quantity - row.quantity).toFixed(3))
     const result = remaining === 0
       ? await supabase.from('order_items').delete().eq('id', row.line.id)
@@ -42,35 +70,59 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
           service_amount: Number((remaining * row.line.unit_price * Number(row.line.service_rate || 0) / 100).toFixed(2)),
           tax_amount: Number((remaining * row.line.unit_price * Number(row.line.tax_rate || 0) / 100).toFixed(2))
         }).eq('id', row.line.id)
-    if (result.error) return result.error.message
-    // الصنف اللي اتحضر خاماته اتخصمت وقت التحضير، فمش بنرجعها للمخزن تاني.
-    if (row.prepared) continue
-    const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: row.line.id, p_removed_qty: row.quantity, p_original_qty: row.line.quantity })
-    if (released.error) return 'اتحذف الصنف لكن تعذر إرجاع خاماته للمخزن: ' + released.error.message + ' — راجع رصيد الخامات يدويًا.'
+    if (result.error) return { error: result.error.message }
   }
   return recalcOrderTotals(orderId)
 }
 
-export async function cancelOrderNow(orderId: string, prepared: boolean, reason: string): Promise<string | null> {
-  if (!supabase) return 'قاعدة البيانات غير متصلة'
-  if (!prepared) {
+export async function cancelOrderNow(orderId: string, prepared: boolean, reason: string): Promise<ActionResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
+  const orderRow = await supabase.from('orders').select('table_id,delivery_driver_received').eq('id', orderId).maybeSingle()
+  if (orderRow.error) return { error: orderRow.error.message }
+  const tableId = orderRow.data?.table_id || null
+  // أوردر دليفري خرج مع الطيار: الأكل اتعمل وساب المحل، فالخامات مش بترجع للمخزن مهما كان اختيار اتحضر.
+  const driverTookIt = Boolean(orderRow.data?.delivery_driver_received)
+  if (!prepared && !driverTookIt) {
     const lines = await supabase.from('order_items').select('id,quantity').eq('order_id', orderId)
-    if (lines.error) return 'تعذر قراءة أصناف الأوردر: ' + lines.error.message
+    if (lines.error) return { error: 'تعذر قراءة أصناف الأوردر: ' + lines.error.message }
     for (const line of lines.data || []) {
       const quantity = Number(line.quantity || 0)
       if (quantity <= 0) continue
+      const key = releaseKey(orderId, line.id, quantity)
+      if (releasedLines.has(key)) continue
       const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: line.id, p_removed_qty: quantity, p_original_qty: quantity })
-      if (released.error) return 'تعذر إرجاع خامات الأصناف للمخزن: ' + released.error.message + ' — الأوردر لسه مفتوح، راجع الخامات وجرب تاني.'
+      if (released.error) return { error: 'تعذر إرجاع خامات الأصناف للمخزن: ' + released.error.message + ' — الأوردر لسه مفتوح، راجع الخامات وجرب تاني.' }
+      releasedLines.add(key)
     }
   }
-  const result = await supabase.from('orders').update({ status: 'cancelled', cancel_review_status: null, cancel_requested_at: null, cancel_reason: reason.trim() || null, updated_at: new Date().toISOString() }).eq('id', orderId)
-  return result.error ? result.error.message : null
+  // جلسة الواي فاي بتتقفل مع الأوردر: من غير كده تفضل بتحسب على العميل والطاولة تفضل مشغولة.
+  const endedAt = new Date().toISOString()
+  const stopPayload = { status: 'stopped', ended_at: endedAt, charged_amount: 0 }
+  const byOrder = await supabase.from('wifi_sessions').update(stopPayload).eq('order_id', orderId).eq('status', 'running')
+  if (byOrder.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + byOrder.error.message }
+  if (tableId) {
+    const byTable = await supabase.from('wifi_sessions').update(stopPayload).eq('table_id', tableId).eq('status', 'running')
+    if (byTable.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + byTable.error.message }
+  }
+  const result = await supabase.from('orders').update({ status: 'cancelled', wifi_amount: 0, cancel_requested_at: null, cancel_reason: reason.trim() || null, updated_at: endedAt }).eq('id', orderId)
+  return result.error ? { error: result.error.message } : {}
 }
 
-export async function transferOrderLines(sourceOrderId: string, destinationOrderId: string, rows: QueuedLine[]): Promise<string | null> {
-  if (!supabase) return 'قاعدة البيانات غير متصلة'
+export async function transferOrderLines(sourceOrderId: string, destinationOrderId: string, rows: QueuedLine[]): Promise<ActionResult> {
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
+  // بنقرا الأوردر اللي هينقل إليه من جديد، لأنه ممكن يكون اتقفل أو اتلغى بعد ما النافذة اتفتحت.
+  const destination = await supabase.from('orders').select('id,status,kds_completed_at').eq('id', destinationOrderId).maybeSingle()
+  if (destination.error) return { error: destination.error.message }
+  if (!destination.data) return { error: 'الأوردر اللي بتنقل إليه مش موجود.' }
+  if (destination.data.status === 'cancelled' || destination.data.status === 'paid' || destination.data.kds_completed_at) {
+    return { error: 'الأوردر اللي بتنقل إليه مقفول أو ملغي. اقفل النافذة واختار أوردر مفتوح.' }
+  }
   for (const row of rows) {
     const lineTotal = Number((row.quantity * row.line.unit_price).toFixed(2))
+    const status = row.line.kds_status || 'pending'
+    // الصنف اللي لسه بيتحضر لازم يفضل ظاهر في المطبخ عشان يتعمل، فبننقل بارتشن القسم معاه.
+    // أما اللي خلص خلاص (جاهز أو اتسلم) فبينزل من غير بارتشن عشان مايرجعش يتعمل تاني.
+    const keepPartition = (status === 'pending' || status === 'preparing') && row.line.kds_partition_id
     const inserted = await supabase.from('order_items').insert({
       order_id: destinationOrderId,
       product_id: row.line.product_id || null, variant_id: row.line.variant_id || null,
@@ -79,11 +131,11 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
       service_rate: Number(row.line.service_rate || 0), service_amount: Number((lineTotal * Number(row.line.service_rate || 0) / 100).toFixed(2)),
       tax_rate: Number(row.line.tax_rate || 0), tax_amount: Number((lineTotal * Number(row.line.tax_rate || 0) / 100).toFixed(2)),
       printer_id: row.line.printer_id || null, notes: row.line.notes || null,
-      // الصنف المنقول مقصود إنه ميرجعش لشاشة المطبخ تاني: القسم استلمه مرة واحدة من الأوردر الأصلي،
-      // ولو ظهر على الأوردر الجديد هيتعمل مرتين. بننقل حالة التجهيز زي ما هي وبنسيبه من غير بارتشن.
-      kds_status: row.line.kds_status || 'pending'
-    })
-    if (inserted.error) return inserted.error.message
+      kds_status: status,
+      ...(keepPartition ? { kds_partition_id: keepPartition } : {})
+    }).select('id').single()
+    if (inserted.error) return { error: inserted.error.message }
+    const insertedId = inserted.data?.id
     const remaining = Number((row.line.quantity - row.quantity).toFixed(3))
     const sourceChange = remaining === 0
       ? await supabase.from('order_items').delete().eq('id', row.line.id)
@@ -93,11 +145,17 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
           service_amount: Number((remaining * row.line.unit_price * Number(row.line.service_rate || 0) / 100).toFixed(2)),
           tax_amount: Number((remaining * row.line.unit_price * Number(row.line.tax_rate || 0) / 100).toFixed(2))
         }).eq('id', row.line.id)
-    if (sourceChange.error) return sourceChange.error.message
+    if (sourceChange.error) {
+      // النقل اتلغى: بنشيل السطر اللي اتضاف في الأوردر التاني عشان مايفضلش صنف مكرر.
+      if (insertedId) await supabase.from('order_items').delete().eq('id', insertedId)
+      return { error: 'تعذر تعديل الأوردر الأصلي فاتلغى النقل: ' + sourceChange.error.message }
+    }
   }
-  const sourceError = await recalcOrderTotals(sourceOrderId)
-  if (sourceError) return sourceError
-  return recalcOrderTotals(destinationOrderId)
+  const sourceResult = await recalcOrderTotals(sourceOrderId)
+  if (sourceResult.error) return sourceResult
+  const destinationResult = await recalcOrderTotals(destinationOrderId)
+  if (destinationResult.error) return destinationResult
+  return sourceResult.notice ? { notice: sourceResult.notice } : {}
 }
 
 type LinesDialogProps = {
@@ -109,14 +167,33 @@ type LinesDialogProps = {
   error?: string
   onClose: () => void
   onConfirm: (rows: QueuedLine[], destinationId: string) => void
+  onRefresh?: () => void | Promise<void>
 }
 
-export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [], busy, error, onClose, onConfirm }: LinesDialogProps) {
+export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [], busy, error, onClose, onConfirm, onRefresh }: LinesDialogProps) {
   const [quantities, setQuantities] = useState<Record<string, string>>({})
   const [queued, setQueued] = useState<QueuedLine[]>([])
   const [destinationId, setDestinationId] = useState('')
   const [localError, setLocalError] = useState('')
   const isDelete = mode === 'delete'
+  const refreshRef = useRef(onRefresh)
+  refreshRef.current = onRefresh
+
+  // النافذة بتقرا الأصناف من جديد وهي مفتوحة، عشان الأرقام ماتبقاش قديمة.
+  useEffect(() => {
+    if (!refreshRef.current) return
+    const timer = window.setInterval(() => { void refreshRef.current?.() }, 5000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  // أي كمية في القائمة بتتقص على الكمية الحقيقية الحالية، والسطر اللي اتشال بيتشال من القائمة.
+  useEffect(() => {
+    setQueued(old => old.map(row => {
+      const fresh = items.find(line => line.id === row.line.id)
+      if (!fresh) return null
+      return { ...row, line: fresh, quantity: Math.min(row.quantity, fresh.quantity) }
+    }).filter((row): row is QueuedLine => Boolean(row)))
+  }, [items])
 
   const queue = (line: ActionLine) => {
     const quantity = Number(quantities[line.id] || 0)
@@ -140,7 +217,7 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
       <div className="item-action-columns">
         <div className="item-action-list"><b>أصناف الأوردر والكميات</b>
           {items.filter(line => !queued.some(row => row.line.id === line.id)).map(line => <div className="item-action-line" key={line.id}>
-            <div><strong>{line.variant_name ? line.product_name + ' - ' + line.variant_name : line.product_name}</strong><small>{isDelete ? 'الكمية المتاحة للحذف' : 'الكمية المتاحة للنقل'}: {line.quantity} · السعر: {money(line.unit_price)}</small></div>
+            <div><strong>{line.variant_name ? line.product_name + ' - ' + line.variant_name : line.product_name}</strong><small>{isDelete ? 'الكمية المتاحة للحذف' : 'الكمية المتاحة للنقل'}: {line.quantity} · السعر: {money(line.unit_price)} · {kdsStatusLabel(line.kds_status)}</small></div>
             <input type="number" min="0" max={line.quantity} step="1" value={quantities[line.id] || ''} onChange={e => setQuantities(old => ({ ...old, [line.id]: e.target.value }))} placeholder="الكمية" disabled={busy}/>
             <button onClick={() => queue(line)} disabled={busy}><Plus size={12}/> إضافة</button>
           </div>)}
@@ -166,17 +243,39 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
   </div>
 }
 
-type CancelDialogProps = { invoiceLabel: string; busy: boolean; error?: string; onClose: () => void; onConfirm: (prepared: boolean, reason: string) => void }
+type CancelDialogProps = {
+  invoiceLabel: string
+  items: ActionLine[]
+  driverReceived?: boolean
+  busy: boolean
+  error?: string
+  onClose: () => void
+  onConfirm: (prepared: boolean, reason: string) => void
+}
 
-export function CancelOrderDialog({ invoiceLabel, busy, error, onClose, onConfirm }: CancelDialogProps) {
+export function CancelOrderDialog({ invoiceLabel, items, driverReceived = false, busy, error, onClose, onConfirm }: CancelDialogProps) {
   const [prepared, setPrepared] = useState(false)
+  const [touched, setTouched] = useState(false)
   const [reason, setReason] = useState('')
+  // الأصناف اللي بقت جاهزة أو اتسلمت في المطبخ معناها إن الأكل اتعمل، فالحقل بيتفتح عليها لوحده.
+  useEffect(() => {
+    if (touched) return
+    if (items.some(line => madeStatuses.includes(line.kds_status || ''))) setPrepared(true)
+  }, [items, touched])
   return <div className="pos-dialog-backdrop" role="presentation">
     <section className="pos-action-dialog item-action-dialog" role="dialog" aria-modal="true">
       <h2>إلغاء الأوردر</h2>
       <p className="payment-dialog-invoice">{invoiceLabel}</p>
-      <label className="cancel-prepared-field"><input type="checkbox" checked={prepared} disabled={busy} onChange={e => setPrepared(e.target.checked)}/> الأصناف اتحضرت في المطبخ</label>
-      <p className="cancel-review-help">{prepared ? 'الأوردر هيتلغي، وخامات الأصناف هتفضل متخصومة من المخزن لأنها اتعملت خلاص.' : 'الأوردر هيتلغي، وكل خامات الأصناف هترجع للمخزن.'}</p>
+      {items.length > 0 && <div className="cancel-lines-list">
+        {items.map(line => <div className="cancel-lines-row" key={line.id}>
+          <span>{line.variant_name ? line.product_name + ' - ' + line.variant_name : line.product_name} × {line.quantity}</span>
+          <small className={madeStatuses.includes(line.kds_status || '') ? 'cancel-line-made' : ''}>{kdsStatusLabel(line.kds_status)}</small>
+        </div>)}
+      </div>}
+      <label className="cancel-prepared-field"><input type="checkbox" checked={driverReceived ? true : prepared} disabled={busy || driverReceived} onChange={e => { setTouched(true); setPrepared(e.target.checked) }}/> الأصناف اتحضرت في المطبخ</label>
+      {driverReceived
+        ? <p className="cancel-review-help">الأوردر ده خرج مع الطيار خلاص، فالأكل اتعمل وساب المحل: الخامات مش هترجع للمخزن، والكوميشن بيفضل محسوب للطيار.</p>
+        : <p className="cancel-review-help">{prepared ? 'الأوردر هيتلغي، وخامات الأصناف هتفضل متخصومة من المخزن لأنها اتعملت خلاص.' : 'الأوردر هيتلغي، وكل خامات الأصناف هترجع للمخزن.'}</p>}
       <label className="cancel-reason-field">سبب الإلغاء (اختياري)<input type="text" autoFocus value={reason} disabled={busy} onChange={e => setReason(e.target.value)} placeholder="اكتب سبب الإلغاء"/></label>
       {error && <p className="dining-pos-error">{error}</p>}
       <div className="pos-dialog-actions">

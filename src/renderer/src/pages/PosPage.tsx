@@ -21,10 +21,10 @@ type Props = {
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
-type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number }
+type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number ; price_snapshot?: PosWifiTier[] | null}
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
-type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; cancel_review_status:string|null }
+type PosOrder = { id:string; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null; kds_status?:string|null }
 
 
@@ -79,6 +79,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [itemDialogError, setItemDialogError] = useState('')
   const [itemDialogOrderId, setItemDialogOrderId] = useState('')
   const [itemDialogItems, setItemDialogItems] = useState<ActionLine[]>([])
+  const [cancelItems, setCancelItems] = useState<ActionLine[]>([])
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
   const orderQueryRef = useRef({ section, allFrom, allTo })
@@ -108,10 +109,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const heal = options?.heal === true
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
-    const activeWifi = await supabase.from('wifi_sessions').select('id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running')
+    const activeWifi = await supabase.from('wifi_sessions').select('id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount,price_snapshot').eq('branch_id', branch.data.id).eq('status','running')
     if (!activeWifi.error) {
       const runningSessions = (activeWifi.data || []) as any[]
+      const healedOff = new Set<string>()
       if (heal) for (const session of runningSessions) {
+        // لو الأوردر اللي على الطاولة اتلغى، الجلسة بتتقفل بدل ما نعمل أوردر جديد ونربطها بيه.
+        const latestOnTable = await supabase.from('orders').select('id,status').eq('table_id', session.table_id).order('created_at',{ascending:false}).limit(1).maybeSingle()
+        if (latestOnTable.data?.status === 'cancelled') {
+          const closed = await supabase.from('wifi_sessions').update({status:'stopped', ended_at:new Date().toISOString(), charged_amount:0}).eq('id', session.id).eq('status','running')
+          if (!closed.error) healedOff.add(session.id)
+          continue
+        }
         const openOnTable = await supabase.from('orders').select('id').eq('table_id', session.table_id).eq('status','open').order('created_at',{ascending:false}).limit(1).maybeSingle()
         let healedOrderId = openOnTable.data?.id || ''
         if (!healedOrderId) {
@@ -123,7 +132,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           session.order_id = healedOrderId
         }
       }
-      setWifiSessions((activeWifi.data || []) as PosWifiSession[])
+      setWifiSessions(((activeWifi.data || []) as PosWifiSession[]).filter(session => !healedOff.has(session.id)))
     }
     const wifiOrderIds = new Set(((activeWifi.data || []) as PosWifiSession[]).map(session => session.order_id).filter(Boolean) as string[])
     const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
@@ -139,7 +148,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const wantsHistory = orderQueryRef.current.section === 'all'
     if (!wantsHistory && (openDay.error || !openDay.data?.id)) { setOrders([]); setSelectedInvoice(''); setDayMissing(true); return }
     setDayMissing(false)
-    const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_review_status,cancel_reason'
+    const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
     const result = wantsHistory
       ? await supabase.from('orders').select(orderColumns).gte('created_at', new Date(orderQueryRef.current.allFrom + 'T00:00:00').toISOString()).lte('created_at', new Date(orderQueryRef.current.allTo + 'T23:59:59.999').toISOString()).order('created_at',{ascending:false}).limit(500)
       : await supabase.from('orders').select(orderColumns).eq('business_day_id', openDay.data!.id).order('created_at',{ascending:false}).limit(500)
@@ -160,12 +169,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
-      status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0&&!wifiOrderIds.has(o.id))?'ملغية':'مفتوحة',
-      table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
+      status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
+      table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
       const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
       if (openOrderIds.length) {
-        const stoppedWifi = await supabase.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id',branch.data.id).eq('status','stopped').in('order_id',openOrderIds)
+        const stoppedWifi = await supabase.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount,price_snapshot').eq('branch_id',branch.data.id).eq('status','stopped').in('order_id',openOrderIds)
         if (!stoppedWifi.error) setWifiSessions([...(activeWifi.data || []),...(stoppedWifi.data || [])] as PosWifiSession[])
       } else if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[]);
       if (loaded.length) {
@@ -221,7 +230,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selectedHallOrder = orders.find(o => o.table_id===selectedTable && o.status==='مفتوحة')
   const selectedWifiSession = wifiSessions.find(session => session.table_id===selectedTable)
   const selectedWifiElapsed = selectedWifiSession ? Math.max(0,Math.floor(((selectedWifiSession.ended_at ? new Date(selectedWifiSession.ended_at).getTime() : wifiNow)-new Date(selectedWifiSession.started_at).getTime())/60000)) : 0
-  const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? wifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;const openEnded=configuredTo===null&&selectedWifiElapsed>=from;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:(openEnded?Number(tier.price):minutes*minutePrice)).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
+  const selectedWifiTiers = selectedWifiSession && Array.isArray(selectedWifiSession.price_snapshot) && selectedWifiSession.price_snapshot.length ? selectedWifiSession.price_snapshot as PosWifiTier[] : wifiTiers
+  const selectedWifiLines = selectedWifiSession && wifiChargingMode==='paid' ? selectedWifiTiers.map((tier,index)=>{const from=Math.max(0,Number(tier.from_minute)||0);const configuredTo=tier.to_minute===null?null:Number(tier.to_minute);const to=configuredTo===null?selectedWifiElapsed:configuredTo;const minutes=Math.max(0,Math.min(selectedWifiElapsed,to)-from);const duration=configuredTo===null?0:Math.max(0,configuredTo-from);const minutePrice=duration>0?Number(tier.price)/duration:0;const openEnded=configuredTo===null&&selectedWifiElapsed>=from;return {id:tier.id,name:'واي فاي — الشريحة '+(index+1),minutes,minutePrice,amount:Number((tier.is_free?0:(openEnded?Number(tier.price):minutes*minutePrice)).toFixed(2)),isFree:tier.is_free}}).filter(line=>line.minutes>0) : []
   const selectedWifiCharge = selectedWifiSession ? Number((selectedWifiLines.reduce((sum,line)=>sum+line.amount,0)*(selectedWifiSession.billing_scope==='device'?selectedWifiSession.device_count:1)).toFixed(2)) : Number(selectedHallOrder?.wifi_amount||0)
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
@@ -241,7 +251,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     const loadItems = async () => {
       if (!supabase || !selectedHallOrder) { setHallItems([]); setSelectedHallItemId(''); return }
-      const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,printer_id,notes,kds_status').eq('order_id',selectedHallOrder.id).order('created_at')
+      const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,printer_id,notes,kds_status,kds_partition_id').eq('order_id',selectedHallOrder.id).order('created_at')
       if (!result.error) setHallItems((result.data || []) as PosOrderItem[])
     }
     void loadItems()
@@ -407,20 +417,24 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   const cancelTarget = orders.find(order => order.id === cancelTargetId) || null
   const itemDialogOrder = orders.find(order => order.id === itemDialogOrderId) || null
-  const openCancelOrder = (order: PosOrder | undefined) => {
-    if (!order || hallBusy || !canOpen('orders.cancel')) return
+  const openCancelOrder = async (order: PosOrder | undefined) => {
+    if (!supabase || !order || hallBusy || !canOpen('orders.cancel')) return
     setCancelTargetId(order.id)
     setHallActionError('')
+    setCancelItems([])
     setCancelDialogOpen(true)
+    const result = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,kds_status').eq('order_id', order.id).order('created_at')
+    if (!result.error) setCancelItems((result.data || []) as ActionLine[])
   }
   const runCancel = async (order: PosOrder, prepared: boolean, reason: string) => {
     if (!supabase || hallBusy) return
     if (order.paid > 0) { setHallActionError('الأوردر مدفوع جزء منه. سدّد أو ارجع المبلغ الأول قبل الإلغاء.'); return }
     setHallBusy(true); setHallActionError('')
     try {
-      const failure = await cancelOrderNow(order.id, prepared, reason)
-      if (failure) { setHallActionError(failure); return }
-      setCancelDialogOpen(false); setCancelTargetId('')
+      const outcome = await cancelOrderNow(order.id, prepared, reason)
+      if (outcome.error) { setHallActionError(outcome.error); return }
+      if (outcome.notice) setHallActionError(outcome.notice)
+      setCancelDialogOpen(false); setCancelTargetId(''); setCancelItems([])
       if (order.table_id) setSelectedTable('')
     } finally {
       await loadOrders()
@@ -432,13 +446,20 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (order.table_id) return open.filter(row => row.table_id).map(row => { const table = diningTables.find(t => t.id === row.table_id); return { id: row.id, label: (table ? 'طاولة ' + table.number : 'أوردر') + ' — فاتورة SH' + row.invoice } })
     return open.filter(row => row.type === order.type).map(row => ({ id: row.id, label: 'فاتورة SH' + row.invoice }))
   }
+  const loadItemDialogLines = async (orderId: string) => {
+    if (!supabase) return
+    const state = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
+    if (state.data && state.data.status !== 'open') { setItemDialogError('الأوردر بقى مقفول أو ملغي، اقفل النافذة واختار أوردر مفتوح.'); return }
+    const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,tax_rate,kds_status,kds_partition_id,notes,order_id').eq('order_id', orderId).order('created_at')
+    if (result.error) { setItemDialogError(result.error.message); return }
+    setItemDialogError(old => old.startsWith('الأوردر بقى مقفول') ? '' : old)
+    setItemDialogItems(((result.data || []) as PosOrderItem[]).map(row => ({ ...row, quantity: Number(row.quantity || 0) })) as ActionLine[])
+  }
   const openItemDialog = async (mode: 'transfer' | 'delete', order: PosOrder | undefined) => {
     if (!supabase || !order || hallBusy || order.status !== 'مفتوحة') return
     if (!canOpen(mode === 'delete' ? 'orders.edit' : 'orders.transfer')) return
     setItemDialogMode(mode); setItemDialogOrderId(order.id); setItemDialogError(''); setItemDialogItems([])
-    const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,tax_rate,kds_status,notes,order_id').eq('order_id', order.id)
-    if (result.error) { setItemDialogError(result.error.message); return }
-    setItemDialogItems(((result.data || []) as PosOrderItem[]).map(row => ({ ...row, quantity: Number(row.quantity || 0) })) as ActionLine[])
+    await loadItemDialogLines(order.id)
   }
   const runItemAction = async (rows: QueuedLine[], destinationId: string) => {
     const order = orders.find(row => row.id === itemDialogOrderId)
@@ -446,10 +467,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (order.paid > 0) { setItemDialogError('لا يمكن تعديل أصناف أوردر تم تحصيل مبلغ منه'); return }
     setHallBusy(true); setItemDialogError('')
     try {
-      const failure = itemDialogMode === 'delete'
+      const outcome = itemDialogMode === 'delete'
         ? await deleteOrderLines(order.id, rows)
         : await transferOrderLines(order.id, destinationId, rows)
-      if (failure) { setItemDialogError(failure); return }
+      if (outcome.error) { setItemDialogError(outcome.error); return }
+      if (outcome.notice) setHallActionError(outcome.notice)
       setItemDialogMode(null); setItemDialogOrderId(''); setItemDialogItems([])
       setSelectedHallItemId(''); setSelectedAllItemId('')
     } finally {
@@ -475,6 +497,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setHallBusy(false); return
     }
     if (!targetOrder) { setHallBusy(false); return }
+    // جلسة الواي فاي الشغالة على الطاولة المصدر بتتقفل، وقيمتها بتتحمل على الأوردر اللي هيتجمع فيه.
+    const sourceWifiCharge = (await stopRunningWifi(selectedHallOrder)) || 0
     const moveItems = await supabase.from('order_items').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
     if (moveItems.error) { setHallActionError(moveItems.error.message); setHallBusy(false); return }
     const movePayments = await supabase.from('order_payments').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id)
@@ -487,13 +511,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (paymentRows.error) { setHallActionError(paymentRows.error.message); setHallBusy(false); return }
     const paid = (paymentRows.data||[]).reduce((n,p)=>n+Number(p.amount),0)
     const targetExtras = await orderExtras(targetOrder.id)
-    const gross = Number((subtotal+service+tax+targetExtras.deliveryFee+targetExtras.wifiAmount).toFixed(2))
+    const mergedWifi = Number((targetExtras.wifiAmount + sourceWifiCharge).toFixed(2))
+    const gross = Number((subtotal+service+tax+targetExtras.deliveryFee+mergedWifi).toFixed(2))
     const discount = targetOrder.discount + selectedHallOrder.discount
     const total = Number((gross-discount).toFixed(2))
     if (paid>total) { setHallActionError('إجمالي المدفوعات أكبر من قيمة الطلب بعد الدمج'); setHallBusy(false); return }
-    const updateTarget = await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,paid_amount:paid,status:paid>=total?'paid':paid>0?'confirmed':'open',updated_at:new Date().toISOString()}).eq('id',targetOrder.id)
+    const updateTarget = await supabase.from('orders').update({subtotal,service_amount:service,tax_amount:tax,discount,total,paid_amount:paid,wifi_amount:mergedWifi,status:paid>=total?'paid':paid>0?'confirmed':'open',updated_at:new Date().toISOString()}).eq('id',targetOrder.id)
     if (updateTarget.error) { setHallActionError(updateTarget.error.message); setHallBusy(false); return }
-    const cancelSource = await supabase.from('orders').update({status:'cancelled',subtotal:0,service_amount:0,tax_amount:0,total:0,discount:0,paid_amount:0,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
+    // جلسات الواي فاي اللي كانت على الطاولة المصدر بقت مربوطة بالأوردر الجديد عشان قيمتها تفضل ظاهرة عليه.
+    await supabase.from('wifi_sessions').update({order_id:targetOrder.id}).eq('order_id',selectedHallOrder.id).eq('status','stopped')
+    const cancelSource = await supabase.from('orders').update({status:'cancelled',subtotal:0,service_amount:0,tax_amount:0,total:0,discount:0,paid_amount:0,wifi_amount:0,updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)
     if (cancelSource.error) setHallActionError(cancelSource.error.message)
     else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
     setHallBusy(false)
@@ -635,7 +662,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.discount')} onClick={() => void discountHallOrder()}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
-                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel')} onClick={()=>openCancelOrder(selectedHallOrder)}><Trash2/> إلغاء الطلب</button>
+                  <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel')} onClick={()=>void openCancelOrder(selectedHallOrder)}><Trash2/> إلغاء الطلب</button>
                 </div>
               </section>
               <section className="panel detail-panel">
@@ -673,7 +700,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="orders-table-wrap"><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allFilteredOrders.map(o=><tr key={o.invoice} className={selectedInvoice===o.invoice?'selected-order-row':''} onClick={()=>setSelectedInvoice(String(o.invoice))}><td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice}</td><td>{o.order}</td><td>{o.type}</td><td>{o.type==='صالة' ? (()=>{const table=diningTables.find(t=>t.id===o.table_id);return table?`طاولة ${table.number} - ${table.hallName}`:'—'})() : '—'}</td><td>{paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')}</td><td>{o.time}</td><td>{money(o.total)}</td><td>{money(o.discount)}</td><td>{money(o.paid)}</td><td>{money(Math.max(0,o.total-o.paid))}</td><td><span className={o.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{o.status}</span></td></tr>)}</tbody></table></div>
               </section>
               <div className="all-order-bottom">
-                <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('wallet');void collectSelectedOrder('wallet')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Smartphone/> محفظة إلكترونية</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>openCancelOrder(selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إلغاء الأوردر</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
+                <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('wallet');void collectSelectedOrder('wallet')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Smartphone/> محفظة إلكترونية</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void openCancelOrder(selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إلغاء الأوردر</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
                 <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.variant_name ? item.product_name + ' - ' + item.variant_name : item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
                 <section className="panel all-movement-panel"><div className="all-movement-actions"><button disabled={!canOpen('orders.edit')} onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void openItemDialog('delete', selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !canOpen('orders.edit')}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void openItemDialog('transfer', selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
@@ -684,6 +711,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       {cancelDialogOpen && cancelTarget && (
         <CancelOrderDialog
           invoiceLabel={'فاتورة SH' + cancelTarget.invoice}
+          items={cancelItems}
           busy={hallBusy}
           error={hallActionError}
           onClose={() => setCancelDialogOpen(false)}
@@ -700,6 +728,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           error={itemDialogError}
           onClose={() => { setItemDialogMode(null); setItemDialogOrderId(''); setItemDialogItems([]) }}
           onConfirm={(rows, destinationId) => void runItemAction(rows, destinationId)}
+          onRefresh={() => loadItemDialogLines(itemDialogOrder.id)}
         />
       )}
       {section === 'hall' && tablePickerMode && (

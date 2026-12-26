@@ -1524,3 +1524,11 @@ textarea:disabled,
 .product-group-pop-card:hover{border-color:#2385d8;background:#f1f7ff}
 .product-group-pop-card span{font-size:11px;line-height:1.5;text-align:center}
 .product-group-pop-card b{font-size:12px;color:#1478d4}
+
+/* إشعار الطباعة الفاشلة: بيظهر تحت ومش بيمنع أي حاجة */
+.print-failed-notice{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:120;display:flex;align-items:center;gap:12px;background:#7f1d1d;color:#fff;padding:10px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);font-size:13px;max-width:80vw}
+.print-failed-notice button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:6px;padding:4px 10px;cursor:pointer}
+.cancel-lines-list{max-height:180px;overflow:auto;border:1px solid #e5e7eb;border-radius:8px;padding:6px 10px;margin-bottom:8px}
+.cancel-lines-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0}
+.cancel-lines-row small{color:#6b7280}
+.cancel-lines-row small.cancel-line-made{color:#b91c1c;font-weight:600}

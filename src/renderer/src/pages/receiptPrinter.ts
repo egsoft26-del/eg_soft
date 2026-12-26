@@ -447,7 +447,12 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 // عشان طابعة مش متوصلة ما توقفش حفظ الأوردر ولا السداد ولا تطلع رسالة للمستخدم.
 export function printInBackground(label: string, task: () => Promise<unknown>, delayMs = 0) {
   window.setTimeout(() => {
-    void task().catch(error => console.warn('[print] ' + label, error))
+    void task().catch(error => {
+      const message = error instanceof Error ? error.message : String(error)
+      console.warn('[print] ' + label, error)
+      // إشعار صغير غير معطّل: الطباعة فشلت، من غير ما نوقف أو نغيّر نتيجة العملية نفسها.
+      window.dispatchEvent(new CustomEvent('egsoft:print-failed', { detail: { label, message } }))
+    })
   }, delayMs)
 }
 

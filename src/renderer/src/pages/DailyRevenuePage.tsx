@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
@@ -37,6 +38,11 @@ const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | 'instapay' | 
 
 export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers'>('revenue')
+  const [blockedOrders, setBlockedOrders] = useState<Array<{ id: string; label: string; total: number }>>([])
+  const [cancelBlockedOrder, setCancelBlockedOrder] = useState<{ id: string; label: string } | null>(null)
+  const [cancelBlockedItems, setCancelBlockedItems] = useState<ActionLine[]>([])
+  const [cancelBlockedBusy, setCancelBlockedBusy] = useState(false)
+  const [cancelBlockedError, setCancelBlockedError] = useState('')
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
   const [error, setError] = useState('')
@@ -514,6 +520,29 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
+  const openCancelBlocked = async (order: { id: string; label: string }) => {
+    if (!supabase) return
+    setCancelBlockedOrder(order); setCancelBlockedItems([]); setCancelBlockedError('')
+    const result = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,kds_status').eq('order_id', order.id).order('created_at')
+    if (!result.error) setCancelBlockedItems((result.data || []) as ActionLine[])
+  }
+  const runCancelBlocked = async (prepared: boolean, reason: string) => {
+    if (!supabase || !cancelBlockedOrder || cancelBlockedBusy) return
+    setCancelBlockedBusy(true); setCancelBlockedError('')
+    try {
+      const outcome = await cancelOrderNow(cancelBlockedOrder.id, prepared, reason)
+      if (outcome.error) { setCancelBlockedError(outcome.error); return }
+      setBlockedOrders(old => {
+        const next = old.filter(order => order.id !== cancelBlockedOrder.id)
+        if (!next.length) setError('')
+        return next
+      })
+      setCancelBlockedOrder(null); setCancelBlockedItems([])
+      await load()
+    } finally {
+      setCancelBlockedBusy(false)
+    }
+  }
   const closeDay = async () => {
     if (!supabase || !businessDay || closing) return
     if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
@@ -545,10 +574,16 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       }
     }
     if (openOrders.length) {
-      const orderNumbers = openOrders.slice(0, 5).map(order => 'SH' + (order.invoice_number ?? order.order_number ?? '—')).join('، ')
-      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم الأول. ' + (orderNumbers ? 'الأوردرات: ' + orderNumbers : ''))
+      // بنعرض الأوردرات اللي واقفة في طريق الإقفال، وكل واحد منها بيتلغي من هنا على طول.
+      setBlockedOrders(openOrders.map(order => ({
+        id: order.id,
+        label: 'SH' + (order.invoice_number ?? order.order_number ?? '—'),
+        total: Number(order.total || 0)
+      })))
+      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم من القائمة اللي تحت.')
       setClosing(false); return
     }
+    setBlockedOrders([])
     const closingReport = {
       order_count: report.orderCount,
       totals: report.totals,
@@ -632,6 +667,21 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing || !canOpen('revenue.close_day')}>
           <LockKeyhole size={16}/>{closing ? 'جارٍ إقفال اليوم...' : 'إقفال اليوم وبدء يوم جديد'}
         </button>
+        {blockedOrders.length > 0 && <div className="close-blocking-orders">
+          <b>أوردرات مفتوحة مانعة الإقفال</b>
+          {blockedOrders.map(order => <div className="close-blocking-row" key={order.id}>
+            <span>{order.label} · {money(order.total)} ج.م</span>
+            <button onClick={() => void openCancelBlocked(order)} disabled={cancelBlockedBusy || !canOpen('orders.cancel')}>إلغاء الأوردر</button>
+          </div>)}
+        </div>}
+        {cancelBlockedOrder && <CancelOrderDialog
+          invoiceLabel={'فاتورة ' + cancelBlockedOrder.label}
+          items={cancelBlockedItems}
+          busy={cancelBlockedBusy}
+          error={cancelBlockedError}
+          onClose={() => { setCancelBlockedOrder(null); setCancelBlockedItems([]) }}
+          onConfirm={(prepared, reason) => void runCancelBlocked(prepared, reason)}
+        />}
         <div className="history-print-toolbar">
           <button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing || !canOpen('revenue.print')}><Printer size={15}/> طباعة تقرير الإقفال</button>
           <button onClick={() => void exportClosingPdf()} disabled={!businessDay || loading || closing}><FileDown size={15}/> تصدير PDF</button>
