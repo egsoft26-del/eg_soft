@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { printModernReceipt } from './receiptPrinter'
+import { printModernReceiptInBackground } from './receiptPrinter'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 
 type OrderKind = 'دليفري' | 'تيك أواي'
@@ -44,12 +44,11 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [linesItems, setLinesItems] = useState<ActionLine[]>([])
   const [linesError, setLinesError] = useState('')
 
-  const printSelectedReceipt = async () => {
-    if (!selected || busy) return
-    setBusy(true); setError('')
-    try { await printModernReceipt(selected.id) ; await loadOrders() }
-    catch(e) { setError(e instanceof Error ? e.message : String(e)) }
-    finally { setBusy(false) }
+  const printSelectedReceipt = () => {
+    if (!selected) return
+    setError('')
+    printModernReceiptInBackground(selected.id)
+    void loadOrders()
   }
 
   const loadOrders = async (silent = false) => {
@@ -174,8 +173,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       if (assigned.error) { setError(assigned.error.message); setBusy(false); return }
       if (driverReceivedUnpaid && !selected.delivery_driver_received) {
         setPaymentDialogOpen(false); setCashReceived(''); await loadOrders()
-        try { await printModernReceipt(selected.id) }
-        catch (printError) { setError('تم تسجيل تسليم الأوردر للطيار، لكن تعذرت طباعة الفاتورة: ' + (printError instanceof Error ? printError.message : String(printError))) }
+        printModernReceiptInBackground(selected.id)
         setBusy(false); return
       }
     }

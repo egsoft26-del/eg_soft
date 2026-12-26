@@ -8,7 +8,7 @@ import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
-import { printModernReceipt } from './receiptPrinter'
+import { printModernReceiptInBackground } from './receiptPrinter'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 
 type Props = {
@@ -498,26 +498,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     else { setSelectedTable(target.id); setTablePickerMode(null); await loadOrders() }
     setHallBusy(false)
   }
-  const printSelectedAllReceipt = async () => {
-    if (!selectedAllOrder || hallBusy) return
+  const printSelectedAllReceipt = () => {
+    if (!selectedAllOrder) return
     const table = selectedAllOrder.table_id ? diningTables.find(t=>t.id===selectedAllOrder.table_id) : undefined
-    setHallBusy(true); setHallActionError('')
-    try {
-      await printModernReceipt(selectedAllOrder.id, table ? `طاولة ${table.number} - ${table.hallName}` : undefined)
-      await loadOrders()
-    } catch(error) {
-      setHallActionError(error instanceof Error ? error.message : String(error))
-    } finally { setHallBusy(false) }
+    setHallActionError('')
+    printModernReceiptInBackground(selectedAllOrder.id, table ? `طاولة ${table.number} - ${table.hallName}` : undefined)
+    void loadOrders()
   }
-  const printHallReceipt = async () => {
-    if (!selectedHallOrder || hallBusy) return
-    setHallBusy(true); setHallActionError('')
-    try {
-      await printModernReceipt(selectedHallOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
-      await loadOrders()
-    } catch(error) {
-      setHallActionError(error instanceof Error ? error.message : String(error))
-    } finally { setHallBusy(false) }
+  const printHallReceipt = () => {
+    if (!selectedHallOrder) return
+    setHallActionError('')
+    printModernReceiptInBackground(selectedHallOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
+    void loadOrders()
   }
   const exportOrders = () => {
     const rows = [['التاريخ','رقم الفاتورة','رقم الطلب','النوع','الإجمالي','المدفوع','الخصم','الحالة'], ...allFilteredOrders.map(o=>[new Date(o.created_at).toLocaleString('en-GB'),'SH'+String(o.invoice),String(o.order),o.type,String(o.total),String(o.paid),String(o.discount),o.status])]

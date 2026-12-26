@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2, Wifi } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { printModernReceipt, printAssignedOrderItems } from './receiptPrinter'
+import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } from './receiptPrinter'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
 
@@ -622,24 +622,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       const linked = await supabase.from('wifi_sessions').update({order_id:orderId,charged_amount:wifiCharge}).eq('id',wifiSession.id)
       if (linked.error) { setSaveError('تم حفظ الطلب لكن تعذر ربط جلسة الواي فاي: '+linked.error.message); setSaving(false); return }
     }
-    let printError = ''
-    try {
-      if (canOpen('orders.print') && (savedLines.data || []).length) await printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
-    } catch (error) {
-      printError = error instanceof Error ? error.message : String(error)
-    }
+    // الأوردر اتسجل خلاص قبل أي طباعة، والطباعة بتمشي في الخلفية بعد ما الشاشة تتقفل.
     const savedOrderType = currentOrder?.data?.order_type || orderType
-    if (canOpen('orders.print') && (savedOrderType === 'takeaway' || savedOrderType === 'delivery')) {
-      try {
-        await printModernReceipt(orderId)
-      } catch (error) {
-        const receiptError = error instanceof Error ? error.message : String(error)
-        printError = printError ? printError + '؛ وطباعة فاتورة العميل: ' + receiptError : receiptError
-      }
+    if (canOpen('orders.print') && (savedLines.data || []).length) {
+      printAssignedOrderItemsInBackground(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId), 400)
     }
-    window.alert(printError
-      ? (existingOrderId ? 'تم حفظ التعديلات على الأوردر' : 'تم حفظ الأوردر') + '، لكن توجد مشكلة في الطباعة: ' + printError
-      : (existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح'))
+    if (canOpen('orders.print') && (savedOrderType === 'takeaway' || savedOrderType === 'delivery')) {
+      printModernReceiptInBackground(orderId, undefined, 400)
+    }
+    window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
     onBack()
   }
 

@@ -442,3 +442,19 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     .update({ printed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('id', orderId)
 }
+
+// الطباعة بتتنفذ في الخلفية بعد ما العملية اللي طلبتها تخلص، وأي مشكلة في الطابعة بتتكتب في الكونسول بس،
+// عشان طابعة مش متوصلة ما توقفش حفظ الأوردر ولا السداد ولا تطلع رسالة للمستخدم.
+export function printInBackground(label: string, task: () => Promise<unknown>, delayMs = 0) {
+  window.setTimeout(() => {
+    void task().catch(error => console.warn('[print] ' + label, error))
+  }, delayMs)
+}
+
+export function printModernReceiptInBackground(orderId: string, tableLabel?: string, delayMs = 0) {
+  printInBackground('فاتورة العميل', () => printModernReceipt(orderId, tableLabel), delayMs)
+}
+
+export function printAssignedOrderItemsInBackground(orderId: string, orderItemIds: string[], isAddition = false, delayMs = 0) {
+  printInBackground('أصناف المطبخ', () => printAssignedOrderItems(orderId, orderItemIds, isAddition), delayMs)
+}
