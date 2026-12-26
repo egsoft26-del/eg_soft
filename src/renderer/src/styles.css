@@ -1494,7 +1494,17 @@ textarea:focus-visible {
 button:disabled {
   transform: none;
   filter: none;
-  cursor: not-allowed;
+  cursor: default;
+}
+/* Keep the standard arrow over disabled controls instead of the blocked circle */
+button:disabled,
+button[disabled],
+input:disabled,
+select:disabled,
+textarea:disabled,
+[aria-disabled="true"],
+.table-picker-option.disabled {
+  cursor: default !important;
 }
 @media (prefers-reduced-motion: reduce) {
   button, [role="button"], a, [onclick] {
