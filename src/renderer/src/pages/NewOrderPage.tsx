@@ -578,7 +578,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const updatedTaxRate = 0
     const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax+deliveryFeeAmount+wifiCharge-discount).toFixed(2))
     if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
-      setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل'); setSaving(false); return
+      const rollbackIds = (savedLines.data || []).map(row => row.id)
+      if (rollbackIds.length) {
+        for (const itemId of rollbackIds) {
+          await supabase.rpc('release_order_item_stock',{p_order_item_id:itemId,p_removed_qty:1,p_original_qty:1})
+        }
+        await supabase.from('order_items').delete().in('id', rollbackIds)
+      }
+      if (!existingOrderId) await supabase.from('orders').delete().eq('id', orderId)
+      setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل، فاترجعت الأصناف اللي اتضافت'); setSaving(false); return
     }
     const currentOrder = existingTotals?.data ? await supabase.from('orders').select('order_type,status,paid_amount').eq('id',orderId).single() : null
     if (currentOrder?.error || (currentOrder?.data?.order_type === 'dine_in' && currentOrder.data.status === 'paid') || currentOrder?.data?.status === 'cancelled') {
