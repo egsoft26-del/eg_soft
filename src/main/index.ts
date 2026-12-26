@@ -4,6 +4,9 @@ import { join } from 'node:path'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
+// أيقونة التطبيق: في التطوير بتتقرا من مجلد resources، وبعد التثبيت من موارد التطبيق.
+const appIconPath = () => (app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../resources/icon.png'))
+
 ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
   if (!args || typeof args.ipAddress !== 'string' || isIP(args.ipAddress) === 0) {
     return { ok: false, message: 'عنوان IP الطابعة مش صحيح. اكتبه زي 192.168.1.150.' }
@@ -64,7 +67,7 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
   const copies = Math.min(5, Math.max(1, Math.floor(args.copies || 1)))
   const width = args.paperWidth === 58 ? 384 : 512
   const printWindow = new BrowserWindow({
-    show: false, width, height: 1200, useContentSize: true,
+    show: false, width, height: 1200, useContentSize: true, icon: appIconPath(),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   try {
@@ -127,6 +130,7 @@ ipcMain.handle('egsoft:print', async (_event, html: string) => {
     width: 1000,
     height: 800,
     show: true,
+    icon: appIconPath(),
     title: 'طباعة مستند المخزن - EG SOFT',
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
@@ -183,6 +187,7 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
 
   const pdfWindow = new BrowserWindow({
     show: false,
+    icon: appIconPath(),
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   try {
@@ -251,6 +256,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     width: 1600,
     height: 1000,
     show: false,
+    icon: appIconPath(),
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#f5f7fb',
@@ -285,6 +291,8 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
 }
 
 app.whenReady().then(() => {
+  // ويندوز بيستخدم المعرّف ده لشريط المهام والأيقونة، وبيتظبط كمان من إعدادات البناء.
+  if (process.platform === 'win32') app.setAppUserModelId('com.egsoft.pos')
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
