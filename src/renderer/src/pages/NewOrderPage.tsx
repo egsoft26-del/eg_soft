@@ -329,7 +329,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       const usedMinutes = Math.max(0, Math.min(wifiElapsedMinutes, to) - from)
       const duration = configuredTo === null ? 0 : Math.max(0, configuredTo - from)
       const minutePrice = duration > 0 ? Number(tier.price) / duration : 0
-      const amount = tier.is_free ? 0 : usedMinutes * minutePrice
+      const openEnded = configuredTo === null && wifiElapsedMinutes >= from
+      const amount = tier.is_free ? 0 : (openEnded ? Number(tier.price) : usedMinutes * minutePrice)
       return { id:tier.id, name:'واي فاي — الشريحة ' + (index + 1), usedMinutes, minutePrice, amount:Number(amount.toFixed(2)), isFree:tier.is_free }
     })
     .filter(line => line.usedMinutes > 0)
@@ -369,7 +370,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setWifiBusy(true)
     const endedAt = new Date().toISOString()
     const finalMinutes = Math.max(0,Math.floor((new Date(endedAt).getTime()-new Date(wifiSession.started_at).getTime())/60000))
-    const unitAmount = wifiSettings?.charging_mode === 'free' ? 0 : wifiTiers.reduce((sum,tier)=>sum+(finalMinutes>=Number(tier.from_minute)&&!tier.is_free?Number(tier.price):0),0)
+    const unitAmount = wifiSettings?.charging_mode === 'free' ? 0 : wifiTiers.map(tier => {
+      if (tier.is_free) return 0
+      const from = Math.max(0, Number(tier.from_minute) || 0)
+      const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
+      if (configuredTo === null) return finalMinutes >= from ? Number(tier.price) : 0
+      const duration = Math.max(0, configuredTo - from)
+      const usedMinutes = Math.max(0, Math.min(finalMinutes, configuredTo) - from)
+      return duration > 0 ? usedMinutes * (Number(tier.price) / duration) : 0
+    }).reduce((sum, value) => sum + value, 0)
     const finalAmount = Number((unitAmount*(wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2))
     const stopped = await supabase.from('wifi_sessions').update({status:'stopped',ended_at:endedAt,device_count:wifiDeviceCount,charged_amount:finalAmount}).eq('id',wifiSession.id).eq('status','running')
     if (stopped.error) { setSaveError('تعذر إيقاف جلسة الواي فاي: '+stopped.error.message); setWifiBusy(false); return }

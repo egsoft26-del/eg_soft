@@ -135,7 +135,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       const selectedDriver=deliveryDrivers.find(driver=>driver.id===selectedDriverId)
       const assigned = await supabase.from('orders').update({delivery_driver_id:selectedDriverId,delivery_driver_received:driverReceivedUnpaid,delivery_driver_received_at:driverReceivedUnpaid ? (selected.delivery_driver_received_at || new Date().toISOString()) : null,delivery_driver_commission_amount:driverReceivedUnpaid ? (selected.delivery_driver_received && selected.delivery_driver_id===selectedDriverId ? Number(selected.delivery_driver_commission_amount||0) : Number(selectedDriver?.delivery_commission_per_order||0)) : 0,...(additionalDiscount > 0 ? {discount:Number((Number(selected.discount)+additionalDiscount).toFixed(2)),total:Number((Number(selected.total)-additionalDiscount).toFixed(2))} : {})}).eq('id',selected.id)
       if (assigned.error) { setError(assigned.error.message); setBusy(false); return }
-      if (driverReceivedUnpaid) {
+      if (driverReceivedUnpaid && !selected.delivery_driver_received) {
         setPaymentDialogOpen(false); setCashReceived(''); await loadOrders()
         try { await printModernReceipt(selected.id) }
         catch (printError) { setError('تم تسجيل تسليم الأوردر للطيار، لكن تعذرت طباعة الفاتورة: ' + (printError instanceof Error ? printError.message : String(printError))) }
