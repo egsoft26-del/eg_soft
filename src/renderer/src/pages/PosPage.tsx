@@ -13,6 +13,7 @@ import { MakerContactDialog } from '../components/MakerContact'
 import { LiveClock } from '../components/LiveClock'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput } from '../lib/numbers'
 
 type Props = {
   section: PosSection
@@ -184,14 +185,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     try {
     setDiningLoading(true); setDiningError('')
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data?.id) { setDiningError(branch.error?.message || 'لم يتم إعداد فرع للمطعم بعد.'); setDiningLoading(false); return }
+    if (branch.error || !branch.data?.id) { setDiningError(branch.error ? describeDbError(branch.error, 'تعذر تحميل بيانات الفرع.') : 'لم يتم إعداد فرع للمطعم بعد.'); setDiningLoading(false); return }
     const hallsResult = await supabase.from('dining_halls').select('id,name').eq('branch_id', branch.data.id).eq('is_active', true).order('sort_order').order('name')
-    if (hallsResult.error) { setDiningError(hallsResult.error.message); setDiningLoading(false); return }
+    if (hallsResult.error) { setDiningError(describeDbError(hallsResult.error, 'تعذر تحميل الصالات.')); setDiningLoading(false); return }
     const halls = hallsResult.data || []
     if (!halls.length) { setDiningTables([]); setSelectedTable(''); setDiningLoading(false); return }
     const hallNames = new Map(halls.map(h => [h.id, h.name]))
     const tablesResult = await supabase.from('dining_tables').select('id,hall_id,table_number,table_name,seats').in('hall_id', halls.map(h => h.id)).eq('is_active', true).order('table_number')
-    if (tablesResult.error) setDiningError(tablesResult.error.message)
+    if (tablesResult.error) setDiningError(describeDbError(tablesResult.error, 'تعذر تحميل الطاولات.'))
     else {
       const hallOrder = new Map(halls.map((h, index) => [h.id, index]))
       const rows = (tablesResult.data || []).map(t => ({ id:t.id, hallId:t.hall_id, number:t.table_number, hallName:hallNames.get(t.hall_id) || '', name:t.table_name, seats:t.seats, occupied:false, amount:0, guests:0 })).sort((x, y) => (hallOrder.get(x.hallId) ?? 0) - (hallOrder.get(y.hallId) ?? 0) || x.number - y.number)
@@ -201,7 +202,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     } catch (error) {
       // أي خطأ غير متوقع لازم يظهر على الشاشة، ومش يسيب "جارٍ تحميل الطاولات" شغالة للأبد.
-      setDiningError('تعذر تحميل الطاولات: ' + (error instanceof Error ? error.message : String(error)))
+      setDiningError('تعذر تحميل الطاولات، جرب تحديث الشاشة.')
     } finally {
       setDiningLoading(false)
       diningInFlightRef.current = false
@@ -457,7 +458,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     } catch (error) {
       ordersFailedAtRef.current = Date.now()
-      setHallActionError('تعذر تحديث الشاشة: ' + (error instanceof Error ? error.message : String(error)))
+      setHallActionError('تعذر تحديث الشاشة، جرب تحديث الشاشة تاني.')
     } finally {
       window.clearTimeout(releaseOrdersGuard)
       ordersInFlightRef.current = false
@@ -656,14 +657,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (stopped.error) { setHallActionError(describeDbError(stopped.error, 'تعذر تنفيذ العملية')); return null }
     const current = await supabase.from('orders').select('total,wifi_amount').eq('id', order.id).single()
     if (current.error || !current.data) {
-      setHallActionError('تم إيقاف جلسة الواي فاي (' + money(charged) + ' ج.م) لكن تعذر قراءة الأوردر لتحديث إجماليه: ' + (current.error?.message || 'الأوردر غير متاح'))
+      setHallActionError('تم إيقاف جلسة الواي فاي (' + money(charged) + ' ج.م) لكن تعذر قراءة الأوردر لتحديث إجماليه: ' + (current.error ? describeDbError(current.error, 'الأوردر غير متاح') : 'الأوردر غير متاح'))
       return null
     }
     const nextTotal = Number((Number(current.data.total) - Number(current.data.wifi_amount || 0) + charged).toFixed(2))
     const totalUpdate = await supabase.from('orders').update({wifi_amount:charged, total:nextTotal, updated_at:endedAt}).eq('id', order.id)
     if (totalUpdate.error) {
       // من غير الرقم ده الفاتورة بتنقص بقيمة الواي فاي، فبنوقف العملية ونقول السبب.
-      setHallActionError('تم إيقاف جلسة الواي فاي (' + money(charged) + ' ج.م) لكن تعذر إضافتها لإجمالي الأوردر: ' + totalUpdate.error.message + ' — راجع الإجمالي وجرب تاني.')
+      setHallActionError('تم إيقاف جلسة الواي فاي (' + money(charged) + ' ج.م) لكن تعذر إضافتها لإجمالي الأوردر: ' + describeDbError(totalUpdate.error, 'تعذر تنفيذ العملية') + ' — راجع الإجمالي وجرب تاني.')
       return null
     }
     return charged
@@ -857,7 +858,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const state = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
     if (state.data && state.data.status !== 'open') { setItemDialogError('الأوردر بقى مقفول أو ملغي، اقفل النافذة واختار أوردر مفتوح.'); return }
     const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,tax_rate,kds_status,kds_partition_id,notes,order_id').eq('order_id', orderId).order('created_at')
-    if (result.error) { setItemDialogError(result.error.message); return }
+    if (result.error) { setItemDialogError(describeDbError(result.error, 'تعذر تحميل أصناف الأوردر.')); return }
     setItemDialogError(old => old.startsWith('الأوردر بقى مقفول') ? '' : old)
     setItemDialogItems(((result.data || []) as PosOrderItem[]).map(row => ({ ...row, quantity: Number(row.quantity || 0) })) as ActionLine[])
   }
@@ -938,7 +939,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       db.from('wifi_sessions').select('id').eq('order_id', sourceOrder.id)
     ])
     const readError = sourceRow.error || targetRow.error || sourceLines.error || targetLines.error || sourcePayments.error || targetPayments.error || sourceSessions.error
-    if (readError || !sourceRow.data || !targetRow.data) { setHallActionError('تعذر قراءة الأوردرين قبل الدمج: ' + (readError?.message || 'الأوردر غير متاح')); return }
+    if (readError || !sourceRow.data || !targetRow.data) { setHallActionError('تعذر قراءة الأوردرين قبل الدمج: ' + (readError ? describeDbError(readError, 'الأوردر غير متاح') : 'الأوردر غير متاح')); return }
     const sourceData = sourceRow.data
     const targetData = targetRow.data
     if (sourceData.status !== 'open') { setHallActionError('الأوردر المصدر مقفول أو ملغي، فمفيش دمج حصل.'); return }
@@ -963,7 +964,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     // المراجعة قبل أي كتابة: مفيش نقل ولا دفع بيتحرك قبل ما الأرقام تتأكد.
     if (discount > gross) { setHallActionError('خصم الأوردرين أكبر من إجمالي الفاتورة بعد الدمج، فمفيش دمج حصل.'); return }
     const total = Number(Math.max(0, gross - discount).toFixed(2))
-    if (paid > total + 0.009) { setHallActionError('إجمالي المدفوعات (' + money(paid) + ' ج.م) are more than the order total after merging (' + money(total) + ' ج.م), so nothing was merged. Check the payments first.'); return }
+    if (paid > total + 0.009) { setHallActionError('إجمالي المدفوعات (' + money(paid) + ' ج.م) أكبر من إجمالي الفاتورة بعد الدمج (' + money(total) + ' ج.م)، فمفيش دمج حصل. راجع المدفوعات الأول.'); return }
     // المراجعة عدّت، فدلوقتي بس بنقفل جلسة الواي فاي على الطاولة المصدر.
     const stoppedWifiSession = wifiEstimate ? wifiEstimate.session : null
     if (wifiEstimate) {
@@ -1090,10 +1091,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const discountSelectedOrder = () => openDiscountDialog(selectedAllOrder)
   const moveSelectedAllOrder = () => openTablePicker('move', selectedAllOrder)
   const mergeSelectedAllOrder = () => openTablePicker('merge', selectedAllOrder)
-  const tabs: { id: PosSection; label: string }[] = [
+  const tabs = ([
     { id: 'hall', label: 'الصالة' }, { id: 'takeaway', label: 'التيك أواي' },
     { id: 'delivery', label: 'الدليفري' }, { id: 'all', label: 'الكل' }
-  ].filter(tab => canOpen(`pos.${tab.id}`))
+  ] as { id: PosSection; label: string }[]).filter(tab => canOpen(`pos.${tab.id}`))
+
   const visibleTabIds = tabs.map(tab => tab.id).join('|')
   useEffect(() => {
     if (!canOpen(`pos.${section}`) && tabs.length) onSectionChange(tabs[0].id)
@@ -1248,7 +1250,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={cashDue.toFixed(2)} readOnly /></label>
-              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+              <label>المبلغ الذي دفعه العميل<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(normalizeAmountInput(e.target.value))} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
             </div>
             <div className={cashReceived.trim()!=='' && Number(cashReceived)-cashDue<0?'hall-payment-balance negative':'hall-payment-balance'}>
               <span>الباقي / الزيادة</span>
@@ -1268,7 +1270,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={hallBusy}>نسبة مئوية %</button>
               <button type="button" className={discountKind==='amount'?'selected':''} onClick={()=>setDiscountKind('amount')} disabled={hallBusy}>مبلغ ثابت</button>
             </div>
-            <label className="discount-value-field">قيمة الخصم<input type="number" min="0" max={discountKind==='percent'?100:undefined} step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
+            <label className="discount-value-field">قيمة الخصم<input type="text" inputMode="decimal" value={discountValue} onChange={e=>setDiscountValue(normalizeAmountInput(e.target.value))} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
             {dialogExistingDiscount > 0 && <div className="pos-dialog-change"><span>خصم مسجل على الفاتورة</span><b>{money(dialogExistingDiscount)} ج.م</b></div>}
             <div className="pos-dialog-change"><span>إجمالي الخصم بعد الإضافة</span><b>{money(dialogTotalDiscount)} ج.م</b></div>
             <div className="hall-payment-methods">
@@ -1280,7 +1282,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             </div>
             <div className="hall-payment-fields">
               <label>المبلغ المطلوب سداده<input value={discountDialogDue.toFixed(2)} readOnly/></label>
-              <label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
+              <label>المبلغ الذي دفعه العميل<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(normalizeAmountInput(e.target.value))} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
             </div>
             <div className={cashReceived.trim()!=='' && Number(cashReceived)-discountDialogDue<0?'hall-payment-balance negative':'hall-payment-balance'}>
               <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-discountDialogDue)} ج.م</b>

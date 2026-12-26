@@ -60,7 +60,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
           const startResult = await supabase.from('order_items').update({ kds_status: 'preparing', kds_started_at: startedAt }).in('id', pendingIds.slice(start, start + 100)).eq('kds_status', 'pending')
           if (startResult.error) { startError = startResult.error; break }
         }
-        if (startError) { setError(startError.message || 'تعذر بدء تحضير الأصناف.'); setLoading(false); return }
+        if (startError) { setError(describeDbError(startError, 'تعذر بدء تحضير الأصناف.')); setLoading(false); return }
         allItems = allItems.map(item => pendingIds.includes(item.id) && item.kds_status === 'pending' ? { ...item, kds_status: 'preparing', kds_started_at: startedAt } : item)
       }
       const visibleItems = allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered')

@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } from './receiptPrinter'
 import { LiveClock } from '../components/LiveClock'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
+import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/numbers'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
 
@@ -173,17 +174,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   useEffect(() => {
     let active = true
-    let timer: ReturnType<typeof window.setTimeout> | undefined
+    let timer: number | undefined
     const digits = phone.replace(/\D/g, '')
     setCustomerLookupLoading(false)
     if (!supabase || !restaurantId || !showDeliveryCustomerModal || digits.length < 3) {
       if (digits.length < 3) setCustomerMatches([])
       return () => { active = false }
     }
+    const db = supabase
     timer = window.setTimeout(async () => {
       if (!active) return
       setCustomerLookupLoading(true)
-      const result = await supabase.from('customers')
+      const result = await db.from('customers')
         .select('id,name,phone,landline,secondary_phone')
         .eq('restaurant_id', restaurantId)
         .ilike('phone', `${digits}%`)
@@ -280,7 +282,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         landline: landline.trim() || null, secondary_phone: secondaryPhone.trim() || null
       }).select('id').single()
       if (created.error || !created.data) {
-        setCustomerError(created.error?.code === '23505' ? 'رقم الموبايل مسجل بالفعل. اختار العميل الموجود من نتائج البحث.' : (created.error?.message || 'تعذر حفظ بيانات العميل'))
+        setCustomerError(created.error?.code === '23505' ? 'رقم الموبايل مسجل بالفعل. اختار العميل الموجود من نتائج البحث.' : describeDbError(created.error, 'تعذر حفظ بيانات العميل'))
         setCustomerSaveLoading(false)
         return
       }
@@ -343,14 +345,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   useEffect(() => {
     if (!supabase || type !== 'صالة' || !tableId) { setWifiSession(null); return }
     let active = true
+    const db = supabase
     const loadSession = async () => {
-      let sessionQuery = supabase.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
+      let sessionQuery = db.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
       sessionQuery = existingOrderId ? sessionQuery.eq('order_id',existingOrderId).in('status',['running','stopped']) : sessionQuery.eq('table_id',tableId).eq('status','running')
       const result = await sessionQuery.maybeSingle()
       if (active && !result.error && result.data) {
         setWifiSession(result.data as WifiSession)
         setWifiDeviceCount(Number(result.data.device_count || 1))
-        const snapshotRow = await supabase.from('wifi_sessions').select('price_snapshot').eq('id', result.data.id).maybeSingle()
+        const snapshotRow = await db.from('wifi_sessions').select('price_snapshot').eq('id', result.data.id).maybeSingle()
         if (active) setWifiSnapshot(Array.isArray(snapshotRow.data?.price_snapshot) ? snapshotRow.data.price_snapshot as WifiTier[] : null)
       } else if (active && !result.data) { setWifiSession(null); setWifiSnapshot(null) }
     }
@@ -395,7 +398,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           restaurant_id:restaurantId, branch_id:branchId, order_type:'dine_in', table_id:tableId,
           subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open'
         }).select('id').single()
-        if (opened.error || !opened.data) { setSaveError('تعذر فتح طلب على الطاولة: ' + (opened.error?.message || 'خطأ غير معروف')); setWifiBusy(false); return }
+        if (opened.error || !opened.data) { setSaveError('تعذر فتح طلب على الطاولة: ' + describeDbError(opened.error, 'خطأ غير معروف')); setWifiBusy(false); return }
         sessionOrderId = opened.data.id
       }
       setAutoOrderId(sessionOrderId)
@@ -418,7 +421,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (result.error && /price_snapshot/i.test(result.error.message || '')) {
       result = await supabase.from('wifi_sessions').insert(sessionPayload).select('id,started_at,ended_at,device_count,billing_scope,status').single()
     }
-    if (result.error || !result.data) setSaveError('تعذر بدء جلسة الواي فاي: ' + (result.error?.message || 'خطأ غير معروف'))
+    if (result.error || !result.data) setSaveError('تعذر بدء جلسة الواي فاي: ' + describeDbError(result.error, 'خطأ غير معروف'))
     else { setWifiSession(result.data as WifiSession); setWifiSnapshot(snapshot); setWifiNow(Date.now()) }
     setWifiBusy(false)
   }
@@ -689,7 +692,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const currentOrder = existingTotals?.data ? await supabase.from('orders').select('order_type,status,paid_amount').eq('id',orderId).single() : null
     if (currentOrder?.error || (currentOrder?.data?.order_type === 'dine_in' && currentOrder.data.status === 'paid') || currentOrder?.data?.status === 'cancelled') {
-      setSaveError(currentOrder?.error?.message || 'لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.')
+      setSaveError(currentOrder?.error ? describeDbError(currentOrder.error, 'لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.') : 'لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.')
       setSaving(false)
       return
     }
@@ -722,7 +725,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       <div className="header-breadcrumb"><b>طلب جديد</b><span>/</span><small>إضافة طلب</small></div>
       <div className="clock"><LiveClock withIcon={false}/></div>
       <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>
-      <nav className="new-order-nav"><button className="tab">الصالة 35</button><button className="tab">التيك أواي 4</button><button className="tab active">الدليفري 2</button><button className="tab">الكل</button></nav>
+      <nav className="new-order-nav"><button className="tab">الصالة</button><button className="tab">التيك أواي</button><button className="tab active">الدليفري</button><button className="tab">الكل</button></nav>
       <div className="new-order-top-actions">
         <button className="new-order-cancel-action" onClick={requestCancelOrder} disabled={saving || customerSaveLoading}>تراجع عن الأوردر</button>
         <button className="primary-btn new-order-top-action" onClick={requestCancelOrder} disabled={saving || customerSaveLoading}><Plus size={15}/> طلب جديد</button>
@@ -799,7 +802,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
           <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
 
-          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} disabled={!!existingOrderId} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t);if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
+          <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} disabled={!!existingOrderId} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t as 'صالة' | 'تيك أواي' | 'دليفري');if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
         </section>
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات العميل</b><small>{type==='صالة'?'بيانات الطاولة':'توصيل'}</small></div>
@@ -817,7 +820,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           {(wifiSettings?.is_enabled || wifiSession) && type==='صالة' && <section className="reference-side-section wifi-order-section">
             <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? 'الخدمة تعمل' : 'غير مفعلة للطاولة'}</small></div>
             {!wifiSession ? <div className="wifi-order-start">
-              {wifiSettings.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(e.target.value)||1))}/></label>}
+              {wifiSettings?.billing_scope==='device' && <label>عدد الأجهزة<input type="text" inputMode="numeric" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(normalizeIntegerInput(e.target.value))||1))}/></label>}
               <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'حفظ وتشغيل الواي فاي'}</button>
             </div> : <div className="wifi-order-running">
               <div><small>الوقت المستهلك</small><b>{formatWifiTime(wifiElapsedMinutes)}</b></div>
@@ -837,7 +840,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="pos-action-dialog delivery-fee-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
           <h2>تحديد قيمة التوصيل</h2>
           <p>اكتب قيمة التوصيل للأوردر بالجنيه.</p>
-          <label>قيمة التوصيل (ج.م)<input type="number" min="0" step="0.01" value={deliveryFeeDraft} onChange={e=>setDeliveryFeeDraft(e.target.value)} placeholder="0.00"/></label>
+          <label>قيمة التوصيل (ج.م)<input type="text" inputMode="decimal" value={deliveryFeeDraft} onChange={e=>setDeliveryFeeDraft(normalizeAmountInput(e.target.value))} placeholder="0.00"/></label>
           <div className="pos-dialog-actions">
             <button type="button" onClick={()=>setShowDeliveryFeeDialog(false)}>رجوع للأوردر</button>
             <button type="button" className="primary-btn" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('قيمة التوصيل لازم تكون رقم صحيح أو صفر.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>

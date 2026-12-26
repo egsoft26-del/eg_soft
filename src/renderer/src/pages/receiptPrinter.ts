@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 const money = (n: number) =>
   Number(n || 0).toLocaleString('en-US', {
@@ -21,7 +22,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
     .eq('order_id', orderId)
     .in('id', orderItemIds)
     .order('created_at')
-  if (itemsResult.error) throw new Error('مش قادر أحمّل أصناف الطباعة: ' + itemsResult.error.message)
+  if (itemsResult.error) throw new Error('مش قادر أحمّل أصناف الطباعة: ' + describeDbError(itemsResult.error, 'تعذر تنفيذ العملية'))
 
   const groups = new Map<string, typeof itemsResult.data>()
   for (const item of itemsResult.data || []) {
@@ -42,14 +43,14 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       .eq('id', orderId)
       .single(),
   ])
-  if (printersResult.error) throw new Error('تعذر تحميل الطابعات: ' + printersResult.error.message)
-  if (orderResult.error || !orderResult.data) throw new Error(orderResult.error?.message || 'بيانات طباعة الأوردر مش متاحة.')
+  if (printersResult.error) throw new Error('تعذر تحميل الطابعات: ' + describeDbError(printersResult.error, 'تعذر تنفيذ العملية'))
+  if (orderResult.error || !orderResult.data) throw new Error(orderResult.error ? describeDbError(orderResult.error, 'بيانات طباعة الأوردر مش متاحة.') : 'بيانات طباعة الأوردر مش متاحة.')
   const printerMap = new Map((printersResult.data || []).map(printer => [printer.id, printer]))
   const typeLabel = orderResult.data.order_type === 'dine_in' ? 'صالة' : orderResult.data.order_type === 'takeaway' ? 'تيك أواي' : 'دليفري'
   let tableLabel = ''
   if (orderResult.data.table_id) {
     const tableResult = await supabase.from('dining_tables').select('table_number,table_name').eq('id', orderResult.data.table_id).maybeSingle()
-    if (tableResult.error) throw new Error('مش قادر أحمّل بيانات الطاولة: ' + tableResult.error.message)
+    if (tableResult.error) throw new Error('مش قادر أحمّل بيانات الطاولة: ' + describeDbError(tableResult.error, 'تعذر تنفيذ العملية'))
     if (tableResult.data) tableLabel = tableResult.data.table_name || 'طاولة ' + tableResult.data.table_number
   }
 
@@ -142,7 +143,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 
   const restaurant = await supabase.from('restaurants').select('id,name').order('is_active',{ascending:false}).limit(1).maybeSingle()
   if (restaurant.error || !restaurant.data?.id) {
-    throw new Error(restaurant.error?.message || 'بيانات المطعم غير متاحة')
+    throw new Error(restaurant.error ? describeDbError(restaurant.error, 'بيانات المطعم غير متاحة') : 'بيانات المطعم غير متاحة')
   }
 
   const [printer, order, items, payments, branch, receiptSettings, wifiSessions] = await Promise.all([
@@ -177,17 +178,17 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     supabase.from('wifi_sessions').select('id,status,started_at,ended_at,charged_amount').eq('order_id', orderId).order('started_at'),
   ])
 
-  if (printer.error || !printer.data) throw new Error(printer.error?.message || 'مفيش طابعة كاشير مفعّلة.')
-  if (order.error || !order.data) throw new Error(order.error?.message || 'بيانات الفاتورة مش متاحة.')
-  if (items.error) throw new Error(items.error.message)
-  if (payments.error) throw new Error(payments.error.message)
+  if (printer.error || !printer.data) throw new Error(printer.error ? describeDbError(printer.error, 'مفيش طابعة كاشير مفعّلة.') : 'مفيش طابعة كاشير مفعّلة.')
+  if (order.error || !order.data) throw new Error(order.error ? describeDbError(order.error, 'بيانات الفاتورة مش متاحة.') : 'بيانات الفاتورة مش متاحة.')
+  if (items.error) throw new Error(describeDbError(items.error, 'تعذر قراءة أصناف الفاتورة.'))
+  if (payments.error) throw new Error(describeDbError(payments.error, 'تعذر قراءة مدفوعات الفاتورة.'))
 
   const o = order.data
   let deliveryDriverName = ''
   let deliveryDriverPhone = ''
   if (o.delivery_driver_id) {
     const driver = await supabase.from('employees').select('name,phone').eq('id', o.delivery_driver_id).maybeSingle()
-    if (driver.error) throw new Error(driver.error.message)
+    if (driver.error) throw new Error(describeDbError(driver.error, 'تعذر قراءة بيانات الطيار.'))
     deliveryDriverName = driver.data?.name || ''
     deliveryDriverPhone = driver.data?.phone || ''
   }

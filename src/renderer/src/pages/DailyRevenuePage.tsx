@@ -3,6 +3,7 @@ import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, B
 import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput } from '../lib/numbers'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
@@ -107,7 +108,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if (dayResult.error) { setError('تعذر تحميل يوم التشغيل: ' + describeDbError(dayResult.error, 'تعذر تنفيذ العملية')); setLoading(false); return }
     if (!dayResult.data) {
       const createdDay = await supabase.from('business_days').insert({ branch_id: activeBranchId }).select('id,business_day_number,opened_at,closed_at,status,closing_report').single()
-      if (createdDay.error || !createdDay.data) { setError('تعذر بدء يوم تشغيل جديد: ' + (createdDay.error?.message || 'خطأ غير معروف')); setLoading(false); return }
+      if (createdDay.error || !createdDay.data) { setError('تعذر بدء يوم تشغيل جديد: ' + describeDbError(createdDay.error, 'خطأ غير معروف')); setLoading(false); return }
       dayResult = { data: createdDay.data, error: null } as typeof dayResult
     }
     const currentDay = dayResult.data as BusinessDay
@@ -173,9 +174,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if (daysResult.error) { setError('تعذر البحث عن أيام التشغيل: ' + describeDbError(daysResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const days = (daysResult.data || []) as BusinessDay[]
     const dayIds = days.map(day => day.id)
-    const ordersResult = dayIds.length ? await supabase.from('orders')
-      .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount,delivery_fee')
-      .in('business_day_id', dayIds).order('created_at', { ascending: true }) : { data: [], error: null }
+    // المدة الطويلة ممكن تكون فيها مئات الأيام، والقائمة بتتبعت على دفعات عشان رابط الطلب ما يتخطاش.
+    const ordersResult = await fetchInChunks<Order>(dayIds, async batch => {
+      const rows = await db.from('orders')
+        .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount,delivery_fee')
+        .in('business_day_id', batch).order('created_at', { ascending: true })
+      return { data: (rows.data || []) as Order[], error: rows.error }
+    })
     if (ordersResult.error) { setError('تعذر تحميل أوردرات الفترة: ' + describeDbError(ordersResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const validOrders = ((ordersResult.data || []) as Order[]).filter(order => order.status !== 'cancelled')
     const ids = validOrders.map(order => order.id)
@@ -560,7 +565,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const runCancelBlocked = async (prepared: boolean, reason: string) => {
     if (!supabase || !cancelBlockedOrder || cancelBlockedBusy) return
     const paidRow = await supabase.from('orders').select('paid_amount').eq('id', cancelBlockedOrder.id).maybeSingle()
-    if (paidRow.error) { setCancelBlockedError(paidRow.error.message); return }
+    if (paidRow.error) { setCancelBlockedError(describeDbError(paidRow.error, 'تعذر قراءة الأوردر.')); return }
     if (Number(paidRow.data?.paid_amount || 0) > 0) { setCancelBlockedError('الأوردر مدفوع جزء منه. سدّد أو ارجع المبلغ الأول قبل الإلغاء.'); return }
     setCancelBlockedBusy(true); setCancelBlockedError('')
     try {
@@ -809,9 +814,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <p>إجمالي الأوردرات: {money(settlingDriver.total)} · عمولة الطيار: {money(settlingDriver.commissionTotal)} · المطلوب تسليمه للمطعم بعد خصم العمولة: <strong>{money(settlingDriver.openBalance)}</strong></p>
           {settlingDriver.openBalance < -0.009 && <p className="daily-driver-settle-negative">المطعم مدين للطيار بمبلغ {money(Math.abs(settlingDriver.openBalance))} ج.م. سجّل المبلغ اللي اتدفع له في الخانات تحت.</p>}
           <div className="daily-driver-settle-fields">
-            <label>محفظة <input type="number" min="0" step="0.01" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:event.target.value}))}/></label>
-            <label>نقدي <input type="number" min="0" step="0.01" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:event.target.value}))}/></label>
-            <label>فيزا <input type="number" min="0" step="0.01" value={driverPaymentAmounts.card} onChange={event=>setDriverPaymentAmounts(current=>({...current,card:event.target.value}))}/></label>
+            <label>محفظة <input type="text" inputMode="decimal" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:normalizeAmountInput(event.target.value)}))}/></label>
+            <label>نقدي <input type="text" inputMode="decimal" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:normalizeAmountInput(event.target.value)}))}/></label>
+            <label>فيزا <input type="text" inputMode="decimal" value={driverPaymentAmounts.card} onChange={event=>setDriverPaymentAmounts(current=>({...current,card:normalizeAmountInput(event.target.value)}))}/></label>
           </div>
           <div className="daily-driver-settle-total">إجمالي السداد: {money(Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0))} من {money(settlingDriver.openBalance)}</div>
           <div className="daily-driver-settle-remaining">{settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)) > 0.009

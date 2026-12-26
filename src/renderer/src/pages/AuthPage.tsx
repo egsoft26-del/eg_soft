@@ -51,7 +51,7 @@ export default function AuthPage({ onOpenDevices }: { onOpenDevices?: () => void
     const hash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 40)
     const loginEmail = `u-${hash}@users.egsoft.local`
     const { error: authError } = await supabase.auth.signInWithPassword({ email: loginEmail, password })
-    if (authError) setError(authError.message === 'Invalid login credentials' ? 'كلمة المرور غير صحيحة.' : authError.message)
+    if (authError) setError(/invalid login credentials/i.test(authError.message || '') ? 'كلمة المرور غير صحيحة.' : /email not confirmed/i.test(authError.message || '') ? 'الحساب محتاج تأكيد من الإدارة.' : /rate limit|too many/i.test(authError.message || '') ? 'محاولات دخول كتير، استنى شوية وجرب تاني.' : 'مش قادر أسجل الدخول دلوقتي. اتأكد من الاتصال وجرب تاني.')
     setBusy(false)
   }
 

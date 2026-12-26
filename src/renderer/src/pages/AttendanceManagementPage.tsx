@@ -41,7 +41,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
       .is('check_out_at',null)
       .eq('employee.is_active',true)
       .order('check_in_at',{ascending:false})
-    if(loadError){setError(loadError.message);setLoadingActive(false);return}
+    if(loadError){setError(describeDbError(loadError,'تعذر تحميل بيانات الحضور.'));setLoadingActive(false);return}
     setActiveAttendances((data||[]) as unknown as ActiveAttendance[])
     setLoadingActive(false)
   },[])
@@ -49,7 +49,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
   const loadSettings=useCallback(async()=>{
     if(!supabase)return
     const {data,error:loadError}=await supabase.from('restaurants').select('id,attendance_cutoff_hour').eq('is_active',true).limit(1).maybeSingle()
-    if(loadError){setError(loadError.message);return}
+    if(loadError){setError(describeDbError(loadError,'تعذر تحميل بيانات الحضور.'));return}
     if(data){setRestaurantId(data.id);setCutoffHour(String(data.attendance_cutoff_hour??6))}
   },[])
 

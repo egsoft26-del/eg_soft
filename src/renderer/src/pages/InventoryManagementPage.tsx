@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput } from '../lib/numbers'
 
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; notes: string | null; quantity: number }
 type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string }
@@ -72,14 +73,14 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     setError('')
     const restaurant = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
     if (restaurant.error || !restaurant.data?.id) {
-      setError('تعذر تحديد المطعم: ' + (restaurant.error?.message || 'لا يوجد مطعم مسجل'))
+      setError('تعذر تحديد المطعم: ' + (restaurant.error ? describeDbError(restaurant.error, 'لا يوجد مطعم مسجل') : 'لا يوجد مطعم مسجل'))
       setBusy(false)
       return
     }
     const currentRestaurantId = restaurant.data.id
     setRestaurantId(currentRestaurantId)
     const activeBranch = await supabase.from('branches').select('id').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('created_at', { ascending: true }).limit(1).maybeSingle()
-    if (activeBranch.error || !activeBranch.data?.id) { setError('تعذر تحديد الفرع النشط: ' + (activeBranch.error?.message || 'لا يوجد فرع نشط')); setBusy(false); return }
+    if (activeBranch.error || !activeBranch.data?.id) { setError('تعذر تحديد الفرع النشط: ' + (activeBranch.error ? describeDbError(activeBranch.error, 'لا يوجد فرع نشط') : 'لا يوجد فرع نشط')); setBusy(false); return }
     const dayRows = await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', activeBranch.data.id).order('business_day_number', { ascending: false }).limit(500)
     if (dayRows.error) setError('تعذر تحميل أيام التشغيل: ' + describeDbError(dayRows.error, 'تعذر تنفيذ العملية'))
     const loadedDays = (dayRows.data || []) as BusinessDay[]
@@ -223,7 +224,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       let movementError = ''
       if (!editingItem && Number(openingQuantity) > 0 && newId) {
         const movement = await supabase.from('stock_movements').insert({ inventory_item_id: newId, movement_type: 'adjustment', quantity_delta: Number(openingQuantity), reference_type: 'opening_balance', notes: 'رصيد افتتاحي' })
-        if (movement.error) movementError = movement.error.message
+        if (movement.error) movementError = describeDbError(movement.error, 'تعذر تسجيل الرصيد الافتتاحي.')
       }
       resetItemForm()
       await load()
@@ -251,7 +252,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     }
     setBusy(true); setError(''); setNotice('')
     const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, status: 'draft', notes: orderNotes.trim() || null }).select('id').single()
-    if (header.error || !header.data) { setError('تعذر إنشاء الطلبية: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return }
+    if (header.error || !header.data) { setError('تعذر إنشاء الطلبية: ' + describeDbError(header.error, 'خطأ غير معروف')); setBusy(false); return }
     const lines = await supabase.from('purchase_order_items').insert(orderLines.map(l => ({ purchase_order_id: header.data.id, inventory_item_id: l.inventory_item_id, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost || 0) })))
     if (lines.error) {
       await supabase.from('purchase_orders').delete().eq('id', header.data.id)
@@ -290,7 +291,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       notes: stocktakeNotes.trim() || null
     }).select('id').single()
     if (header.error || !header.data) {
-      setError('تعذر إنشاء الجرد: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return
+      setError('تعذر إنشاء الجرد: ' + describeDbError(header.error, 'خطأ غير معروف')); setBusy(false); return
     }
     const countedItems = items
     const lines = await supabase.from('inventory_stocktake_items').insert(countedItems.map(item => ({
@@ -338,8 +339,9 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       setError('أدخل كمية فعلية صحيحة لكل الأصناف قبل الحفظ والاعتماد.'); return
     }
     setBusy(true); setError(''); setNotice('')
+    const db = supabase
     const updates = await Promise.all(stocktakeLines.map(line =>
-      supabase.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
+      db.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
     ))
     const failed = updates.find(result => result.error)
     if (failed?.error) { setError('تعذر حفظ كميات الجرد: ' + describeDbError(failed.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
@@ -434,8 +436,8 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         <div className="inventory-form-grid">
           <label>اسم الصنف<input value={itemName} onChange={e => setItemName(e.target.value)} placeholder="مثال: جبنة موتزاريلا"/></label>
           <label>وحدة القياس<div className="inventory-unit-select"><select value={itemUnit} onChange={e => setItemUnit(e.target.value)}><option value="">اختر وحدة القياس</option>{units.map(unit => <option key={unit.id} value={unit.name}>{unit.name}</option>)}{itemUnit && !units.some(unit => unit.name === itemUnit) && <option value={itemUnit}>{itemUnit}</option>}</select><button type="button" onClick={() => { setNewUnitOpen(value => !value); setNewUnitName('') }}><Plus size={14}/> وحدة جديدة</button></div></label>
-          <label>حد التنبيه<input type="number" min="0" step="0.001" value={itemReorder} onChange={e => setItemReorder(e.target.value)}/></label>
-          {!editingItem && <label>الرصيد الافتتاحي<input type="number" min="0" step="0.001" value={openingQuantity} onChange={e => setOpeningQuantity(e.target.value)}/></label>}
+          <label>حد التنبيه<input type="text" inputMode="decimal" value={itemReorder} onChange={e => setItemReorder(normalizeAmountInput(e.target.value))}/></label>
+          {!editingItem && <label>الرصيد الافتتاحي<input type="text" inputMode="decimal" value={openingQuantity} onChange={e => setOpeningQuantity(normalizeAmountInput(e.target.value))}/></label>}
           <label className="wide">ملاحظات<input value={itemNotes} onChange={e => setItemNotes(e.target.value)} placeholder="اختياري"/></label>
         </div>
         <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetItemForm}>إلغاء</button><button className="inventory-primary" disabled={busy || !canOpen('inventory.items.manage')} onClick={() => void saveItem()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الصنف'}</button></div>
@@ -461,8 +463,8 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         <div className="inventory-lines-head"><b>أصناف الطلبية</b><button onClick={() => setOrderLines(rows => [...rows, emptyLine()])}><Plus size={14}/> إضافة صنف</button></div>
         {orderLines.map((line, index) => <div className="inventory-order-line" key={index}>
           <label>الصنف<select value={line.inventory_item_id} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, inventory_item_id: e.target.value } : r))}><option value="">اختر صنف المخزن</option>{items.filter(i => i.is_active).map(i => <option key={i.id} value={i.id}>{i.name} ({i.base_unit})</option>)}</select></label>
-          <label>الكمية<input type="number" min="0.001" step="0.001" value={line.quantity} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, quantity: e.target.value } : r))}/></label>
-          <label>سعر الوحدة (اختياري)<input type="number" min="0" step="0.01" value={line.unit_cost} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, unit_cost: e.target.value } : r))}/></label>
+          <label>الكمية<input type="text" inputMode="decimal" value={line.quantity} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, quantity: normalizeAmountInput(e.target.value) } : r))}/></label>
+          <label>سعر الوحدة (اختياري)<input type="text" inputMode="decimal" value={line.unit_cost} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, unit_cost: normalizeAmountInput(e.target.value) } : r))}/></label>
           <button className="inventory-remove-line" disabled={orderLines.length === 1} onClick={() => setOrderLines(rows => rows.filter((_, i) => i !== index))}><Trash2 size={15}/></button>
         </div>)}
         <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetOrder}>إلغاء</button><button className="inventory-primary" disabled={busy || !canOpen('inventory.purchases.manage')} onClick={() => void saveOrder()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الطلبية كمسودة'}</button></div>
@@ -499,7 +501,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       <div className="inventory-form">
         <div className="inventory-form-grid">
           <label>الصنف المخزني<select value={wasteItemId} onChange={e => setWasteItemId(e.target.value)}><option value="">اختر الصنف</option>{items.filter(item => item.is_active).map(item => <option key={item.id} value={item.id}>{item.name} — الرصيد: {item.quantity} {item.base_unit}</option>)}</select></label>
-          <label>كمية الهالك<input type="number" min="0.001" step="0.001" value={wasteQuantity} onChange={e => setWasteQuantity(e.target.value)} placeholder="اكتب الكمية"/></label>
+          <label>كمية الهالك<input type="text" inputMode="decimal" value={wasteQuantity} onChange={e => setWasteQuantity(normalizeAmountInput(e.target.value))} placeholder="اكتب الكمية"/></label>
           <label>سبب الهالك<select value={wasteReason} onChange={e => setWasteReason(e.target.value)}><option value="">اختر السبب</option><option value="تالف">تالف</option><option value="منتهي الصلاحية">منتهي الصلاحية</option><option value="فساد أو سوء تخزين">فساد أو سوء تخزين</option><option value="انسكاب أو كسر">انسكاب أو كسر</option><option value="خطأ أثناء التحضير">خطأ أثناء التحضير</option><option value="أخرى">أخرى</option></select></label>
           <label>تاريخ الهالك<input type="date" value={wasteDate} onChange={e => setWasteDate(e.target.value)}/></label>
           <label className="wide">ملاحظات إضافية<input value={wasteNotes} onChange={e => setWasteNotes(e.target.value)} placeholder="تفاصيل اختيارية عن سبب الهالك"/></label>

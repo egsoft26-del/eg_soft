@@ -18,6 +18,7 @@ import UsersPermissionsPage from './pages/UsersPermissionsPage'
 import KdsManagementPage from './pages/KdsManagementPage'
 import KdsScreenPage from './pages/KdsScreenPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { describeDbError } from './lib/dbErrors'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices'
@@ -79,6 +80,8 @@ export default function App() {
   const [accessLoading, setAccessLoading] = useState(true)
   const [isOwner, setIsOwner] = useState(false)
   const [permissionKeys, setPermissionKeys] = useState<string[]>([])
+  // الصلاحيات بتتحسب لمستخدم معيّن؛ لحد ما تخلص مالناش نعرض «ليس لديك صلاحية».
+  const [accessUserId, setAccessUserId] = useState('')
   const canOpen = (permission: string) => isOwner || permissionKeys.includes(permission)
 
   useEffect(() => {
@@ -119,22 +122,24 @@ export default function App() {
   useEffect(() => { if (!session) clearOrdersCache() }, [session?.user.id])
   useEffect(() => {
     if (!supabase || !session) {
-      setIsOwner(false); setPermissionKeys([]); setAccessLoading(false);
+      setIsOwner(false); setPermissionKeys([]); setAccessUserId(''); setAccessLoading(false);
       return;
     }
     let active = true;
+    const db = supabase;
     setAccessLoading(true);
     Promise.all([
-      supabase.from('app_users').select('is_owner,is_active').eq('id', session.user.id).maybeSingle(),
-      supabase.from('app_user_permissions').select('permission_key').eq('user_id', session.user.id),
+      db.from('app_users').select('is_owner,is_active').eq('id', session.user.id).maybeSingle(),
+      db.from('app_user_permissions').select('permission_key').eq('user_id', session.user.id),
     ]).then(([profileResult, permissionsResult]) => {
       if (!active) return;
       if (profileResult.error || !profileResult.data || !profileResult.data.is_active) {
+        setAccessUserId(session.user.id);
         setGlobalError('الحساب غير مفعل أو لم يتم تسجيله في إدارة المستخدمين.');
         // الخروج التلقائي بيفضّي كاش الفواتير كمان، مش زرار الخروج بس.
         clearOrdersCache()
         setSession(null);
-        void supabase.auth.signOut();
+        void db.auth.signOut();
         setAccessLoading(false);
         return;
       }
@@ -145,10 +150,12 @@ export default function App() {
         setPermissionKeys((permissionsResult.data || []).map(row => row.permission_key));
       }
       setIsOwner(profileResult.data.is_owner === true);
+      setAccessUserId(session.user.id);
       setAccessLoading(false);
     }).catch(error => {
       if (!active) return;
-      setGlobalError(error instanceof Error ? error.message : 'تعذر التحقق من الصلاحيات.');
+      setGlobalError(describeDbError(error, 'تعذر التحقق من الصلاحيات.'));
+      setAccessUserId(session.user.id);
       setAccessLoading(false);
     });
     return () => { active = false; };
@@ -160,6 +167,7 @@ export default function App() {
     await window.egsoft.closeOtherWindows()
     setPage('admin')
     if (supabase) await supabase.auth.signOut()
+
   }
 
   if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
@@ -168,7 +176,7 @@ export default function App() {
   // قاعدة البيانات لسه بتقوم: بنعرض التقدم بدل شاشة الدخول.
   if (backend && backend.phase !== 'ready') return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} />
   if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} />
-  if (accessLoading) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
+  if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">
     {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}

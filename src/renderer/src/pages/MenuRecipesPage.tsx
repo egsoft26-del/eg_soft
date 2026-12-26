@@ -78,7 +78,7 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
    if(d.error){setError('تعذر تحديث مكونات الوصفة: ' + describeDbError(d.error, 'تعذر تنفيذ العملية'));setBusy(false);return}
   }else{
    const ins=await supabase.from('recipes').insert(payload).select('id').single()
-   if(ins.error||!ins.data){setError('تعذر إنشاء الوصفة: '+(ins.error?.message||''));setBusy(false);return}
+   if(ins.error||!ins.data){setError('تعذر إنشاء الوصفة: '+describeDbError(ins.error,'تعذر تنفيذ العملية'));setBusy(false);return}
    id=ins.data.id
   }
   const insLines=await supabase.from('recipe_items').insert(valid.map((l,i)=>({recipe_id:id,menu_ingredient_id:l.menu_ingredient_id,quantity:Number(l.quantity),unit:l.unit,notes:l.notes.trim()||null,sort_order:i})))

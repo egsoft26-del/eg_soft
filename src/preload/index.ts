@@ -17,7 +17,7 @@ if (process.argv.includes('--egsoft-fresh-login')) {
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 type PrinterTestResult = { ok: boolean; message: string }
-type PrintResult = { ok: boolean; message: string }
+type PrintResult = { ok: boolean; message: string; canceled?: boolean }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
 type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
 

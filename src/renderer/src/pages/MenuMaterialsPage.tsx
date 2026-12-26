@@ -56,7 +56,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
       if(restaurant.error||!restaurant.data?.id){setError('تعذر تحديد المطعم الحالي.');setBusy(false);return}
       result=await supabase.from('menu_ingredients').insert({name:name.trim(),base_unit:selectedUnit,restaurant_id:restaurant.data.id})
     }
-    if(result.error)setError(result.error.code==='23505'?'اسم الخامة موجود بالفعل.':result.error.message)
+    if(result.error)setError(result.error.code==='23505'?'اسم الخامة موجود بالفعل.':describeDbError(result.error,'تعذر تنفيذ العملية'))
     else{setNotice(editing?'تم تعديل الخامة ووحدة قياسها':'تمت إضافة الخامة');reset();await load()}
     setBusy(false)
   }

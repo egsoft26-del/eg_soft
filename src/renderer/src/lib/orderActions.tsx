@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { supabase } from './supabase'
+import { describeDbError } from './dbErrors'
+import { normalizeAmountInput } from './numbers'
 
 // كل الأصناف والأوردرات بتتحرك من هنا: نفس قواعد الحذف والنقل والإلغاء في الصالة والتيك أواي والدليفري.
 
@@ -30,9 +32,9 @@ const clearReleased = (orderId: string) => { for (const key of Array.from(releas
 export async function recalcOrderTotals(orderId: string): Promise<ActionResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const items = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id', orderId)
-  if (items.error) return { error: items.error.message }
+  if (items.error) return { error: describeDbError(items.error, 'تعذر قراءة أصناف الأوردر.') }
   const order = await supabase.from('orders').select('delivery_fee,wifi_amount,discount').eq('id', orderId).single()
-  if (order.error) return { error: order.error.message }
+  if (order.error) return { error: describeDbError(order.error, 'تعذر قراءة الأوردر.') }
   const subtotal = Number((items.data || []).reduce((sum, row) => sum + Number(row.line_total), 0).toFixed(2))
   const service = Number((items.data || []).reduce((sum, row) => sum + Number(row.service_amount || 0), 0).toFixed(2))
   const tax = Number((items.data || []).reduce((sum, row) => sum + Number(row.tax_amount || 0), 0).toFixed(2))
@@ -50,7 +52,7 @@ export async function recalcOrderTotals(orderId: string): Promise<ActionResult> 
     if (!hasWifi) { status = 'cancelled'; notice = 'الأوردر اتقفل تلقائيًا لأنه بقى فاضي مفيش فيه أصناف.' }
   }
   const update = await supabase.from('orders').update({ subtotal, service_amount: service, tax_amount: tax, discount, total, ...(status ? { status } : {}), updated_at: new Date().toISOString() }).eq('id', orderId)
-  if (update.error) return { error: update.error.message }
+  if (update.error) return { error: describeDbError(update.error, 'تعذر تحديث إجمالي الأوردر.') }
   return notice ? { notice } : {}
 }
 
@@ -58,7 +60,7 @@ const staleOrderMessage = 'الأوردر بقى مقفول أو ملغي، اق
 const readOpenOrder = async (orderId: string): Promise<{ status?: string; error?: string }> => {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const order = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
-  if (order.error) return { error: order.error.message }
+  if (order.error) return { error: describeDbError(order.error, 'تعذر قراءة حالة الأوردر.') }
   if (!order.data) return { error: staleOrderMessage }
   if (order.data.status !== 'open') return { status: order.data.status, error: staleOrderMessage }
   return { status: order.data.status }
@@ -71,7 +73,7 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
   for (const row of rows) {
     // بنقرا الكمية الحالية تاني قبل أي كتابة، لأن حد تاني ممكن يكون قللها من نافذة تانية.
     const fresh = await supabase.from('order_items').select('id,quantity').eq('id', row.line.id).maybeSingle()
-    if (fresh.error) return { error: fresh.error.message }
+    if (fresh.error) return { error: describeDbError(fresh.error, 'تعذر قراءة كمية الصنف.') }
     if (!fresh.data) return { error: 'الصنف اتشال من الأوردر خلاص. اقفل النافذة وافتحها تاني.' }
     const currentQuantity = Number(fresh.data.quantity || 0)
     const quantity = Math.min(row.quantity, currentQuantity)
@@ -81,7 +83,7 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
     // اللي عليه علامة اتحضر خاماته اتخصمت وقت التحضير، فمش بنرجعها للمخزن تاني.
     if (!row.prepared && !releasedLines.has(key)) {
       const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: row.line.id, p_removed_qty: quantity, p_original_qty: currentQuantity })
-      if (released.error) return { error: 'تعذر إرجاع خامات الصنف للمخزن: ' + released.error.message + ' — مفيش حاجة اتغيرت في الأوردر، جرب تاني.' }
+      if (released.error) return { error: 'تعذر إرجاع خامات الصنف للمخزن: ' + describeDbError(released.error, 'تعذر تنفيذ العملية') + ' — مفيش حاجة اتغيرت في الأوردر، جرب تاني.' }
       releasedLines.add(key)
     }
     const remaining = Number((currentQuantity - quantity).toFixed(3))
@@ -93,7 +95,7 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
           service_amount: Number((remaining * row.line.unit_price * Number(row.line.service_rate || 0) / 100).toFixed(2)),
           tax_amount: Number((remaining * row.line.unit_price * Number(row.line.tax_rate || 0) / 100).toFixed(2))
         }).eq('id', row.line.id)
-    if (result.error) return { error: result.error.message }
+    if (result.error) return { error: describeDbError(result.error, 'تعذر تعديل أصناف الأوردر.') }
   }
   const outcome = await recalcOrderTotals(orderId)
   if (!outcome.error) clearReleased(orderId)
@@ -103,7 +105,7 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
 export async function cancelOrderNow(orderId: string, prepared: boolean, reason: string): Promise<ActionResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const orderRow = await supabase.from('orders').select('table_id,delivery_driver_received,status').eq('id', orderId).maybeSingle()
-  if (orderRow.error) return { error: orderRow.error.message }
+  if (orderRow.error) return { error: describeDbError(orderRow.error, 'تعذر قراءة الأوردر.') }
   if (!orderRow.data) return { error: staleOrderMessage }
   if (orderRow.data.status !== 'open') return { error: staleOrderMessage }
   const tableId = orderRow.data?.table_id || null
@@ -111,14 +113,14 @@ export async function cancelOrderNow(orderId: string, prepared: boolean, reason:
   const driverTookIt = Boolean(orderRow.data?.delivery_driver_received)
   if (!prepared && !driverTookIt) {
     const lines = await supabase.from('order_items').select('id,quantity').eq('order_id', orderId)
-    if (lines.error) return { error: 'تعذر قراءة أصناف الأوردر: ' + lines.error.message }
+    if (lines.error) return { error: 'تعذر قراءة أصناف الأوردر: ' + describeDbError(lines.error, 'تعذر تنفيذ العملية') }
     for (const line of lines.data || []) {
       const quantity = Number(line.quantity || 0)
       if (quantity <= 0) continue
       const key = releaseKey(orderId, line.id, quantity)
       if (releasedLines.has(key)) continue
       const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: line.id, p_removed_qty: quantity, p_original_qty: quantity })
-      if (released.error) return { error: 'تعذر إرجاع خامات الأصناف للمخزن: ' + released.error.message + ' — الأوردر لسه مفتوح، راجع الخامات وجرب تاني.' }
+      if (released.error) return { error: 'تعذر إرجاع خامات الأصناف للمخزن: ' + describeDbError(released.error, 'تعذر تنفيذ العملية') + ' — الأوردر لسه مفتوح، راجع الخامات وجرب تاني.' }
       releasedLines.add(key)
     }
   }
@@ -126,14 +128,14 @@ export async function cancelOrderNow(orderId: string, prepared: boolean, reason:
   const endedAt = new Date().toISOString()
   const stopPayload = { status: 'stopped', ended_at: endedAt, charged_amount: 0 }
   const byOrder = await supabase.from('wifi_sessions').update(stopPayload).eq('order_id', orderId).eq('status', 'running')
-  if (byOrder.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + byOrder.error.message }
+  if (byOrder.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + describeDbError(byOrder.error, 'تعذر تنفيذ العملية') }
   // بنقفل جلسات الأوردر ده بس، أو جلسة على نفس الطاولة لسه مش مربوطة بأوردر.
   if (tableId) {
     const byTable = await supabase.from('wifi_sessions').update(stopPayload).eq('table_id', tableId).is('order_id', null).eq('status', 'running')
-    if (byTable.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + byTable.error.message }
+    if (byTable.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + describeDbError(byTable.error, 'تعذر تنفيذ العملية') }
   }
   const result = await supabase.from('orders').update({ status: 'cancelled', wifi_amount: 0, cancel_requested_at: null, cancel_reason: reason.trim() || null, updated_at: endedAt }).eq('id', orderId)
-  if (result.error) return { error: result.error.message }
+  if (result.error) return { error: describeDbError(result.error, 'تعذر إلغاء الأوردر.') }
   clearReleased(orderId)
   return {}
 }
@@ -144,7 +146,7 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
   if (sourceState.error) return { error: sourceState.error }
   // بنقرا الأوردر اللي هينقل إليه من جديد، لأنه ممكن يكون اتقفل أو اتلغى بعد ما النافذة اتفتحت.
   const destination = await supabase.from('orders').select('id,status,kds_completed_at').eq('id', destinationOrderId).maybeSingle()
-  if (destination.error) return { error: destination.error.message }
+  if (destination.error) return { error: describeDbError(destination.error, 'تعذر قراءة الأوردر اللي بتنقل إليه.') }
   if (!destination.data) return { error: 'الأوردر اللي بتنقل إليه مش موجود.' }
   if (destination.data.status === 'cancelled' || destination.data.status === 'paid' || destination.data.kds_completed_at) {
     return { error: 'الأوردر اللي بتنقل إليه مقفول أو ملغي. اقفل النافذة واختار أوردر مفتوح.' }
@@ -152,7 +154,7 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
   for (const row of rows) {
     // الكمية الحالية للصنف في الأوردر الأصلي، مفيش نقل أكتر منها.
     const fresh = await supabase.from('order_items').select('id,quantity').eq('id', row.line.id).maybeSingle()
-    if (fresh.error) return { error: fresh.error.message }
+    if (fresh.error) return { error: describeDbError(fresh.error, 'تعذر قراءة كمية الصنف.') }
     if (!fresh.data) return { error: 'الصنف اتشال من الأوردر خلاص. اقفل النافذة وافتحها تاني.' }
     const currentQuantity = Number(fresh.data.quantity || 0)
     const quantity = Math.min(row.quantity, currentQuantity)
@@ -173,7 +175,7 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
       kds_status: status,
       ...(keepPartition ? { kds_partition_id: keepPartition } : {})
     }).select('id').single()
-    if (inserted.error) return { error: inserted.error.message }
+    if (inserted.error) return { error: describeDbError(inserted.error, 'تعذر إضافة الصنف للأوردر التاني.') }
     const insertedId = inserted.data?.id
     const remaining = Number((currentQuantity - quantity).toFixed(3))
     const sourceChange = remaining === 0
@@ -187,7 +189,7 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
     if (sourceChange.error) {
       // النقل اتلغى: بنشيل السطر اللي اتضاف في الأوردر التاني عشان مايفضلش صنف مكرر.
       if (insertedId) await supabase.from('order_items').delete().eq('id', insertedId)
-      return { error: 'تعذر تعديل الأوردر الأصلي فاتلغى النقل: ' + sourceChange.error.message }
+      return { error: 'تعذر تعديل الأوردر الأصلي فاتلغى النقل: ' + describeDbError(sourceChange.error, 'تعذر تنفيذ العملية') }
     }
   }
   const sourceResult = await recalcOrderTotals(sourceOrderId)
@@ -258,7 +260,7 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
         <div className="item-action-list"><b>أصناف الأوردر والكميات</b>
           {items.filter(line => !queued.some(row => row.line.id === line.id)).map(line => <div className="item-action-line" key={line.id}>
             <div><strong>{line.variant_name ? line.product_name + ' - ' + line.variant_name : line.product_name}</strong><small>{isDelete ? 'الكمية المتاحة للحذف' : 'الكمية المتاحة للنقل'}: {line.quantity} · السعر: {money(line.unit_price)} · {kdsStatusLabel(line.kds_status)}</small></div>
-            <input type="number" min="0" max={line.quantity} step="1" value={quantities[line.id] || ''} onChange={e => setQuantities(old => ({ ...old, [line.id]: e.target.value }))} placeholder="الكمية" disabled={busy}/>
+            <input type="text" inputMode="decimal" value={quantities[line.id] || ''} onChange={e => setQuantities(old => ({ ...old, [line.id]: normalizeAmountInput(e.target.value) }))} placeholder="الكمية" disabled={busy}/>
             <button onClick={() => queue(line)} disabled={busy}><Plus size={12}/> إضافة</button>
           </div>)}
           {!items.length && <small>مفيش أصناف متاحة في الأوردر ده.</small>}
