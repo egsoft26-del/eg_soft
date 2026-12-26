@@ -33,17 +33,17 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const [notice, setNotice] = useState('')
 
   const load = async (preferredBranch?: string, preferredHall?: string, preferredArea?: string) => {
-    if (!supabase) { setError('The database settings are incomplete.'); return }
+    if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
     setBusy(true); setError('')
     const branchResult = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at')
-    if (branchResult.error) { setError('Could not load the branches: ' + describeDbError(branchResult.error, 'The operation could not be completed.')); setBusy(false); return }
+    if (branchResult.error) { setError('تعذر تحميل الفروع: ' + describeDbError(branchResult.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
     const branchRows = (branchResult.data || []) as Branch[]
     setBranches(branchRows)
     const activeBranch = preferredBranch || branchId || branchRows[0]?.id || ''
     setBranchId(activeBranch)
     if (!activeBranch) { setHalls([]); setAreas([]); setTables([]); setBusy(false); return }
     const hallResult = await supabase.from('dining_halls').select('id,branch_id,name,sort_order,is_active').eq('branch_id', activeBranch).order('sort_order').order('name')
-    if (hallResult.error) { setError('Could not load the halls: ' + describeDbError(hallResult.error, 'The operation could not be completed.')); setBusy(false); return }
+    if (hallResult.error) { setError('تعذر تحميل الصالات: ' + describeDbError(hallResult.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
     const hallRows = (hallResult.data || []) as Hall[]
     setHalls(hallRows)
     const wantedHall = preferredHall ?? selectedHall
@@ -51,7 +51,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     setSelectedHall(hallId)
     if (!hallId) { setAreas([]); setTables([]); setSelectedArea(''); setBusy(false); return }
     const areaResult = await supabase.from('dining_areas').select('id,hall_id,name,sort_order,is_active').eq('hall_id', hallId).order('sort_order').order('name')
-    if (areaResult.error) { setError('Could not load the areas: ' + describeDbError(areaResult.error, 'The operation could not be completed.')); setBusy(false); return }
+    if (areaResult.error) { setError('تعذر تحميل المناطق: ' + describeDbError(areaResult.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
     const areaRows = (areaResult.data || []) as Area[]
     setAreas(areaRows)
     const wantedArea = preferredArea ?? selectedArea
@@ -60,7 +60,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     let tableQuery = supabase.from('dining_tables').select('id,hall_id,area_id,table_number,table_name,seats,sort_order,is_active').eq('hall_id', hallId)
     tableQuery = areaId ? tableQuery.eq('area_id', areaId) : tableQuery.is('area_id', null)
     const tableResult = await tableQuery.order('table_number', { ascending: true })
-    if (tableResult.error) setError('Could not load the tables: ' + describeDbError(tableResult.error, 'The operation could not be completed.'))
+    if (tableResult.error) setError('تعذر تحميل الطاولات: ' + describeDbError(tableResult.error, 'تعذر تنفيذ العملية'))
     else setTables((tableResult.data || []) as DiningTable[])
     // أرقام كل طاولات الفرع: الرقم ميتكررش في أي صالة، مش في الصالة دي بس.
     const allTablesResult = hallRows.length
@@ -76,23 +76,23 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const refresh = () => void load(branchId)
 
   const saveHall = async () => {
-    if (!supabase || !branchId || !hallName.trim()) return setError('Enter the hall name first.')
+    if (!supabase || !branchId || !hallName.trim()) return setError('اكتب اسم الصالة أولاً.')
     setBusy(true); setError('')
     const result = editingHall
       ? await supabase.from('dining_halls').update({ name: hallName.trim() }).eq('id', editingHall)
       : await supabase.from('dining_halls').insert({ branch_id: branchId, name: hallName.trim(), sort_order: halls.length })
-    if (result.error) setError('Could not save the hall: ' + describeDbError(result.error, 'The operation could not be completed.'))
+    if (result.error) setError('تعذر حفظ الصالة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice(editingHall ? 'تم تعديل الصالة.' : 'تمت إضافة الصالة.'); setHallName(''); setEditingHall(null); setForm(null); await load(branchId) }
     setBusy(false)
   }
 
   const saveArea = async () => {
-    if (!supabase || !selectedHall || !areaName.trim()) return setError('Enter the area name first.')
+    if (!supabase || !selectedHall || !areaName.trim()) return setError('اكتب اسم المنطقة أولاً.')
     setBusy(true); setError('')
     const result = editingArea
       ? await supabase.from('dining_areas').update({ name: areaName.trim() }).eq('id', editingArea)
       : await supabase.from('dining_areas').insert({ hall_id: selectedHall, name: areaName.trim(), sort_order: areas.length })
-    if (result.error) setError('Could not save the area: ' + describeDbError(result.error, 'The operation could not be completed.'))
+    if (result.error) setError('تعذر حفظ المنطقة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice(editingArea ? 'تم تعديل المنطقة.' : 'تمت إضافة المنطقة.'); setAreaName(''); setEditingArea(null); setForm(null); await load(branchId) }
     setBusy(false)
   }
@@ -100,16 +100,16 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const saveTable = async () => {
     if (!supabase || !selectedHall) return
     const number = Number(tableNumber), seats = Number(tableSeats)
-    if (!Number.isInteger(number) || number < 1 || !Number.isInteger(seats) || seats < 1) return setError('Check the table number and the number of seats.')
+    if (!Number.isInteger(number) || number < 1 || !Number.isInteger(seats) || seats < 1) return setError('راجع رقم الطاولة وعدد الكراسي.')
     setBusy(true); setError('')
     // رقم الطاولة ميتكررش داخل نفس المنطقة، وأول رقم فاضي هو الاقتراح الافتراضي.
     const duplicate = (branchTables.length ? branchTables : tables).some(t => Number(t.table_number) === number && t.id !== editingTable)
-    if (duplicate) { setError('A table with the same number already exists (' + number + ') in the restaurant. Numbers must be unique across all halls; the first free number is ' + nextNumber + '.'); return }
+    if (duplicate) { setError('فيه طاولة بنفس الرقم (' + number + ') في المطعم. الأرقام لازم تكون مختلفة في كل الصالات، وأول رقم فاضي عندك ' + nextNumber + '.'); return }
     const payload = { table_number: number, table_name: tableName.trim() || null, seats }
     const result = editingTable
       ? await supabase.from('dining_tables').update(payload).eq('id', editingTable)
       : await supabase.from('dining_tables').insert({ ...payload, hall_id: selectedHall, area_id: selectedArea || null, sort_order: number })
-    if (result.error) setError('Could not save the table: ' + describeDbError(result.error, 'The operation could not be completed.'))
+    if (result.error) setError('تعذر حفظ الطاولة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice(editingTable ? 'تم تعديل الطاولة.' : 'تمت إضافة الطاولة.'); setTableNumber(String(nextNumber)); setTableName(''); setEditingTable(null); setForm(null); await load(branchId) }
     setBusy(false)
   }
@@ -117,13 +117,13 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const createBulkTables = async () => {
     if (!supabase || !selectedHall) return
     const count = Number(bulkCount), start = Number(bulkStart)
-    if (!Number.isInteger(count) || count < 1 || count > 200 || !Number.isInteger(start) || start < 1) return setError('Enter a count between 1 and 200 and a valid starting number.')
+    if (!Number.isInteger(count) || count < 1 || count > 200 || !Number.isInteger(start) || start < 1) return setError('أدخل عددًا من 1 إلى 200 ورقم بداية صحيح.')
     const existing = new Set(tables.map(t => t.table_number))
     const rows = Array.from({ length: count }, (_, i) => start + i).filter(n => !existing.has(n)).map((n, i) => ({ hall_id: selectedHall, area_id: selectedArea || null, table_number: n, seats: Number(tableSeats) || 4, sort_order: n }))
-    if (!rows.length) return setError('These table numbers already exist in the area.')
+    if (!rows.length) return setError('أرقام الطاولات دي موجودة بالفعل في المنطقة.')
     setBusy(true); setError('')
     const result = await supabase.from('dining_tables').insert(rows)
-    if (result.error) setError('Could not create the tables: ' + describeDbError(result.error, 'The operation could not be completed.'))
+    if (result.error) setError('تعذر إنشاء الطاولات: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم إنشاء ' + rows.length + ' طاولة.'); setForm(null); await load(branchId) }
     setBusy(false)
   }
@@ -142,11 +142,11 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     }
     if (tableIds.length) {
       const openOrders = await supabase.from('orders').select('id').in('table_id', tableIds).not('status','in','("paid","cancelled")').limit(1)
-      if ((openOrders.data || []).length) { setError('Cannot delete ' + label + ' because it has an open order. Close that order first.'); setBusy(false); return }
+      if ((openOrders.data || []).length) { setError('مش ممكن تحذف ' + label + ' لأن عليها أوردر مفتوح. اقفل الأوردر الأول.'); setBusy(false); return }
     }
     if (!window.confirm('هل تريد حذف ' + label + '؟' + (table !== 'dining_tables' ? ' سيتم حذف العناصر التابعة لها أيضاً.' : ''))) { setBusy(false); return }
     const result = await supabase.from(table).delete().eq('id', id)
-    if (result.error) setError('Could not delete: ' + describeDbError(result.error, 'The operation could not be completed.'))
+    if (result.error) setError('تعذر الحذف: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم الحذف.'); if (table === 'dining_halls' && selectedHall === id) setSelectedHall(''); if (table === 'dining_areas' && selectedArea === id) setSelectedArea(''); await load(branchId) }
     setBusy(false)
   }
@@ -159,7 +159,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
         <button className="printer-refresh" onClick={refresh} disabled={busy}><RefreshCw size={15}/> تحديث</button>
       </div>
     </div>
-    {!isSupabaseConfigured && <div className="printer-alert">The database is not connected.</div>}
+    {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة.</div>}
     {error && <div className="printer-alert"><AlertCircle size={15}/>{error}</div>}
     {notice && <div className="printer-notice">{notice}</div>}
     {form && <section className="printer-form">

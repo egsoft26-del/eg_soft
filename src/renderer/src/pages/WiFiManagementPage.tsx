@@ -19,30 +19,30 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
   const [notice, setNotice] = useState('')
 
   const load = async () => {
-    if (!supabase) { setError('The database is not connected.'); setLoading(false); return }
+    if (!supabase) { setError('قاعدة البيانات غير متصلة.'); setLoading(false); return }
     setLoading(true); setError('')
     const rest = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
-    if (rest.error || !rest.data) { setError(describeDbError(rest.error, 'The restaurant was not found.')); setLoading(false); return }
+    if (rest.error || !rest.data) { setError(describeDbError(rest.error, 'لم يتم العثور على المطعم')); setLoading(false); return }
     setRestaurantId(rest.data.id)
     const found = await supabase.from('wifi_settings').select('id,is_enabled,charging_mode,billing_scope').eq('restaurant_id', rest.data.id).maybeSingle()
-    if (found.error) { setError(describeDbError(found.error, 'The operation could not be completed.')); setLoading(false); return }
+    if (found.error) { setError(describeDbError(found.error, 'تعذر تنفيذ العملية')); setLoading(false); return }
     let current = found.data as Settings | null
     if (!current) {
       const created = await supabase.from('wifi_settings').insert({ restaurant_id: rest.data.id }).select('id,is_enabled,charging_mode,billing_scope').single()
       if (created.error?.code === '23505') {
         // Another screen/session may have created the unique restaurant settings after our first read.
         const retry = await supabase.from('wifi_settings').select('id,is_enabled,charging_mode,billing_scope').eq('restaurant_id', rest.data.id).single()
-        if (retry.error || !retry.data) { setError(describeDbError(retry.error, 'Could not load the current Wi-Fi settings.')); setLoading(false); return }
+        if (retry.error || !retry.data) { setError(describeDbError(retry.error, 'تعذر تحميل إعدادات الواي فاي الموجودة')); setLoading(false); return }
         current = retry.data as Settings
       } else if (created.error || !created.data) {
-        setError(describeDbError(created.error, 'Could not create the Wi-Fi settings.')); setLoading(false); return
+        setError(describeDbError(created.error, 'تعذر إنشاء إعدادات الواي فاي')); setLoading(false); return
       } else {
         current = created.data as Settings
       }
     }
     setSettings(current)
     const rows = await supabase.from('wifi_price_tiers').select('id,from_minute,to_minute,price,is_free,sort_order').eq('settings_id', current.id).order('sort_order')
-    if (rows.error) setError(describeDbError(rows.error, 'The operation could not be completed.'))
+    if (rows.error) setError(describeDbError(rows.error, 'تعذر تنفيذ العملية'))
     else if (rows.data?.length) {
       setTiers(rows.data.map((row:any)=>({ id:row.id, from_minute:Number(row.from_minute), to_minute:row.to_minute===null?null:Number(row.to_minute), price:Number(row.price), is_free:Boolean(row.is_free), sort_order:Number(row.sort_order) })))
       setLoadedTierIds(rows.data.map((row:any)=>String(row.id)))
@@ -55,21 +55,21 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
     if (!supabase || !settings || !restaurantId) return
     const sorted = [...tiers].sort((a,b)=>a.from_minute-b.from_minute)
     if (settings.charging_mode === 'paid' && (!sorted.length || sorted[0].from_minute !== 0 || sorted.some((tier,index)=>tier.from_minute < 0 || (tier.to_minute !== null && tier.to_minute <= tier.from_minute) || (index>0 && sorted[index-1].to_minute !== tier.from_minute)))) {
-      setError('Check the time tiers: they must start at zero and connect with no gaps or overlaps.'); return
+      setError('راجع شرائح الوقت: لازم تبدأ من صفر، وتكون متصلة من غير تداخل أو فجوات.'); return
     }
     setSaving(true); setError(''); setNotice('')
     const updated = await supabase.from('wifi_settings').update({ is_enabled:settings.is_enabled, charging_mode:settings.charging_mode, billing_scope:settings.billing_scope, updated_at:new Date().toISOString() }).eq('id',settings.id)
-    if (updated.error) { setError(describeDbError(updated.error, 'The operation could not be completed.')); setSaving(false); return }
+    if (updated.error) { setError(describeDbError(updated.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     // بنضيف الجديد الأول وبعدين نمسح القديم: لو الإضافة فشلت المحل مايفضلش من غير شرائح.
     // والمسح بيشمل كل الشرائح اللي كانت محمّلة، فالشريحة اللي اتشالت بالزرار ما ترجعش بعد الريفريش.
     if (settings.charging_mode === 'paid') {
       const inserted = await supabase.from('wifi_price_tiers').insert(sorted.map((tier,index)=>({ settings_id:settings.id, from_minute:tier.from_minute, to_minute:tier.to_minute, price:tier.is_free?0:tier.price, is_free:tier.is_free, sort_order:index })))
-      if (inserted.error) { setError(describeDbError(inserted.error, 'The operation could not be completed.')); setSaving(false); return }
+      if (inserted.error) { setError(describeDbError(inserted.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     }
     const previousIds = [...new Set([...loadedTierIds, ...tiers.map(tier => tier.id).filter(Boolean)])]
     if (previousIds.length) {
       const removed = await supabase.from('wifi_price_tiers').delete().in('id',previousIds)
-      if (removed.error) { setError('The new tiers were saved but the old ones could not be removed: ' + describeDbError(removed.error, 'The operation could not be completed.')); setSaving(false); await load(); return }
+      if (removed.error) { setError('الشرائح الجديدة اتحفظت لكن تعذر مسح القديمة: ' + describeDbError(removed.error, 'تعذر تنفيذ العملية')); setSaving(false); await load(); return }
     }
     setNotice('تم حفظ إعدادات خدمة الواي فاي')
     setSaving(false); await load()
@@ -79,7 +79,7 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
   const addTier = () => {
     const sorted=[...tiers].sort((a,b)=>a.from_minute-b.from_minute)
     const last=sorted[sorted.length-1]
-    if (last && last.to_minute===null) { setError('Set the end of the last tier before adding another one.'); return }
+    if (last && last.to_minute===null) { setError('حدد نهاية الشريحة الأخيرة قبل إضافة شريحة بعدها.'); return }
     setTiers(old=>[...old,{from_minute:last?.to_minute ?? 0,to_minute:null,price:0,is_free:false,sort_order:old.length}])
   }
 

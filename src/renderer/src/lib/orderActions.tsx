@@ -28,7 +28,7 @@ const releaseKey = (orderId: string, lineId: string, quantity: number) => orderI
 const clearReleased = (orderId: string) => { for (const key of Array.from(releasedLines)) if (key.startsWith(orderId + ':')) releasedLines.delete(key) }
 
 export async function recalcOrderTotals(orderId: string): Promise<ActionResult> {
-  if (!supabase) return { error: 'The database is not connected' }
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const items = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id', orderId)
   if (items.error) return { error: items.error.message }
   const order = await supabase.from('orders').select('delivery_fee,wifi_amount,discount').eq('id', orderId).single()
@@ -54,9 +54,9 @@ export async function recalcOrderTotals(orderId: string): Promise<ActionResult> 
   return notice ? { notice } : {}
 }
 
-const staleOrderMessage = 'This order is now closed or cancelled. Close the window and pick an open order.'
+const staleOrderMessage = 'الأوردر بقى مقفول أو ملغي، اقفل النافذة واختار أوردر مفتوح.'
 const readOpenOrder = async (orderId: string): Promise<{ status?: string; error?: string }> => {
-  if (!supabase) return { error: 'The database is not connected' }
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const order = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
   if (order.error) return { error: order.error.message }
   if (!order.data) return { error: staleOrderMessage }
@@ -65,7 +65,7 @@ const readOpenOrder = async (orderId: string): Promise<{ status?: string; error?
 }
 
 export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Promise<ActionResult> {
-  if (!supabase) return { error: 'The database is not connected' }
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const orderState = await readOpenOrder(orderId)
   if (orderState.error) return { error: orderState.error }
   for (const row of rows) {
@@ -101,7 +101,7 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
 }
 
 export async function cancelOrderNow(orderId: string, prepared: boolean, reason: string): Promise<ActionResult> {
-  if (!supabase) return { error: 'The database is not connected' }
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const orderRow = await supabase.from('orders').select('table_id,delivery_driver_received,status').eq('id', orderId).maybeSingle()
   if (orderRow.error) return { error: orderRow.error.message }
   if (!orderRow.data) return { error: staleOrderMessage }
@@ -139,7 +139,7 @@ export async function cancelOrderNow(orderId: string, prepared: boolean, reason:
 }
 
 export async function transferOrderLines(sourceOrderId: string, destinationOrderId: string, rows: QueuedLine[]): Promise<ActionResult> {
-  if (!supabase) return { error: 'The database is not connected' }
+  if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const sourceState = await readOpenOrder(sourceOrderId)
   if (sourceState.error) return { error: sourceState.error }
   // بنقرا الأوردر اللي هينقل إليه من جديد، لأنه ممكن يكون اتقفل أو اتلغى بعد ما النافذة اتفتحت.
@@ -237,15 +237,15 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
 
   const queue = (line: ActionLine) => {
     const quantity = Number(quantities[line.id] || 0)
-    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > line.quantity) { setLocalError('The quantity is not valid or more than the item quantity'); return }
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > line.quantity) { setLocalError('الكمية غير صحيحة أو أكبر من كمية الصنف'); return }
     setQueued(old => [...old.filter(row => row.line.id !== line.id), { line, quantity, prepared: madeStatuses.includes(line.kds_status || '') }])
     setQuantities(old => ({ ...old, [line.id]: '' }))
     setLocalError('')
   }
 
   const submit = () => {
-    if (!queued.length) { setLocalError(isDelete ? 'Choose the items and quantities to delete first.' : 'Choose the items and quantities to move first.'); return }
-    if (!isDelete && !destinationId) { setLocalError('Choose the order to move the items to.'); return }
+    if (!queued.length) { setLocalError(isDelete ? 'اختار الأصناف والكميات اللي عايز تحذفها الأول.' : 'اختار الأصناف والكميات اللي عايز تنقلها الأول.'); return }
+    if (!isDelete && !destinationId) { setLocalError('اختار الأوردر اللي هتنقل إليه الأصناف.'); return }
     setLocalError('')
     onConfirm(queued, destinationId)
   }

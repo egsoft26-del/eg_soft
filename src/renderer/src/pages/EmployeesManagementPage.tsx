@@ -56,23 +56,23 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [attendanceSaving,setAttendanceSaving]=useState(false)
 
   const load=async()=>{
-    if(!supabase){setError('The database is not connected');setLoading(false);return}
+    if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
     const restaurant=await supabase.from('restaurants').select('id').eq('is_active',true).limit(1).maybeSingle()
-    if(restaurant.error||!restaurant.data){setError(describeDbError(restaurant.error, 'The restaurant was not found.'));setLoading(false);return}
+    if(restaurant.error||!restaurant.data){setError(describeDbError(restaurant.error, 'لم يتم العثور على المطعم'));setLoading(false);return}
     setRestaurantId(restaurant.data.id)
     const [branchResult,employeeResult]=await Promise.all([
       supabase.from('branches').select('id,name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name'),
       supabase.from('employees').select('*').eq('restaurant_id',restaurant.data.id).order('name')
     ])
-    if(branchResult.error)setError(describeDbError(branchResult.error, 'The operation could not be completed.'));else setBranches(branchResult.data||[])
-    if(employeeResult.error)setError(describeDbError(employeeResult.error, 'The operation could not be completed.'));else setEmployees((employeeResult.data||[]) as Employee[])
+    if(branchResult.error)setError(describeDbError(branchResult.error, 'تعذر تنفيذ العملية'));else setBranches(branchResult.data||[])
+    if(employeeResult.error)setError(describeDbError(employeeResult.error, 'تعذر تنفيذ العملية'));else setEmployees((employeeResult.data||[]) as Employee[])
     setLoading(false)
   }
   useEffect(()=>{void load()},[])
 
-  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(describeDbError(monthResult.error, 'The operation could not be completed.'));setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(describeDbError(result.error, 'The operation could not be completed.'));setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(describeDbError(audit.error, 'The operation could not be completed.'));else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
+  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(describeDbError(monthResult.error, 'تعذر تنفيذ العملية'));setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(describeDbError(audit.error, 'تعذر تنفيذ العملية'));else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
   const editAttendance=(row:AttendanceRow)=>{setEditingAttendance(row);setAttendanceEdit({checkIn:row.check_in_at?new Date(row.check_in_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):'',checkOut:row.check_out_at?new Date(row.check_out_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):''})}
-  const saveAttendanceEdit=async()=>{if(!supabase||!editingAttendance||!reportEmployee||attendanceSaving)return;setAttendanceSaving(true);setReportError('');const result=await supabase.rpc('manager_update_employee_attendance',{p_attendance_id:editingAttendance.id,p_check_in_time:attendanceEdit.checkIn||null,p_check_out_time:attendanceEdit.checkOut||null});if(result.error)setReportError(describeDbError(result.error, 'The operation could not be completed.'));else{setEditingAttendance(null);await loadAttendanceReport(reportEmployee.id,reportMonth)}setAttendanceSaving(false)}
+  const saveAttendanceEdit=async()=>{if(!supabase||!editingAttendance||!reportEmployee||attendanceSaving)return;setAttendanceSaving(true);setReportError('');const result=await supabase.rpc('manager_update_employee_attendance',{p_attendance_id:editingAttendance.id,p_check_in_time:attendanceEdit.checkIn||null,p_check_out_time:attendanceEdit.checkOut||null});if(result.error)setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setEditingAttendance(null);await loadAttendanceReport(reportEmployee.id,reportMonth)}setAttendanceSaving(false)}
   const openAttendanceReport=async(employee:Employee)=>{setReportEmployee(employee);setReportMonth(currentMonth());setReportMonthRecord(null);setReportRows([]);setAuditRows([]);await loadAttendanceReport(employee.id,currentMonth())}
   const startNew=()=>{setEditingId('');setForm({...emptyForm,branch_id:branches[0]?.id||''});setShowForm(true);setError('');setMessage('')}
   const startEdit=(employee:Employee)=>{
@@ -91,22 +91,22 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const save=async()=>{
     if(!supabase||!restaurantId||saving)return
     if(activeTab==='external'){
-      if(!form.name.trim()){setError('The external driver name is required');return}
+      if(!form.name.trim()){setError('اسم الطيار الخارجي مطلوب');return}
       const externalCommission=Number(form.delivery_commission_per_order||0)
-      if(!Number.isFinite(externalCommission)||externalCommission<0){setError('The order commission must be a valid number and not negative');return}
+      if(!Number.isFinite(externalCommission)||externalCommission<0){setError('عمولة الأوردر لازم تكون رقم صحيح غير سالب');return}
       setSaving(true);setError('');setMessage('')
       const payload={restaurant_id:restaurantId,employee_type:'external_driver',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,name:form.name.trim(),job_title:'طيار خارجي',department:null,phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,base_salary:0,delivery_commission_per_order:externalCommission,overtime_hour_rate:0,shortage_hour_rate:0,shift_start:null,shift_end:null,shift_hours:8,break_minutes:0,grace_minutes:0,hire_date:null,emergency_contact_name:null,emergency_contact_phone:null,notes:form.notes.trim()||null}
       const result=editingId?await supabase.from('employees').update(payload).eq('id',editingId):await supabase.from('employees').insert(payload)
-      if(result.error)setError(describeDbError(result.error, 'The operation could not be completed.'));else{setMessage(editingId?'تم تحديث بيانات الطيار الخارجي':'تمت إضافة الطيار الخارجي');setShowForm(false);setForm(emptyForm);setEditingId('');await load()}
+      if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setMessage(editingId?'تم تحديث بيانات الطيار الخارجي':'تمت إضافة الطيار الخارجي');setShowForm(false);setForm(emptyForm);setEditingId('');await load()}
       setSaving(false);return
     }
-    if(!form.name.trim()||!form.job_title.trim()){setError('Employee name and job title are required');return}
-    if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('Set a PIN of 4 to 8 digits for the employee');return}
-    if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('The PIN must be 4 to 8 digits');return}
+    if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}
+    if(!editingId && !/^[0-9]{4,8}$/.test(form.pin)){setError('حدد رقم سري للموظف من 4 إلى 8 أرقام');return}
+    if(form.pin && !/^[0-9]{4,8}$/.test(form.pin)){setError('الرقم السري لازم يكون من 4 إلى 8 أرقام');return}
     const numeric=[form.base_salary,form.overtime_hour_rate,form.shortage_hour_rate,form.shift_hours].map(Number)
     const deliveryCommission=Number(form.delivery_commission_per_order||0)
-    if((activeTab==='drivers'&&(!Number.isFinite(deliveryCommission)||deliveryCommission<0))){setError('The order commission must be a valid number and not negative');return}
-    if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0){setError('Check the salary, overtime and shortage values. Required working hours must be above zero.');return}
+    if((activeTab==='drivers'&&(!Number.isFinite(deliveryCommission)||deliveryCommission<0))){setError('عمولة الأوردر لازم تكون رقم صحيح غير سالب');return}
+    if(numeric.some(v=>!Number.isFinite(v)||v<0)||numeric[3]<=0){setError('راجع قيم الراتب والإضافي والعجز، وعدد ساعات العمل المطلوبة لازم يكون أكبر من صفر');return}
     setSaving(true);setError('');setMessage('')
     const payload={
       restaurant_id:restaurantId,employee_type:activeTab==='drivers'?'driver':'employee',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,
@@ -122,12 +122,12 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     const result=editingId
       ? await supabase.from('employees').update(payload).eq('id',editingId)
       : await supabase.from('employees').insert(payload).select('id').single()
-    if(result.error)setError(describeDbError(result.error, 'The operation could not be completed.'))
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else {
       if(!editingId) employeeId=result.data.id
       if(form.pin.trim()) {
         const pinResult=await supabase.rpc('set_employee_pin',{p_employee_id:employeeId,p_pin:form.pin.trim()})
-        if(pinResult.error){setError('The employee was saved but the PIN could not be saved: ' + describeDbError(pinResult.error, 'The operation could not be completed.'));setSaving(false);await load();return}
+        if(pinResult.error){setError('اتحفظت بيانات الموظف لكن ماقدرتش أحفظ الرقم السري: ' + describeDbError(pinResult.error, 'تعذر تنفيذ العملية'));setSaving(false);await load();return}
       }
       setMessage(editingId?(form.pin.trim()?'تم تحديث بيانات الموظف والرقم السري':'تم تحديث بيانات الموظف'):'تمت إضافة الموظف وحفظ الرقم السري')
       setShowForm(false);setForm(emptyForm);setEditingId('');await load()
@@ -137,7 +137,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const toggleActive=async(employee:Employee)=>{
     if(!supabase)return
     const result=await supabase.from('employees').update({is_active:!employee.is_active}).eq('id',employee.id)
-    if(result.error)setError(describeDbError(result.error, 'The operation could not be completed.'));else await load()
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else await load()
   }
   const deleteEmployee=async(employee:Employee)=>{
     if(!supabase)return
@@ -145,7 +145,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     if(!confirmed)return
     setError('');setMessage('')
     const result=await supabase.from('employees').delete().eq('id',employee.id).eq('restaurant_id',restaurantId)
-    if(result.error){setError('Could not delete the employee: ' + describeDbError(result.error, 'The operation could not be completed.'));return}
+    if(result.error){setError('تعذر حذف الموظف: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'));return}
     if(reportEmployee?.id===employee.id){setReportEmployee(null);setReportRows([]);setEditingAttendance(null)}
     setMessage('تم حذف الموظف وكل البيانات المرتبطة به')
     await load()

@@ -19,11 +19,11 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const [error,setError]=useState('')
   const [notice,setNotice]=useState('')
   const load=async()=>{
-    if(!supabase){setError('The database is not connected.');return}
+    if(!supabase){setError('قاعدة البيانات غير متصلة.');return}
     setBusy(true);setError('')
     const restaurant=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).single()
     if(restaurant.error||!restaurant.data?.id){
-      setError('Could not find the current restaurant.')
+      setError('تعذر تحديد المطعم الحالي.')
       setBusy(false)
       return
     }
@@ -31,9 +31,9 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
       supabase.from('menu_ingredients').select('id,name,base_unit,is_active').eq('restaurant_id',restaurant.data.id).order('name'),
       supabase.from('inventory_items').select('name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name')
     ])
-    if(materialsResult.error)setError('Could not load the menu materials: ' + describeDbError(materialsResult.error, 'The operation could not be completed.'))
+    if(materialsResult.error)setError('تعذر تحميل خامات المنيو: ' + describeDbError(materialsResult.error, 'تعذر تنفيذ العملية'))
     else setItems((materialsResult.data||[]) as Material[])
-    if(inventoryResult.error)setError('Could not load the stock material suggestions: ' + describeDbError(inventoryResult.error, 'The operation could not be completed.'))
+    if(inventoryResult.error)setError('تعذر تحميل اقتراحات خامات المخزن: ' + describeDbError(inventoryResult.error, 'تعذر تنفيذ العملية'))
     else setInventoryNames([...new Set(((inventoryResult.data||[]) as InventoryName[]).map(x=>x.name).filter(Boolean))])
     setBusy(false)
   }
@@ -47,28 +47,28 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const save=async()=>{
     if(!supabase||!name.trim())return
     const selectedUnit=(unit==='custom'?customUnit:unit).trim()
-    if(!selectedUnit){setError('Choose a unit or type a new one.');return}
+    if(!selectedUnit){setError('اختار وحدة القياس أو اكتب وحدة جديدة.');return}
     setBusy(true);setError('');setNotice('')
     let result
     if(editing) result=await supabase.from('menu_ingredients').update({name:name.trim(),base_unit:selectedUnit}).eq('id',editing)
     else {
       const restaurant=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).single()
-      if(restaurant.error||!restaurant.data?.id){setError('Could not find the current restaurant.');setBusy(false);return}
+      if(restaurant.error||!restaurant.data?.id){setError('تعذر تحديد المطعم الحالي.');setBusy(false);return}
       result=await supabase.from('menu_ingredients').insert({name:name.trim(),base_unit:selectedUnit,restaurant_id:restaurant.data.id})
     }
-    if(result.error)setError(result.error.code==='23505'?'This material name already exists.':result.error.message)
+    if(result.error)setError(result.error.code==='23505'?'اسم الخامة موجود بالفعل.':result.error.message)
     else{setNotice(editing?'تم تعديل الخامة ووحدة قياسها':'تمت إضافة الخامة');reset();await load()}
     setBusy(false)
   }
   const toggle=async(item:Material)=>{
     if(!supabase)return
     const r=await supabase.from('menu_ingredients').update({is_active:!item.is_active}).eq('id',item.id)
-    if(r.error)setError(describeDbError(r.error, 'The operation could not be completed.'));else await load()
+    if(r.error)setError(describeDbError(r.error, 'تعذر تنفيذ العملية'));else await load()
   }
   const remove=async(item:Material)=>{
     if(!supabase||!window.confirm('حذف خامة المنيو «'+item.name+'»؟'))return
     const r=await supabase.from('menu_ingredients').delete().eq('id',item.id)
-    if(r.error)setError('The material cannot be deleted because a recipe uses it, or another error occurred: ' + describeDbError(r.error, 'The operation could not be completed.'))
+    if(r.error)setError('لا يمكن حذف الخامة لأنها مستخدمة في وصفة، أو حدث خطأ: ' + describeDbError(r.error, 'تعذر تنفيذ العملية'))
     else{setNotice('تم حذف الخامة');await load()}
   }
   const visible=items.filter(x=>x.name.toLowerCase().includes(search.toLowerCase()))

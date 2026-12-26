@@ -6,13 +6,13 @@ type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
 ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
   if (!args || typeof args.ipAddress !== 'string' || isIP(args.ipAddress) === 0) {
-    return { ok: false, message: 'The printer IP address is not valid. Enter an address like 192.168.1.150.' }
+    return { ok: false, message: 'عنوان IP الطابعة مش صحيح. اكتبه زي 192.168.1.150.' }
   }
   if (!Number.isInteger(args.port) || args.port < 1 || args.port > 65535) {
-    return { ok: false, message: 'The port number is not valid.' }
+    return { ok: false, message: 'رقم المنفذ مش صحيح.' }
   }
   if (args.paperWidth !== 58 && args.paperWidth !== 80) {
-    return { ok: false, message: 'This paper width is not supported.' }
+    return { ok: false, message: 'عرض الورق ده مش مدعوم.' }
   }
 
   return await new Promise<{ ok: boolean; message: string }>((resolve) => {
@@ -25,13 +25,13 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
       resolve(result)
     }
     socket.setTimeout(5000)
-    socket.once('timeout', () => finish({ ok: false, message: 'The connection timed out. Make sure the printer is on, on the same network, and the port is correct.' }))
+    socket.once('timeout', () => finish({ ok: false, message: 'الاتصال بالطابعة خد وقت طويل. اتأكد إنها شغالة وعلى نفس الشبكة والمنفذ صح.' }))
     socket.once('error', (error: NodeJS.ErrnoException) => {
       const message = error.code === 'ECONNREFUSED'
-        ? 'The printer refused the connection. Check the IP address and the port, and make sure network printing is enabled.'
+        ? 'الطابعة رفضت الاتصال. راجع الـIP والمنفذ وتأكد إن الطباعة الشبكية مفعّلة.'
         : error.code === 'EHOSTUNREACH' || error.code === 'ENETUNREACH'
-          ? 'The printer is not reachable on the network. Check the network cable and the IP address.'
-          : 'Could not connect to the printer: ' + (error.code || error.message)
+          ? 'الطابعة مش ظاهرة على الشبكة. راجع كابل الشبكة والـIP.'
+          : 'مش قادر أتصل بالطابعة: ' + (error.code || error.message)
       finish({ ok: false, message })
     })
     socket.connect(args.port, args.ipAddress, () => {
@@ -56,10 +56,10 @@ type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWi
 
 ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) => {
   if (!args || typeof args.html !== 'string' || !args.html.trim() || isIP(args.ipAddress) === 0) {
-    return { ok: false, message: 'The receipt data or the printer address is not valid.' }
+    return { ok: false, message: 'بيانات الفاتورة أو عنوان الطابعة مش صحيح.' }
   }
   if (!Number.isInteger(args.port) || args.port < 1 || args.port > 65535 || ![58,80].includes(args.paperWidth)) {
-    return { ok: false, message: 'The printer settings are not valid.' }
+    return { ok: false, message: 'إعدادات الطابعة مش صحيحة.' }
   }
   const copies = Math.min(5, Math.max(1, Math.floor(args.copies || 1)))
   const width = args.paperWidth === 58 ? 384 : 512
@@ -103,8 +103,8 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
       let settled = false
       const finish = (value:{ok:boolean;message:string}) => { if (settled) return; settled=true; socket.destroy(); resolve(value) }
       socket.setTimeout(10000)
-      socket.once('timeout',()=>finish({ok:false,message:'The connection to the printer timed out.'}))
-      socket.once('error',(error:NodeJS.ErrnoException)=>finish({ok:false,message:'Could not send the receipt to the printer. Check the printer IP, the port and that the printer is switched on (code: '+(error.code||'unknown')+').'}))
+      socket.once('timeout',()=>finish({ok:false,message:'الاتصال بالطابعة خد وقت طويل.'}))
+      socket.once('error',(error:NodeJS.ErrnoException)=>{ console.warn('[print] send failed', error.code || error.message); finish({ok:false,message:'مش قادر أبعت الفاتورة للطابعة. اتأكد من الـIP والمنفذ إن الطابعة شغالة.'}) })
       socket.connect(args.port,args.ipAddress,()=>{
         const jobs = Buffer.concat(Array.from({length:copies},()=>job))
         socket.end(jobs,()=>finish({ok:true,message:'تم إرسال الفاتورة الحرارية للطابعة.'}))
@@ -120,7 +120,7 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
 
 ipcMain.handle('egsoft:print', async (_event, html: string) => {
   if (typeof html !== 'string' || !html.trim()) {
-    return { ok: false, message: 'There is nothing to print.' }
+    return { ok: false, message: 'مفيش بيانات جاهزة للطباعة.' }
   }
 
   const printWindow = new BrowserWindow({
@@ -144,7 +144,7 @@ ipcMain.handle('egsoft:print', async (_event, html: string) => {
         if (!printWindow.isDestroyed()) printWindow.close()
         resolve(success
           ? { ok: true, message: 'تم إرسال مستند الطباعة.' }
-          : { ok: false, message: failureReason === 'Print job canceled' ? 'تم إلغاء الطباعة.' : 'Printing failed. Check the printer and try again.' })
+          : { ok: false, message: failureReason === 'Print job canceled' ? 'تم إلغاء الطباعة.' : 'الطباعة ماحصلتش. راجع الطابعة وجرب تاني.' })
       })
     })
   } catch (error) {
@@ -154,7 +154,7 @@ ipcMain.handle('egsoft:print', async (_event, html: string) => {
 })
 
 ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggestedName: string) => {
-  if (typeof workbook !== 'string' || !workbook.trim()) return { ok: false, message: 'There is nothing to export.' }
+  if (typeof workbook !== 'string' || !workbook.trim()) return { ok: false, message: 'مفيش بيانات جاهزة للتصدير.' }
   const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Orders').replace(/[\\/:*?"<>|]/g, '-')
   const choice = await dialog.showSaveDialog({
     title: 'حفظ شيت الأوردرات Excel',
@@ -172,7 +172,7 @@ ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggested
 })
 
 ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: string) => {
-  if (typeof html !== 'string' || !html.trim()) return { ok: false, message: 'There is nothing to export.' }
+  if (typeof html !== 'string' || !html.trim()) return { ok: false, message: 'مفيش بيانات جاهزة للتصدير.' }
   const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Inventory').replace(/[\\/:*?"<>|]/g, '-')
   const choice = await dialog.showSaveDialog({
     title: 'حفظ تقرير المخزن PDF',
@@ -209,7 +209,7 @@ ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
   const allowed = ['http:', 'https:', 'tel:', 'mailto:']
   try {
     const url = new URL(String(target || ''))
-    if (!allowed.includes(url.protocol)) return { ok: false, message: 'This link is not allowed.' }
+    if (!allowed.includes(url.protocol)) return { ok: false, message: 'الرابط ده مش مسموح.' }
     await shell.openExternal(url.toString())
     return { ok: true }
   } catch (error) {
@@ -236,7 +236,7 @@ ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
   const stationMatch = /^kds-screen:([0-9a-f-]{36})$/i.exec(requestedPage)
   if (stationMatch) { createWindow('kds-screen', stationMatch[1]); return { ok: true } }
   const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds']
-  if (!allowedPages.includes(requestedPage as AppWindowPage)) return { ok: false, message: 'This screen is not available.' }
+  if (!allowedPages.includes(requestedPage as AppWindowPage)) return { ok: false, message: 'الشاشة المطلوبة مش متاحة.' }
   createWindow(requestedPage as AppWindowPage)
   return { ok: true }
 })

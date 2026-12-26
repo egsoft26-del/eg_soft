@@ -29,7 +29,7 @@ const fetchInChunks = async <T,>(ids: string[], run: (batch: string[]) => Promis
 const describeLoadError = (error: { message?: string } | null | undefined) => {
   const message = error?.message || ''
   if (/failed to fetch|networkerror|load failed|fetch failed/i.test(message)) return 'تعذر الاتصال بقاعدة البيانات. اتأكد من الشبكة واضغط تحديث.'
-  return message || 'unknown error'
+  return message || 'خطأ غير معروف'
 }
 
 type BusinessDay = { id: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
@@ -91,12 +91,12 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [savingDriverSettlement, setSavingDriverSettlement] = useState(false)
 
   const load = useCallback(async () => {
-    if (!supabase) { setError('The database is not connected'); return }
+    if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
     const db = supabase
     setLoading(true); setError('')
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
     if (branchResult.error || !branchResult.data?.id) {
-      setError(describeDbError(branchResult.error, 'No active branch was found.')); setLoading(false); return
+      setError(describeDbError(branchResult.error, 'لا يوجد فرع نشط')); setLoading(false); return
     }
     const restaurantResult = await supabase.from('restaurants').select('name').order('is_active',{ascending:false}).limit(1).maybeSingle()
     setRestaurantName(String((restaurantResult.data as { name?: string | null } | null)?.name || ''))
@@ -104,10 +104,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     let dayResult = await supabase.from('business_days')
       .select('id,business_day_number,opened_at,closed_at,status,closing_report')
       .eq('branch_id', activeBranchId).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
-    if (dayResult.error) { setError('Could not load the business day: ' + describeDbError(dayResult.error, 'The operation could not be completed.')); setLoading(false); return }
+    if (dayResult.error) { setError('تعذر تحميل يوم التشغيل: ' + describeDbError(dayResult.error, 'تعذر تنفيذ العملية')); setLoading(false); return }
     if (!dayResult.data) {
       const createdDay = await supabase.from('business_days').insert({ branch_id: activeBranchId }).select('id,business_day_number,opened_at,closed_at,status,closing_report').single()
-      if (createdDay.error || !createdDay.data) { setError('Could not start a new business day: ' + (createdDay.error?.message || 'unknown error')); setLoading(false); return }
+      if (createdDay.error || !createdDay.data) { setError('تعذر بدء يوم تشغيل جديد: ' + (createdDay.error?.message || 'خطأ غير معروف')); setLoading(false); return }
       dayResult = { data: createdDay.data, error: null } as typeof dayResult
     }
     const currentDay = dayResult.data as BusinessDay
@@ -117,7 +117,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
-      setError('Could not load the revenue data: ' + describeLoadError(orderResult.error || partitionResult.error))
+      setError('تعذر تحميل بيانات الإيراد: ' + describeLoadError(orderResult.error || partitionResult.error))
       setLoading(false); return
     }
     const allOrders = (orderResult.data || []) as Order[]
@@ -125,7 +125,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const receivedDriverOrders = allOrders.filter(o => o.order_type === 'delivery' && o.delivery_driver_received && o.delivery_driver_id)
     const driverIds = [...new Set(receivedDriverOrders.map(o => o.delivery_driver_id as string))]
     const driverResult = driverIds.length ? await supabase.from('employees').select('id,name,employee_type').in('id', driverIds) : { data: [], error: null }
-    if (driverResult.error) { setError('Could not load the driver names: ' + describeDbError(driverResult.error, 'The operation could not be completed.')); setLoading(false); return }
+    if (driverResult.error) { setError('تعذر تحميل أسماء الطيارين: ' + describeDbError(driverResult.error, 'تعذر تنفيذ العملية')); setLoading(false); return }
     setDrivers((driverResult.data || []) as DeliveryDriver[])
     const validIds = new Set(validOrders.map(o => o.id))
     const cancelledDriverIds = receivedDriverOrders.filter(o => o.status === 'cancelled').map(o => o.id)
@@ -140,7 +140,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       supabase.from('menu_categories').select('id,partition_id')
     ])
     if (paymentResult.error || cancelledCommissionResult.error || cancelledPaymentResult.error || itemResult.error || productResult.error || categoryResult.error) {
-      setError('Could not load the sales details: ' + describeLoadError(paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error))
+      setError('تعذر تحميل تفاصيل المبيعات: ' + describeLoadError(paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error))
       setLoading(false); return
     }
     setOrders(validOrders)
@@ -157,12 +157,12 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   useEffect(() => { void load() }, [load])
 
   const searchHistory = async () => {
-    if (!supabase || !fromDate || !toDate) { setError('Choose the start and end dates first'); return }
-    if (fromDate > toDate) { setError('The start date must be before the end date'); return }
+    if (!supabase || !fromDate || !toDate) { setError('اختار تاريخ البداية والنهاية الأول'); return }
+    if (fromDate > toDate) { setError('تاريخ البداية لازم يكون قبل تاريخ النهاية'); return }
     const db = supabase
     setHistoryLoading(true); setError(''); setHistorySearched(false)
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
-    if (branchResult.error || !branchResult.data?.id) { setError(describeDbError(branchResult.error, 'No active branch was found.')); setHistoryLoading(false); return }
+    if (branchResult.error || !branchResult.data?.id) { setError(describeDbError(branchResult.error, 'لا يوجد فرع نشط')); setHistoryLoading(false); return }
     const start = new Date(`${fromDate}T00:00:00`).toISOString()
     const endDate = new Date(`${toDate}T00:00:00`); endDate.setDate(endDate.getDate() + 1)
     const end = endDate.toISOString()
@@ -170,20 +170,20 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       .select('id,business_day_number,opened_at,closed_at,status,closing_report')
       .eq('branch_id', branchResult.data.id).gte('opened_at', start).lt('opened_at', end)
       .order('business_day_number', { ascending: true })
-    if (daysResult.error) { setError('Could not search the business days: ' + describeDbError(daysResult.error, 'The operation could not be completed.')); setHistoryLoading(false); return }
+    if (daysResult.error) { setError('تعذر البحث عن أيام التشغيل: ' + describeDbError(daysResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const days = (daysResult.data || []) as BusinessDay[]
     const dayIds = days.map(day => day.id)
     const ordersResult = dayIds.length ? await supabase.from('orders')
       .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount,delivery_fee')
       .in('business_day_id', dayIds).order('created_at', { ascending: true }) : { data: [], error: null }
-    if (ordersResult.error) { setError('Could not load the orders for this period: ' + describeDbError(ordersResult.error, 'The operation could not be completed.')); setHistoryLoading(false); return }
+    if (ordersResult.error) { setError('تعذر تحميل أوردرات الفترة: ' + describeDbError(ordersResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const validOrders = ((ordersResult.data || []) as Order[]).filter(order => order.status !== 'cancelled')
     const ids = validOrders.map(order => order.id)
     const [paymentsResult, itemsResult] = await Promise.all([
       fetchInChunks<Payment>(ids, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch)),
       fetchInChunks<Item>(ids, batch => db.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', batch))
     ])
-    if (paymentsResult.error || itemsResult.error) { setError('Could not load the period details: ' + describeLoadError(paymentsResult.error || itemsResult.error)); setHistoryLoading(false); return }
+    if (paymentsResult.error || itemsResult.error) { setError('تعذر تحميل تفاصيل الفترة: ' + describeLoadError(paymentsResult.error || itemsResult.error)); setHistoryLoading(false); return }
     const cancelledReceived = ((ordersResult.data || []) as Order[]).filter(order => order.status === 'cancelled' && order.order_type === 'delivery' && order.delivery_driver_received)
     setHistoryDays(days); setHistoryOrders(validOrders); setHistoryCommissionOrders([...validOrders, ...cancelledReceived])
     setHistoryPayments((paymentsResult.data || []) as Payment[])
@@ -494,10 +494,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const total = Math.round((wallet + cash + card) * 100) / 100
     const due = Math.round(settlingDriver.openBalance * 100) / 100
     if ([wallet, cash, card].some(value => !Number.isFinite(value) || value < 0)) {
-      setError('Check the payment amounts. They must be valid numbers and not negative.'); return
+      setError('راجع مبالغ طرق السداد، لازم تكون أرقام صحيحة ومش سالبة.'); return
     }
     if (total + 0.01 < due) {
-      setError('Wallet, cash and card together cannot be less than what the driver still owes: ' + money(due)); return
+      setError('مجموع المحفظة والنقدي والفيزا مينفعش يكون أقل من المتبقي على الطيار: ' + money(due)); return
     }
     if (!window.confirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
     setSavingDriverSettlement(true); setError('')
@@ -509,7 +509,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       p_card_amount: card
     })
     if (result.error) {
-      setError('Could not settle the driver account: ' + describeDbError(result.error, 'The operation could not be completed.'))
+      setError('تعذر تصفية حساب الطيار: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
       setSavingDriverSettlement(false); return
     }
     const closedCount = Number((result.data as { orders_closed?: number } | null)?.orders_closed || 0)
@@ -561,7 +561,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if (!supabase || !cancelBlockedOrder || cancelBlockedBusy) return
     const paidRow = await supabase.from('orders').select('paid_amount').eq('id', cancelBlockedOrder.id).maybeSingle()
     if (paidRow.error) { setCancelBlockedError(paidRow.error.message); return }
-    if (Number(paidRow.data?.paid_amount || 0) > 0) { setCancelBlockedError('Part of this order is already paid. Collect or refund it before cancelling.'); return }
+    if (Number(paidRow.data?.paid_amount || 0) > 0) { setCancelBlockedError('الأوردر مدفوع جزء منه. سدّد أو ارجع المبلغ الأول قبل الإلغاء.'); return }
     setCancelBlockedBusy(true); setCancelBlockedError('')
     try {
       const outcome = await cancelOrderNow(cancelBlockedOrder.id, prepared, reason)
@@ -588,7 +588,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       .neq('status', 'paid')
       .neq('status', 'cancelled')
     if (openOrdersResult.error) {
-      setError('Could not check the order status before closing the day: ' + describeDbError(openOrdersResult.error, 'The operation could not be completed.'))
+      setError('تعذر التحقق من حالة الأوردرات قبل الإقفال: ' + describeDbError(openOrdersResult.error, 'تعذر تنفيذ العملية'))
       setClosing(false); return
     }
     let openOrders = openOrdersResult.data || []
@@ -608,7 +608,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             const cancelled = await supabase.from('orders').update({status:'cancelled', updated_at:new Date().toISOString()}).in('id', closableIds.slice(start, start + IN_CHUNK))
             if (cancelled.error) { cancelError = cancelled.error; break }
           }
-          if (cancelError) { setError('Could not close the empty orders before closing the day: ' + cancelError.message); setClosing(false); return }
+          if (cancelError) { setError('تعذر إغلاق الأوردرات الفارغة قبل الإقفال: ' + cancelError.message); setClosing(false); return }
           openOrders = openOrders.filter(order => !closableIds.includes(order.id))
         }
       }
@@ -617,9 +617,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const dayOrderIds = (await supabase.from('orders').select('id').eq('business_day_id', businessDay.id)).data?.map(row => row.id) || []
     if (dayOrderIds.length) {
       const runningSessions = await fetchInChunks<{ id: string; order_id: string | null }>(dayOrderIds, batch => db.from('wifi_sessions').select('id,order_id').eq('status','running').in('order_id', batch))
-      if (runningSessions.error) { setError('Could not check the Wi-Fi sessions before closing the day: ' + describeDbError(runningSessions.error, 'The operation could not be completed.')); setClosing(false); return }
+      if (runningSessions.error) { setError('تعذر التحقق من جلسات الواي فاي قبل الإقفال: ' + describeDbError(runningSessions.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
       if ((runningSessions.data || []).length) {
-        setError('You cannot close the day. There are ' + (runningSessions.data || []).length + '  Wi-Fi sessions are still running. Stop them from the hall screen or cancel their orders.')
+        setError('مينفعش تقفل اليوم؛ فيه ' + (runningSessions.data || []).length + ' جلسة واي فاي لسه شغالة. اقفلها الأول من شاشة الصالة أو ألغِ الأوردر بتاعها.')
         setClosing(false); return
       }
     }
@@ -630,7 +630,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         label: 'SH' + (order.invoice_number ?? order.order_number ?? '—'),
         total: Number(order.total || 0)
       })))
-      setError('You cannot close the day. There are ' + openOrders.length + '  orders are still open. Close them from the list below.')
+      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم من القائمة اللي تحت.')
       setClosing(false); return
     }
     setBlockedOrders([])
@@ -652,7 +652,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       p_closing_report: closingReport
     })
     if (result.error) {
-      setError('Could not close the day: ' + describeDbError(result.error, 'The operation could not be completed.'))
+      setError('تعذر إقفال اليوم: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
       setClosing(false); return
     }
     await load()

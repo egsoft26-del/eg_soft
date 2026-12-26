@@ -213,7 +213,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       .eq('customer_id', row.id)
       .order('is_default', { ascending:false })
       .order('created_at')
-    if (result.error) { setCustomerError('Could not load the customer addresses: ' + describeDbError(result.error, 'The operation could not be completed.')); return }
+    if (result.error) { setCustomerError('تعذر تحميل عناوين العميل: ' + describeDbError(result.error, 'تعذر تنفيذ العملية')); return }
     const rows = (result.data || []) as CustomerAddress[]
     setCustomerAddresses(rows)
     setCustomerAddressId('')
@@ -246,7 +246,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const startDeliveryOrder = () => {
     if (!customerId || !customerAddressId || !address.trim()) {
-      setCustomerError('Choose a customer and a saved address first.')
+      setCustomerError('اختار عميل وعنوان محفوظ الأول.')
       return
     }
     setDeliveryCustomerReady(true)
@@ -258,7 +258,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (!supabase || !restaurantId) return
     const cleanPhone = phone.replace(/\D/g, '')
     if (!customer.trim() || !cleanPhone || !address.trim()) {
-      setCustomerError('Name, mobile number and main address are required.')
+      setCustomerError('الاسم ورقم الموبايل والعنوان الأساسي بيانات مطلوبة.')
       return
     }
     setCustomerSaveLoading(true)
@@ -271,7 +271,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         .ilike('phone', '%' + cleanPhone + '%')
       const duplicate = (possibleDuplicate.data || []).find(row => String(row.phone).replace(/\D/g, '') === cleanPhone)
       if (duplicate) {
-        setCustomerError('This mobile number is already registered. Pick the existing customer from the search results instead.')
+        setCustomerError('رقم الموبايل مسجل بالفعل. اختار العميل الموجود من نتائج البحث بدل تسجيله مرة تانية.')
         setCustomerSaveLoading(false)
         return
       }
@@ -280,7 +280,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         landline: landline.trim() || null, secondary_phone: secondaryPhone.trim() || null
       }).select('id').single()
       if (created.error || !created.data) {
-        setCustomerError(created.error?.code === '23505' ? 'This mobile number is already registered. Pick the existing customer from the search results.' : (created.error?.message || 'Could not save the customer.'))
+        setCustomerError(created.error?.code === '23505' ? 'رقم الموبايل مسجل بالفعل. اختار العميل الموجود من نتائج البحث.' : (created.error?.message || 'تعذر حفظ بيانات العميل'))
         setCustomerSaveLoading(false)
         return
       }
@@ -292,7 +292,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         landline: landline.trim() || null, secondary_phone: secondaryPhone.trim() || null
       }).eq('id', savedCustomerId)
       if (updated.error) {
-        setCustomerError('Could not update the customer: ' + describeDbError(updated.error, 'The operation could not be completed.'))
+        setCustomerError('تعذر تحديث بيانات العميل: ' + describeDbError(updated.error, 'تعذر تنفيذ العملية'))
         setCustomerSaveLoading(false)
         return
       }
@@ -310,7 +310,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         is_default: customerAddresses.length === 0
       }).select('id').single()
       if (createdAddress.error || !createdAddress.data) {
-        setCustomerError(describeDbError(createdAddress.error, 'Could not save the address.'))
+        setCustomerError(describeDbError(createdAddress.error, 'تعذر حفظ العنوان'))
         setCustomerSaveLoading(false)
         return
       }
@@ -395,7 +395,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           restaurant_id:restaurantId, branch_id:branchId, order_type:'dine_in', table_id:tableId,
           subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open'
         }).select('id').single()
-        if (opened.error || !opened.data) { setSaveError('Could not open an order on the table: ' + (opened.error?.message || 'unknown error')); setWifiBusy(false); return }
+        if (opened.error || !opened.data) { setSaveError('تعذر فتح طلب على الطاولة: ' + (opened.error?.message || 'خطأ غير معروف')); setWifiBusy(false); return }
         sessionOrderId = opened.data.id
       }
       setAutoOrderId(sessionOrderId)
@@ -411,14 +411,14 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     // ممنوع جلسة تانية شغالة على نفس الطاولة: نافذة تانية ممكن تكون بدأت واحدة قبل كده.
     const alreadyRunning = await supabase.from('wifi_sessions').select('id').eq('table_id', tableId).eq('status','running').limit(1)
     if (!alreadyRunning.error && (alreadyRunning.data || []).length) {
-      setSaveError('A Wi-Fi session is already running on this table. Stop it first or use the existing one.')
+      setSaveError('فيه جلسة واي فاي شغالة على الطاولة دي بالفعل. اقفلها الأول أو استخدم الجلسة الموجودة.')
       setWifiBusy(false); return
     }
     let result = await supabase.from('wifi_sessions').insert({ ...sessionPayload, price_snapshot:snapshot }).select('id,started_at,ended_at,device_count,billing_scope,status').single()
     if (result.error && /price_snapshot/i.test(result.error.message || '')) {
       result = await supabase.from('wifi_sessions').insert(sessionPayload).select('id,started_at,ended_at,device_count,billing_scope,status').single()
     }
-    if (result.error || !result.data) setSaveError('Could not start the Wi-Fi session: ' + (result.error?.message || 'unknown error'))
+    if (result.error || !result.data) setSaveError('تعذر بدء جلسة الواي فاي: ' + (result.error?.message || 'خطأ غير معروف'))
     else { setWifiSession(result.data as WifiSession); setWifiSnapshot(snapshot); setWifiNow(Date.now()) }
     setWifiBusy(false)
   }
@@ -439,15 +439,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }).reduce((sum, value) => sum + value, 0)
     const finalAmount = Number((unitAmount*(wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2))
     const stopped = await supabase.from('wifi_sessions').update({status:'stopped',ended_at:endedAt,device_count:wifiDeviceCount,charged_amount:finalAmount}).eq('id',wifiSession.id).eq('status','running')
-    if (stopped.error) { setSaveError('Could not stop the Wi-Fi session: ' + describeDbError(stopped.error, 'The operation could not be completed.')); setWifiBusy(false); return }
+    if (stopped.error) { setSaveError('تعذر إيقاف جلسة الواي فاي: ' + describeDbError(stopped.error, 'تعذر تنفيذ العملية')); setWifiBusy(false); return }
     if (existingOrderId) {
       const current = await supabase.from('orders').select('wifi_amount,total').eq('id',existingOrderId).single()
       if (!current.error && current.data) {
         const nextTotal=Number((Number(current.data.total)-Number(current.data.wifi_amount||0)+finalAmount).toFixed(2))
         const update=await supabase.from('orders').update({wifi_amount:finalAmount,total:nextTotal,updated_at:endedAt}).eq('id',existingOrderId)
-        if(update.error) setSaveError('The service was stopped but the order total could not be updated: ' + describeDbError(update.error, 'The operation could not be completed.'))
+        if(update.error) setSaveError('تم إيقاف الخدمة لكن تعذر تحديث إجمالي الأوردر: ' + describeDbError(update.error, 'تعذر تنفيذ العملية'))
         else setExistingOrder(old=>old?{...old,wifi_amount:finalAmount,total:nextTotal}:old)
-      } else if(current.error) setSaveError('The service was stopped but the order could not be read: ' + describeDbError(current.error, 'The operation could not be completed.'))
+      } else if(current.error) setSaveError('تم إيقاف الخدمة لكن تعذر قراءة الأوردر: ' + describeDbError(current.error, 'تعذر تنفيذ العملية'))
     }
     setWifiSession(old=>old?{...old,status:'stopped',ended_at:endedAt}:old)
     setWifiNow(new Date(endedAt).getTime())
@@ -459,7 +459,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setWifiDeviceCount(next)
     if (supabase && wifiSession && wifiSession.billing_scope==='device') {
       const updated=await supabase.from('wifi_sessions').update({device_count:next}).eq('id',wifiSession.id).eq('status','running')
-      if(updated.error) setSaveError('Could not update the device count: ' + describeDbError(updated.error, 'The operation could not be completed.'))
+      if(updated.error) setSaveError('تعذر تحديث عدد الأجهزة: ' + describeDbError(updated.error, 'تعذر تنفيذ العملية'))
     }
   }
 
@@ -533,7 +533,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (commentTarget.kind === 'existing') {
       if (!supabase) { setCommentSaving(false); return }
       const result = await supabase.from('order_items').update({notes:itemComment.trim() || null}).eq('id',commentTarget.id)
-      if (result.error) { setSaveError('Could not save the item note: ' + describeDbError(result.error, 'The operation could not be completed.')); setCommentSaving(false); return }
+      if (result.error) { setSaveError('تعذر حفظ تعليق الصنف: ' + describeDbError(result.error, 'تعذر تنفيذ العملية')); setCommentSaving(false); return }
       setExistingOrderItems(old=>old.map(item=>item.id===commentTarget.id?{...item,notes:itemComment.trim() || null}:item))
     } else {
       setSelected(old=>old.map(item=>item.uid===commentTarget.key?{...item,notes:itemComment.trim()}:item))
@@ -561,13 +561,13 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const saveOrder = async (confirmedWithoutMissing = false, confirmedDeliveryFee?: number) => {
     if (saving) return
-    if (!selected.length && !wifiSession) { setSaveError('Add an item or start the Wi-Fi service before saving.'); return }
+    if (!selected.length && !wifiSession) { setSaveError('أضف صنفًا أو شغّل خدمة الواي فاي قبل الحفظ.'); return }
     if (!supabase || !restaurantId || !branchId) return
-    if (type === 'صالة' && !tableId) { setSaveError('Choose a table first.'); return }
-    if (!existingOrderId && type === 'دليفري' && (!deliveryCustomerReady || !customerId || !customerAddressId)) { setShowDeliveryCustomerModal(true); setSaveError('Save the customer and the address first.'); return }
+    if (type === 'صالة' && !tableId) { setSaveError('اختار الطاولة الأول.'); return }
+    if (!existingOrderId && type === 'دليفري' && (!deliveryCustomerReady || !customerId || !customerAddressId)) { setShowDeliveryCustomerModal(true); setSaveError('احفظ بيانات العميل والعنوان الأول.'); return }
     if (existingOrderId && existingOrder) {
-      if (existingOrder.status === 'cancelled') { setSaveError('You cannot add items to a cancelled order.'); return }
-      if (existingOrder.order_type === 'dine_in' && existingOrder.status === 'paid') { setSaveError('This table is closed and paid, so the order cannot be edited.'); return }
+      if (existingOrder.status === 'cancelled') { setSaveError('لا يمكن إضافة أصناف إلى أوردر ملغي.'); return }
+      if (existingOrder.order_type === 'dine_in' && existingOrder.status === 'paid') { setSaveError('الطاولة اتقفلت واتسددت، وممنوع تعديل الأوردر.'); return }
     }
     if (!existingOrderId && type === 'دليفري' && !deliveryFeeConfirmed && confirmedDeliveryFee === undefined) {
       setDeliveryFeeDraft(String(deliveryFee || 0))
@@ -578,7 +578,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setSaving(true); setSaveError('')
     if (!confirmedWithoutMissing && selected.length) {
       const preview = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
-      if (preview.error) { setSaveError('Could not check the stock and recipes: ' + describeDbError(preview.error, 'The operation could not be completed.')); setSaving(false); return }
+      if (preview.error) { setSaveError('تعذر مراجعة المخزون والوصفات: ' + describeDbError(preview.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
       const missing = (preview.data?.missing || []) as StockMissing[]
       if (missing.length) {
         const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
@@ -598,7 +598,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       const openOnTable = await supabase.from('orders').select('id').eq('table_id', tableId).eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle()
       if (openOnTable.data?.id) {
         setAutoOrderId(openOnTable.data.id)
-        setSaveError('This table already has an open order, so the items were added to it.')
+        setSaveError('الطاولة دي فيها أوردر مفتوح بالفعل، فبيتم إضافة الأصناف عليه.')
         orderId = openOnTable.data.id
       }
     }
@@ -621,15 +621,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           const openOnTable = await supabase.from('orders').select('id').eq('table_id', tableId).eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle()
           if (openOnTable.data?.id) {
             setAutoOrderId(openOnTable.data.id)
-            setSaveError('This table already has an open order, so the items were added to it.')
+            setSaveError('الطاولة دي فيها أوردر مفتوح بالفعل، فبيتم إضافة الأصناف عليه.')
             orderId = openOnTable.data.id
-          } else { setSaveError('This table already has an open order.'); setSaving(false); return }
-        } else { setSaveError(describeDbError(created.error, 'Could not create the order.')); setSaving(false); return }
+          } else { setSaveError('الطاولة دي فيها أوردر مفتوح بالفعل.'); setSaving(false); return }
+        } else { setSaveError(describeDbError(created.error, 'تعذر إنشاء الطلب')); setSaving(false); return }
       } else { orderId = created.data.id; createdHere = true }
     } else {
       const existing = await supabase.from('orders').select('id,status,order_type').eq('id',orderId).single()
       if (existing.error || !existing.data || existing.data.status === 'cancelled' || (existing.data.order_type === 'dine_in' && existing.data.status === 'paid')) {
-        setSaveError(describeDbError(existing.error, 'This order cannot take more items.')); setSaving(false); return
+        setSaveError(describeDbError(existing.error, 'الطلب غير متاح لإضافة أصناف')); setSaving(false); return
       }
     }
     const lines = selected.map(item => ({
@@ -641,7 +641,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const savedLines = selected.length ? await supabase.from('order_items').insert(lines).select('id') : { data:[], error:null }
     if (savedLines.error) {
       if (createdHere) await supabase.from('orders').delete().eq('id', orderId)
-      setSaveError('Could not save the order items: ' + describeDbError(savedLines.error, 'The operation could not be completed.'))
+      setSaveError('تعذر حفظ أصناف الطلب: ' + describeDbError(savedLines.error, 'تعذر تنفيذ العملية'))
       setSaving(false); return
     }
     const stockResult = selected.length ? await supabase.rpc('apply_order_recipe_stock', {
@@ -658,11 +658,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         const missing = (refreshed.data?.missing || []) as StockMissing[]
         const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
         setStockMissing(unique); setShowStockConfirm(true)
-      } else setSaveError('Could not take the recipe materials from stock: ' + describeDbError(stockResult.error, 'The operation could not be completed.'))
+      } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + describeDbError(stockResult.error, 'تعذر تنفيذ العملية'))
       setSaving(false); return
     }
     const allLines = await supabase.from('order_items').select('line_total,service_amount,tax_amount,service_rate,tax_rate').eq('order_id',orderId)
-    if (allLines.error) { setSaveError(describeDbError(allLines.error, 'The operation could not be completed.')); setSaving(false); return }
+    if (allLines.error) { setSaveError(describeDbError(allLines.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     const updatedSubtotal = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.line_total),0).toFixed(2))
     const existingTotals = await supabase.from('orders').select('discount,paid_amount').eq('id',orderId).single()
     const discount = Number(existingTotals?.data?.discount || 0)
@@ -685,11 +685,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         await supabase.from('order_items').delete().in('id', rollbackIds)
       }
       if (createdHere) await supabase.from('orders').delete().eq('id', orderId)
-      setSaveError('The new total is less than the amount already paid, so the added items were removed.'); setSaving(false); return
+      setSaveError('الإجمالي الجديد أقل من المبلغ المدفوع بالفعل، فاترجعت الأصناف اللي اتضافت'); setSaving(false); return
     }
     const currentOrder = existingTotals?.data ? await supabase.from('orders').select('order_type,status,paid_amount').eq('id',orderId).single() : null
     if (currentOrder?.error || (currentOrder?.data?.order_type === 'dine_in' && currentOrder.data.status === 'paid') || currentOrder?.data?.status === 'cancelled') {
-      setSaveError(currentOrder?.error?.message || 'This order cannot be edited because it is closed or cancelled.')
+      setSaveError(currentOrder?.error?.message || 'لا يمكن تعديل هذا الأوردر لأنه مقفول أو ملغي.')
       setSaving(false)
       return
     }
@@ -699,10 +699,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,
       ...(nextStatus ? {status:nextStatus} : {}),updated_at:new Date().toISOString()
     }).eq('id',orderId)
-    if (updated.error) { setSaveError(describeDbError(updated.error, 'The operation could not be completed.')); setSaving(false); return }
+    if (updated.error) { setSaveError(describeDbError(updated.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     if (wifiSession) {
       const linked = await supabase.from('wifi_sessions').update({order_id:orderId,charged_amount:wifiCharge}).eq('id',wifiSession.id)
-      if (linked.error) { setSaveError('The order was saved but the Wi-Fi session could not be linked: ' + describeDbError(linked.error, 'The operation could not be completed.')); setSaving(false); return }
+      if (linked.error) { setSaveError('تم حفظ الطلب لكن تعذر ربط جلسة الواي فاي: ' + describeDbError(linked.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     }
     // الأوردر اتسجل خلاص قبل أي طباعة، والطباعة بتمشي في الخلفية بعد ما الشاشة تتقفل.
     const savedOrderType = currentOrder?.data?.order_type || orderType
@@ -840,7 +840,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <label>قيمة التوصيل (ج.م)<input type="number" min="0" step="0.01" value={deliveryFeeDraft} onChange={e=>setDeliveryFeeDraft(e.target.value)} placeholder="0.00"/></label>
           <div className="pos-dialog-actions">
             <button type="button" onClick={()=>setShowDeliveryFeeDialog(false)}>رجوع للأوردر</button>
-            <button type="button" className="primary-btn" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('The delivery fee must be a valid number or zero.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>
+            <button type="button" className="primary-btn" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={()=>{const amount=Number(deliveryFeeDraft);if(!Number.isFinite(amount)||amount<0){setSaveError('قيمة التوصيل لازم تكون رقم صحيح أو صفر.');return}setSaveError('');setDeliveryFee(amount);setDeliveryFeeConfirmed(true);setShowDeliveryFeeDialog(false);void saveOrder(false,amount)}}>تأكيد وحفظ الأوردر</button>
           </div>
         </div>
       </div>}

@@ -26,29 +26,29 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
   const [message,setMessage]=useState('')
   const [error,setError]=useState('')
   useEffect(()=>{ void (async()=>{
-    if(!supabase){setError('The database is not connected');return}
+    if(!supabase){setError('قاعدة البيانات غير متصلة');return}
     const rest=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
-    if(rest.error||!rest.data){setError(describeDbError(rest.error, 'The restaurant data is not available.'));return}
+    if(rest.error||!rest.data){setError(describeDbError(rest.error, 'بيانات المطعم غير متاحة'));return}
     setRestaurantId(rest.data.id)
     const [saved,ps,parts]=await Promise.all([
       supabase.from('receipt_print_settings').select('customer_settings,department_settings').eq('restaurant_id',rest.data.id).maybeSingle(),
       supabase.from('printers').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('name'),
       supabase.from('menu_partitions').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('sort_order')
     ])
-    if(saved.error)setError(describeDbError(saved.error, 'The operation could not be completed.'))
+    if(saved.error)setError(describeDbError(saved.error, 'تعذر تنفيذ العملية'))
     if(saved.data){
       setCustomer({...emptyCustomer,...(saved.data.customer_settings as Partial<Customer>),layout_sections:Array.isArray((saved.data.customer_settings as Customer)?.layout_sections)?(saved.data.customer_settings as Customer).layout_sections:defaultLayout,footer_lines:Array.isArray((saved.data.customer_settings as Customer)?.footer_lines)?(saved.data.customer_settings as Customer).footer_lines:emptyCustomer.footer_lines})
       setDepartments(Array.isArray(saved.data.department_settings)?saved.data.department_settings as Department[]:[])
     }
-    if(ps.error)setError(describeDbError(ps.error, 'The operation could not be completed.'));else setPrinters(ps.data||[])
-    if(parts.error)setError(describeDbError(parts.error, 'The operation could not be completed.'));else setPartitions(parts.data||[])
+    if(ps.error)setError(describeDbError(ps.error, 'تعذر تنفيذ العملية'));else setPrinters(ps.data||[])
+    if(parts.error)setError(describeDbError(parts.error, 'تعذر تنفيذ العملية'));else setPartitions(parts.data||[])
   })() },[])
   const setField=(key:keyof Customer,value:string|boolean)=>setCustomer(old=>({...old,[key]:value}))
   const save=async()=>{
     if(!supabase||!restaurantId)return
     setBusy(true);setError('');setMessage('')
     const result=await supabase.from('receipt_print_settings').upsert({restaurant_id:restaurantId,customer_settings:customer,department_settings:departments,updated_at:new Date().toISOString()},{onConflict:'restaurant_id'})
-    if(result.error)setError('Could not save the receipt settings: ' + describeDbError(result.error, 'The operation could not be completed.'))
+    if(result.error)setError('تعذر حفظ إعدادات الإيصالات: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else setMessage('تم حفظ إعدادات الإيصالات بنجاح')
     setBusy(false)
   }
@@ -77,7 +77,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
       const result=await window.egsoft.printReceipt({html,ipAddress:printer.data.ip_address,port:printer.data.port,paperWidth:Number(printer.data.paper_width),copies:1})
       if(!result.ok)throw new Error(result.message)
       setMessage('تم إرسال الفاتورة التجريبية للطابعة بنجاح')
-    }catch(err){setError(err instanceof Error?err.message:'The test receipt could not be printed.')}
+    }catch(err){setError(err instanceof Error?err.message:'تعذرت طباعة الفاتورة التجريبية')}
     finally{setTestPrinting(false)}
   }
   const addDepartment=()=>setDepartments(old=>[...old,{id:crypto.randomUUID(),name:'قسم جديد',number:'',printer_id:'',copies:'1',footer:''}])

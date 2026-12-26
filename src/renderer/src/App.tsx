@@ -35,7 +35,7 @@ export default function App() {
   useEffect(() => {
     const onPrintFailed = (event: Event) => {
       const detail = (event as CustomEvent<{ label?: string; message?: string }>).detail || {}
-      setPrintNotice('Printing did not complete: ' + (detail.message || 'the printer is not available.'))
+      setPrintNotice('الطباعة ماحصلتش: ' + (detail.message || 'الطابعة مش متاحة.'))
     }
     window.addEventListener('egsoft:print-failed', onPrintFailed as EventListener)
     return () => window.removeEventListener('egsoft:print-failed', onPrintFailed as EventListener)
@@ -136,7 +136,7 @@ export default function App() {
   if (accessLoading) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">
-    {globalError && <div className="app-global-error" role="alert"><strong>The operation could not be completed.</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
+    {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
     {page === 'revenue' ? (canOpen('revenue.view') ? <DailyRevenuePage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الإيراد اليومي.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'users' ? (canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'attendance' ? (canOpen('attendance.view') ? <AttendanceManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الحضور والانصراف.<button onClick={() => setPage('admin')}>رجوع</button></div>)
