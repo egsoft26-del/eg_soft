@@ -210,6 +210,20 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (!Number.isFinite(received) || received < due || received < 0) { setError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
     const change = Number((received-due).toFixed(2))
     setBusy(true); setError('')
+    // بنقرا الأوردر من جديد قبل أي كتابة: ممكن يكون اتقفل أو اتحصل من شباك تاني والنافذة لسه مفتوحة.
+    const freshOrder = await supabase.from('orders').select('status,total,paid_amount').eq('id', selected.id).maybeSingle()
+    if (freshOrder.error) { setError('تعذر التحقق من الأوردر قبل السداد: ' + freshOrder.error.message); setBusy(false); return }
+    if (!freshOrder.data || freshOrder.data.status !== 'open') {
+      setError('الأوردر اتقفل أو اتلغى من مكان تاني، فمفيش دفع اتسجل.')
+      setPaymentDialogOpen(false); setCashReceived('')
+      await loadOrders(); setBusy(false); return
+    }
+    const freshRemaining = Math.max(0, Number((Number(freshOrder.data.total) - Number(freshOrder.data.paid_amount)).toFixed(2)))
+    if (Math.abs(freshRemaining - remaining) > 0.009) {
+      setError('المبلغ المتبقي على الأوردر اتغير (' + money(freshRemaining) + ' ج.م بدل ' + money(remaining) + ') فمفيش دفع اتسجل. اقفل النافذة وافتحها تاني.')
+      setPaymentDialogOpen(false); setCashReceived('')
+      await loadOrders(); setBusy(false); return
+    }
     if (kind === 'دليفري') {
       const selectedDriver=deliveryDrivers.find(driver=>driver.id===selectedDriverId)
       const assigned = await supabase.from('orders').update({delivery_driver_id:selectedDriverId,delivery_driver_received:driverReceivedUnpaid,delivery_driver_received_at:driverReceivedUnpaid ? (selected.delivery_driver_received_at || new Date().toISOString()) : null,delivery_driver_commission_amount:driverReceivedUnpaid ? (selected.delivery_driver_received && selected.delivery_driver_id===selectedDriverId ? Number(selected.delivery_driver_commission_amount||0) : Number(selectedDriver?.delivery_commission_per_order||0)) : 0,...(additionalDiscount > 0 ? {discount:Number((Number(selected.discount)+additionalDiscount).toFixed(2)),total:Number((Number(selected.total)-additionalDiscount).toFixed(2))} : {})}).eq('id',selected.id)
