@@ -599,12 +599,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     let printError = ''
     try {
-      if ((savedLines.data || []).length) await printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
+      if (canOpen('orders.print') && (savedLines.data || []).length) await printAssignedOrderItems(orderId, (savedLines.data || []).map(row => row.id), Boolean(existingOrderId))
     } catch (error) {
       printError = error instanceof Error ? error.message : String(error)
     }
     const savedOrderType = currentOrder?.data?.order_type || orderType
-    if (savedOrderType === 'takeaway' || savedOrderType === 'delivery') {
+    if (canOpen('orders.print') && (savedOrderType === 'takeaway' || savedOrderType === 'delivery')) {
       try {
         await printModernReceipt(orderId)
       } catch (error) {

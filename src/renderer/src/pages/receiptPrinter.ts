@@ -53,11 +53,13 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
     if (tableResult.data) tableLabel = tableResult.data.table_name || 'طاولة ' + tableResult.data.table_number
   }
 
+  const failures: string[] = []
+  let printedCount = 0
   for (const [printerId, printerItems] of groups) {
     const printer = printerMap.get(printerId)
-    if (!printer || !printer.is_active) throw new Error('الطابعة المسؤولة عن بعض الأصناف غير موجودة أو غير مفعلة.')
+    if (!printer || !printer.is_active) { failures.push('طابعة أصناف غير موجودة أو غير مفعلة.'); continue }
     if (!printer.ip_address || !printer.port || ![58, 80].includes(Number(printer.paper_width))) {
-      throw new Error('راجع إعدادات الاتصال والطباعة للطابعة: ' + printer.name)
+      failures.push('راجع إعدادات الاتصال والطباعة للطابعة: ' + printer.name); continue
     }
     const paperWidth = Number(printer.paper_width)
     const is58 = paperWidth === 58
@@ -128,9 +130,11 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
       paperWidth,
       copies: Number(printer.copies || 1),
     })
-    if (!result.ok) throw new Error('فشل الطباعة على ' + printer.name + ': ' + result.message)
+    if (!result.ok) failures.push('فشل الطباعة على ' + printer.name + ': ' + result.message)
+    else printedCount += 1
   }
-  return { printed: groups.size }
+  if (failures.length && !printedCount) throw new Error(failures.join(' | '))
+  return { printed: printedCount, failures }
 }
 
 export async function printModernReceipt(orderId: string, tableLabel?: string) {
