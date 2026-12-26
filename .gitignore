@@ -9,3 +9,6 @@ dist
 # الملفات التنفيذية اللي بيتنزلها scripts/fetch-backend.ps1 مش بتتخزن في المستودع
 resources/backend/pgsql/
 resources/backend/bin/*.exe
+
+# الملفات اللي بتتنزّل وبتتفك مش بتتخزن في المستودع
+resources/backend/.cache/
