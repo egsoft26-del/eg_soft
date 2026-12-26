@@ -36,7 +36,16 @@ contextBridge.exposeInMainWorld('egsoft', {
   exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName),
   deviceInfo: (): Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }> => ipcRenderer.invoke('egsoft:device-info'),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
-  reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app')
+  reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
+  backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
+  setBackendManaged: (managed: boolean): Promise<{ ok: boolean; managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed-set', managed),
+  backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-state'),
+  backendStart: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-start'),
+  onBackendProgress: (callback: (state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => void) => {
+    const listener = (_event: unknown, state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => callback(state)
+    ipcRenderer.on('egsoft:backend-progress', listener)
+    return () => ipcRenderer.removeListener('egsoft:backend-progress', listener)
+  }
 })
 
 export type EgsoftBridge = {
@@ -55,7 +64,13 @@ export type EgsoftBridge = {
   deviceInfo: () => Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   reloadApp: () => Promise<{ ok: boolean }>
+  backendManaged: () => Promise<{ managed: boolean }>
+  setBackendManaged: (managed: boolean) => Promise<{ ok: boolean; managed: boolean }>
+  backendState: () => Promise<BackendSnapshot>
+  backendStart: () => Promise<BackendSnapshot>
+  onBackendProgress: (callback: (state: BackendSnapshot) => void) => () => void
 }
+type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }
 
 declare global {
   interface Window {

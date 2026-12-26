@@ -5,6 +5,7 @@ import PosPage from './pages/PosPage'
 import NewOrderPage from './pages/NewOrderPage'
 import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
+import StartupGate from './pages/StartupGate'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
 import PrinterManagementPage from './pages/PrinterManagementPage'
@@ -33,6 +34,22 @@ export default function App() {
   const [existingOrderId, setExistingOrderId] = useState('')
   const [globalError, setGlobalError] = useState('')
   const [printNotice, setPrintNotice] = useState('')
+  // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
+  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string } | null>(null)
+  useEffect(() => {
+    const bridge = window.egsoft
+    if (!bridge?.backendManaged) return
+    let alive = true
+    void bridge.backendManaged().then(({ managed }) => {
+      if (!alive || !managed) return
+      void bridge.backendState().then(state => { if (alive) setBackend(state) })
+      const off = bridge.onBackendProgress?.(state => { if (alive) setBackend(state) })
+      void bridge.backendStart()
+      return () => off?.()
+    })
+    return () => { alive = false }
+  }, [])
+
   useEffect(() => {
     const onPrintFailed = (event: Event) => {
       const detail = (event as CustomEvent<{ label?: string; message?: string }>).detail || {}
@@ -135,6 +152,8 @@ export default function App() {
   if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
   // شاشة إعدادات الأجهزة بتتفتح قبل تسجيل الدخول كمان، عشان جهاز جديد يتوصل بالرئيسي الأول.
   if (page === 'devices') return <DevicesSettingsPage onBack={() => setPage('admin')} />
+  // قاعدة البيانات لسه بتقوم: بنعرض التقدم بدل شاشة الدخول.
+  if (backend && backend.phase !== 'ready') return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} />
   if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} />
   if (accessLoading) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 

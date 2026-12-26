@@ -2,8 +2,21 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
+import { backendState, startBackend, stopBackend } from './backend'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
+
+// إعداد إدارة قاعدة البيانات: بيتخزن في ملف جانب بيانات المستخدم، والافتراضي إنه مقفول
+// عشان أي نسخة شغالة على Docker ماتتأثرش.
+const backendConfigPath = () => join(app.getPath('userData'), 'backend-config.json')
+const readBackendConfig = (): { managed: boolean } => {
+  try {
+    if (!existsSync(backendConfigPath())) return { managed: false }
+    const parsed = JSON.parse(readFileSync(backendConfigPath(), 'utf8')) as { managed?: boolean }
+    return { managed: parsed.managed === true }
+  } catch { return { managed: false } }
+}
 
 // النسخة المحمولة (portable) بتحتفظ ببياناتها في مجلد جانب الملف التنفيذي،
 // فتقدر تشغل نسختين على نفس الجهاز وكل واحدة بإعداداتها.
@@ -230,6 +243,16 @@ ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
 })
 
 // معلومات الجهاز: الاسم وعناوين الشبكة، عشان شاشة إعدادات الأجهزة تبني رابط الاتصال.
+ipcMain.handle('egsoft:backend-managed', () => readBackendConfig())
+ipcMain.handle('egsoft:backend-managed-set', (_event, managed: boolean) => {
+  try {
+    writeFileSync(backendConfigPath(), JSON.stringify({ managed: Boolean(managed) }, null, 2))
+    return { ok: true, managed: Boolean(managed) }
+  } catch (error) { console.warn('[backend] config write', error); return { ok: false, managed: readBackendConfig().managed } }
+})
+ipcMain.handle('egsoft:backend-state', () => backendState())
+ipcMain.handle('egsoft:backend-start', () => startBackend())
+
 ipcMain.handle('egsoft:device-info', () => {
   const addresses: { name: string; address: string }[] = []
   const interfaces = networkInterfaces()
@@ -333,11 +356,15 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
 app.whenReady().then(() => {
   // ويندوز بيستخدم المعرّف ده لشريط المهام والأيقونة، وبيتظبط كمان من إعدادات البناء.
   if (process.platform === 'win32') app.setAppUserModelId('com.egsoft.pos')
+  // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.
+  if (readBackendConfig().managed) void startBackend()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
+
+app.on('before-quit', () => { stopBackend() })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, Copy, Laptop, Monitor, RefreshCw, Save, Server, Wifi } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Database, Laptop, Monitor, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
@@ -26,6 +26,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [linkInput, setLinkInput] = useState('')
   const [info, setInfo] = useState<DeviceInfo | null>(null)
   const [autostart, setAutostart] = useState(false)
+  const [managed, setManaged] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -37,6 +38,8 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       const result = await bridge.deviceInfo()
       setInfo(result)
       setAutostart(Boolean(result.autostart))
+      const backendConfig = await window.egsoft?.backendManaged?.()
+      if (backendConfig) setManaged(Boolean(backendConfig.managed))
     }
     void load()
   }, [])
@@ -136,6 +139,17 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       ) : <small className="devices-hint">انت على جهاز فرعي. الرابط اللي بيتنسخ من الجهاز الرئيسي هو اللي تحتاجه.</small>}
       <div className="devices-field"><label>الصق رابط الاتصال هنا</label><input dir="ltr" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="egsoft://connect?url=http://192.168.1.20:8000&key=..."/></div>
       <div className="devices-actions"><button type="button" className="printer-test" onClick={applyLink} disabled={!linkInput.trim()}>قراءة الرابط</button></div>
+    </section>
+
+    <section className="panel devices-card">
+      <h2><Database size={17}/> قاعدة البيانات على الجهاز ده</h2>
+      <label className="devices-check"><input type="checkbox" checked={managed} onChange={async e => {
+        const next = e.target.checked
+        const result = await window.egsoft?.setBackendManaged?.(next)
+        setManaged(Boolean(result?.managed ?? next))
+        setNotice(next ? 'البرنامج هيدير قاعدة البيانات بنفسه عند التشغيل الجاي.' : 'البرنامج هيعتمد على قاعدة البيانات اللي في الإعدادات.')
+      }}/> البرنامج يشغّل قاعدة البيانات وخدمة الاتصال بنفسه (الجهاز الرئيسي)</label>
+      <small className="devices-hint">لما تكون معلّمة، البرنامج بيشغّل قاعدة البيانات مع فتحه ويستنى لحد ما تجهز قبل شاشة الدخول. الأجهزة الفرعية مالهاش دعوة بالإعداد ده.</small>
     </section>
 
     <section className="panel devices-card">
