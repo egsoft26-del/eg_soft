@@ -1,8 +1,8 @@
 import { ArrowRight, Calculator, Settings2 } from 'lucide-react'
 
-type Props = { onBack: () => void; onOpenMenu: () => void }
+type Props = { onBack: () => void; onOpenMenu: () => void; canOpen: (permission: string) => boolean }
 
-export default function BillingSettingsPage({ onBack, onOpenMenu }: Props) {
+export default function BillingSettingsPage({ onBack, onOpenMenu, canOpen }: Props) {
   return <div className="billing-settings-page" dir="rtl">
     <header className="billing-settings-header">
       <button onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>

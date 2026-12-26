@@ -11,7 +11,7 @@ type Category = { id: string; name: string; description: string | null; sort_ord
 type Product = { id: string; category_id: string; name: string; description: string | null; sku: string | null; base_price: number; image_url: string | null; is_active: boolean; sort_order: number; printer_name: string | null; printer_id: string | null }
 type Variant = { id?: string; name: string; price: string; printerId: string }
 type PrinterOption = { id: string; name: string; printer_type: string; is_active: boolean }
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 
 const emptyVariant = (): Variant => ({ name: '', price: '', printerId: '' })
 
@@ -218,7 +218,7 @@ function MenuCatalogPage({ onBack }: Props) {
           <div className="menu-side-heading"><span>البارتشنات</span><button onClick={openNewPartition} title="بارتشن جديد"><Plus size={15}/></button></div>
           {partitions.map(p => <div key={p.id} className={'menu-side-item ' + (activePartition === p.id ? 'selected' : '')}>
             <button className="menu-side-select" onClick={() => { setActivePartition(p.id); setActiveCategory('all') }}><Layers3 size={15}/><span>{p.name}</span></button>
-            <button title="تعديل" onClick={() => editPartition(p)}><Pencil size={13}/></button><button title="حذف" onClick={() => void deletePartition(p)}><Trash2 size={13}/></button>
+            <button title="تعديل" onClick={() => editPartition(p)} disabled={!canOpen('menu.partitions.manage')}><Pencil size={13}/></button><button title="حذف" onClick={() => void deletePartition(p)} disabled={!canOpen('menu.partitions.manage')}><Trash2 size={13}/></button>
           </div>)}
           {partitionEditorOpen ? <div className="menu-inline-editor"><input value={partitionName} onChange={e => setPartitionName(e.target.value)} placeholder="اسم البارتشن"/><div><button onClick={() => void savePartition()} disabled={busy || !partitionName.trim()}>حفظ</button><button onClick={resetPartition}><X size={14}/></button></div></div> : null}
           <div className="menu-side-empty">{partitions.length ? '' : 'ابدأ بإضافة أول بارتشن'}</div>
@@ -228,12 +228,12 @@ function MenuCatalogPage({ onBack }: Props) {
           <button className={'menu-side-category ' + (activeCategory === 'all' ? 'selected' : '')} onClick={() => setActiveCategory('all')}>كل أقسام البارتشن</button>
           {partitionCategories.map(c => <div key={c.id} className={'menu-side-item ' + (activeCategory === c.id ? 'selected' : '')}>
             <button className="menu-side-select" onClick={() => setActiveCategory(c.id)}><Tags size={14}/><span>{c.name}</span></button>
-            <button title="تعديل" onClick={() => editCategory(c)}><Pencil size={13}/></button><button title="حذف" onClick={() => void deleteCategory(c)}><Trash2 size={13}/></button>
+            <button title="تعديل" onClick={() => editCategory(c)} disabled={!canOpen('menu.categories.manage')}><Pencil size={13}/></button><button title="حذف" onClick={() => void deleteCategory(c)} disabled={!canOpen('menu.categories.manage')}><Trash2 size={13}/></button>
           </div>)}
           {categoryEditorOpen ? <div className="menu-inline-editor">
             <input value={categoryName} onChange={e => setCategoryName(e.target.value)} placeholder="اسم القسم"/>
             <select value={categoryPartition} onChange={e => setCategoryPartition(e.target.value)}><option value="">اختر البارتشن</option>{partitions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-            <div><button onClick={() => void saveCategory()} disabled={busy || !categoryName.trim() || !categoryPartition}>حفظ القسم</button><button onClick={resetCategory}><X size={14}/></button></div>
+            <div><button onClick={() => void saveCategory()} disabled={busy || !canOpen('menu.categories.manage') || !categoryName.trim() || !categoryPartition}>حفظ القسم</button><button onClick={resetCategory}><X size={14}/></button></div>
           </div> : null}
           {!activePartition && <div className="menu-side-empty">اختار أو أضف بارتشن الأول</div>}
         </div>
@@ -271,7 +271,7 @@ function MenuCatalogPage({ onBack }: Props) {
             </div>)}
           </div>}
           <div className="menu-field"><label>وصف الصنف</label><textarea value={productDescription} onChange={e => setProductDescription(e.target.value)} placeholder="وصف مختصر يظهر في المنيو"/></div>
-          <div className="menu-form-actions"><button className="menu-cancel" onClick={resetProduct}>إلغاء</button><button className="menu-save" onClick={() => void saveProduct()} disabled={busy || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديلات' : 'حفظ الصنف'}</button></div>
+          <div className="menu-form-actions"><button className="menu-cancel" onClick={resetProduct}>إلغاء</button><button className="menu-save" onClick={() => void saveProduct()} disabled={!canOpen(editing ? 'menu.products.edit' : 'menu.products.create') || busy || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديلات' : 'حفظ الصنف'}</button></div>
         </section>}
 
         <section className="menu-admin-card menu-v2-products">
@@ -279,7 +279,7 @@ function MenuCatalogPage({ onBack }: Props) {
           <div className="menu-filter-tabs"><button className={activeCategory === 'all' ? 'active' : ''} onClick={() => setActiveCategory('all')}>الكل</button>{partitionCategories.map(c => <button key={c.id} className={activeCategory === c.id ? 'active' : ''} onClick={() => setActiveCategory(c.id)}>{c.name}</button>)}</div>
           {busy && !products.length ? <div className="menu-empty">جاري تحميل المنيو...</div> : visibleProducts.length ? <div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>الصنف / الجروب</th><th>القسم</th><th>النوع والاختيارات</th><th>السعر</th><th>الطابعة</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>{visibleProducts.map(p => {
             const pv = productVariants(p.id)
-            return <tr key={p.id}><td><b>{p.name}</b>{p.sku && <small>{p.sku}</small>}</td><td>{categoryLabel(p.category_id)}</td><td>{pv.length ? <span className="menu-group-chip">{pv.length} اختيارات</span> : <span className="menu-single-chip">صنف عادي</span>}</td><td>{pv.length ? 'حسب الاختيار' : Number(p.base_price).toFixed(2) + ' ج.م'}</td><td>{pv.length ? 'حسب الاختيار' : (printers.find(pr => pr.id === p.printer_id)?.name || '—')}</td><td><span className={p.is_active ? 'menu-status on' : 'menu-status off'}>{p.is_active ? 'متاح' : 'متوقف'}</span></td><td className="menu-row-actions"><button title="تعديل" onClick={() => startEditProduct(p)}><Pencil size={15}/></button><button title={p.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleProduct(p)}><Power size={15}/></button><button title="حذف" onClick={() => void deleteProduct(p)}><Trash2 size={15}/></button></td></tr>
+            return <tr key={p.id}><td><b>{p.name}</b>{p.sku && <small>{p.sku}</small>}</td><td>{categoryLabel(p.category_id)}</td><td>{pv.length ? <span className="menu-group-chip">{pv.length} اختيارات</span> : <span className="menu-single-chip">صنف عادي</span>}</td><td>{pv.length ? 'حسب الاختيار' : Number(p.base_price).toFixed(2) + ' ج.م'}</td><td>{pv.length ? 'حسب الاختيار' : (printers.find(pr => pr.id === p.printer_id)?.name || '—')}</td><td><span className={p.is_active ? 'menu-status on' : 'menu-status off'}>{p.is_active ? 'متاح' : 'متوقف'}</span></td><td className="menu-row-actions"><button title="تعديل" onClick={() => startEditProduct(p)} disabled={!canOpen('menu.products.edit')}><Pencil size={15}/></button><button title={p.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleProduct(p)} disabled={!canOpen('menu.products.edit')}><Power size={15}/></button><button title="حذف" onClick={() => void deleteProduct(p)} disabled={!canOpen('menu.products.delete')}><Trash2 size={15}/></button></td></tr>
           })}</tbody></table></div> : <div className="menu-empty">{partitions.length ? 'لا توجد أصناف هنا حتى الآن. أضف أول صنف.' : 'أضف بارتشن ثم قسم وبعدها ابدأ إضافة الأصناف.'}</div>}
         </section>
       </main>
@@ -288,7 +288,7 @@ function MenuCatalogPage({ onBack }: Props) {
 }
 
 
-export default function MenuManagementPage({ onBack }: Props) {
+export default function MenuManagementPage({ onBack, canOpen }: Props) {
   const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>('menu')
   const [reloadKey, setReloadKey] = useState(0)
   return <div className="menu-workspace" dir="rtl">

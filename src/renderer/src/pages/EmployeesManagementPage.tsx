@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Employee = {
   id: string; employee_type: 'employee' | 'driver' | 'external_driver'; employee_code: string | null; name: string; job_title: string; department: string | null;
   phone: string | null; landline: string | null; address: string | null; base_salary: number; delivery_commission_per_order: number;
@@ -30,7 +30,7 @@ const emptyForm: EmployeeForm = {
   emergency_contact_phone:'', notes:''
 }
 
-export default function EmployeesManagementPage({ onBack }: Props) {
+export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [activeTab,setActiveTab]=useState<'employees'|'drivers'|'external'>('employees')
   const [restaurantId,setRestaurantId]=useState('')
   const [branches,setBranches]=useState<Branch[]>([])
@@ -184,13 +184,13 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
         <label className="employee-field employee-field-wide">ملاحظات<textarea rows={2} value={form.notes} onChange={e=>setForm(s=>({...s,notes:e.target.value}))}/></label></>}
       </div>
-      <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':activeTab==='drivers'?'حفظ بيانات الطيار':activeTab==='external'?'حفظ بيانات الطيار الخارجي':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
+      <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving || !canOpen(editingId?'employees.edit':(activeTab==='drivers'||activeTab==='external'?'employees.drivers.manage':'employees.create'))}><Save size={16}/>{saving?'جارٍ الحفظ...':activeTab==='drivers'?'حفظ بيانات الطيار':activeTab==='external'?'حفظ بيانات الطيار الخارجي':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
     </section>}
     <main className="employees-list-panel">
       <div className="employees-list-head"><div><h2>{activeTab==='drivers'?'قائمة الطيارين':activeTab==='external'?'قائمة الطيارين الخارجيين':'قائمة الموظفين'}</h2><small>الإجمالي: {tabEmployees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا توجد سجلات في هذا التصنيف.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th>{activeTab!=='external'&&<><th>الوظيفة</th><th>القسم</th></>}<th>الموبايل</th>{activeTab!=='employees'&&<th>عمولة الأوردر</th>}{activeTab!=='external'&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
-        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}<button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
+        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}<button onClick={()=>startEdit(employee)} disabled={!canOpen('employees.edit')} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} disabled={!canOpen('employees.edit')} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} disabled={!canOpen('employees.delete')} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
       </tbody></table></div>}
     </main>
     {reportEmployee&&<section className="employees-form-panel employee-attendance-month-report">
@@ -207,7 +207,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
           <label className="employee-field">وقت الحضور<input type="time" value={attendanceEdit.checkIn} onChange={e=>setAttendanceEdit(s=>({...s,checkIn:e.target.value}))}/></label>
           <label className="employee-field">وقت الانصراف<input type="time" value={attendanceEdit.checkOut} onChange={e=>setAttendanceEdit(s=>({...s,checkOut:e.target.value}))}/></label>
         </div>
-        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
+        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving || !canOpen('attendance.manage')}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
       </div>}
       {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{audit.old_values.check_in_at?attendanceTime(String(audit.old_values.check_in_at)):'—'} / {audit.old_values.check_out_at?attendanceTime(String(audit.old_values.check_out_at)):'—'}</td><td>{audit.new_values.check_in_at?attendanceTime(String(audit.new_values.check_in_at)):'—'} / {audit.new_values.check_out_at?attendanceTime(String(audit.new_values.check_out_at)):'—'}</td></tr>)}</tbody></table></div></div>}
       <div className="employees-form-actions">

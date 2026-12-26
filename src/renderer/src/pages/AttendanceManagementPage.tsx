@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props={onBack:()=>void}
+type Props={onBack:()=>void;canOpen:(permission:string)=>boolean}
 type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
 type Preview={employee_name:string;work_date:string;action:string;action_at:string;previous_work_date?:string|null;missingCheckin:boolean}
 const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
@@ -18,7 +18,7 @@ const actionLabel=(action:string)=>{
   return 'تسجيل حركة'
 }
 
-export default function AttendanceManagementPage({onBack}:Props){
+export default function AttendanceManagementPage({onBack,canOpen}:Props){
   const [pin,setPin]=useState('')
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')

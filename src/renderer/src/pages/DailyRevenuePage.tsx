@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
 type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
@@ -33,7 +33,7 @@ const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | null => {
   return 'wallet'
 }
 
-export default function DailyRevenuePage({ onBack }: Props) {
+export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers'>('revenue')
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -619,11 +619,11 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
         <p>بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
         <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد تلقائيًا.</p>
-        <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing}>
+        <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing || !canOpen('revenue.close_day')}>
           <LockKeyhole size={16}/>{closing ? 'جارٍ إقفال اليوم...' : 'إقفال اليوم وبدء يوم جديد'}
         </button>
         <div className="history-print-toolbar">
-          <button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing}><Printer size={15}/> طباعة تقرير الإقفال</button>
+          <button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing || !canOpen('revenue.print')}><Printer size={15}/> طباعة تقرير الإقفال</button>
           <button onClick={() => void exportClosingPdf()} disabled={!businessDay || loading || closing}><FileDown size={15}/> تصدير PDF</button>
         </div>
       </section>

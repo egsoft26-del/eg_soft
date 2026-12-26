@@ -12,11 +12,11 @@ type StockMovement = { id: string; inventory_item_id: string; business_day_id: s
 type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | string | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
 type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
 type BusinessDay = { id: string; business_day_number: number; status: 'open' | 'closed'; opened_at: string; closed_at: string | null }
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 
 const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1' })
 
-export default function InventoryManagementPage({ onBack }: Props) {
+export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [items, setItems] = useState<InventoryItem[]>([])
   const [units, setUnits] = useState<InventoryUnit[]>([])
   const [newUnitOpen, setNewUnitOpen] = useState(false)

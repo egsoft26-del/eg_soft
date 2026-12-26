@@ -14,7 +14,7 @@ type Draft = { name: string; printer_type: PrinterType; ip_address: string; port
 const blank = (): Draft => ({ name: '', printer_type: 'cashier', ip_address: '', port: '9100', paper_width: '80', copies: '1', notes: '' })
 const typeLabels: Record<PrinterType,string> = { cashier: 'كاشير / فواتير', kitchen: 'المطبخ', bar: 'البار / المشروبات', delivery: 'الدليفري', other: 'أخرى' }
 
-export default function PrinterManagementPage({ onBack }: { onBack: () => void }) {
+export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
   const [activeTab, setActiveTab] = useState<'printers' | 'dining' | 'receipts'>('printers')
   const [rows,setRows] = useState<PrinterRow[]>([])
   const [restaurantId,setRestaurantId] = useState('')
