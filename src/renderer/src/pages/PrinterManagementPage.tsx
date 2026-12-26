@@ -3,6 +3,7 @@ import { ArrowRight, Plus, Pencil, Trash2, Printer, Wifi, RefreshCw, Power, X, T
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import DiningManagementPage from './DiningManagementPage'
 import ReceiptDesignSettings from './ReceiptDesignSettings'
+import { describeDbError } from '../lib/dbErrors'
 
 type PrinterType = 'cashier' | 'kitchen' | 'bar' | 'delivery' | 'other'
 type PrinterRow = {
@@ -26,14 +27,14 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
   const [error,setError] = useState('')
   const [notice,setNotice] = useState('')
   const load = async () => {
-    if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
+    if (!supabase) { setError('The database settings are incomplete.'); return }
     setBusy(true); setError('')
     const rest = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
-    if (rest.error) setError(rest.error.message)
-    if (!rest.data?.id) { setError('لم يتم العثور على المطعم في قاعدة البيانات.'); setBusy(false); return }
+    if (rest.error) setError(describeDbError(rest.error, 'The operation could not be completed.'))
+    if (!rest.data?.id) { setError('The restaurant was not found in the database.'); setBusy(false); return }
     setRestaurantId(rest.data.id)
     const printers = await supabase.from('printers').select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes').eq('restaurant_id', rest.data.id).order('name')
-    if (printers.error) setError('تعذر تحميل الطابعات: ' + printers.error.message)
+    if (printers.error) setError('Could not load the printers: ' + describeDbError(printers.error, 'The operation could not be completed.'))
     else setRows((printers.data || []) as PrinterRow[])
     setBusy(false)
   }
@@ -47,11 +48,11 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
   const save = async () => {
     if (!supabase || !restaurantId) return
     const port=Number(draft.port), copies=Number(draft.copies)
-    if (!draft.name.trim() || !draft.ip_address.trim() || !Number.isInteger(port) || port<1 || port>65535 || !Number.isInteger(copies) || copies<1 || copies>5) { setError('راجع الاسم وعنوان IP والمنفذ وعدد النسخ.'); return }
+    if (!draft.name.trim() || !draft.ip_address.trim() || !Number.isInteger(port) || port<1 || port>65535 || !Number.isInteger(copies) || copies<1 || copies>5) { setError('Check the name, IP address, port and number of copies.'); return }
     setBusy(true); setError(''); setNotice('')
     const payload={name:draft.name.trim(),printer_type:draft.printer_type,connection_type:'network',ip_address:draft.ip_address.trim(),port,paper_width:Number(draft.paper_width),copies,notes:draft.notes.trim()||null}
     const result=editing ? await supabase.from('printers').update(payload).eq('id',editing) : await supabase.from('printers').insert({...payload,restaurant_id:restaurantId})
-    if(result.error) setError('تعذر حفظ الطابعة: '+result.error.message)
+    if(result.error) setError('Could not save the printer: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else { setNotice(editing?'تم تحديث إعدادات الطابعة':'تمت إضافة الطابعة'); close(); await load() }
     setBusy(false)
   }
@@ -61,21 +62,21 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
       supabase.from('products').select('id').eq('printer_id', p.id).limit(1),
       supabase.from('product_variants').select('id').eq('printer_id', p.id).limit(1)
     ])
-    if ((linked.data || []).length || (linkedVariants.data || []).length) { setError('مش ممكن تحذف الطابعة «' + p.name + '» لأن فيه أصناف أو اختيارات مربوطة بيها. حوّلهم لطابعة تانية الأول.'); return }
+    if ((linked.data || []).length || (linkedVariants.data || []).length) { setError('Cannot delete the printer \"' + p.name + '\" is used by items or options. Move them to another printer first.'); return }
     if(!window.confirm('حذف الطابعة «'+p.name+'»؟')) return
     const r=await supabase.from('printers').delete().eq('id',p.id)
-    if(r.error) setError(r.error.message); else {setNotice('تم حذف الطابعة'); await load()}
+    if(r.error) setError(describeDbError(r.error, 'The operation could not be completed.')); else {setNotice('The printer was deleted'); await load()}
   }
   const toggle = async (p: PrinterRow) => {
     if(!supabase) return
     const r=await supabase.from('printers').update({is_active:!p.is_active}).eq('id',p.id)
-    if(r.error) setError(r.error.message); else await load()
+    if(r.error) setError(describeDbError(r.error, 'The operation could not be completed.')); else await load()
   }
   const testReceipt = async (p: PrinterRow) => {
     setTesting(p.id); setError(''); setNotice('')
     try {
-      if (p.paper_width !== 80) throw new Error('الفاتورة التجريبية دي مخصصة لرول 80 مم. غيّر عرض الطابعة إلى 80 مم الأول.')
-      if (!window.egsoft?.printReceipt) throw new Error('خاصية الطباعة الحرارية غير متاحة. حدّث التطبيق وأعد تشغيله.')
+      if (p.paper_width !== 80) throw new Error('This test receipt is for 80 mm paper. Change the printer width to 80 mm first.')
+      if (!window.egsoft?.printReceipt) throw new Error('Thermal printing is not available. Update the app and restart it.')
       const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>
         @page{size:80mm auto;margin:0}
         *{box-sizing:border-box}
@@ -126,20 +127,20 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
         <div class="line"></div><footer class="center">شكراً لزيارتكم<div class="sub">الرقم الضريبي: —</div><div class="qr"></div></footer>
       </main></body></html>`
       const result=await window.egsoft.printReceipt({html,ipAddress:p.ip_address,port:p.port,paperWidth:p.paper_width,copies:p.copies})
-      if(!result.ok) throw new Error(result.message || 'فشل إرسال الفاتورة التجريبية')
-      setNotice('تم إرسال الفاتورة التجريبية إلى '+p.name+'. راجع نافذة المحاكي.')
-    } catch(e) { setError(e instanceof Error ? e.message : 'تعذر إرسال الفاتورة التجريبية') }
+      if(!result.ok) throw new Error(result.message || 'Could not send the test receipt')
+      setNotice('The test receipt was sent to '+p.name+'. راجع نافذة المحاكي.')
+    } catch(e) { setError(e instanceof Error ? e.message : 'Could not send the test receipt') }
     finally { setTesting(null) }
   }
 
   const test = async (p: PrinterRow) => {
     setTesting(p.id); setError(''); setNotice('')
     try {
-      if(!window.egsoft?.testPrinter) throw new Error('خاصية اختبار الطابعة غير متاحة. حدّث التطبيق وأعد تشغيله.')
+      if(!window.egsoft?.testPrinter) throw new Error('Printer testing is not available. Update the app and restart it.')
       const result=await window.egsoft.testPrinter({ipAddress:p.ip_address,port:p.port,paperWidth:p.paper_width})
-      if(!result.ok) throw new Error(result.message || 'فشل الاتصال بالطابعة')
-      setNotice('تم إرسال ورقة اختبار إلى '+p.name+'. راجع الطابعة.')
-    } catch(e) { setError(e instanceof Error ? e.message : 'تعذر اختبار الطابعة') }
+      if(!result.ok) throw new Error(result.message || 'Could not connect to the printer')
+      setNotice('A test page was sent to '+p.name+'. راجع الطابعة.')
+    } catch(e) { setError(e instanceof Error ? e.message : 'Could not test the printer.') }
     finally { setTesting(null) }
   }
 
@@ -155,7 +156,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
       <button className={activeTab === 'receipts' ? 'active' : ''} onClick={() => setActiveTab('receipts')}><Printer size={16}/> تصميم الإيصالات</button>
     </div>
     {activeTab === 'dining' ? <DiningManagementPage canOpen={canOpen} /> : activeTab === 'receipts' ? <ReceiptDesignSettings canOpen={canOpen} /> : <>
-    {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة. تأكد من ملف .env.</div>}
+    {!isSupabaseConfigured && <div className="printer-alert">The database is not connected. Check the .env file.</div>}
     {error && <div className="printer-alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="printer-notice"><CheckCircle2 size={16}/>{notice}</div>}
     <section className="printer-guide">

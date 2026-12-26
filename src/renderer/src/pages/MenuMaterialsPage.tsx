@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2, RefreshCw, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 type Material = { id: string; name: string; base_unit: string; is_active: boolean }
 type InventoryName = { name: string }
@@ -18,11 +19,11 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const [error,setError]=useState('')
   const [notice,setNotice]=useState('')
   const load=async()=>{
-    if(!supabase){setError('قاعدة البيانات غير متصلة.');return}
+    if(!supabase){setError('The database is not connected.');return}
     setBusy(true);setError('')
     const restaurant=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).single()
     if(restaurant.error||!restaurant.data?.id){
-      setError('تعذر تحديد المطعم الحالي.')
+      setError('Could not find the current restaurant.')
       setBusy(false)
       return
     }
@@ -30,9 +31,9 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
       supabase.from('menu_ingredients').select('id,name,base_unit,is_active').eq('restaurant_id',restaurant.data.id).order('name'),
       supabase.from('inventory_items').select('name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name')
     ])
-    if(materialsResult.error)setError('تعذر تحميل خامات المنيو: '+materialsResult.error.message)
+    if(materialsResult.error)setError('Could not load the menu materials: ' + describeDbError(materialsResult.error, 'The operation could not be completed.'))
     else setItems((materialsResult.data||[]) as Material[])
-    if(inventoryResult.error)setError('تعذر تحميل اقتراحات خامات المخزن: '+inventoryResult.error.message)
+    if(inventoryResult.error)setError('Could not load the stock material suggestions: ' + describeDbError(inventoryResult.error, 'The operation could not be completed.'))
     else setInventoryNames([...new Set(((inventoryResult.data||[]) as InventoryName[]).map(x=>x.name).filter(Boolean))])
     setBusy(false)
   }
@@ -46,28 +47,28 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const save=async()=>{
     if(!supabase||!name.trim())return
     const selectedUnit=(unit==='custom'?customUnit:unit).trim()
-    if(!selectedUnit){setError('اختار وحدة القياس أو اكتب وحدة جديدة.');return}
+    if(!selectedUnit){setError('Choose a unit or type a new one.');return}
     setBusy(true);setError('');setNotice('')
     let result
     if(editing) result=await supabase.from('menu_ingredients').update({name:name.trim(),base_unit:selectedUnit}).eq('id',editing)
     else {
       const restaurant=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).single()
-      if(restaurant.error||!restaurant.data?.id){setError('تعذر تحديد المطعم الحالي.');setBusy(false);return}
+      if(restaurant.error||!restaurant.data?.id){setError('Could not find the current restaurant.');setBusy(false);return}
       result=await supabase.from('menu_ingredients').insert({name:name.trim(),base_unit:selectedUnit,restaurant_id:restaurant.data.id})
     }
-    if(result.error)setError(result.error.code==='23505'?'اسم الخامة موجود بالفعل.':result.error.message)
+    if(result.error)setError(result.error.code==='23505'?'This material name already exists.':result.error.message)
     else{setNotice(editing?'تم تعديل الخامة ووحدة قياسها':'تمت إضافة الخامة');reset();await load()}
     setBusy(false)
   }
   const toggle=async(item:Material)=>{
     if(!supabase)return
     const r=await supabase.from('menu_ingredients').update({is_active:!item.is_active}).eq('id',item.id)
-    if(r.error)setError(r.error.message);else await load()
+    if(r.error)setError(describeDbError(r.error, 'The operation could not be completed.'));else await load()
   }
   const remove=async(item:Material)=>{
     if(!supabase||!window.confirm('حذف خامة المنيو «'+item.name+'»؟'))return
     const r=await supabase.from('menu_ingredients').delete().eq('id',item.id)
-    if(r.error)setError('لا يمكن حذف الخامة لأنها مستخدمة في وصفة، أو حدث خطأ: '+r.error.message)
+    if(r.error)setError('The material cannot be deleted because a recipe uses it, or another error occurred: ' + describeDbError(r.error, 'The operation could not be completed.'))
     else{setNotice('تم حذف الخامة');await load()}
   }
   const visible=items.filter(x=>x.name.toLowerCase().includes(search.toLowerCase()))

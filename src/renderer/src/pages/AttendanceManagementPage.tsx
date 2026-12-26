@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 type Props={onBack:()=>void;canOpen:(permission:string)=>boolean}
 type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
@@ -56,13 +57,13 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
 
   const previewAction=async(missingCheckin=false)=>{
     if(!supabase||saving)return
-    if(!/^[0-9]{4,8}$/.test(pin)){setError('اكتب الرقم السري من 4 إلى 8 أرقام');return}
+    if(!/^[0-9]{4,8}$/.test(pin)){setError('Enter a PIN of 4 to 8 digits');return}
     setSaving(true);setError('');setMessage('');setPending(null)
     const result=await supabase.rpc('employee_attendance_preview',{p_pin:pin,p_missing_checkin:missingCheckin})
-    if(result.error)setError(result.error.message)
+    if(result.error)setError(describeDbError(result.error, 'The operation could not be completed.'))
     else{
       const data=result.data as (Omit<Preview,'missingCheckin'>&{error?:string})|null
-      if(!data)setError('تعذر قراءة حالة التسجيل')
+      if(!data)setError('Could not read the sign-in status')
       else if(data.error)setError(data.error)
       else setPending({...data,missingCheckin:data.action==='missing_checkin'})
     }
@@ -76,7 +77,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
       p_pin:pin,
       p_missing_checkin:pending.missingCheckin
     })
-    if(result.error)setError(result.error.message)
+    if(result.error)setError(describeDbError(result.error, 'The operation could not be completed.'))
     else{
       const data=result.data as {error?:string;action:string;employee_name:string;check_in_at:string|null;check_out_at:string|null;actual_minutes:number;overtime_minutes:number;shortage_minutes:number;previous_work_date:string|null}
       if(data.error)setError(data.error)
@@ -100,10 +101,10 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
   const saveCutoff=async()=>{
     if(!supabase||!restaurantId||savingCutoff)return
     const value=Number(cutoffHour)
-    if(!Number.isInteger(value)||value<0||value>23){setError('ساعة بداية يوم العمل لازم تكون من 0 إلى 23');return}
+    if(!Number.isInteger(value)||value<0||value>23){setError('The business day start hour must be between 0 and 23');return}
     setSavingCutoff(true);setError('')
     const result=await supabase.rpc('set_employee_attendance_cutoff',{p_restaurant_id:restaurantId,p_cutoff_hour:value})
-    if(result.error)setError(result.error.message)
+    if(result.error)setError(describeDbError(result.error, 'The operation could not be completed.'))
     else setMessage('تم حفظ بداية يوم العمل الساعة '+String(value).padStart(2,'0')+':00')
     setSavingCutoff(false)
   }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; notes: string | null; quantity: number }
 type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string }
@@ -66,21 +67,21 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [movementTo, setMovementTo] = useState('')
 
   const load = async () => {
-    if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
+    if (!supabase) { setError('The database connection settings are incomplete. Check the .env file.'); return }
     setBusy(true)
     setError('')
     const restaurant = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
     if (restaurant.error || !restaurant.data?.id) {
-      setError('تعذر تحديد المطعم: ' + (restaurant.error?.message || 'لا يوجد مطعم مسجل'))
+      setError('Could not find the restaurant: ' + (restaurant.error?.message || 'No restaurant is registered.'))
       setBusy(false)
       return
     }
     const currentRestaurantId = restaurant.data.id
     setRestaurantId(currentRestaurantId)
     const activeBranch = await supabase.from('branches').select('id').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('created_at', { ascending: true }).limit(1).maybeSingle()
-    if (activeBranch.error || !activeBranch.data?.id) { setError('تعذر تحديد الفرع النشط: ' + (activeBranch.error?.message || 'لا يوجد فرع نشط')); setBusy(false); return }
+    if (activeBranch.error || !activeBranch.data?.id) { setError('Could not find the active branch: ' + (activeBranch.error?.message || 'No active branch was found.')); setBusy(false); return }
     const dayRows = await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', activeBranch.data.id).order('business_day_number', { ascending: false }).limit(500)
-    if (dayRows.error) setError('تعذر تحميل أيام التشغيل: ' + dayRows.error.message)
+    if (dayRows.error) setError('Could not load the business days: ' + describeDbError(dayRows.error, 'The operation could not be completed.'))
     const loadedDays = (dayRows.data || []) as BusinessDay[]
     const openDay = loadedDays.find(day => day.status === 'open')
     setBusinessDays(loadedDays)
@@ -94,16 +95,16 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
       supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,quantity_delta,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
     ])
-    if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + itemRows.error.message)
-    if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + movementRows.error.message)
+    if (itemRows.error) setError('Could not load the stock items: ' + describeDbError(itemRows.error, 'The operation could not be completed.'))
+    if (movementRows.error) setError('Could not load the stock movements: ' + describeDbError(movementRows.error, 'The operation could not be completed.'))
     if (orderRows.error && /unit_cost/i.test(orderRows.error.message || '')) {
       const retry = await supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
       if (!retry.error) orderRows = retry as unknown as typeof orderRows
     }
-    if (orderRows.error) setError('تعذر تحميل الطلبيات: ' + orderRows.error.message)
-    if (unitRows.error) setError('تعذر تحميل وحدات القياس: ' + unitRows.error.message)
-    if (stocktakeRows.error) setError('تعذر تحميل سجلات الجرد: ' + stocktakeRows.error.message)
-    if (wasteRows.error) setError('تعذر تحميل سجل الهالك: ' + wasteRows.error.message)
+    if (orderRows.error) setError('Could not load the purchase orders: ' + describeDbError(orderRows.error, 'The operation could not be completed.'))
+    if (unitRows.error) setError('Could not load the units: ' + describeDbError(unitRows.error, 'The operation could not be completed.'))
+    if (stocktakeRows.error) setError('Could not load the stocktake records: ' + describeDbError(stocktakeRows.error, 'The operation could not be completed.'))
+    if (wasteRows.error) setError('Could not load the waste log: ' + describeDbError(wasteRows.error, 'The operation could not be completed.'))
     const balances = new Map<string, number>()
     ;(movementRows.data || []).forEach((m: any) => balances.set(m.inventory_item_id, (balances.get(m.inventory_item_id) || 0) + Number(m.quantity_delta)))
     setItems((itemRows.data || []).map((item: any) => ({ ...item, quantity: balances.get(item.id) || 0 })))
@@ -137,10 +138,10 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
           ? window.egsoft.exportPdf(html, reportNames[printMode] || 'تقرير-المخزن')
           : window.egsoft.printDocument(html)
         void action.then(result => {
-          if (!result.ok && !result.canceled && result.message !== 'تم إلغاء الطباعة.') setError('تعذر تنفيذ العملية: ' + result.message)
+          if (!result.ok && !result.canceled && result.message !== 'Printing was cancelled.') setError('The operation could not be completed: ' + result.message)
           setPrintMode(null); setPrintOrder(null); setPrintStocktake(null); setPdfExport(false)
         }).catch(error => {
-          setError('تعذر تجهيز المستند: ' + (error instanceof Error ? error.message : String(error)))
+          setError('Could not prepare the document: ' + (error instanceof Error ? error.message : String(error)))
           setPrintMode(null); setPrintOrder(null); setPrintStocktake(null); setPdfExport(false)
         })
       }, 250)
@@ -181,7 +182,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     const workbook = '<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>' +
       '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="' + sheet + '"><Table>' + rowXml + '</Table></Worksheet></Workbook>'
     const result = await window.egsoft.exportExcel(workbook, 'EGSOFT-' + sheet + '-BusinessDay-' + (selectedBusinessDay?.business_day_number ?? 'history'))
-    if (!result.ok && !result.canceled) setError('تعذر تصدير Excel: ' + result.message)
+    if (!result.ok && !result.canceled) setError('Could not export the Excel file: ' + result.message)
     else if (result.ok) setNotice('تم تصدير تقرير Excel بنجاح.')
   }
 
@@ -197,8 +198,8 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     setBusy(true); setError(''); setNotice('')
     const result = await supabase.from('inventory_units').insert({ restaurant_id: restaurantId, name }).select('id,name,is_active').single()
     if (result.error) {
-      if (result.error.code === '23505') setError('وحدة القياس دي موجودة بالفعل.')
-      else setError('تعذر إضافة وحدة القياس: ' + result.error.message)
+      if (result.error.code === '23505') setError('This unit already exists.')
+      else setError('Could not add the unit: ' + describeDbError(result.error, 'The operation could not be completed.'))
     } else {
       setUnits(current => [...current, result.data].sort((a, b) => a.name.localeCompare(b.name, 'ar')))
       setItemUnit(result.data.name)
@@ -216,7 +217,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     const result = editingItem
       ? await supabase.from('inventory_items').update(payload).eq('id', editingItem)
       : await supabase.from('inventory_items').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
-    if (result.error) setError('تعذر حفظ الصنف: ' + result.error.message)
+    if (result.error) setError('Could not save the item: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else {
       const newId = editingItem || result.data?.id
       let movementError = ''
@@ -226,7 +227,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       }
       resetItemForm()
       await load()
-      if (movementError) setError('تم إنشاء الصنف لكن تعذر تسجيل الرصيد الافتتاحي: ' + movementError)
+      if (movementError) setError('The item was created but the opening balance could not be recorded: ' + movementError)
       else setNotice(editingItem ? 'تم تحديث الصنف' : 'تمت إضافة الصنف للمخزن')
     }
     setBusy(false)
@@ -234,7 +235,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const toggleItem = async (item: InventoryItem) => {
     if (!supabase) return
     const result = await supabase.from('inventory_items').update({ is_active: !item.is_active }).eq('id', item.id)
-    if (result.error) setError(result.error.message)
+    if (result.error) setError(describeDbError(result.error, 'The operation could not be completed.'))
     else { setNotice(item.is_active ? 'تم إيقاف الصنف' : 'تم تفعيل الصنف'); await load() }
   }
 
@@ -243,18 +244,18 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   }
   const saveOrder = async () => {
     if (!supabase || !restaurantId || !orderLines.length || orderLines.some(l => !l.inventory_item_id || Number(l.quantity) <= 0)) {
-      setError('حدد صنف وكمية صحيحة لكل سطر.'); return
+      setError('Choose an item and a valid quantity for every line.'); return
     }
     if (new Set(orderLines.map(l => l.inventory_item_id)).size !== orderLines.length) {
-      setError('لا تكرر نفس الصنف في الطلبية؛ اجمع الكمية في سطر واحد.'); return
+      setError('Do not repeat the same item in the purchase order. Combine the quantity in one line.'); return
     }
     setBusy(true); setError(''); setNotice('')
     const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, status: 'draft', notes: orderNotes.trim() || null }).select('id').single()
-    if (header.error || !header.data) { setError('تعذر إنشاء الطلبية: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return }
+    if (header.error || !header.data) { setError('Could not create the purchase order: ' + (header.error?.message || 'unknown error')); setBusy(false); return }
     const lines = await supabase.from('purchase_order_items').insert(orderLines.map(l => ({ purchase_order_id: header.data.id, inventory_item_id: l.inventory_item_id, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost || 0) })))
     if (lines.error) {
       await supabase.from('purchase_orders').delete().eq('id', header.data.id)
-      setError('تعذر حفظ أصناف الطلبية: ' + lines.error.message)
+      setError('Could not save the purchase order items: ' + describeDbError(lines.error, 'The operation could not be completed.'))
     } else {
       setNotice('تم حفظ الطلبية كمسودة. رصيد المخزن هيزيد لما تسجل استلام من تبويب سجلات الوارد.')
       resetOrder(); setTab('orders'); await load()
@@ -265,23 +266,23 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     if (!supabase || !window.confirm('تأكيد استلام الطلبية وإضافة كمياتها لرصيد المخزن؟')) return
     setBusy(true); setError(''); setNotice('')
     const result = await supabase.rpc('receive_purchase_order', { p_order_id: order.id })
-    if (result.error) setError('تعذر تسجيل الوارد: ' + result.error.message)
+    if (result.error) setError('Could not record the received stock: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else { setNotice('تمت إضافة الكميات لرصيد المخزن'); await load() }
     setBusy(false)
   }
   const createStocktake = async () => {
     if (!supabase || !restaurantId) return
-    if (!items.length) { setError('لا توجد أصناف مخزنية لعمل الجرد.'); return }
+    if (!items.length) { setError('There are no stock items to count.'); return }
     const [year, month] = stocktakeMonth.split('-').map(Number)
     const periodStart = `${stocktakeMonth}-01`
     const lastDay = new Date(year, month, 0).getDate()
     const periodEnd = `${stocktakeMonth}-${String(lastDay).padStart(2, '0')}`
     const periodEndTimestamp = new Date(year, month - 1, lastDay, 23, 59, 59, 999).toISOString()
     const duplicate = stocktakes.some(s => s.period_start === periodStart && s.period_end === periodEnd && s.status !== 'cancelled')
-    if (duplicate) { setError('يوجد جرد مسجل بالفعل لهذا الشهر. افتح السجل الموجود بدلاً من إنشاء واحد جديد.'); return }
+    if (duplicate) { setError('A stocktake already exists for this month. Open the existing record instead of creating a new one.'); return }
     setBusy(true); setError(''); setNotice('')
     const movementSnapshot = await supabase.from('stock_movements').select('inventory_item_id,quantity_delta').lte('created_at', periodEndTimestamp)
-    if (movementSnapshot.error) { setError('تعذر حساب أرصدة النظام حتى نهاية الشهر: ' + movementSnapshot.error.message); setBusy(false); return }
+    if (movementSnapshot.error) { setError('Could not calculate the system balances to the end of the month: ' + describeDbError(movementSnapshot.error, 'The operation could not be completed.')); setBusy(false); return }
     const balancesAtPeriodEnd = new Map<string, number>()
     ;(movementSnapshot.data || []).forEach((movement: any) => balancesAtPeriodEnd.set(movement.inventory_item_id, (balancesAtPeriodEnd.get(movement.inventory_item_id) || 0) + Number(movement.quantity_delta)))
     const header = await supabase.from('inventory_stocktakes').insert({
@@ -289,7 +290,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       notes: stocktakeNotes.trim() || null
     }).select('id').single()
     if (header.error || !header.data) {
-      setError('تعذر إنشاء الجرد: ' + (header.error?.message || 'خطأ غير معروف')); setBusy(false); return
+      setError('Could not create the stocktake: ' + (header.error?.message || 'unknown error')); setBusy(false); return
     }
     const countedItems = items
     const lines = await supabase.from('inventory_stocktake_items').insert(countedItems.map(item => ({
@@ -297,7 +298,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     })))
     if (lines.error) {
       await supabase.from('inventory_stocktakes').delete().eq('id', header.data.id)
-      setError('تعذر تجهيز أصناف الجرد: ' + lines.error.message)
+      setError('Could not prepare the stocktake items: ' + describeDbError(lines.error, 'The operation could not be completed.'))
     } else {
       setActiveStocktakeId(header.data.id)
       setStocktakeNotes('')
@@ -306,7 +307,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       const refreshed = await supabase.from('inventory_stocktake_items')
         .select('id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit)')
         .eq('stocktake_id', header.data.id).order('created_at')
-      if (refreshed.error) setError('تم إنشاء الجرد لكن تعذر تحميل تفاصيله: ' + refreshed.error.message)
+      if (refreshed.error) setError('The stocktake was created but its details could not be loaded: ' + describeDbError(refreshed.error, 'The operation could not be completed.'))
       else setStocktakeLines((refreshed.data || []) as unknown as StocktakeLine[])
     }
     setBusy(false)
@@ -320,7 +321,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     const result = await supabase.from('inventory_stocktake_items')
       .select('id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit)')
       .eq('stocktake_id', stocktake.id).order('created_at')
-    if (result.error) setError('تعذر تحميل تفاصيل الجرد: ' + result.error.message)
+    if (result.error) setError('Could not load the stocktake details: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else { setActiveStocktakeId(stocktake.id); setStocktakeLines((result.data || []) as unknown as StocktakeLine[]) }
     setBusy(false)
   }
@@ -334,17 +335,17 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const saveStocktake = async (stocktakeId: string, finalize: boolean) => {
     if (!supabase) return
     if (stocktakeLines.some(line => line.actual_quantity === null || String(line.actual_quantity).trim() === '' || !Number.isFinite(Number(line.actual_quantity)) || Number(line.actual_quantity) < 0)) {
-      setError('أدخل كمية فعلية صحيحة لكل الأصناف قبل الحفظ والاعتماد.'); return
+      setError('Enter a valid actual quantity for every item before saving and approving.'); return
     }
     setBusy(true); setError(''); setNotice('')
     const updates = await Promise.all(stocktakeLines.map(line =>
       supabase.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
     ))
     const failed = updates.find(result => result.error)
-    if (failed?.error) { setError('تعذر حفظ كميات الجرد: ' + failed.error.message); setBusy(false); return }
+    if (failed?.error) { setError('Could not save the stocktake quantities: ' + describeDbError(failed.error, 'The operation could not be completed.')); setBusy(false); return }
     if (finalize) {
       const result = await supabase.rpc('finalize_inventory_stocktake', { p_stocktake_id: stocktakeId })
-      if (result.error) { setError('تعذر اعتماد الجرد: ' + result.error.message); setBusy(false); return }
+      if (result.error) { setError('Could not approve the stocktake: ' + describeDbError(result.error, 'The operation could not be completed.')); setBusy(false); return }
       setNotice('تم اعتماد الجرد وتسجيل فروق الكميات في حركات المخزن.')
       setActiveStocktakeId(null); setStocktakeLines([])
       await load()
@@ -358,19 +359,19 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const cancelStocktake = async (stocktake: Stocktake) => {
     if (!supabase || !window.confirm('إلغاء مسودة الجرد؟')) return
     const result = await supabase.from('inventory_stocktakes').update({ status: 'cancelled' }).eq('id', stocktake.id).eq('status', 'draft')
-    if (result.error) setError('تعذر إلغاء الجرد: ' + result.error.message)
+    if (result.error) setError('Could not cancel the stocktake: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else { setActiveStocktakeId(null); setStocktakeLines([]); setNotice('تم إلغاء مسودة الجرد'); await load() }
   }
 
   const saveWaste = async () => {
-    if (selectedBusinessDayId !== currentBusinessDayId) { setError('تسجيل الهالك متاح في يوم التشغيل المفتوح فقط. اختر اليوم المفتوح لتسجيل حركة جديدة.'); return }
+    if (selectedBusinessDayId !== currentBusinessDayId) { setError('Waste can only be recorded in the open business day. Choose the open day to record a new entry.'); return }
     if (!supabase || !wasteItemId || !wasteReason.trim() || !wasteDate || !Number.isFinite(Number(wasteQuantity)) || Number(wasteQuantity) <= 0) {
-      setError('حدد الصنف والكمية وسبب الهالك بشكل صحيح.'); return
+      setError('Choose the item, quantity and waste reason correctly.'); return
     }
     const selectedItem = items.find(item => item.id === wasteItemId)
-    if (!selectedItem) { setError('الصنف المحدد غير موجود.'); return }
+    if (!selectedItem) { setError('The selected item does not exist.'); return }
     if (Number(wasteQuantity) > selectedItem.quantity) {
-      setError(`كمية الهالك أكبر من الرصيد الحالي للصنف (${selectedItem.quantity} ${selectedItem.base_unit}).`); return
+      setError(`The waste quantity is more than the current stock of the item (${selectedItem.quantity} ${selectedItem.base_unit}).`); return
     }
     if (!window.confirm(`تأكيد تسجيل هالك ${wasteQuantity} ${selectedItem.base_unit} من ${selectedItem.name}؟ سيتم خصم الكمية من المخزون.`)) return
     setBusy(true); setError(''); setNotice('')
@@ -381,7 +382,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       p_notes: wasteNotes.trim() || null,
       p_waste_date: wasteDate
     })
-    if (result.error) setError('تعذر تسجيل الهالك: ' + result.error.message)
+    if (result.error) setError('Could not record the waste: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else {
       setNotice('تم تسجيل الهالك وخصم الكمية من رصيد المخزون.')
       setWasteItemId(''); setWasteQuantity(''); setWasteReason(''); setWasteNotes('')
@@ -393,11 +394,11 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const cancelOrder = async (order: PurchaseOrder) => {
     if (!supabase || !window.confirm('إلغاء الطلبية؟')) return
     const result = await supabase.from('purchase_orders').update({ status: 'cancelled' }).eq('id', order.id).eq('status', 'draft')
-    if (result.error) setError(result.error.message)
+    if (result.error) setError(describeDbError(result.error, 'The operation could not be completed.'))
     else { setNotice('تم إلغاء الطلبية'); await load() }
   }
 
-  if (!isSupabaseConfigured) return <div className="inventory-page" dir="rtl"><div className="inventory-alert error">قاعدة البيانات غير متصلة. راجع ملف .env.</div></div>
+  if (!isSupabaseConfigured) return <div className="inventory-page" dir="rtl"><div className="inventory-alert error">The database is not connected. Check the .env file.</div></div>
 
   return <div className="inventory-page" dir="rtl">
     <header className="inventory-header inventory-no-print">

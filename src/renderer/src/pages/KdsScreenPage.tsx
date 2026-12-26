@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type OrderRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; table_id: string | null; status: string; kds_completed_at: string | null; cancel_reason: string | null; cancel_requested_at: string | null }
@@ -27,10 +28,10 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const [clock, setClock] = useState(Date.now())
 
   const loadInner = useCallback(async () => {
-    if (!supabase || !stationId) { setError('بيانات الشاشة غير مكتملة'); setLoading(false); return }
+    if (!supabase || !stationId) { setError('The screen data is incomplete'); setLoading(false); return }
     setError('')
     const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
-    if (stationResult.error || !stationResult.data) { setError(stationResult.error?.message || 'الشاشة غير موجودة'); setLoading(false); return }
+    if (stationResult.error || !stationResult.data) { setError(describeDbError(stationResult.error, 'The screen was not found.')); setLoading(false); return }
     const currentStation = stationResult.data as Station
     setStation(previous => keepIfSame(previous, currentStation))
     if (!currentStation.is_active) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setLoading(false); return }
@@ -38,7 +39,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     const openDayId = openDayResult.data?.id || ''
     if (!openDayId) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setTables(previous => previous.length ? [] : previous); setLoading(false); return }
     const orderResult = await supabase.from('orders').select('id,invoice_number,order_number,order_type,created_at,table_id,status,kds_completed_at,cancel_reason,cancel_requested_at').eq('branch_id', currentStation.branch_id).eq('business_day_id', openDayId).neq('status', 'cancelled').is('kds_completed_at', null).order('created_at', { ascending: true }).limit(100)
-    if (orderResult.error) { setError(orderResult.error.message); setLoading(false); return }
+    if (orderResult.error) { setError(describeDbError(orderResult.error, 'The operation could not be completed.')); setLoading(false); return }
     const orderRows = (orderResult.data || []) as OrderRow[]
     const ids = orderRows.map(row => row.id)
     if (!ids.length) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setTables(previous => previous.length ? [] : previous); setLoading(false); return }
@@ -46,15 +47,20 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       supabase.from('order_items').select('id,order_id,product_name,variant_name,quantity,notes,kds_status,kds_partition_id,kds_started_at,kds_ready_at,kds_delivered_at,cancel_burned').in('order_id', ids).order('created_at'),
       supabase.from('dining_tables').select('id,table_number,table_name').in('id', orderRows.map(row => row.table_id).filter((id): id is string => Boolean(id)))
     ])
-    if (itemResult.error) { setError(itemResult.error.message); setLoading(false); return }
+    if (itemResult.error) { setError(describeDbError(itemResult.error, 'The operation could not be completed.')); setLoading(false); return }
     let allItems = (itemResult.data || []) as ItemRow[]
     if (currentStation.station_type === 'department') {
       // دخول الصنف على شاشة القسم يعني بدء التحضير تلقائيًا.
       const pendingIds = allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status === 'pending').map(item => item.id)
       if (pendingIds.length) {
         const startedAt = new Date().toISOString()
-        const startResult = await supabase.from('order_items').update({ kds_status: 'preparing', kds_started_at: startedAt }).in('id', pendingIds).eq('kds_status', 'pending')
-        if (startResult.error) { setError(startResult.error.message); setLoading(false); return }
+        // على دفعات 100، عشان رابط التحديث مايبقاش فيه مئات المعرفات.
+        let startError: { message?: string } | null = null
+        for (let start = 0; start < pendingIds.length; start += 100) {
+          const startResult = await supabase.from('order_items').update({ kds_status: 'preparing', kds_started_at: startedAt }).in('id', pendingIds.slice(start, start + 100)).eq('kds_status', 'pending')
+          if (startResult.error) { startError = startResult.error; break }
+        }
+        if (startError) { setError(startError.message || 'Could not start preparing the items.'); setLoading(false); return }
         allItems = allItems.map(item => pendingIds.includes(item.id) && item.kds_status === 'pending' ? { ...item, kds_status: 'preparing', kds_started_at: startedAt } : item)
       }
       const visibleItems = allItems.filter(item => item.kds_partition_id === currentStation.partition_id && item.kds_status !== 'delivered')
@@ -121,7 +127,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       if (!result.data?.length) throw new Error('لا توجد أصناف جديدة للتسليم من هذا القسم')
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'حصل خطأ أثناء تسليم الأوردر للريسيبشن')
+      setError(e instanceof Error ? e.message : 'An error occurred while handing the order to reception.')
     } finally {
       setBusyId('')
     }
@@ -148,7 +154,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       if (result.error) throw result.error
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر إغلاق الأوردر')
+      setError(e instanceof Error ? e.message : 'Could not close the order.')
     } finally {
       setBusyId('')
     }

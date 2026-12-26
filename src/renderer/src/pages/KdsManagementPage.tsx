@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Monitor, Plus, Power, ExternalLink } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 type Partition = { id: string; name: string }
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; is_active: boolean; sort_order: number; grid_columns: number; grid_rows: number; alert_after_minutes: number }
@@ -20,17 +21,17 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
   const [notice, setNotice] = useState('')
 
   const load = async () => {
-    if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
+    if (!supabase) { setError('The database is not connected'); return }
     setBusy(true); setError('')
     const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data) { setError(branch.error?.message || 'لا يوجد فرع نشط'); setBusy(false); return }
+    if (branch.error || !branch.data) { setError(describeDbError(branch.error, 'No active branch was found.')); setBusy(false); return }
     setBranchId(branch.data.id); setRestaurantId(branch.data.restaurant_id)
     const [parts, rows] = await Promise.all([
       supabase.from('menu_partitions').select('id,name').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).order('sort_order').order('name'),
       supabase.from('kds_stations').select('id,name,station_type,partition_id,is_active,sort_order,grid_columns,grid_rows,alert_after_minutes').eq('branch_id', branch.data.id).order('sort_order').order('created_at')
     ])
-    if (parts.error) setError(parts.error.message); else { setPartitions((parts.data || []) as Partition[]); setPartitionId(old => old || parts.data?.[0]?.id || '') }
-    if (rows.error) setError(rows.error.message); else { const loaded = (rows.data || []) as Station[]; setStations(loaded); setGridDrafts(Object.fromEntries(loaded.map(row => [row.id, { columns: row.grid_columns || 3, rows: row.grid_rows || 2, alertMinutes: row.alert_after_minutes || 10 }]))); }
+    if (parts.error) setError(describeDbError(parts.error, 'The operation could not be completed.')); else { setPartitions((parts.data || []) as Partition[]); setPartitionId(old => old || parts.data?.[0]?.id || '') }
+    if (rows.error) setError(describeDbError(rows.error, 'The operation could not be completed.')); else { const loaded = (rows.data || []) as Station[]; setStations(loaded); setGridDrafts(Object.fromEntries(loaded.map(row => [row.id, { columns: row.grid_columns || 3, rows: row.grid_rows || 2, alertMinutes: row.alert_after_minutes || 10 }]))); }
     setBusy(false)
   }
 
@@ -38,15 +39,15 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
 
   const addStation = async () => {
     if (!supabase || !restaurantId || !branchId) return
-    if (!name.trim()) { setError('اكتب اسم الشاشة'); return }
-    if (stationType === 'department' && !partitionId) { setError('اختار القسم المسؤول عن الشاشة'); return }
+    if (!name.trim()) { setError('Enter the screen name'); return }
+    if (stationType === 'department' && !partitionId) { setError('Choose the department responsible for the screen'); return }
     setBusy(true); setError(''); setNotice('')
     const result = await supabase.from('kds_stations').insert({
       restaurant_id: restaurantId, branch_id: branchId, name: name.trim(),
       station_type: stationType, partition_id: stationType === 'department' ? partitionId : null,
       sort_order: stations.length
     })
-    if (result.error) setError('تعذر إضافة الشاشة: ' + result.error.message)
+    if (result.error) setError('Could not add the screen: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else { setName(''); setNotice('تمت إضافة الشاشة'); await load() }
     setBusy(false)
   }
@@ -55,7 +56,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
     if (!supabase) return
     setBusy(true); setError('')
     const result = await supabase.from('kds_stations').update({ is_active: !station.is_active, updated_at: new Date().toISOString() }).eq('id', station.id)
-    if (result.error) setError(result.error.message)
+    if (result.error) setError(describeDbError(result.error, 'The operation could not be completed.'))
     else await load()
     setBusy(false)
   }
@@ -65,14 +66,14 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
     const draft = gridDrafts[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }
     setBusy(true); setError(''); setNotice('')
     const result = await supabase.from('kds_stations').update({ grid_columns: draft.columns, grid_rows: draft.rows, alert_after_minutes: draft.alertMinutes, updated_at: new Date().toISOString() }).eq('id', station.id)
-    if (result.error) setError('تعذر حفظ توزيع الأوردرات: ' + result.error.message)
+    if (result.error) setError('Could not save the order layout: ' + describeDbError(result.error, 'The operation could not be completed.'))
     else { setNotice('تم حفظ عدد الأوردرات الظاهرة للشاشة'); await load() }
     setBusy(false)
   }
 
   const openStation = async (station: Station) => {
     const result = await window.egsoft.openWindow('kds-screen:' + station.id)
-    if (!result.ok) setError(result.message || 'تعذر فتح شاشة القسم')
+    if (!result.ok) setError(result.message || 'Could not open the department screen.')
   }
 
   const partitionName = (id: string | null) => partitions.find(part => part.id === id)?.name || 'غير محدد'

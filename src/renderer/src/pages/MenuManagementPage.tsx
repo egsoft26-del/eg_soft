@@ -5,6 +5,7 @@ import MenuChargesPage from './MenuChargesPage'
 import WiFiManagementPage from './WiFiManagementPage'
 import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree, Calculator, Wifi } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
 type Category = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; partition_id: string }
@@ -48,7 +49,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
 
   const load = async () => {
     const db = supabase
-    if (!db) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
+    if (!db) { setError('The database connection settings are incomplete. Check the .env file.'); return }
     setBusy(true); setError('')
     const [rest, parts, cats, items, vars, printerRows] = await Promise.all([
       db.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle(),
@@ -58,17 +59,17 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,printer_id,is_active,sort_order').order('sort_order'),
       db.from('printers').select('id,name,printer_type,is_active').order('name')
     ])
-    if (rest.error) setError('تعذر تحميل بيانات المطعم: ' + rest.error.message)
+    if (rest.error) setError('Could not load the restaurant data: ' + describeDbError(rest.error, 'The operation could not be completed.'))
     else if (rest.data?.id) setRestaurantId(rest.data.id)
-    if (parts.error) setError('تعذر تحميل البارتشنات: ' + parts.error.message)
+    if (parts.error) setError('Could not load the partitions: ' + describeDbError(parts.error, 'The operation could not be completed.'))
     else setPartitions((parts.data || []) as Partition[])
-    if (cats.error) setError('تعذر تحميل الأقسام: ' + cats.error.message)
+    if (cats.error) setError('Could not load the categories: ' + describeDbError(cats.error, 'The operation could not be completed.'))
     else setCategories((cats.data || []) as Category[])
-    if (items.error) setError('تعذر تحميل الأصناف: ' + items.error.message)
+    if (items.error) setError('Could not load the items: ' + describeDbError(items.error, 'The operation could not be completed.'))
     else setProducts((items.data || []) as Product[])
-    if (vars.error) setError('تعذر تحميل اختيارات الأصناف: ' + vars.error.message)
+    if (vars.error) setError('Could not load the item options: ' + describeDbError(vars.error, 'The operation could not be completed.'))
     else setDbVariants((vars.data || []) as Array<{id:string;product_id:string;name:string;price_delta:number;price_override:number|null;printer_name:string|null;printer_id:string|null;is_active:boolean}>)
-    if (printerRows.error) setError('تعذر تحميل الطابعات: ' + printerRows.error.message)
+    if (printerRows.error) setError('Could not load the printers: ' + describeDbError(printerRows.error, 'The operation could not be completed.'))
     else setPrinters((printerRows.data || []) as PrinterOption[])
     setBusy(false)
   }
@@ -100,7 +101,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const result = editingPartition
       ? await db.from('menu_partitions').update(payload).eq('id', editingPartition)
       : await db.from('menu_partitions').insert({ ...payload, restaurant_id: restaurantId, sort_order: partitions.length })
-    if (result.error) setError(result.error.message)
+    if (result.error) setError(describeDbError(result.error, 'The operation could not be completed.'))
     else { setNotice(editingPartition ? 'تم تعديل البارتشن' : 'تمت إضافة البارتشن'); resetPartition(); await load() }
     setBusy(false)
   }
@@ -109,7 +110,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const db = supabase
     if (!db || !window.confirm('حذف البارتشن «' + p.name + '»؟ يجب نقل أو حذف الأقسام التابعة له أولاً.')) return
     const r = await db.from('menu_partitions').delete().eq('id', p.id)
-    if (r.error) setError(r.error.message)
+    if (r.error) setError(describeDbError(r.error, 'The operation could not be completed.'))
     else { setNotice('تم حذف البارتشن'); if (activePartition === p.id) setActivePartition(''); await load() }
   }
 
@@ -123,7 +124,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const result = editingCategory
       ? await db.from('menu_categories').update(payload).eq('id', editingCategory)
       : await db.from('menu_categories').insert({ ...payload, restaurant_id: restaurantId, sort_order: categories.length })
-    if (result.error) setError(result.error.message)
+    if (result.error) setError(describeDbError(result.error, 'The operation could not be completed.'))
     else { setNotice(editingCategory ? 'تم تعديل القسم' : 'تمت إضافة القسم'); resetCategory(); await load() }
     setBusy(false)
   }
@@ -132,7 +133,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const db = supabase
     if (!db || !window.confirm('حذف القسم «' + c.name + '»؟ لا يمكن حذفه إذا كان يحتوي على أصناف.')) return
     const r = await db.from('menu_categories').delete().eq('id', c.id)
-    if (r.error) setError(r.error.message)
+    if (r.error) setError(describeDbError(r.error, 'The operation could not be completed.'))
     else { setNotice('تم حذف القسم'); await load() }
   }
 
@@ -158,14 +159,14 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const db = supabase
     if (!db || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)) return
     if (productKind === 'group' && (!formVariants.length || formVariants.some(v => !v.name.trim() || v.price === '' || Number(v.price) < 0))) {
-      setError('اكتب اسم وسعر كل اختيار داخل الجروب.'); return
+      setError('Enter a name and a price for every option in the group.'); return
     }
     setBusy(true); setError(''); setNotice('')
     const payload = { name: productName.trim(), base_price: productKind === 'single' ? Number(productPrice) : Number(productPrice || 0), category_id: productCategory, description: productDescription.trim() || null, sku: productSku.trim() || null, printer_id: productPrinterId || null, printer_name: null }
     const result = editing
       ? await db.from('products').update(payload).eq('id', editing).select('id').single()
       : await db.from('products').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
-    if (result.error || !result.data) { setError(result.error?.message || 'تعذر حفظ الصنف'); setBusy(false); return }
+    if (result.error || !result.data) { setError(describeDbError(result.error, 'Could not save the item.')); setBusy(false); return }
     const productId = result.data.id as string
     if (productKind === 'group') {
       const existingActive = productVariants(productId)
@@ -173,7 +174,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       const removed = existingActive.filter(v => !keptIds.includes(v.id))
       for (const oldVariant of removed) {
         const off = await db.from('product_variants').update({ is_active: false }).eq('id', oldVariant.id)
-        if (off.error) { setError(off.error.message); setBusy(false); return }
+        if (off.error) { setError(describeDbError(off.error, 'The operation could not be completed.')); setBusy(false); return }
       }
       const savedIds: string[] = []
       for (let i = 0; i < formVariants.length; i++) {
@@ -182,23 +183,23 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
         const savedVariant = v.id
           ? await db.from('product_variants').update(variantPayload).eq('id', v.id).select('id').single()
           : await db.from('product_variants').insert(variantPayload).select('id').single()
-        if (savedVariant.error || !savedVariant.data) { setError(savedVariant.error?.message || 'تعذر حفظ الاختيار'); setBusy(false); return }
+        if (savedVariant.error || !savedVariant.data) { setError(describeDbError(savedVariant.error, 'Could not save the option.')); setBusy(false); return }
         savedIds.push(savedVariant.data.id)
       }
     } else {
       const oldVariants = await db.from('product_variants').update({ is_active: false }).eq('product_id', productId)
-      if (oldVariants.error) { setError(oldVariants.error.message); setBusy(false); return }
+      if (oldVariants.error) { setError(describeDbError(oldVariants.error, 'The operation could not be completed.')); setBusy(false); return }
     }
     setNotice(editing ? 'تم تعديل الصنف وربط اختياراته' : 'تمت إضافة الصنف')
     resetProduct(); await load(); setBusy(false)
   }
 
-  const toggleProduct = async (p: Product) => { const db = supabase; if (!db) return; const r = await db.from('products').update({ is_active: !p.is_active }).eq('id', p.id); if (r.error) setError(r.error.message); else await load() }
+  const toggleProduct = async (p: Product) => { const db = supabase; if (!db) return; const r = await db.from('products').update({ is_active: !p.is_active }).eq('id', p.id); if (r.error) setError(describeDbError(r.error, 'The operation could not be completed.')); else await load() }
   const deleteProduct = async (p: Product) => {
     const db = supabase
     if (!db || !window.confirm('حذف الصنف «' + p.name + '» نهائياً؟')) return
     const r = await db.from('products').delete().eq('id', p.id)
-    if (r.error) setError(r.error.message)
+    if (r.error) setError(describeDbError(r.error, 'The operation could not be completed.'))
     else { setNotice('تم حذف الصنف'); await load() }
   }
 
@@ -208,7 +209,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       <div><h1>إدارة المنيو</h1><p>نظّم البارتشنات والأقسام والأصناف والاختيارات والطابعات</p></div>
       <button className="menu-refresh" onClick={() => void load()} disabled={busy}><RefreshCw size={16}/> تحديث</button>
     </header>
-    {!isSupabaseConfigured && <div className="menu-alert">قاعدة البيانات غير متصلة. تأكد من إعدادات ملف .env.</div>}
+    {!isSupabaseConfigured && <div className="menu-alert">The database is not connected. Check the .env file settings.</div>}
     {error && <div className="menu-alert">{error}</div>}{notice && <div className="menu-notice">{notice}</div>}
 
     <div className="menu-v2-layout">

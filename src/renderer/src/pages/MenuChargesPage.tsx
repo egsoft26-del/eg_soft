@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Save, Trash2, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
 
 type ChargeType = 'service' | 'tax'
 type ScopeType = 'all' | 'order_type' | 'partition' | 'category' | 'product'
@@ -27,7 +28,7 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
   const [message,setMessage]=useState('')
 
   const load=async()=>{
-    if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
+    if(!supabase){setError('The database is not connected');setLoading(false);return}
     setLoading(true);setError('')
     const [restaurant,parts,cats,items]=await Promise.all([
       supabase.from('restaurants').select('id').eq('is_active',true).limit(1).maybeSingle(),
@@ -35,11 +36,11 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
       supabase.from('menu_categories').select('id,name,partition_id').order('name'),
       supabase.from('products').select('id,name,category_id').order('name')
     ])
-    if(restaurant.error||!restaurant.data){setError(restaurant.error?.message||'لم يتم العثور على المطعم')}
-    else { setRestaurantId(restaurant.data.id); const ruleRows=await supabase.from('restaurant_charge_rules').select('id,charge_type,scope_type,scope_id,order_type,is_enabled,rate').eq('restaurant_id',restaurant.data.id).order('created_at'); if(ruleRows.error)setError(ruleRows.error.message);else setRules((ruleRows.data||[]) as Rule[]) }
-    if(parts.error)setError(parts.error.message);else setPartitions((parts.data||[]) as Choice[])
-    if(cats.error)setError(cats.error.message);else setCategories((cats.data||[]) as Choice[])
-    if(items.error)setError(items.error.message);else setProducts((items.data||[]) as Choice[])
+    if(restaurant.error||!restaurant.data){setError(describeDbError(restaurant.error, 'The restaurant was not found.'))}
+    else { setRestaurantId(restaurant.data.id); const ruleRows=await supabase.from('restaurant_charge_rules').select('id,charge_type,scope_type,scope_id,order_type,is_enabled,rate').eq('restaurant_id',restaurant.data.id).order('created_at'); if(ruleRows.error)setError(describeDbError(ruleRows.error, 'The operation could not be completed.'));else setRules((ruleRows.data||[]) as Rule[]) }
+    if(parts.error)setError(describeDbError(parts.error, 'The operation could not be completed.'));else setPartitions((parts.data||[]) as Choice[])
+    if(cats.error)setError(describeDbError(cats.error, 'The operation could not be completed.'));else setCategories((cats.data||[]) as Choice[])
+    if(items.error)setError(describeDbError(items.error, 'The operation could not be completed.'));else setProducts((items.data||[]) as Choice[])
     setLoading(false)
   }
   useEffect(()=>{void load()},[])
@@ -59,9 +60,9 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
   const save=async()=>{
     if(!supabase||!restaurantId||saving)return
     const numericRate=Number(rate)
-    if(!Number.isFinite(numericRate)||numericRate<0||numericRate>100){setError('النسبة لازم تكون من 0 إلى 100');return}
-    if(['partition','category','product'].includes(scopeType)&&!scopeId){setError('اختار البارتشن أو القسم أو الصنف');return}
-    if(scopeType==='order_type'&&!orderType){setError('اختار نوع الطلب');return}
+    if(!Number.isFinite(numericRate)||numericRate<0||numericRate>100){setError('The rate must be between 0 and 100');return}
+    if(['partition','category','product'].includes(scopeType)&&!scopeId){setError('Choose the partition, category or item');return}
+    if(scopeType==='order_type'&&!orderType){setError('Choose the order type');return}
     setSaving(true);setError('');setMessage('')
     const targetOrderType=scopeType==='order_type'?orderType:(orderType||null)
     const payload={restaurant_id:restaurantId,charge_type:chargeType,scope_type:scopeType,scope_id:['partition','category','product'].includes(scopeType)?scopeId:null,order_type:targetOrderType,is_enabled:enabled,rate:numericRate,updated_at:new Date().toISOString()}
@@ -87,7 +88,7 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
   const remove=async(rule:Rule)=>{
     if(!supabase||!window.confirm('حذف قاعدة النسبة المحددة؟'))return
     const result=await supabase.from('restaurant_charge_rules').delete().eq('id',rule.id)
-    if(result.error)setError(result.error.message);else{setMessage('تم حذف القاعدة');await load()}
+    if(result.error)setError(describeDbError(result.error, 'The operation could not be completed.'));else{setMessage('تم حذف القاعدة');await load()}
   }
   const filtered=rules.filter(r=>r.charge_type===chargeType)
   return <section className="menu-charges-page">
@@ -101,7 +102,7 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
         <label>مكان التطبيق<select value={scopeType} onChange={e=>{setScopeType(e.target.value as ScopeType);setScopeId('');setOrderType('')}}>
           <option value="all">كل الطلبات</option><option value="order_type">نوع طلب محدد</option><option value="partition">بارتشن محدد</option><option value="category">قسم محدد</option><option value="product">صنف محدد</option>
         </select></label>
-        {scopeType==='order_type'?<label>نوع الطلب<select value={orderType} onChange={e=>setOrderType(e.target.value)}><option value="">اختار نوع الطلب</option>{orderTypes.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>:null}
+        {scopeType==='order_type'?<label>نوع الطلب<select value={orderType} onChange={e=>setOrderType(e.target.value)}><option value="">Choose the order type</option>{orderTypes.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>:null}
         {['partition','category','product'].includes(scopeType)?<label>{scopeType==='partition'?'البارتشن':scopeType==='category'?'القسم':'الصنف'}<select value={scopeId} onChange={e=>setScopeId(e.target.value)}><option value="">اختار</option>{targets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>:null}
         {scopeType!=='order_type'?<label>تطبيق على نوع طلب<select value={orderType} onChange={e=>setOrderType(e.target.value)}><option value="">كل الأنواع</option>{orderTypes.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>:null}
         <label>النسبة %<input type="number" min="0" max="100" step="0.01" value={rate} onChange={e=>setRate(e.target.value)}/></label>

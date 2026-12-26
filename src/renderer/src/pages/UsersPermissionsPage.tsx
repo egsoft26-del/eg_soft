@@ -27,7 +27,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
   const [notice, setNotice] = useState("");
 
   const invokeAdmin = useCallback(async (body: Record<string, unknown>) => {
-    if (!supabase) throw new Error("قاعدة البيانات غير متصلة.");
+    if (!supabase) throw new Error("The database is not connected.");
     const { data, error: invokeError } = await supabase.functions.invoke("user-admin", { body });
     if (invokeError) throw new Error(invokeError.message || "تعذر الاتصال بخدمة المستخدمين.");
     if (data?.error) throw new Error(data.error);
@@ -40,7 +40,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
       const data = await invokeAdmin({ action: "list" });
       setUsers((data.users || []) as AppUser[]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "تعذر تحميل المستخدمين.");
+      setError(e instanceof Error ? e.message : "Could not load the users.");
     } finally { setLoading(false); }
   }, [invokeAdmin]);
 
@@ -68,10 +68,10 @@ export default function UsersPermissionsPage({ onBack }: Props) {
 
   const save = async () => {
     setError(""); setNotice("");
-    if (!form.username.trim() || !form.display_name.trim()) { setError("اكتب اسم المستخدم والاسم الظاهر."); return; }
-    if (mode === "create" && form.password.length < 8) { setError("كلمة المرور لازم تكون 8 أحرف على الأقل."); return; }
-    if (form.password && form.password.length < 8) { setError("كلمة المرور لازم تكون 8 أحرف على الأقل."); return; }
-    if (form.permissions.some(key => !allPermissionKeys.includes(key))) { setError("فيه صلاحية غير معروفة."); return; }
+    if (!form.username.trim() || !form.display_name.trim()) { setError("Enter the username and display name."); return; }
+    if (mode === "create" && form.password.length < 8) { setError("The password must be at least 8 characters."); return; }
+    if (form.password && form.password.length < 8) { setError("The password must be at least 8 characters."); return; }
+    if (form.permissions.some(key => !allPermissionKeys.includes(key))) { setError("There is an unknown permission."); return; }
     setSaving(true);
     try {
       if (mode === "create") {
@@ -84,7 +84,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
       await loadUsers();
       setForm(emptyForm); setMode("create"); setSelectedId("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "تعذر حفظ المستخدم.");
+      setError(e instanceof Error ? e.message : "Could not save the user.");
     } finally { setSaving(false); }
   };
 
@@ -95,7 +95,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
       await invokeAdmin({ action: "set_active", user_id: user.id, active: !user.is_active });
       setNotice(user.is_active ? "تم إيقاف المستخدم." : "تم تفعيل المستخدم.");
       await loadUsers();
-    } catch (e) { setError(e instanceof Error ? e.message : "تعذر تغيير حالة المستخدم."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not change the user status."); }
     finally { setSaving(false); }
   };
 

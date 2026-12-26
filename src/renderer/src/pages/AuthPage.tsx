@@ -20,7 +20,7 @@ export default function AuthPage() {
     const loadUsers = async () => {
       if (!supabase) {
         if (active) {
-          setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env')
+          setError('The database connection settings are incomplete. Check the .env file.')
           setLoadingUsers(false)
         }
         return
@@ -28,12 +28,12 @@ export default function AuthPage() {
       const { data, error: usersError } = await supabase.functions.invoke('login-users')
       if (!active) return
       if (usersError) {
-        setError('تعذر تحميل قائمة المستخدمين. تأكد من الاتصال بقاعدة البيانات.')
+        setError('Could not load the user list. Check the database connection.')
       } else {
         const availableUsers = Array.isArray(data?.users) ? data.users as LoginUser[] : []
         setUsers(availableUsers)
         if (availableUsers.length) setSelectedUser(availableUsers[0].username)
-        else setError('لا يوجد مستخدمون مفعّلون للدخول.')
+        else setError('No active users are available to sign in.')
       }
       setLoadingUsers(false)
     }
@@ -43,15 +43,15 @@ export default function AuthPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
-    if (!selectedUser) { setError('اختار المستخدم الأول.'); return }
+    if (!supabase) { setError('The database connection settings are incomplete. Check the .env file.'); return }
+    if (!selectedUser) { setError('Choose a user first.'); return }
     setBusy(true); setError('')
     const normalized = selectedUser.trim().toLowerCase()
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized))
     const hash = Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 40)
     const loginEmail = `u-${hash}@users.egsoft.local`
     const { error: authError } = await supabase.auth.signInWithPassword({ email: loginEmail, password })
-    if (authError) setError(authError.message === 'Invalid login credentials' ? 'كلمة المرور غير صحيحة.' : authError.message)
+    if (authError) setError(authError.message === 'Invalid login credentials' ? 'The password is not correct.' : authError.message)
     setBusy(false)
   }
 

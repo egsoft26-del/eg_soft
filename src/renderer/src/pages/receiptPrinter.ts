@@ -12,7 +12,7 @@ const esc = (v: unknown) =>
   )
 
 export async function printAssignedOrderItems(orderId: string, orderItemIds: string[], isAddition = false) {
-  if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
+  if (!supabase) throw new Error('The database is not connected')
   if (!orderItemIds.length) return { printed: 0 }
 
   const itemsResult = await supabase
@@ -21,7 +21,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
     .eq('order_id', orderId)
     .in('id', orderItemIds)
     .order('created_at')
-  if (itemsResult.error) throw new Error('تعذر تحميل أصناف الطباعة: ' + itemsResult.error.message)
+  if (itemsResult.error) throw new Error('Could not load the print items: ' + itemsResult.error.message)
 
   const groups = new Map<string, typeof itemsResult.data>()
   for (const item of itemsResult.data || []) {
@@ -42,14 +42,14 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       .eq('id', orderId)
       .single(),
   ])
-  if (printersResult.error) throw new Error('تعذر تحميل الطابعات المسؤولة: ' + printersResult.error.message)
-  if (orderResult.error || !orderResult.data) throw new Error(orderResult.error?.message || 'بيانات الأوردر غير متاحة للطباعة')
+  if (printersResult.error) throw new Error('Could not load the printers: ' + printersResult.error.message)
+  if (orderResult.error || !orderResult.data) throw new Error(orderResult.error?.message || 'The order print data is not available.')
   const printerMap = new Map((printersResult.data || []).map(printer => [printer.id, printer]))
   const typeLabel = orderResult.data.order_type === 'dine_in' ? 'صالة' : orderResult.data.order_type === 'takeaway' ? 'تيك أواي' : 'دليفري'
   let tableLabel = ''
   if (orderResult.data.table_id) {
     const tableResult = await supabase.from('dining_tables').select('table_number,table_name').eq('id', orderResult.data.table_id).maybeSingle()
-    if (tableResult.error) throw new Error('تعذر تحميل بيانات الطاولة: ' + tableResult.error.message)
+    if (tableResult.error) throw new Error('Could not load the table data: ' + tableResult.error.message)
     if (tableResult.data) tableLabel = tableResult.data.table_name || 'طاولة ' + tableResult.data.table_number
   }
 
@@ -138,11 +138,11 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
 }
 
 export async function printModernReceipt(orderId: string, tableLabel?: string) {
-  if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
+  if (!supabase) throw new Error('The database is not connected')
 
   const restaurant = await supabase.from('restaurants').select('id,name').order('is_active',{ascending:false}).limit(1).maybeSingle()
   if (restaurant.error || !restaurant.data?.id) {
-    throw new Error(restaurant.error?.message || 'بيانات المطعم غير متاحة')
+    throw new Error(restaurant.error?.message || 'The restaurant data is not available.')
   }
 
   const [printer, order, items, payments, branch, receiptSettings, wifiSessions] = await Promise.all([
@@ -177,8 +177,8 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     supabase.from('wifi_sessions').select('id,status,started_at,ended_at,charged_amount').eq('order_id', orderId).order('started_at'),
   ])
 
-  if (printer.error || !printer.data) throw new Error(printer.error?.message || 'لا توجد طابعة كاشير مفعلة')
-  if (order.error || !order.data) throw new Error(order.error?.message || 'بيانات الفاتورة غير متاحة')
+  if (printer.error || !printer.data) throw new Error(printer.error?.message || 'No active cashier printer is set up.')
+  if (order.error || !order.data) throw new Error(order.error?.message || 'The receipt data is not available.')
   if (items.error) throw new Error(items.error.message)
   if (payments.error) throw new Error(payments.error.message)
 
