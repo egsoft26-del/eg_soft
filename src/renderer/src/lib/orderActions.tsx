@@ -140,7 +140,7 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
       <div className="item-action-columns">
         <div className="item-action-list"><b>أصناف الأوردر والكميات</b>
           {items.filter(line => !queued.some(row => row.line.id === line.id)).map(line => <div className="item-action-line" key={line.id}>
-            <div><strong>{line.product_name}</strong><small>{isDelete ? 'الكمية المتاحة للحذف' : 'الكمية المتاحة للنقل'}: {line.quantity} · السعر: {money(line.unit_price)}</small></div>
+            <div><strong>{line.variant_name ? line.product_name + ' - ' + line.variant_name : line.product_name}</strong><small>{isDelete ? 'الكمية المتاحة للحذف' : 'الكمية المتاحة للنقل'}: {line.quantity} · السعر: {money(line.unit_price)}</small></div>
             <input type="number" min="0" max={line.quantity} step="1" value={quantities[line.id] || ''} onChange={e => setQuantities(old => ({ ...old, [line.id]: e.target.value }))} placeholder="الكمية" disabled={busy}/>
             <button onClick={() => queue(line)} disabled={busy}><Plus size={12}/> إضافة</button>
           </div>)}
@@ -149,7 +149,7 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
         <div className="item-action-list"><b>الأصناف المحددة {isDelete ? 'للحذف' : 'للنقل'}</b>
           {queued.map(row => <div className="queued-item-line" key={row.line.id}>
             {isDelete && <label className="queued-item-prepared" title="لو الصنف اتحضر في المطبخ خلاص، خاماته متترجعش للمخزن"><input type="checkbox" checked={row.prepared} disabled={busy} onChange={e => setQueued(old => old.map(x => x.line.id === row.line.id ? { ...x, prepared: e.target.checked } : x))}/> اتحضر</label>}
-            <span>{row.line.product_name} × {row.quantity}</span>
+            <span>{(row.line.variant_name ? row.line.product_name + ' - ' + row.line.variant_name : row.line.product_name)} × {row.quantity}</span>
             <button onClick={() => setQueued(old => old.filter(x => x.line.id !== row.line.id))} disabled={busy}>إزالة</button>
           </div>)}
           {!queued.length && <small>لم يتم اختيار أصناف بعد</small>}

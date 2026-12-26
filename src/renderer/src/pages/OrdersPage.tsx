@@ -99,7 +99,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const openLinesDialog = async (mode: 'transfer' | 'delete') => {
     if (!supabase || !selected || busy) return
     setLinesMode(mode); setLinesError(''); setLinesItems([])
-    const result = await supabase.from('order_items').select('id,product_id,product_name,quantity,unit_price,line_total,kds_status,notes,order_id').eq('order_id', selected.id).order('created_at')
+    const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,tax_rate,kds_status,notes,order_id').eq('order_id', selected.id).order('created_at')
     if (result.error) { setLinesError(result.error.message); return }
     setLinesItems((result.data || []) as ActionLine[])
   }
