@@ -19,7 +19,9 @@ type WifiSettings = { id:string; is_enabled:boolean; charging_mode:'free'|'paid'
 type WifiSession = { id:string; started_at:string; ended_at:string|null; device_count:number; billing_scope:'table'|'device'; status:string }
 type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
 
-export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId = '', canOpen }: Props) {
+export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId: initialExistingOrderId = '', canOpen }: Props) {
+  const [autoOrderId, setAutoOrderId] = useState('')
+  const existingOrderId = initialExistingOrderId || autoOrderId
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [variants, setVariants] = useState<Variant[]>([])
@@ -334,8 +336,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const startWifi = async () => {
     if (!supabase || !restaurantId || !branchId || !tableId || !wifiSettings || wifiBusy) return
     setWifiBusy(true); setSaveError('')
+    let sessionOrderId = existingOrderId
+    if (!sessionOrderId) {
+      const openOnTable = await supabase.from('orders').select('id').eq('table_id',tableId).eq('status','open').order('created_at',{ascending:false}).limit(1).maybeSingle()
+      sessionOrderId = openOnTable.data?.id || ''
+      if (!sessionOrderId) {
+        const opened = await supabase.from('orders').insert({
+          restaurant_id:restaurantId, branch_id:branchId, order_type:'dine_in', table_id:tableId,
+          subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open'
+        }).select('id').single()
+        if (opened.error || !opened.data) { setSaveError('تعذر فتح طلب على الطاولة: ' + (opened.error?.message || 'خطأ غير معروف')); setWifiBusy(false); return }
+        sessionOrderId = opened.data.id
+      }
+      setAutoOrderId(sessionOrderId)
+    }
     const result = await supabase.from('wifi_sessions').insert({
-      restaurant_id:restaurantId, branch_id:branchId, table_id:tableId, order_id:existingOrderId || null,
+      restaurant_id:restaurantId, branch_id:branchId, table_id:tableId, order_id:sessionOrderId,
       billing_scope:wifiSettings.billing_scope, device_count:wifiSettings.billing_scope==='device'?Math.max(1,wifiDeviceCount):1,
       started_at:new Date().toISOString(), status:'running'
     }).select('id,started_at,ended_at,device_count,billing_scope,status').single()

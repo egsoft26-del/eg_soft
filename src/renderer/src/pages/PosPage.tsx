@@ -96,8 +96,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!supabase) return
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedInvoice(''); return }
-    const activeWifi = await supabase.from('wifi_sessions').select('id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running')
-    if (!activeWifi.error) setWifiSessions((activeWifi.data || []) as PosWifiSession[])
+    const activeWifi = await supabase.from('wifi_sessions').select('id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount').eq('branch_id', branch.data.id).eq('status','running')
+    if (!activeWifi.error) {
+      const orphans = (activeWifi.data || []).filter((session:any) => !session.order_id)
+      for (const orphan of orphans) {
+        const openOnTable = await supabase.from('orders').select('id').eq('table_id', orphan.table_id).eq('status','open').order('created_at',{ascending:false}).limit(1).maybeSingle()
+        let healedOrderId = openOnTable.data?.id || ''
+        if (!healedOrderId) {
+          const opened = await supabase.from('orders').insert({ restaurant_id: orphan.restaurant_id, branch_id: orphan.branch_id, order_type:'dine_in', table_id: orphan.table_id, subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open' }).select('id').single()
+          healedOrderId = opened.data?.id || ''
+        }
+        if (healedOrderId) { await supabase.from('wifi_sessions').update({order_id:healedOrderId}).eq('id',orphan.id); orphan.order_id = healedOrderId }
+      }
+      setWifiSessions((activeWifi.data || []) as PosWifiSession[])
+    }
+    const wifiOrderIds = new Set(((activeWifi.data || []) as PosWifiSession[]).map(session => session.order_id).filter(Boolean) as string[])
     const restaurant = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
     if (restaurant.data?.id) {
       const settings = await supabase.from('wifi_settings').select('id,charging_mode').eq('restaurant_id',restaurant.data.id).maybeSingle()
@@ -115,7 +128,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
-      status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0)?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',
+      status:o.status==='paid'?'مقفولة':o.status==='cancelled'||(o.status==='open'&&Number(o.total)<=0&&!wifiOrderIds.has(o.id))?'ملغية':o.status==='cancel_pending_review'?'محتاج رد':'مفتوحة',
       table_id:o.table_id,customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at,cancel_review_status:o.cancel_review_status
     } as PosOrder)); setOrders(loaded); setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
       const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
@@ -198,6 +211,41 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const selected = diningTables.find(t => t.id === selectedTable) || { id:'', number:0, hallName:'', name:null, seats:0, occupied:false, amount:0, guests:0 }
 
 
+  const findRunningWifi = (order: PosOrder) => wifiSessions.find(session => session.status === 'running' && (session.order_id === order.id || (!!order.table_id && session.table_id === order.table_id)))
+  const stopRunningWifi = async (order: PosOrder): Promise<number | null> => {
+    if (!supabase) return null
+    const running = findRunningWifi(order)
+    if (!running) return null
+    const endedAt = new Date().toISOString()
+    const minutes = Math.max(0, Math.floor((new Date(endedAt).getTime() - new Date(running.started_at).getTime()) / 60000))
+    const unitAmount = wifiChargingMode === 'free' ? 0 : wifiTiers.map(tier => {
+      const from = Math.max(0, Number(tier.from_minute) || 0)
+      const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
+      const to = configuredTo === null ? minutes : configuredTo
+      const covered = Math.max(0, Math.min(minutes, to) - from)
+      const duration = configuredTo === null ? 0 : Math.max(0, configuredTo - from)
+      const minutePrice = duration > 0 ? Number(tier.price) / duration : 0
+      return tier.is_free ? 0 : covered * minutePrice
+    }).reduce((sum, value) => sum + value, 0)
+    const charged = Number((unitAmount * (running.billing_scope === 'device' ? running.device_count : 1)).toFixed(2))
+    const stopped = await supabase.from('wifi_sessions').update({status:'stopped', ended_at:endedAt, charged_amount:charged}).eq('id', running.id).eq('status','running')
+    if (stopped.error) { setHallActionError(stopped.error.message); return null }
+    const current = await supabase.from('orders').select('total,wifi_amount').eq('id', order.id).single()
+    if (!current.error && current.data) {
+      const nextTotal = Number((Number(current.data.total) - Number(current.data.wifi_amount || 0) + charged).toFixed(2))
+      await supabase.from('orders').update({wifi_amount:charged, total:nextTotal, updated_at:endedAt}).eq('id', order.id)
+    }
+    return charged
+  }
+  const settleTableDirect = async (order: PosOrder) => {
+    if (!supabase || hallBusy) return
+    setHallBusy(true); setHallActionError('')
+    await stopRunningWifi(order)
+    const update = await supabase.from('orders').update({status:'paid', updated_at:new Date().toISOString()}).eq('id', order.id)
+    if (update.error) setHallActionError(update.error.message)
+    else { if (order.table_id) setSelectedTable(''); await loadOrders(); await loadDining() }
+    setHallBusy(false)
+  }
   const openPaymentDialog = (order: PosOrder | undefined, method: 'cash'|'card'|'wallet' = 'cash') => {
     if (!order || hallBusy || order.status !== 'مفتوحة') return
     const remaining = Math.max(0, Number((order.total-order.paid).toFixed(2)))
@@ -209,11 +257,22 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallActionError('')
     setCashDialogOpen(true)
   }
-  const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => openPaymentDialog(selectedHallOrder, method)
+  const collectHallOrder = async (method: 'cash'|'card'|'wallet' = 'cash') => {
+    if (!selectedHallOrder || hallBusy) return
+    const running = findRunningWifi(selectedHallOrder)
+    if (!running) { openPaymentDialog(selectedHallOrder, method); return }
+    setHallBusy(true); setHallActionError('')
+    const charged = await stopRunningWifi(selectedHallOrder)
+    setHallBusy(false)
+    if (charged === null) return
+    const patched: PosOrder = { ...selectedHallOrder, wifi_amount: charged, total: Number((selectedHallOrder.total - Number(selectedHallOrder.wifi_amount || 0) + charged).toFixed(2)) }
+    if (patched.total - patched.paid <= 0) { await settleTableDirect(patched); return }
+    openPaymentDialog(patched, method)
+  }
   const confirmCashPayment = async () => {
     const paymentOrder = orders.find(order => order.id === paymentOrderId)
     if (!supabase || !paymentOrder || hallBusy) return
-    const due = Math.max(0, Number((paymentOrder.total-paymentOrder.paid).toFixed(2)))
+    const due = Math.max(0, Number(cashDue || 0))
     const received = cashReceived.trim()==='' ? due : Number(cashReceived)
     if (!Number.isFinite(received) || received < 0) {
       setHallActionError('اكتب مبلغًا صحيحًا استلمه العميل')
@@ -279,7 +338,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!supabase || !selectedHallOrder || hallBusy) return
     if (!window.confirm('تأكيد إفراغ الطاولة واعتبار الحساب مسددًا بالكامل؟')) return
     setHallBusy(true); setHallActionError('')
-    const remaining = Math.max(0, Number((selectedHallOrder.total-selectedHallOrder.paid).toFixed(2)))
+    const charged = await stopRunningWifi(selectedHallOrder)
+    const wifiNow = charged === null ? Number(selectedHallOrder.wifi_amount || 0) : charged
+    const freshTotal = Number((selectedHallOrder.total - Number(selectedHallOrder.wifi_amount || 0) + wifiNow).toFixed(2))
+    const remaining = Math.max(0, Number((freshTotal-selectedHallOrder.paid).toFixed(2)))
     const result = remaining > 0
       ? await supabase.rpc('add_order_payment',{p_order_id:selectedHallOrder.id,p_amount:remaining,p_method:'cash',p_notes:'إغلاق الطاولة من زر إفراغ الطاولة'})
       : await supabase.from('orders').update({status:'paid',updated_at:new Date().toISOString()}).eq('id',selectedHallOrder.id)

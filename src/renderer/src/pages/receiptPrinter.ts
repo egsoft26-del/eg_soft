@@ -141,7 +141,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     throw new Error(restaurant.error?.message || 'بيانات المطعم غير متاحة')
   }
 
-  const [printer, order, items, payments, branch, receiptSettings] = await Promise.all([
+  const [printer, order, items, payments, branch, receiptSettings, wifiSessions] = await Promise.all([
     supabase
       .from('printers')
       .select('ip_address,port,paper_width,copies')
@@ -170,6 +170,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       .order('created_at'),
     supabase.from('branches').select('name,address,phone').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
     supabase.from('receipt_print_settings').select('customer_settings').eq('restaurant_id', restaurant.data.id).maybeSingle(),
+    supabase.from('wifi_sessions').select('id,status,started_at,ended_at,charged_amount').eq('order_id', orderId).order('started_at'),
   ])
 
   if (printer.error || !printer.data) throw new Error(printer.error?.message || 'لا توجد طابعة كاشير مفعلة')
@@ -196,6 +197,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 
   const paid = Number(o.paid_amount || 0)
   const total = Number(o.total || 0)
+  const hasWifiSession = !wifiSessions.error && (wifiSessions.data || []).length > 0
 
   const methodMap: Record<string, string> = {
     cash: 'كاش',
@@ -259,7 +261,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     header: `<header class="head"><strong>${esc(receiptConfig.place_name || restaurant.data.name || 'المطعم')}</strong>${receiptConfig.place_number ? `<div>${esc(receiptConfig.place_number)}</div>` : ''}${(receiptConfig.branch_name || branch.data?.name) ? `<div>${esc(receiptConfig.branch_name || branch.data?.name)}</div>` : ''}${(receiptConfig.address || branch.data?.address) ? `<div class="small">${esc(receiptConfig.address || branch.data?.address)}</div>` : ''}${(receiptConfig.phone || branch.data?.phone) ? `<div class="small">${esc(receiptConfig.phone || branch.data?.phone)}</div>` : ''}</header><div class="rule"></div>`,
     order: `<section>${meta('نوع الطلب', type)}${o.order_type === 'delivery' && deliveryDriverName ? meta('اسم الطيار', deliveryDriverName) : ''}${o.order_type === 'delivery' && deliveryDriverPhone ? meta('رقم الطيار', deliveryDriverPhone) : ''}${tableLabel ? meta('الطاولة', tableLabel) : ''}${meta('رقم الفاتورة', 'SH' + o.invoice_number)}${meta('رقم الطلب', o.order_number)}${meta('التاريخ', createdAt.toLocaleDateString('ar-EG'))}${meta('الوقت', createdAt.toLocaleTimeString('ar-EG'))}${meta('الكاشير', '—')}${o.customer_name ? meta('العميل', o.customer_name) : ''}${o.customer_phone ? meta('الهاتف', o.customer_phone) : ''}${o.customer_address ? meta('العنوان', o.customer_address) : ''}</section><div class="rule"></div>`,
     items: `<table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>`,
-    totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}${Number(o.wifi_amount) > 0 ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''}${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
+    totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}${(Number(o.wifi_amount) > 0 || hasWifiSession) ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''}${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
     payment: `<section>${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}${meta('المدفوع', money(paid), true)}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
     footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${(receiptConfig.footer_lines || []).filter(Boolean).map(line => `<div class="small">${esc(line)}</div>`).join('')}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="small">QR: ${esc(receiptConfig.qr_value)}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? `<div class="small">Barcode: ${esc(receiptConfig.barcode_value)}</div>` : ''}</footer>`
   }
