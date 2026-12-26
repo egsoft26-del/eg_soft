@@ -62,6 +62,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const loadOrders = async (silent = false) => {
     if (loadInFlightRef.current) return
     loadInFlightRef.current = true
+    // نفس الحماية: لو الطلب علّق، القفل بيتفك لوحده بدل ما زرار التحديث يبقى مش شغال.
+    const releaseGuard = window.setTimeout(() => { loadInFlightRef.current = false }, 20000)
     try {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
     if (!silent) { setLoading(true); setError('') }
@@ -98,7 +100,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       setLastUpdated(Date.now())
     }
     setLoading(false)
-    } finally { loadInFlightRef.current = false }
+    } finally { window.clearTimeout(releaseGuard); loadInFlightRef.current = false }
   }
   // تحميل مرة واحدة عند فتح الشاشة (أو تغيير النوع). مفيش تحديث تلقائي هنا: الزر اللي تحت هو اللي بيحدّث.
   useEffect(() => { void loadOrders() }, [kind])

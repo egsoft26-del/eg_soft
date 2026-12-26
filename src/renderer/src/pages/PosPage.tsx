@@ -174,6 +174,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (ordersInFlightRef.current) return
     if (Date.now() - ordersFailedAtRef.current < 4000) return
     ordersInFlightRef.current = true
+    // لو الطلب علّق ومردش خالص، بنفك القفل بعد 20 ثانية عشان الشاشة ماتقفلش على التحديث للأبد.
+    const releaseOrdersGuard = window.setTimeout(() => { ordersInFlightRef.current = false }, 20000)
     try {
     const heal = options?.heal === true
     const branch = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
@@ -308,21 +310,34 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       // نفس البيانات؟ مفيش إعادة رسم خالص، فالأوردرات والطاولات مش بتتحرك من مكانها ولا الحقول بتتمسح.
       setOrders(previous => sameData(previous, loaded) ? previous : loaded)
       setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
-      // أصناف الأوردرات بتتجاب في تاب الكل بس (عشان الأوردر الملغي الفاضي مايظهرش)؛
-      // الصالة مش محتاجاها كل 4 ثواني، وده اللي كان بيبطّأ الشاشة.
-      if (wantsHistory && loaded.length) {
-        const itemRows = await supabase.from('order_items').select('order_id').in('order_id', loaded.map(order => order.id))
-        if (!itemRows.error) {
-          const withItems = new Set(((itemRows.data || []) as { order_id: string }[]).map(row => row.order_id))
+      // الأصناف بتتجاب للملغي بس، لأن ده اللي بنستخدمها فيه (إخفاء الأوردر الملغي الفاضي).
+      // مفيش أي قراءة أصناف لأوردرات مقفولة مدفوعة، وده اللي كان بيعلّق تاب الكل مع 300 أوردر.
+      if (wantsHistory) {
+        const cancelledIds = loaded.filter(order => order.status === 'ملغية').map(order => order.id)
+        if (cancelledIds.length) {
+          const withItems = new Set<string>()
+          for (let start = 0; start < cancelledIds.length; start += 100) {
+            const itemRows = await supabase.from('order_items').select('order_id').in('order_id', cancelledIds.slice(start, start + 100))
+            if (!itemRows.error) for (const row of (itemRows.data || []) as { order_id: string }[]) withItems.add(row.order_id)
+          }
           setOrdersWithItems(previous => sameSet(previous, withItems) ? previous : withItems)
+        } else {
+          setOrdersWithItems(previous => previous.size ? new Set<string>() : previous)
         }
       }
       const openOrderIds = loaded.filter(order=>order.status==='مفتوحة').map(order=>order.id)
       if (openOrderIds.length) {
-        const stoppedWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id',branch.data!.id).eq('status','stopped').in('order_id',openOrderIds))
-        if (stoppedWifi.error) setHallActionError('تعذر تحديث جلسات الواي فاي: ' + stoppedWifi.error.message)
-        else {
-          const sessionRows = [...(activeWifi.data || []),...(stoppedWifi.data || [])] as PosWifiSession[]
+        // جلسات الواي فاي المقفولة بتتجاب على دفعات كمان، عشان الطلب مايبقاش ضخم في يوم فيه أوردرات كتير.
+        const stoppedRows: PosWifiSession[] = []
+        let stoppedFailed = false
+        for (let start = 0; start < openOrderIds.length; start += 100) {
+          const batch = openOrderIds.slice(start, start + 100)
+          const stoppedWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id',branch.data!.id).eq('status','stopped').in('order_id',batch))
+          if (stoppedWifi.error) { stoppedFailed = true; setHallActionError('تعذر تحديث جلسات الواي فاي: ' + stoppedWifi.error.message); break }
+          stoppedRows.push(...((stoppedWifi.data || []) as PosWifiSession[]))
+        }
+        if (!stoppedFailed) {
+          const sessionRows = [...(activeWifi.data || []), ...stoppedRows] as PosWifiSession[]
           setWifiSessions(previous => sameData(previous, sessionRows) ? previous : sessionRows)
         }
       } else if (!activeWifi.error) {
@@ -330,12 +345,20 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         setWifiSessions(previous => sameData(previous, sessionRows) ? previous : sessionRows)
       }
       if (loaded.length) {
-        const payments = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id',loaded.map(order=>order.id)).order('created_at')
-        if (!payments.error) {
+        // المدفوعات بتتجاب على دفعات، عشان الطلب مايبقاش ضخم لما يكون في اليوم 300 أوردر.
+        const paymentIds = loaded.map(order => order.id)
+        const paymentRows: { order_id: string; payment_method: string; amount: number }[] = []
+        let paymentsFailed = false
+        for (let start = 0; start < paymentIds.length; start += 100) {
+          const payments = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id', paymentIds.slice(start, start + 100)).order('created_at')
+          if (payments.error) { paymentsFailed = true; break }
+          paymentRows.push(...((payments.data || []) as { order_id: string; payment_method: string; amount: number }[]))
+        }
+        if (!paymentsFailed) {
           const labels:Record<string,string>={cash:'كاش',card:'فيزا',wallet:'محفظة إلكترونية',instapay:'انستا باي',bank_transfer:'تحويل بنكي'}
           const grouped:Record<string,string[]>={}
           const methodNames:Record<string,string[]>={}
-          for (const payment of payments.data||[]) {
+          for (const payment of paymentRows) {
             const label=labels[payment.payment_method]||payment.payment_method
             ;(grouped[payment.order_id] ||= []).push(`${label} ${money(Number(payment.amount))} ج.م`)
             if (!(methodNames[payment.order_id] || []).includes(label)) (methodNames[payment.order_id] ||= []).push(label)
@@ -355,6 +378,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       ordersFailedAtRef.current = Date.now()
       setHallActionError('تعذر تحديث الشاشة: ' + (error instanceof Error ? error.message : String(error)))
     } finally {
+      window.clearTimeout(releaseOrdersGuard)
       ordersInFlightRef.current = false
     }
   }
