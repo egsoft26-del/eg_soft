@@ -83,7 +83,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // ارتفاع الشريط السفلي بيتحفظ في المتصفح، فبيفضل زي ما ظبطه على أي شاشة وبعد إعادة التشغيل.
   const [bottomStripHeight, setBottomStripHeight] = useState(() => {
     const saved = Number(window.localStorage.getItem('egsoft.pos.bottomStrip'))
-    return Number.isFinite(saved) && saved >= 150 ? saved : 250
+    return Number.isFinite(saved) && saved >= 210 ? saved : 250
   })
   const stripRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{ startY: number; startHeight: number } | null>(null)
@@ -91,7 +91,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const container = stripRef.current?.parentElement
     const available = container ? container.getBoundingClientRect().height : 600
     const max = Math.max(220, available - 180)
-    return Math.max(150, Math.min(value, max))
+    return Math.max(210, Math.min(value, max))
   }
   const startStripDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault()

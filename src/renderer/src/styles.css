@@ -1575,7 +1575,7 @@ textarea:disabled,
 
 /* الصالة على الشاشات القصيرة: الصف السفلي بياخد ارتفاعه الطبيعي والطاولات بتتقلص، مش العكس */
 .hall-workspace-content>.tables-panel{flex:1 1 0;min-height:150px}
-.hall-workspace-content>.bottom-grid{flex:0 0 auto;height:250px;min-height:150px}
+.hall-workspace-content>.bottom-grid{flex:0 0 auto;height:250px;min-height:210px}
 .hall-workspace-content .payment-panel .action-grid,
 .hall-workspace-content .movement-panel .action-grid{grid-template-rows:repeat(3,minmax(46px,1fr))}
 .hall-workspace-content .action-tile{min-height:46px}
