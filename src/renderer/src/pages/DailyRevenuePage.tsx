@@ -184,8 +184,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       const amount = Number(payment.amount || 0)
       if (!Number.isFinite(amount) || amount <= 0) continue
       const kind = paymentKind(payment.payment_method)
-      if (kind) totals[kind] += amount
-      paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
+      if (kind) { totals[kind] += amount; paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount) }
     }
     for (const order of orders) {
       const unpaid = Math.max(0, Number(order.total || 0) - (paidByOrder.get(order.id) || 0))
@@ -282,8 +281,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       const amount = Number(payment.amount || 0)
       if (Number.isFinite(amount) && amount > 0) {
         const kind = paymentKind(payment.payment_method)
-        if (kind) totals[kind] += amount
-        paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
+        if (kind) { totals[kind] += amount; paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount) }
       }
     }
     for (const order of historyOrders) {
