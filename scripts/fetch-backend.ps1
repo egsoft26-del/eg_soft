@@ -41,21 +41,35 @@ function Download-File([string]$url, [string]$out) {
 # Expand-Archive on an archive this size. Windows' own tar.exe is the next best. Both are
 # optional: we fall back to Expand-Archive if neither is there.
 function Expand-Fast([string]$zip, [string]$dest) {
-  $sevenZip = Get-ChildItem -Path (Join-Path $root 'node_modules\7zip-bin') -Recurse -Filter '7za.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($sevenZip) {
-    Write-Host 'Unpacking (7-Zip) ...'
-    & $sevenZip.FullName x $zip "-o$dest" -y | Out-Null
-    if ($LASTEXITCODE -eq 0) { return }
-    Write-Host '7-Zip could not open it, trying the next tool.'
+  if (-not (Test-Path $zip)) { throw "the archive $zip is missing" }
+  $size = (Get-Item $zip).Length
+  Write-Host ("Archive size: {0:N0} bytes" -f $size)
+
+  # tar.exe ships with Windows 10 and later, reads zip files and is much faster than
+  # Expand-Archive. Native tools can write to stderr, so the global Stop preference is
+  # relaxed for the duration of these calls.
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
+      Write-Host 'Unpacking with tar ...'
+      & tar.exe -xf $zip -C $dest
+      if ($LASTEXITCODE -eq 0) { Write-Host 'Unpacked.'; return }
+      Write-Host "tar exited with $LASTEXITCODE, trying 7-Zip ..."
+    }
+    $sevenZip = Get-ChildItem -Path (Join-Path $root 'node_modules\7zip-bin') -Recurse -Filter '7za.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($sevenZip) {
+      Write-Host 'Unpacking with 7-Zip ...'
+      & $sevenZip.FullName x $zip "-o$dest" -y
+      if ($LASTEXITCODE -eq 0) { Write-Host 'Unpacked.'; return }
+      Write-Host "7-Zip exited with $LASTEXITCODE, trying Expand-Archive ..."
+    }
+    Write-Host 'Unpacking with Expand-Archive (slow) ...'
+    Expand-Archive -Path $zip -DestinationPath $dest -Force
+    Write-Host 'Unpacked.'
+  } finally {
+    $ErrorActionPreference = $previous
   }
-  if (Get-Command tar.exe -ErrorAction SilentlyContinue) {
-    Write-Host 'Unpacking (tar) ...'
-    & tar.exe -xf $zip -C $dest
-    if ($LASTEXITCODE -eq 0) { return }
-    Write-Host 'tar could not open it, falling back to Expand-Archive.'
-  }
-  Write-Host 'Unpacking (Expand-Archive, this is the slow one) ...'
-  Expand-Archive -Path $zip -DestinationPath $dest -Force
 }
 
 New-Item -ItemType Directory -Force -Path $backend, $pgTarget, $binTarget, $cache, $work | Out-Null
