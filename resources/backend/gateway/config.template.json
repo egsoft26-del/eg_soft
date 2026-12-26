@@ -1,0 +1,14 @@
+{
+  "port": 8000,
+  "bind": "0.0.0.0",
+  "postgrestUrl": "http://127.0.0.1:3001",
+  "jwtSecret": "f8c6613d778f02a615a0fbb9484d204f5688a2ffc94d43e3e90cf00e6a3c5aa1",
+  "jwtExpirySeconds": 3600,
+  "db": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "egsoft",
+    "user": "egsoft_api",
+    "password": "HQpeklt1BivuyPNnx2OTOzhF"
+  }
+}

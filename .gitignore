@@ -5,3 +5,7 @@ dist
 .env.*
 !.env.example
 .DS_Store
+
+# الملفات التنفيذية اللي بيتنزلها scripts/fetch-backend.ps1 مش بتتخزن في المستودع
+resources/backend/pgsql/
+resources/backend/bin/*.exe

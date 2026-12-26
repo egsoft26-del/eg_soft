@@ -1,0 +1,592 @@
+'use strict';
+
+// ============================================================
+// EG SOFT - بوابة محلية بديلة عن Supabase
+// بتقدم على بورت واحد كل اللي التطبيق بيحتاجه:
+//   /rest/v1/*        -> PostgREST (نفس الـAPI بالحرف)
+//   /auth/v1/token    -> تسجيل الدخول باليوزر والباسورد
+//   /auth/v1/user     -> بيانات المستخدم الحالي
+//   /auth/v1/logout   -> خروج
+//   /functions/v1/login-users
+//   /functions/v1/user-admin
+// ============================================================
+
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { Pool } = require('pg');
+const config = require('./config.json');
+
+const pool = new Pool({
+  host: config.db.host,
+  port: config.db.port,
+  database: config.db.database,
+  user: config.db.user,
+  password: config.db.password,
+  max: 10,
+  idleTimeoutMillis: 30000,
+});
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,HEAD,OPTIONS',
+  'Access-Control-Allow-Headers':
+    'authorization,apikey,content-type,accept,accept-profile,content-profile,prefer,range,x-client-info,x-supabase-api-version',
+  'Access-Control-Expose-Headers': 'content-range,content-profile,preference-applied,location',
+  'Access-Control-Max-Age': '86400',
+};
+
+// ---------- أدوات ----------
+
+function sendJson(res, status, body) {
+  const text = JSON.stringify(body);
+  res.writeHead(status, {
+    ...CORS,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(text),
+    'Cache-Control': 'no-store',
+  });
+  res.end(text);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 5 * 1024 * 1024) {
+        reject(new Error('body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+async function readJson(req) {
+  const raw = await readBody(req);
+  if (!raw.length) return {};
+  const text = raw.toString('utf8').trim();
+  if (!text) return {};
+  if (text.startsWith('{') || text.startsWith('[')) return JSON.parse(text);
+  // نموذج HTML (form-urlencoded)
+  return Object.fromEntries(new URLSearchParams(text));
+}
+
+function b64url(input) {
+  return Buffer.from(input).toString('base64url');
+}
+
+function signToken(payload) {
+  const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body = b64url(JSON.stringify(payload));
+  const data = `${header}.${body}`;
+  const sig = crypto.createHmac('sha256', config.jwtSecret).update(data).digest('base64url');
+  return `${data}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const data = `${parts[0]}.${parts[1]}`;
+  const expected = crypto.createHmac('sha256', config.jwtSecret).update(data).digest('base64url');
+  const a = Buffer.from(expected);
+  const b = Buffer.from(parts[2]);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  let payload;
+  try {
+    payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
+  return payload;
+}
+
+function bearer(req) {
+  const header = req.headers.authorization || '';
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  return match ? match[1].trim() : '';
+}
+
+function usernameEmail(username) {
+  const normalized = String(username || '').trim().toLowerCase();
+  const hash = crypto.createHash('sha256').update(normalized, 'utf8').digest('hex').slice(0, 40);
+  return `u-${hash}@users.egsoft.local`;
+}
+
+function publicUser(row) {
+  return {
+    id: row.id,
+    aud: 'authenticated',
+    role: 'authenticated',
+    email: usernameEmail(row.username),
+    email_confirmed_at: new Date().toISOString(),
+    phone: '',
+    confirmed_at: new Date().toISOString(),
+    last_sign_in_at: new Date().toISOString(),
+    app_metadata: { provider: 'email', providers: ['email'] },
+    user_metadata: { username: row.username, display_name: row.display_name },
+    identities: [],
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    is_anonymous: false,
+  };
+}
+
+function sessionFor(row) {
+  const now = Math.floor(Date.now() / 1000);
+  const expiresIn = config.jwtExpirySeconds || 3600;
+  const accessToken = signToken({
+    sub: row.id,
+    role: 'authenticated',
+    aud: 'authenticated',
+    email: usernameEmail(row.username),
+    iat: now,
+    exp: now + expiresIn,
+    iss: 'egsoft-local',
+  });
+  const refreshToken = signToken({
+    sub: row.id,
+    type: 'refresh',
+    iat: now,
+    exp: now + 60 * 60 * 24 * 30,
+    iss: 'egsoft-local',
+  });
+  return {
+    access_token: accessToken,
+    token_type: 'bearer',
+    expires_in: expiresIn,
+    expires_at: now + expiresIn,
+    refresh_token: refreshToken,
+    user: publicUser(row),
+  };
+}
+
+async function loadAppUser(userId) {
+  const { rows } = await pool.query(
+    'select id, username, display_name, is_owner, is_active from public.app_users where id = $1',
+    [userId],
+  );
+  return rows[0] || null;
+}
+
+// ---------- /auth/v1 ----------
+
+async function handleToken(req, res, url) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'method_not_allowed' });
+  const grantType = url.searchParams.get('grant_type') || 'password';
+  let body;
+  try {
+    body = await readJson(req);
+  } catch {
+    return sendJson(res, 400, { error: 'invalid_request', error_description: 'طلب غير صالح.' });
+  }
+
+  if (grantType === 'refresh_token') {
+    const claims = verifyToken(body.refresh_token);
+    if (!claims || claims.type !== 'refresh') {
+      return sendJson(res, 400, { error: 'invalid_grant', error_description: 'Invalid Refresh Token: Refresh Token Not Found' });
+    }
+    const row = await loadAppUser(claims.sub);
+    if (!row || !row.is_active) {
+      return sendJson(res, 400, { error: 'invalid_grant', error_description: 'الحساب غير مفعل أو لا يملك صلاحية الدخول.' });
+    }
+    return sendJson(res, 200, sessionFor(row));
+  }
+
+  const email = String(body.email || '').trim().toLowerCase();
+  const password = String(body.password || '');
+  if (!email || !password) {
+    return sendJson(res, 400, { error: 'invalid_request', error_description: 'Missing email or password' });
+  }
+
+  const { rows: users } = await pool.query(
+    'select id, username, display_name, is_owner, is_active from public.app_users',
+  );
+  const row = users.find((user) => usernameEmail(user.username) === email);
+  if (!row) {
+    return sendJson(res, 400, { error: 'invalid_grant', error_description: 'Invalid login credentials' });
+  }
+
+  const { rows: creds } = await pool.query(
+    `select (c.password_hash = extensions.crypt($2, c.password_hash)) as ok
+       from private.app_credentials c
+      where c.user_id = $1`,
+    [row.id, password],
+  );
+  if (!creds[0] || creds[0].ok !== true) {
+    return sendJson(res, 400, { error: 'invalid_grant', error_description: 'Invalid login credentials' });
+  }
+  if (!row.is_active) {
+    return sendJson(res, 400, { error: 'invalid_grant', error_description: 'الحساب غير مفعل أو لا يملك صلاحية الدخول.' });
+  }
+
+  return sendJson(res, 200, sessionFor(row));
+}
+
+async function handleUser(req, res) {
+  const claims = verifyToken(bearer(req));
+  if (!claims || !claims.sub) {
+    return sendJson(res, 401, { error: 'invalid_token', error_description: 'جلسة الدخول غير صالحة.' });
+  }
+  const row = await loadAppUser(claims.sub);
+  if (!row) {
+    return sendJson(res, 404, { error: 'user_not_found', error_description: 'User not found' });
+  }
+  return sendJson(res, 200, publicUser(row));
+}
+
+// ---------- /functions/v1 ----------
+
+async function handleLoginUsers(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+  try {
+    const { rows } = await pool.query(
+      `select username, display_name from public.app_users
+        where is_active = true
+        order by display_name asc`,
+    );
+    return sendJson(res, 200, {
+      users: rows.map((user) => ({
+        username: user.username,
+        display_name: user.display_name || user.username,
+      })),
+    });
+  } catch (error) {
+    console.error('login-users error:', error.message);
+    return sendJson(res, 500, { error: 'تعذر تحميل قائمة المستخدمين.' });
+  }
+}
+
+async function handleUserAdmin(req, res) {
+  if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed' });
+
+  const claims = verifyToken(bearer(req));
+  if (!claims || !claims.sub) return sendJson(res, 401, { error: 'يجب تسجيل الدخول أولاً.' });
+
+  let body;
+  try {
+    body = await readJson(req);
+  } catch {
+    return sendJson(res, 400, { error: 'طلب غير صالح.' });
+  }
+
+  const actorId = claims.sub;
+
+  try {
+    const { rows: actorRows } = await pool.query(
+      'select is_owner, is_active from public.app_users where id = $1',
+      [actorId],
+    );
+    const actor = actorRows[0];
+    if (!actor || !actor.is_active) {
+      return sendJson(res, 403, { error: 'الحساب غير مفعل أو لا يملك صلاحية الدخول.' });
+    }
+
+    let canManage = actor.is_owner === true;
+    if (!canManage) {
+      const { rows: permissionRows } = await pool.query(
+        `select 1 from public.app_user_permissions
+          where user_id = $1 and permission_key = 'users.manage' limit 1`,
+        [actorId],
+      );
+      canManage = permissionRows.length > 0;
+    }
+    if (!canManage) return sendJson(res, 403, { error: 'ليس لديك صلاحية إدارة المستخدمين.' });
+
+    const { rows: actorPermissionRows } = await pool.query(
+      'select permission_key from public.app_user_permissions where user_id = $1',
+      [actorId],
+    );
+    const actorPermissionSet = new Set(actorPermissionRows.map((item) => item.permission_key));
+
+    const ownerOnlyGuard = (permissions, targetUserId) => {
+      if (actor.is_owner) return null;
+      if (targetUserId === actorId) return 'لا يمكنك تعديل حسابك أو صلاحياتك بنفسك.';
+      if (permissions.includes('users.manage')) return 'منح صلاحية إدارة المستخدمين متاح للمالك الرئيسي فقط.';
+      if (permissions.some((permission) => !actorPermissionSet.has(permission))) return 'لا يمكنك منح صلاحية لا تملكها.';
+      return null;
+    };
+
+    const action = String(body.action || '');
+
+    if (action === 'list') {
+      const { rows: users } = await pool.query(
+        `select id, username, display_name, is_owner, is_active, created_at
+           from public.app_users order by created_at asc`,
+      );
+      const { rows: permissions } = await pool.query(
+        'select user_id, permission_key from public.app_user_permissions',
+      );
+      return sendJson(res, 200, {
+        users: users.map((user) => ({
+          ...user,
+          permissions: permissions.filter((p) => p.user_id === user.id).map((p) => p.permission_key),
+        })),
+      });
+    }
+
+    if (action === 'create') {
+      const username = String(body.username || '').trim().toLowerCase();
+      const displayName = String(body.display_name || '').trim();
+      const password = String(body.password || '');
+      const permissions = Array.isArray(body.permissions)
+        ? body.permissions.filter((p) => typeof p === 'string')
+        : [];
+      if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(username)) {
+        return sendJson(res, 400, { error: 'اسم المستخدم من 3 إلى 32 حرفًا أو رقمًا، ويسمح بالنقطة والشرطة فقط.' });
+      }
+      if (password.length < 8) return sendJson(res, 400, { error: 'كلمة المرور يجب ألا تقل عن 8 أحرف.' });
+      if (!displayName) return sendJson(res, 400, { error: 'اكتب اسم المستخدم الظاهر.' });
+      const guard = ownerOnlyGuard(permissions);
+      if (guard) return sendJson(res, 403, { error: guard });
+
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        const { rows: createdRows } = await client.query(
+          `insert into auth.users (id, email, raw_user_meta_data)
+           values (gen_random_uuid(), $1, $2::jsonb) returning id`,
+          [usernameEmail(username), JSON.stringify({ username, display_name: displayName })],
+        );
+        const newId = createdRows[0].id;
+        await client.query(
+          `insert into public.app_users (id, username, display_name, is_owner, is_active)
+           values ($1, $2, $3, false, true)`,
+          [newId, username, displayName],
+        );
+        await client.query(
+          `insert into private.app_credentials (user_id, password_hash)
+           values ($1, extensions.crypt($2, extensions.gen_salt('bf', 10)))`,
+          [newId, password],
+        );
+        for (const permission of permissions) {
+          await client.query(
+            'insert into public.app_user_permissions (user_id, permission_key) values ($1, $2)',
+            [newId, permission],
+          );
+        }
+        await client.query('commit');
+        return sendJson(res, 200, { ok: true, user_id: newId });
+      } catch (error) {
+        await client.query('rollback').catch(() => {});
+        console.error('user-admin create error:', error.message);
+        return sendJson(res, 400, { error: error.message });
+      } finally {
+        client.release();
+      }
+    }
+
+    if (action === 'update') {
+      const userId = String(body.user_id || '');
+      const { rows: targetRows } = await pool.query(
+        'select id, is_owner from public.app_users where id = $1',
+        [userId],
+      );
+      const target = targetRows[0];
+      if (!target) return sendJson(res, 404, { error: 'المستخدم غير موجود.' });
+      if (target.is_owner) return sendJson(res, 403, { error: 'لا يمكن تعديل حساب المالك الرئيسي من هنا.' });
+
+      const username = String(body.username || '').trim().toLowerCase();
+      const displayName = String(body.display_name || '').trim();
+      const password = String(body.password || '');
+      const permissions = Array.isArray(body.permissions)
+        ? body.permissions.filter((p) => typeof p === 'string')
+        : [];
+      if (!/^[\p{L}\p{N}._-]{3,32}$/u.test(username)) {
+        return sendJson(res, 400, { error: 'اسم المستخدم من 3 إلى 32 حرفًا أو رقمًا، ويسمح بالنقطة والشرطة فقط.' });
+      }
+      if (!displayName) return sendJson(res, 400, { error: 'اكتب الاسم الظاهر.' });
+      if (password && password.length < 8) {
+        return sendJson(res, 400, { error: 'كلمة المرور يجب ألا تقل عن 8 أحرف.' });
+      }
+      const guard = ownerOnlyGuard(permissions, userId);
+      if (guard) return sendJson(res, 403, { error: guard });
+
+      const client = await pool.connect();
+      try {
+        await client.query('begin');
+        await client.query(
+          `update auth.users
+              set email = $2,
+                  raw_user_meta_data = $3::jsonb,
+                  updated_at = now()
+            where id = $1`,
+          [userId, usernameEmail(username), JSON.stringify({ username, display_name: displayName })],
+        );
+        await client.query(
+          `update public.app_users
+              set username = $2, display_name = $3, updated_at = now()
+            where id = $1`,
+          [userId, username, displayName],
+        );
+        if (password) {
+          await client.query(
+            `insert into private.app_credentials (user_id, password_hash)
+             values ($1, extensions.crypt($2, extensions.gen_salt('bf', 10)))
+             on conflict (user_id) do update
+                set password_hash = excluded.password_hash, updated_at = now()`,
+            [userId, password],
+          );
+        }
+        await client.query('delete from public.app_user_permissions where user_id = $1', [userId]);
+        for (const permission of permissions) {
+          await client.query(
+            'insert into public.app_user_permissions (user_id, permission_key) values ($1, $2)',
+            [userId, permission],
+          );
+        }
+        await client.query('commit');
+        return sendJson(res, 200, { ok: true });
+      } catch (error) {
+        await client.query('rollback').catch(() => {});
+        console.error('user-admin update error:', error.message);
+        return sendJson(res, 400, { error: error.message });
+      } finally {
+        client.release();
+      }
+    }
+
+    if (action === 'set_active') {
+      const userId = String(body.user_id || '');
+      const active = body.active === true;
+      const { rows: targetRows } = await pool.query(
+        'select id, is_owner from public.app_users where id = $1',
+        [userId],
+      );
+      const target = targetRows[0];
+      if (!target) return sendJson(res, 404, { error: 'المستخدم غير موجود.' });
+      if (target.is_owner) return sendJson(res, 403, { error: 'لا يمكن إيقاف حساب المالك الرئيسي.' });
+      const guard = ownerOnlyGuard([], userId);
+      if (guard) return sendJson(res, 403, { error: guard });
+
+      await pool.query(
+        'update public.app_users set is_active = $2, updated_at = now() where id = $1',
+        [userId, active],
+      );
+      return sendJson(res, 200, { ok: true });
+    }
+
+    return sendJson(res, 400, { error: 'طلب غير معروف.' });
+  } catch (error) {
+    console.error('user-admin error:', error.message);
+    return sendJson(res, 500, { error: 'حدث خطأ غير متوقع.' });
+  }
+}
+
+// ---------- /rest/v1 (بروكسي لـ PostgREST) ----------
+
+const PASS_HEADERS = [
+  'authorization',
+  'content-type',
+  'accept',
+  'accept-profile',
+  'content-profile',
+  'prefer',
+  'range',
+  'x-client-info',
+];
+
+const RETURN_HEADERS = [
+  'content-type',
+  'content-range',
+  'content-profile',
+  'preference-applied',
+  'location',
+];
+
+async function proxyRest(req, res, url) {
+  const target = new URL(config.postgrestUrl);
+  const restPath = url.pathname.replace(/^\/rest\/v1/, '') || '/';
+  target.pathname = restPath;
+  target.search = url.search;
+
+  const headers = {};
+  for (const name of PASS_HEADERS) {
+    if (req.headers[name]) headers[name] = req.headers[name];
+  }
+
+  let body;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const raw = await readBody(req);
+    if (raw.length) body = raw;
+  }
+
+  let upstream;
+  try {
+    upstream = await fetch(target, {
+      method: req.method,
+      headers,
+      body,
+      redirect: 'manual',
+    });
+  } catch (error) {
+    console.error('postgrest unreachable:', error.message);
+    return sendJson(res, 502, {
+      message: 'تعذر الوصول لخدمة قاعدة البيانات (PostgREST). اتأكد إنها شغالة على البورت 3001.',
+    });
+  }
+
+  const buffer = Buffer.from(await upstream.arrayBuffer());
+  const outHeaders = { ...CORS };
+  for (const name of RETURN_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value) outHeaders[name] = value;
+  }
+  outHeaders['Content-Length'] = buffer.length;
+  res.writeHead(upstream.status, outHeaders);
+  res.end(buffer);
+}
+
+// ---------- السيرفر ----------
+
+const server = http.createServer(async (req, res) => {
+  const started = Date.now();
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+
+  res.on('finish', () => {
+    console.log(`${req.method} ${url.pathname} -> ${res.statusCode} (${Date.now() - started}ms)`);
+  });
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, CORS);
+    return res.end();
+  }
+
+  try {
+    if (url.pathname.startsWith('/rest/v1')) return await proxyRest(req, res, url);
+    if (url.pathname === '/auth/v1/token') return await handleToken(req, res, url);
+    if (url.pathname === '/auth/v1/user') return await handleUser(req, res);
+    if (url.pathname === '/auth/v1/logout') {
+      res.writeHead(204, CORS);
+      return res.end();
+    }
+    if (url.pathname === '/auth/v1/health') return sendJson(res, 200, { name: 'egsoft-auth', ok: true });
+    if (url.pathname === '/functions/v1/login-users') return await handleLoginUsers(req, res);
+    if (url.pathname === '/functions/v1/user-admin') return await handleUserAdmin(req, res);
+    if (url.pathname === '/health') {
+      const { rows } = await pool.query('select now() as now');
+      return sendJson(res, 200, { ok: true, time: rows[0].now, postgrest: config.postgrestUrl });
+    }
+    return sendJson(res, 404, { error: 'not_found', path: url.pathname });
+  } catch (error) {
+    console.error('gateway error:', error);
+    return sendJson(res, 500, { error: 'internal_error', message: error.message });
+  }
+});
+
+server.listen(config.port, config.bind || '0.0.0.0', () => {
+  console.log(`EG SOFT gateway شغالة على http://${config.bind || '0.0.0.0'}:${config.port}`);
+  console.log(`PostgREST: ${config.postgrestUrl}`);
+  console.log(`قاعدة البيانات: ${config.db.host}:${config.db.port}/${config.db.database}`);
+});
+
+process.on('SIGINT', async () => {
+  await pool.end();
+  process.exit(0);
+});

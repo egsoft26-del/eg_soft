@@ -44,8 +44,21 @@ export default function App() {
       if (!alive || !managed) return
       void bridge.backendState().then(state => { if (alive) setBackend(state) })
       const off = bridge.onBackendProgress?.(state => { if (alive) setBackend(state) })
+      // أول ما الحزمة المحلية تجهز، بنوجّه التطبيق عليها لوحده من غير ما حد يكتب حاجة.
+      const applyLocalServer = (state: { phase: string; apiUrl: string; apiKey?: string }) => {
+        if (state.phase !== 'ready' || !state.apiUrl) return
+        const current = window.localStorage.getItem('egsoft.server.url') || ''
+        if (current === state.apiUrl) return
+        if (window.sessionStorage.getItem('egsoft.localServerApplied') === state.apiUrl) return
+        window.localStorage.setItem('egsoft.server.url', state.apiUrl)
+        window.localStorage.setItem('egsoft.server.key', state.apiKey || 'egsoft-local-gateway')
+        window.localStorage.setItem('egsoft.device.role', 'server')
+        window.sessionStorage.setItem('egsoft.localServerApplied', state.apiUrl)
+        window.location.reload()
+      }
+      const offApply = bridge.onBackendProgress?.(applyLocalServer)
       void bridge.backendStart()
-      return () => off?.()
+      return () => { off?.(); offApply?.() }
     })
     return () => { alive = false }
   }, [])

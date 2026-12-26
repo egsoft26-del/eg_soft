@@ -1,0 +1,12 @@
+# ============================================================
+# postgrest.conf
+# إعدادات PostgREST - الجزء اللي بيحوّل البوستجريس لـAPI
+# ============================================================
+db-uri = "postgres://authenticator:T7Gsz-RgPQa9cqlfWjCae0O9@127.0.0.1:5432/egsoft"
+db-schemas = "public"
+db-anon-role = "anon"
+jwt-secret = "f8c6613d778f02a615a0fbb9484d204f5688a2ffc94d43e3e90cf00e6a3c5aa1"
+server-host = "127.0.0.1"
+server-port = 3001
+db-pool = 10
+db-use-legacy-gucs = false

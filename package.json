@@ -9,12 +9,14 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
-    "dist:win": "electron-vite build && electron-builder --win --x64",
-    "pack:win": "electron-vite build && electron-builder --win --dir"
+    "dist:win": "npm run fetch-backend && electron-vite build && electron-builder --win --x64",
+    "pack:win": "npm run fetch-backend && electron-vite build && electron-builder --win --dir",
+    "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",
     "lucide-react": "^0.468.0",
+    "pg": "^8.13.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
@@ -45,6 +47,10 @@
       {
         "from": "resources/icon.png",
         "to": "icon.png"
+      },
+      {
+        "from": "resources/backend",
+        "to": "backend"
       }
     ],
     "win": {
