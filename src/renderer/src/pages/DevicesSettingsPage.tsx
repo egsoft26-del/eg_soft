@@ -88,13 +88,18 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     const target = (role === 'server' ? serverUrl : serverUrl).replace(/\/+$/, '')
     if (!target) { setError('اكتب عنوان الاتصال الأول.'); return }
     setBusy(true)
+    // مهلة قصيرة: عنوان مش موجود ممكن يعلّق دقايق، والشاشة كانت بتقفل على «جاري الاختبار».
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 6000)
     try {
-      const response = await fetch(target + '/rest/v1/', { method: 'GET', headers: serverKey ? { apikey: serverKey } : undefined })
+      const response = await fetch(target + '/rest/v1/', { method: 'GET', headers: serverKey ? { apikey: serverKey } : undefined, signal: controller.signal })
       if (response.status >= 500) setError('السيرفر موجود بس بيرد بخطأ. راجع قاعدة البيانات على الجهاز الرئيسي.')
       else setNotice('السيرفر بيرد. الاتصال تمام.')
-    } catch {
-      setError('مش قادر أوصل للعنوان ده. اتأكد إن الجهاز الرئيسي شغال وعلى نفس الشبكة.')
-    } finally { setBusy(false) }
+    } catch (error) {
+      setError(controller.signal.aborted
+        ? 'السيرفر ماردش في الوقت المتوقع. اتأكد إن الجهاز الرئيسي شغال وعلى نفس الشبكة.'
+        : 'مش قادر أوصل للعنوان ده. اتأكد إن الجهاز الرئيسي شغال وعلى نفس الشبكة.')
+    } finally { window.clearTimeout(timer); setBusy(false) }
   }
 
   const save = async () => {
