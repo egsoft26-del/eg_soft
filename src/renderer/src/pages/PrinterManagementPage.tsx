@@ -4,6 +4,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import DiningManagementPage from './DiningManagementPage'
 import ReceiptDesignSettings from './ReceiptDesignSettings'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeIntegerInput } from '../lib/numbers'
 
 type PrinterType = 'cashier' | 'kitchen' | 'bar' | 'delivery' | 'other'
 type PrinterRow = {
@@ -170,9 +171,9 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
         <label>اسم الطابعة *<input value={draft.name} onChange={e=>update('name',e.target.value)} placeholder="مثال: طابعة الكاشير الرئيسية"/></label>
         <label>استخدام الطابعة<select value={draft.printer_type} onChange={e=>update('printer_type',e.target.value)}>{Object.entries(typeLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label>عنوان IP للطابعة *<input dir="ltr" value={draft.ip_address} onChange={e=>update('ip_address',e.target.value)} placeholder="192.168.1.150"/></label>
-        <label>Port / منفذ RAW *<input dir="ltr" type="number" min="1" max="65535" value={draft.port} onChange={e=>update('port',e.target.value)}/><small>الافتراضي 9100 لطباعة ESC/POS المباشرة؛ تأكد من دليل موديل الطابعة.</small></label>
+        <label>Port / منفذ RAW *<input dir="ltr" type="text" inputMode="numeric" value={draft.port} onChange={e=>update('port',normalizeIntegerInput(e.target.value))}/><small>الافتراضي 9100 لطباعة ESC/POS المباشرة؛ تأكد من دليل موديل الطابعة.</small></label>
         <label>عرض الورق<select value={draft.paper_width} onChange={e=>update('paper_width',e.target.value)}><option value="80">80 مم (عريض)</option><option value="58">58 مم (صغير)</option></select></label>
-        <label>عدد النسخ<input type="number" min="1" max="5" value={draft.copies} onChange={e=>update('copies',e.target.value)}/></label>
+        <label>عدد النسخ<input type="text" inputMode="numeric" value={draft.copies} onChange={e=>update('copies',normalizeIntegerInput(e.target.value))}/></label>
         <label className="printer-notes">ملاحظات (اختياري)<input value={draft.notes} onChange={e=>update('notes',e.target.value)} placeholder="مكان الطابعة أو اسم القسم"/></label>
       </div>
       <div className="printer-form-actions"><button className="printer-cancel" onClick={close}>إلغاء</button><button className="printer-save" onClick={()=>void save()} disabled={busy || !canOpen('printers.manage')}>{busy?'جاري الحفظ...':'حفظ الطابعة'}</button></div>

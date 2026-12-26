@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeIntegerInput } from '../lib/numbers'
 
 type Props={onBack:()=>void;canOpen:(permission:string)=>boolean}
 type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
@@ -145,7 +146,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
     <section className="attendance-register attendance-cutoff-card">
       <div className="attendance-list-head"><h2><Clock3 size={17}/> إعدادات يوم العمل</h2><small>تُطبق على المطعم بالكامل</small></div>
       <div className="attendance-cutoff-control">
-        <label>بداية يوم العمل (ساعة القطع)<input type="number" min="0" max="23" value={cutoffHour} onChange={e=>setCutoffHour(e.target.value)}/></label>
+        <label>بداية يوم العمل (ساعة القطع)<input type="text" inputMode="numeric" value={cutoffHour} onChange={e=>setCutoffHour(normalizeIntegerInput(e.target.value))}/></label>
         <button onClick={()=>void saveCutoff()} disabled={savingCutoff || !canOpen('attendance.manage')}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
         <small>الافتراضي 06:00. قبل ساعة القطع تُحسب الحركة على يوم العمل السابق. الغياب الأول بعد 16 ساعة عند عدم وجود أي حركة سابقة، وبعد الحضور ينتظر النظام 36 ساعة لإغلاق اليوم كنسيان انصراف وتسجيل غياب اليوم الجديد، وبعد الانصراف أو الغياب ينتظر 24 ساعة للحركة التالية.</small>
       </div>

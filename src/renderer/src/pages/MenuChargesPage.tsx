@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Save, Trash2, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput } from '../lib/numbers'
 
 type ChargeType = 'service' | 'tax'
 type ScopeType = 'all' | 'order_type' | 'partition' | 'category' | 'product'
@@ -105,7 +106,7 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
         {scopeType==='order_type'?<label>نوع الطلب<select value={orderType} onChange={e=>setOrderType(e.target.value)}><option value="">اختار نوع الطلب</option>{orderTypes.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>:null}
         {['partition','category','product'].includes(scopeType)?<label>{scopeType==='partition'?'البارتشن':scopeType==='category'?'القسم':'الصنف'}<select value={scopeId} onChange={e=>setScopeId(e.target.value)}><option value="">اختار</option>{targets.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>:null}
         {scopeType!=='order_type'?<label>تطبيق على نوع طلب<select value={orderType} onChange={e=>setOrderType(e.target.value)}><option value="">كل الأنواع</option>{orderTypes.map(x=><option key={x.value} value={x.value}>{x.label}</option>)}</select></label>:null}
-        <label>النسبة %<input type="number" min="0" max="100" step="0.01" value={rate} onChange={e=>setRate(e.target.value)}/></label>
+        <label>النسبة %<input type="text" inputMode="decimal" value={rate} onChange={e=>setRate(normalizeAmountInput(e.target.value))}/></label>
         <label className="menu-charge-enabled"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> مفعلة</label>
       </div>
       <div className="menu-charge-actions"><button className="menu-charge-save" onClick={()=>void save()} disabled={saving||loading||!canOpen('menu.charges.manage')}><Save size={15}/>{saving?'جارٍ الحفظ...':editingId?'حفظ التعديل':'إضافة القاعدة'}</button>{editingId?<button onClick={reset}>إلغاء التعديل</button>:null}</div>

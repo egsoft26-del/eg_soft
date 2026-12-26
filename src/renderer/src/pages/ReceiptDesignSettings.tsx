@@ -3,6 +3,7 @@ import { CheckCircle2, Save, Plus, Trash2, Eye } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { qrSvg } from '../lib/qr'
+import { normalizeIntegerInput } from '../lib/numbers'
 
 type Department = { id: string; name: string; number: string; printer_id: string; copies: string; footer: string }
 type LayoutSection = { id: string; label: string; enabled: boolean; font_size: number; align: 'right' | 'center' | 'left'; bold: boolean }
@@ -111,7 +112,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
         {customer.layout_sections.map((section,index)=><div className={"receipt-layout-row "+(draggedSection===index?"dragging":"")} key={section.id} draggable onDragStart={()=>setDraggedSection(index)} onDragOver={e=>e.preventDefault()} onDrop={()=>{if(draggedSection!==null)moveLayout(draggedSection,index);setDraggedSection(null)}} onDragEnd={()=>setDraggedSection(null)}>
           <span className="receipt-layout-grip" title="اسحب لتغيير الترتيب">⠿</span><b>{section.label}</b>
           <label className="receipt-layout-toggle"><input type="checkbox" checked={section.enabled} onChange={e=>updateLayout(section.id,{enabled:e.target.checked})}/> ظاهر</label>
-          <label>حجم الخط <input type="number" min="8" max="24" value={section.font_size} onChange={e=>updateLayout(section.id,{font_size:Math.max(8,Math.min(24,Number(e.target.value)||8))})}/></label>
+          <label>حجم الخط <input type="text" inputMode="numeric" value={section.font_size} onChange={e=>updateLayout(section.id,{font_size:Math.max(8,Math.min(24,Number(normalizeIntegerInput(e.target.value))||8))})}/></label>
           <label>المحاذاة <select value={section.align} onChange={e=>updateLayout(section.id,{align:e.target.value as LayoutSection["align"]})}><option value="right">يمين</option><option value="center">وسط</option><option value="left">شمال</option></select></label>
           <label className="receipt-layout-toggle"><input type="checkbox" checked={section.bold} onChange={e=>updateLayout(section.id,{bold:e.target.checked})}/> عريض</label>
           <button type="button" disabled={index===0} onClick={()=>moveLayout(index,index-1)} title="تحريك لأعلى">↑</button><button type="button" disabled={index===customer.layout_sections.length-1} onClick={()=>moveLayout(index,index+1)} title="تحريك لأسفل">↓</button>
@@ -139,7 +140,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
           <label>القسم<select value={d.id.startsWith('partition:')?d.id.slice(10):''} onChange={e=>{const p=partitions.find(x=>x.id===e.target.value);updateDepartment(d.id,'name',p?.name||d.name);updateDepartment(d.id,'id',p?'partition:'+p.id:d.id)}}><option value="">اسم مخصص</option>{partitions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><input value={d.name} onChange={e=>updateDepartment(d.id,'name',e.target.value)} placeholder="اسم القسم"/></label>
           <label>رقم القسم<input value={d.number} onChange={e=>updateDepartment(d.id,'number',e.target.value)}/></label>
           <label>الطابعة<select value={d.printer_id} onChange={e=>updateDepartment(d.id,'printer_id',e.target.value)}><option value="">اختر الطابعة</option>{printers.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label>عدد النسخ<input type="number" min="1" max="5" value={d.copies} onChange={e=>updateDepartment(d.id,'copies',e.target.value)}/></label>
+          <label>عدد النسخ<input type="text" inputMode="numeric" value={d.copies} onChange={e=>updateDepartment(d.id,'copies',normalizeIntegerInput(e.target.value))}/></label>
           <label className="receipt-design-wide">جملة أسفل إيصال القسم<input value={d.footer} onChange={e=>updateDepartment(d.id,'footer',e.target.value)}/></label>
         </div>
         <button className="receipt-design-delete" onClick={()=>setDepartments(old=>old.filter(x=>x.id!==d.id))}><Trash2 size={14}/> حذف القسم</button>

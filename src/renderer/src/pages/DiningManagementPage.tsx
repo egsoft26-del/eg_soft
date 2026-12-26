@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Plus, Pencil, Trash2, Armchair, Layers3, LayoutGrid, X, RefreshCw, AlertCircle } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeIntegerInput } from '../lib/numbers'
 
 type Branch = { id: string; name: string }
 type Hall = { id: string; branch_id: string; name: string; sort_order: number; is_active: boolean }
@@ -171,8 +172,8 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
           <label>الصالة *<select value={selectedHall} onChange={e => { setSelectedArea(''); void load(branchId, e.target.value, '') }}><option value="">اختر الصالة</option>{halls.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
           <label>المنطقة (اختياري)<select value={selectedArea} onChange={e => { setSelectedArea(e.target.value); void load(branchId, selectedHall, e.target.value) }}><option value="">بدون منطقة — طاولات الصالة مباشرة</option>{areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
         </>}
-        {form === 'table' && <><label>رقم الطاولة *<input type="number" min="1" value={tableNumber} onChange={e => setTableNumber(e.target.value)}/></label><label>اسم اختياري للطاولة<input value={tableName} onChange={e => setTableName(e.target.value)} placeholder="مثال: بجوار الشباك"/></label><label>عدد الكراسي<input type="number" min="1" value={tableSeats} onChange={e => setTableSeats(e.target.value)}/></label></>}
-        {form === 'bulk' && <><label>عدد الطاولات المراد إنشاؤها *<input type="number" min="1" max="200" value={bulkCount} onChange={e => setBulkCount(e.target.value)}/></label><label>ابدأ الترقيم من *<input type="number" min="1" value={bulkStart} onChange={e => setBulkStart(e.target.value)}/></label><label>عدد الكراسي لكل طاولة<input type="number" min="1" value={tableSeats} onChange={e => setTableSeats(e.target.value)}/></label></>}
+        {form === 'table' && <><label>رقم الطاولة *<input type="text" inputMode="numeric" value={tableNumber} onChange={e => setTableNumber(normalizeIntegerInput(e.target.value))}/></label><label>اسم اختياري للطاولة<input value={tableName} onChange={e => setTableName(e.target.value)} placeholder="مثال: بجوار الشباك"/></label><label>عدد الكراسي<input type="text" inputMode="numeric" value={tableSeats} onChange={e => setTableSeats(normalizeIntegerInput(e.target.value))}/></label></>}
+        {form === 'bulk' && <><label>عدد الطاولات المراد إنشاؤها *<input type="text" inputMode="numeric" value={bulkCount} onChange={e => setBulkCount(normalizeIntegerInput(e.target.value))}/></label><label>ابدأ الترقيم من *<input type="text" inputMode="numeric" value={bulkStart} onChange={e => setBulkStart(normalizeIntegerInput(e.target.value))}/></label><label>عدد الكراسي لكل طاولة<input type="text" inputMode="numeric" value={tableSeats} onChange={e => setTableSeats(normalizeIntegerInput(e.target.value))}/></label></>}
       </div>
       <div className="printer-form-actions"><button className="printer-cancel" onClick={() => setForm(null)}>إلغاء</button><button className="printer-save" disabled={busy || !canOpen(form === 'table' || form === 'bulk' ? 'tables.manage' : 'halls.manage')} onClick={() => void (form === 'hall' ? saveHall() : form === 'area' ? saveArea() : form === 'bulk' ? createBulkTables() : saveTable())}>{busy ? 'جارٍ الحفظ...' : 'حفظ'}</button></div>
     </section>}

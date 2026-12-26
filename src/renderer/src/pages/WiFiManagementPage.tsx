@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Save, Trash2, Wifi } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput, normalizeIntegerInput } from '../lib/numbers'
 
 type Tier = { id?: string; from_minute: number; to_minute: number | null; price: number; is_free: boolean; sort_order: number }
 type Settings = { id: string; is_enabled: boolean; charging_mode: 'free' | 'paid'; billing_scope: 'table' | 'device' }
@@ -99,10 +100,10 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
           <div className="wifi-tiers-head"><div><b>شرائح الوقت والأسعار</b><small>السعر المحدد للشريحة يضاف عند دخولها، والشريحة المجانية لا تضيف أي مبلغ.</small></div><button onClick={addTier}><Plus size={15}/> إضافة شريحة</button></div>
           {!tiers.length && <p className="wifi-tier-empty">أضف شرائح الوقت والأسعار التي تريدها. تقدر تخلي أي شريحة مجانية.</p>}
           {tiers.map((tier,index)=><div className="wifi-tier-row" key={tier.id || index}>
-            <label>من دقيقة<input type="number" min="0" value={tier.from_minute} onChange={e=>updateTier(index,{from_minute:Number(e.target.value)})}/></label>
-            <label>إلى دقيقة<input type="number" min={tier.from_minute+1} placeholder="مفتوح" value={tier.to_minute ?? ''} onChange={e=>updateTier(index,{to_minute:e.target.value===''?null:Number(e.target.value)})}/></label>
+            <label>من دقيقة<input type="text" inputMode="numeric" value={tier.from_minute} onChange={e=>updateTier(index,{from_minute:Number(normalizeIntegerInput(e.target.value))||0})}/></label>
+            <label>إلى دقيقة<input type="text" inputMode="numeric" placeholder="مفتوح" value={tier.to_minute ?? ''} onChange={e=>{const next=normalizeIntegerInput(e.target.value);updateTier(index,{to_minute:next===''?null:Number(next)})}}/></label>
             <label className="wifi-tier-free"><input type="checkbox" checked={tier.is_free} onChange={e=>updateTier(index,{is_free:e.target.checked,price:e.target.checked?0:tier.price})}/> مجاني</label>
-            <label>السعر (ج.م)<input type="number" min="0" step="0.01" disabled={tier.is_free} value={tier.price} onChange={e=>updateTier(index,{price:Number(e.target.value)})}/></label>
+            <label>السعر (ج.م)<input type="text" inputMode="decimal" disabled={tier.is_free} value={tier.price} onChange={e=>updateTier(index,{price:Number(normalizeAmountInput(e.target.value))||0})}/></label>
             <button className="wifi-tier-delete" title="حذف الشريحة" onClick={()=>setTiers(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/></button>
           </div>)}
         </div>}

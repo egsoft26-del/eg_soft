@@ -6,6 +6,7 @@ import WiFiManagementPage from './WiFiManagementPage'
 import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree, Calculator, Wifi } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput } from '../lib/numbers'
 
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
 type Category = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; partition_id: string }
@@ -252,7 +253,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
             <div className="menu-field"><label>القسم التابع له الصنف *</label><select value={productCategory} onChange={e => setProductCategory(e.target.value)}><option value="">اختر القسم</option>{partitionCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="menu-field"><label>اسم الصنف / اسم الجروب *</label><input value={productName} onChange={e => setProductName(e.target.value)} placeholder="مثال: مكرونة كرسبي"/></div>
             <div className="menu-field"><label>كود الصنف</label><input value={productSku} onChange={e => setProductSku(e.target.value)} placeholder="SKU (اختياري)"/></div>
-            {productKind === 'single' && <div className="menu-field"><label>السعر (ج.م) *</label><input type="number" min="0" step="0.01" value={productPrice} onChange={e => setProductPrice(e.target.value)} placeholder="0.00"/></div>}
+            {productKind === 'single' && <div className="menu-field"><label>السعر (ج.م) *</label><input type="text" inputMode="decimal" value={productPrice} onChange={e => setProductPrice(normalizeAmountInput(e.target.value))} placeholder="0.00"/></div>}
           </div>
           <div className="menu-kind-switch">
             <button className={productKind === 'single' ? 'active' : ''} onClick={() => setProductKind('single')}><Package size={16}/> صنف عادي</button>
@@ -266,7 +267,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
             {formVariants.map((v, i) => <div className="menu-variant-row" key={v.id || i}>
               <div className="menu-variant-number">{i + 1}</div>
               <div className="menu-field"><label>اسم الاختيار *</label><input value={v.name} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, name:e.target.value} : x))} placeholder="مثال: ريد صوص"/></div>
-              <div className="menu-field"><label>السعر النهائي *</label><input type="number" min="0" step="0.01" value={v.price} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, price:e.target.value} : x))} placeholder="السعر بالجنيه"/></div>
+              <div className="menu-field"><label>السعر النهائي *</label><input type="text" inputMode="decimal" value={v.price} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, price:normalizeAmountInput(e.target.value)} : x))} placeholder="السعر بالجنيه"/></div>
               <div className="menu-field"><label>الطابعة</label><select value={v.printerId} onChange={e => setFormVariants(rows => rows.map((x, n) => n === i ? {...x, printerId:e.target.value} : x))}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
 
             </div>)}

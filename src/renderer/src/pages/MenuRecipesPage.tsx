@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChefHat, Plus, Pencil, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput } from '../lib/numbers'
 
 type Product={id:string;name:string;category_id:string;is_active:boolean}
 type Variant={id:string;product_id:string;name:string;is_active:boolean}
@@ -105,7 +106,7 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
    {lines.map((l,i)=><div className="menu-recipe-line" key={i}>
     <select value={l.menu_ingredient_id} onChange={e=>{const material=materials.find(m=>m.id===e.target.value);setLines(x=>x.map((v,n)=>n===i?{...v,menu_ingredient_id:e.target.value,unit:material?.base_unit||v.unit}:v))}}><option value="">اختر خامة من قائمة خامات المنيو</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select>
     <select aria-label="وحدة استخدام الخامة في الوصفة" value={l.unit} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,unit:e.target.value}:v))}>{units.map(u=><option key={u} value={u}>{u}</option>)}</select>
-    <input type="number" min="0.0001" step="0.001" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:e.target.value}:v))} placeholder="الكمية"/>
+    <input type="text" inputMode="decimal" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:normalizeAmountInput(e.target.value)}:v))} placeholder="الكمية"/>
     <input value={l.notes} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,notes:e.target.value}:v))} placeholder="ملاحظة (اختياري)"/>
     <button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))} disabled={lines.length===1}><Trash2 size={14}/></button>
    </div>)}
