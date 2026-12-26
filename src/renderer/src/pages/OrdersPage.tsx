@@ -45,9 +45,9 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     finally { setBusy(false) }
   }
 
-  const loadOrders = async () => {
+  const loadOrders = async (silent = false) => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
-    setLoading(true); setError('')
+    if (!silent) { setLoading(true); setError('') }
     const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     if (branch.error || !branch.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
     if (kind === 'دليفري') {
@@ -71,6 +71,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     setLoading(false)
   }
   useEffect(() => { void loadOrders() }, [kind])
+  useEffect(() => { const id = window.setInterval(() => { void loadOrders(true) }, 15000); return () => window.clearInterval(id) }, [kind])
 
   const selected = orders.find(o => o.id === selectedId)
   const requestCancel = async () => {

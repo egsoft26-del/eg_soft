@@ -116,6 +116,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
+    if(editingId){ delete (payload as any).shift_start; delete (payload as any).shift_end; delete (payload as any).break_minutes; delete (payload as any).grace_minutes }
     let employeeId=editingId
     const result=editingId
       ? await supabase.from('employees').update(payload).eq('id',editingId)

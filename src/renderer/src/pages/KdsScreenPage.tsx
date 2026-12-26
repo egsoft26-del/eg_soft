@@ -93,7 +93,7 @@ export default function KdsScreenPage({ stationId, canReviewCancellation }: { st
       if (a.isFullyPrepared && b.isFullyPrepared) return b.completedAt - a.completedAt
     }
     return Date.parse(a.created_at) - Date.parse(b.created_at)
-  }).slice(0, Math.max(1, (station?.grid_columns || 3) * (station?.grid_rows || 2))), [orders, items, station?.grid_columns, station?.grid_rows, station?.station_type, station?.alert_after_minutes, clock])
+  }), [orders, items, station?.station_type, station?.alert_after_minutes, clock])
 
   const handoffDepartment = async (orderId: string) => {
     if (!supabase || !station?.partition_id) return
