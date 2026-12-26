@@ -12,7 +12,7 @@ type Line={menu_ingredient_id:string;quantity:string;unit:string;notes:string}
 const units=['كيلو','جرام','لتر','مل','قطعة','عبوة','كرتونة','علبة','زجاجة','كيس','ربطة','صندوق']
 const blank=():Line=>({menu_ingredient_id:'',quantity:'',unit:'جرام',notes:''})
 
-export default function MenuRecipesPage(){
+export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: string) => boolean }){
  const [products,setProducts]=useState<Product[]>([])
  const [variants,setVariants]=useState<Variant[]>([])
  const [materials,setMaterials]=useState<Material[]>([])
@@ -109,7 +109,7 @@ export default function MenuRecipesPage(){
     <button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))} disabled={lines.length===1}><Trash2 size={14}/></button>
    </div>)}
    {!materials.length&&<div className="menu-alert">مفيش خامات منيو. أضف الأسماء من توب الخامات الأول.</div>}
-   <div className="menu-form-actions"><button className="menu-cancel" onClick={reset}>تفريغ</button><button className="menu-save" onClick={()=>void save()} disabled={busy||!productId||!materials.length}>{busy?'جاري الحفظ...':editing?'حفظ التعديلات':'حفظ الوصفة'}</button></div>
+   <div className="menu-form-actions"><button className="menu-cancel" onClick={reset}>تفريغ</button><button className="menu-save" onClick={()=>void save()} disabled={busy||!canOpen('menu.recipes.manage')||!productId||!materials.length}>{busy?'جاري الحفظ...':editing?'حفظ التعديلات':'حفظ الوصفة'}</button></div>
   </section>
   <section className="menu-admin-card menu-v2-products">
    <div className="menu-products-heading"><div><h2><ChefHat size={17}/> الوصفات المسجلة</h2><small>{visible.length} وصفة</small></div><input className="menu-recipes-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث باسم المنتج أو الوصفة..."/></div>
@@ -117,7 +117,7 @@ export default function MenuRecipesPage(){
     <div className="menu-recipe-lines-head"><b>ربط خامات المنيو بالمخزن</b><small>اختار صنف المخزن المقابل لكل خامة علشان الخصم يتم من الرصيد الصحيح.</small></div>
     {materials.map(m=><div className="menu-recipe-line" key={m.id}>
      <span>{m.name} ({m.base_unit})</span>
-     <select value={m.inventory_item_id||''} onChange={e=>void saveMaterialLink(m.id,e.target.value)} disabled={mappingBusy===m.id}>
+     <select value={m.inventory_item_id||''} onChange={e=>void saveMaterialLink(m.id,e.target.value)} disabled={mappingBusy===m.id||!canOpen('menu.recipes.manage')}>
       <option value="">غير مربوط بالمخزن</option>
       {inventoryItems.map(i=><option key={i.id} value={i.id}>{i.name} — {i.base_unit}</option>)}
      </select>
@@ -128,7 +128,7 @@ export default function MenuRecipesPage(){
 
    {error&&<div className="menu-alert">{error}</div>}{notice&&<div className="menu-notice">{notice}</div>}
    {busy&&!recipes.length?<div className="menu-empty">جاري التحميل...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>المنتج</th><th>اسم الوصفة</th><th>الخامات والكميات</th><th>إجراءات</th></tr></thead><tbody>
-    {visible.map(r=><tr key={r.id}><td><b>{label(r)}</b></td><td>{r.name||'—'}</td><td>{recipeItems.filter(x=>x.recipe_id===r.id).map(x=>{const m=materials.find(y=>y.id===x.menu_ingredient_id);return (m?.name||'خامة')+' '+Number(x.quantity).toLocaleString('en-US')+' '+(x.unit||m?.base_unit||'')}).join('، ')||'لا توجد خامات'}</td><td className="menu-row-actions"><button title="تعديل" onClick={()=>startEdit(r)}><Pencil size={15}/></button><button title="حذف" onClick={()=>void remove(r)}><Trash2 size={15}/></button></td></tr>)}
+    {visible.map(r=><tr key={r.id}><td><b>{label(r)}</b></td><td>{r.name||'—'}</td><td>{recipeItems.filter(x=>x.recipe_id===r.id).map(x=>{const m=materials.find(y=>y.id===x.menu_ingredient_id);return (m?.name||'خامة')+' '+Number(x.quantity).toLocaleString('en-US')+' '+(x.unit||m?.base_unit||'')}).join('، ')||'لا توجد خامات'}</td><td className="menu-row-actions"><button title="تعديل" onClick={()=>startEdit(r)} disabled={!canOpen('menu.recipes.manage')}><Pencil size={15}/></button><button title="حذف" onClick={()=>void remove(r)} disabled={!canOpen('menu.recipes.manage')}><Trash2 size={15}/></button></td></tr>)}
    </tbody></table></div>:<div className="menu-empty">لا توجد وصفات حتى الآن. أضف أول وصفة من النموذج.</div>}
   </section>
  </section>

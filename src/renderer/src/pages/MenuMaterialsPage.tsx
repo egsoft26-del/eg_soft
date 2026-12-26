@@ -6,7 +6,7 @@ type Material = { id: string; name: string; base_unit: string; is_active: boolea
 type InventoryName = { name: string }
 const units=['كيلو','جرام','لتر','مل','قطعة','عبوة','كرتونة','علبة','زجاجة','كيس','ربطة','صندوق']
 
-export default function MenuMaterialsPage() {
+export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: string) => boolean }) {
   const [items,setItems]=useState<Material[]>([])
   const [inventoryNames,setInventoryNames]=useState<string[]>([])
   const [search,setSearch]=useState('')
@@ -83,11 +83,11 @@ export default function MenuMaterialsPage() {
       </datalist>
       <select value={unit} onChange={e=>setUnit(e.target.value)}><option value="">اختر وحدة القياس</option>{units.map(x=><option key={x} value={x}>{x}</option>)}<option value="custom">وحدة جديدة...</option></select>
       {unit==='custom'&&<input value={customUnit} onChange={e=>setCustomUnit(e.target.value)} placeholder="اكتب وحدة القياس الجديدة"/>}
-      <div><button onClick={()=>void save()} disabled={busy||!name.trim()||(unit==='custom'&&!customUnit.trim())}>{editing?'حفظ التعديل':'إضافة خامة'}</button>{editing&&<button onClick={reset} title="إلغاء"><X size={14}/></button>}</div>
+      <div><button onClick={()=>void save()} disabled={busy||!canOpen('menu.ingredients.manage')||!name.trim()||(unit==='custom'&&!customUnit.trim())}>{editing?'حفظ التعديل':'إضافة خامة'}</button>{editing&&<button onClick={reset} title="إلغاء"><X size={14}/></button>}</div>
     </div>
     {error&&<div className="menu-alert">{error}</div>}{notice&&<div className="menu-notice">{notice}</div>}
     {busy&&!items.length?<div className="menu-empty">جاري تحميل الخامات...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>اسم الخامة</th><th>وحدة القياس</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
-      {visible.map(x=><tr key={x.id}><td><b>{x.name}</b></td><td>{x.base_unit}</td><td><span className={'menu-status '+(x.is_active?'on':'off')}>{x.is_active?'نشطة':'متوقفة'}</span></td><td className="menu-row-actions"><button title="تعديل الاسم والوحدة" onClick={()=>startEdit(x)}><Pencil size={15}/></button><button title={x.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(x)}>{x.is_active?'إيقاف':'تفعيل'}</button><button title="حذف" onClick={()=>void remove(x)}><Trash2 size={15}/></button></td></tr>)}
+      {visible.map(x=><tr key={x.id}><td><b>{x.name}</b></td><td>{x.base_unit}</td><td><span className={'menu-status '+(x.is_active?'on':'off')}>{x.is_active?'نشطة':'متوقفة'}</span></td><td className="menu-row-actions"><button title="تعديل الاسم والوحدة" onClick={()=>startEdit(x)} disabled={!canOpen('menu.ingredients.manage')}><Pencil size={15}/></button><button title={x.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(x)} disabled={!canOpen('menu.ingredients.manage')}>{x.is_active?'إيقاف':'تفعيل'}</button><button title="حذف" onClick={()=>void remove(x)} disabled={!canOpen('menu.ingredients.manage')}><Trash2 size={15}/></button></td></tr>)}
     </tbody></table></div>:<div className="menu-empty">لا توجد خامات. أضف اسم الخامة ووحدة قياسها من النموذج.</div>}
   </section>
 }

@@ -74,7 +74,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [customerSaveLoading, setCustomerSaveLoading] = useState(false)
   const [customerError, setCustomerError] = useState('')
   const [quantity, setQuantity] = useState('1')
-  const [editingName, setEditingName] = useState<string | null>(null)
+  const [editingIndex, setEditingIndex] = useState<number | null>(null)
   const [lastAddedProductId, setLastAddedProductId] = useState('')
   const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
   const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])
@@ -85,6 +85,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [wifiSettings, setWifiSettings] = useState<WifiSettings | null>(null)
   const [wifiTiers, setWifiTiers] = useState<WifiTier[]>([])
   const [wifiSession, setWifiSession] = useState<WifiSession | null>(null)
+  const [wifiSnapshot, setWifiSnapshot] = useState<WifiTier[] | null>(null)
   const [wifiDeviceCount, setWifiDeviceCount] = useState(1)
   const [wifiNow, setWifiNow] = useState(Date.now())
   const [wifiBusy, setWifiBusy] = useState(false)
@@ -308,7 +309,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (active && !result.error && result.data) {
         setWifiSession(result.data as WifiSession)
         setWifiDeviceCount(Number(result.data.device_count || 1))
-      } else if (active && !result.data) setWifiSession(null)
+        const snapshotRow = await supabase.from('wifi_sessions').select('price_snapshot').eq('id', result.data.id).maybeSingle()
+        if (active) setWifiSnapshot(Array.isArray(snapshotRow.data?.price_snapshot) ? snapshotRow.data.price_snapshot as WifiTier[] : null)
+      } else if (active && !result.data) { setWifiSession(null); setWifiSnapshot(null) }
     }
     void loadSession()
     return () => { active = false }
@@ -321,7 +324,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }, [wifiSession?.id])
 
   const wifiElapsedMinutes = wifiSession ? Math.max(0, Math.floor(((wifiSession.ended_at ? new Date(wifiSession.ended_at).getTime() : wifiNow) - new Date(wifiSession.started_at).getTime()) / 60000)) : 0
-  const wifiTierLines = wifiSettings?.charging_mode === 'free' ? [] : wifiTiers
+  const activeWifiTiers = wifiSnapshot ?? wifiTiers
+  const wifiTierLines = wifiSettings?.charging_mode === 'free' ? [] : activeWifiTiers
     .map((tier, index) => {
       const from = Math.max(0, Number(tier.from_minute) || 0)
       const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
@@ -355,13 +359,20 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       }
       setAutoOrderId(sessionOrderId)
     }
-    const result = await supabase.from('wifi_sessions').insert({
+    const snapshot: WifiTier[] = wifiSettings.charging_mode === 'paid'
+      ? wifiTiers.map(tier => ({ id:tier.id, from_minute:Number(tier.from_minute), to_minute:tier.to_minute===null?null:Number(tier.to_minute), price:Number(tier.price), is_free:Boolean(tier.is_free), sort_order:Number(tier.sort_order) }))
+      : []
+    const sessionPayload = {
       restaurant_id:restaurantId, branch_id:branchId, table_id:tableId, order_id:sessionOrderId,
       billing_scope:wifiSettings.billing_scope, device_count:wifiSettings.billing_scope==='device'?Math.max(1,wifiDeviceCount):1,
       started_at:new Date().toISOString(), status:'running'
-    }).select('id,started_at,ended_at,device_count,billing_scope,status').single()
+    }
+    let result = await supabase.from('wifi_sessions').insert({ ...sessionPayload, price_snapshot:snapshot }).select('id,started_at,ended_at,device_count,billing_scope,status').single()
+    if (result.error && /price_snapshot/i.test(result.error.message || '')) {
+      result = await supabase.from('wifi_sessions').insert(sessionPayload).select('id,started_at,ended_at,device_count,billing_scope,status').single()
+    }
     if (result.error || !result.data) setSaveError('تعذر بدء جلسة الواي فاي: ' + (result.error?.message || 'خطأ غير معروف'))
-    else { setWifiSession(result.data as WifiSession); setWifiNow(Date.now()) }
+    else { setWifiSession(result.data as WifiSession); setWifiSnapshot(snapshot); setWifiNow(Date.now()) }
     setWifiBusy(false)
   }
 
@@ -370,7 +381,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setWifiBusy(true)
     const endedAt = new Date().toISOString()
     const finalMinutes = Math.max(0,Math.floor((new Date(endedAt).getTime()-new Date(wifiSession.started_at).getTime())/60000))
-    const unitAmount = wifiSettings?.charging_mode === 'free' ? 0 : wifiTiers.map(tier => {
+    const unitAmount = wifiSettings?.charging_mode === 'free' ? 0 : activeWifiTiers.map(tier => {
       if (tier.is_free) return 0
       const from = Math.max(0, Number(tier.from_minute) || 0)
       const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
@@ -430,7 +441,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const handleProductClick = (product: Product) => {
     const productVariants = variants.filter(v => v.product_id === product.id)
-    setEditingName(null)
+    setEditingIndex(null)
     setPending({ id: product.id, name: product.name, price: Number(product.base_price), category })
     setPendingVariantId('')
     if (productVariants.length) return
@@ -443,9 +454,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const confirmAdd = () => {
     const amount = Math.max(1, Number(quantity) || 1)
-    if (editingName) {
-      setSelected(old => old.map(item => item.name === editingName ? { ...item, qty: amount } : item).filter(item => item.qty > 0))
-      setEditingName(null)
+    if (editingIndex !== null) {
+      const target = editingIndex
+      setSelected(old => old.map((item, index) => index === target ? { ...item, qty: amount } : item).filter(item => item.qty > 0))
+      setEditingIndex(null)
       setPending(null)
       setQuantity('1')
       return
@@ -453,15 +465,17 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (pending) { const variant=variants.find(v=>v.id===pendingVariantId && v.product_id===pending.id); const price=variant ? Number(variant.price_override ?? (Number(pending.price)+Number(variant.price_delta))) : pending.price; add({...pending,price,variantId:variant?.id,variantName:variant?.name}); setPending(null); setPendingVariantId(''); setQuantity('1') }
   }
 
-  const editItem = (item: { name: string; qty: number }) => {
-    setEditingName(item.name)
+  const editItem = (index: number) => {
+    const item = selected[index]
+    if (!item) return
+    setEditingIndex(index)
     setPending(null)
     setQuantity(String(item.qty))
   }
 
-  const removeItem = (name: string) => {
-    setSelected(old => old.filter(item => item.name !== name))
-    if (editingName === name) { setEditingName(null); setQuantity('1') }
+  const removeItem = (index: number) => {
+    setSelected(old => old.filter((_, position) => position !== index))
+    if (editingIndex === index) { setEditingIndex(null); setQuantity('1') }
   }
 
   const openExistingComment = (item: ExistingOrderLine) => { setCommentTarget({kind:'existing',id:item.id}); setItemComment(item.notes || '') }
@@ -565,23 +579,26 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + stockResult.error?.message)
       setSaving(false); return
     }
-    const allLines = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id',orderId)
+    const allLines = await supabase.from('order_items').select('line_total,service_amount,tax_amount,service_rate,tax_rate').eq('order_id',orderId)
     if (allLines.error) { setSaveError(allLines.error.message); setSaving(false); return }
     const updatedSubtotal = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.line_total),0).toFixed(2))
     const existingTotals = await supabase.from('orders').select('discount,paid_amount').eq('id',orderId).single()
     const discount = Number(existingTotals?.data?.discount || 0)
     const updatedService = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.service_amount||0),0).toFixed(2))
     const updatedTax = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.tax_amount||0),0).toFixed(2))
+    const singleRate = (values: number[]) => { const unique = [...new Set(values.filter(value => value > 0))]; return unique.length === 1 ? unique[0] : 0 }
     const updatedServiceEnabled = updatedService > 0
-    const updatedServiceRate = 0
+    const updatedServiceRate = singleRate((allLines.data || []).map(row => Number(row.service_rate || 0)))
     const updatedTaxEnabled = updatedTax > 0
-    const updatedTaxRate = 0
+    const updatedTaxRate = singleRate((allLines.data || []).map(row => Number(row.tax_rate || 0)))
     const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax+deliveryFeeAmount+wifiCharge-discount).toFixed(2))
     if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
       const rollbackIds = (savedLines.data || []).map(row => row.id)
       if (rollbackIds.length) {
-        for (const itemId of rollbackIds) {
-          await supabase.rpc('release_order_item_stock',{p_order_item_id:itemId,p_removed_qty:1,p_original_qty:1})
+        const rollbackRows = await supabase.from('order_items').select('id,quantity').in('id', rollbackIds)
+        for (const rollback of rollbackRows.data || []) {
+          const removedQty = Number(rollback.quantity || 0)
+          if (removedQty > 0) await supabase.rpc('release_order_item_stock',{p_order_item_id:rollback.id,p_removed_qty:removedQty,p_original_qty:removedQty})
         }
         await supabase.from('order_items').delete().in('id', rollbackIds)
       }
@@ -644,10 +661,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="quantity-display"><small>الكمية المدخلة</small><b>{quantity}</b></div>
         <div className="keypad">{['9','8','7','6','5','4','3','2','1','مسح','0','⌫'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(k === 'مسح' ? '0' : k === '⌫' ? quantity.slice(0, -1) || '0' : quantity === '0' ? k : quantity + k)}>{k}</button>)}</div>
         <div className="quick-qty">{['1+','2+','5+','10+'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(String(Number(quantity) + Number(k[0])))}>{k}</button>)}</div>
-        {editingName && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected.some(item => item.name === editingName)}><Save/> حفظ تعديل الكمية</button>}
+        {editingIndex !== null && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected[editingIndex]}><Save/> حفظ تعديل الكمية</button>}
         <div className="selected-product">
           <small>الصنف المحدد</small>
-          {editingName ? <p>{editingName}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
+          {editingIndex !== null ? <p>{selected[editingIndex]?.name}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
           {pendingVariants.length > 0 && <select className="pending-variant-select" value={pendingVariantId} onChange={e => {
             const variant = pendingVariants.find(v => v.id === e.target.value)
             setPendingVariantId(e.target.value)
@@ -661,12 +678,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
               setQuantity('1')
             }
           }}><option value="">اختر النوع لإضافته</option>{pendingVariants.map(v => <option key={v.id} value={v.id}>{v.name} · {Number(v.price_override ?? (pending!.price + Number(v.price_delta))).toFixed(2)} ج.م</option>)}</select>}
-          <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : selected.find(item => item.name === editingName)?.price.toFixed(2) || '0.00'} ج.م</strong>
+          <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : selected[editingIndex ?? -1]?.price.toFixed(2) || '0.00'} ج.م</strong>
         </div>
         <div className="keypad-cart">
-          {selected.length ? selected.map(item => <div className={editingName === item.name ? 'selected-line editing' : 'selected-line'} key={item.name}>
+          {selected.length ? selected.map((item, index) => <div className={editingIndex === index ? 'selected-line editing' : 'selected-line'} key={item.productId + (item.variantId || '') + index}>
             <span>{item.name} × {item.qty}</span>
-            <div><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => editItem(item)}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => removeItem(item.name)}><Trash2/></button></div>
+            <div><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => editItem(index)}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => removeItem(index)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + wifiCharge + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
@@ -683,9 +700,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
                 {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row" onClick={()=>openExistingComment(item)} title="اضغط لإضافة تعليق للصنف">
                   <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td>{item.notes ? '📝' : '＋'}</td>
                 </tr>)}
-                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingName === item.name ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
+                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingIndex === index ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
                   <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
-                  <td><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();editItem(item)}}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();removeItem(item.name)}}><Trash2/></button></td>
+                  <td><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();editItem(index)}}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();removeItem(index)}}><Trash2/></button></td>
                 </tr>)}
                 {wifiSession && wifiTierLines.map((line,index)=><tr key={'wifi-tier-'+line.id} className="wifi-order-item-row">
                   <td>{existingOrderItems.length + selected.length + index + 1}</td><td>{line.name}</td><td className="order-item-comment-cell">{line.usedMinutes} دقيقة مستخدمة{line.isFree?' — مجانية':''}</td><td>{line.minutePrice.toFixed(4)} / دقيقة</td><td>{line.usedMinutes}</td><td>{(line.amount * (wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2)}</td><td>—</td>

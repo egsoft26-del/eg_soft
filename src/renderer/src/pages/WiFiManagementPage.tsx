@@ -7,7 +7,7 @@ type Settings = { id: string; is_enabled: boolean; charging_mode: 'free' | 'paid
 
 const defaultTiers: Tier[] = []
 
-export default function WiFiManagementPage() {
+export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: string) => boolean }) {
   const [restaurantId, setRestaurantId] = useState('')
   const [settings, setSettings] = useState<Settings | null>(null)
   const [tiers, setTiers] = useState<Tier[]>(defaultTiers)
@@ -100,7 +100,7 @@ export default function WiFiManagementPage() {
             <button className="wifi-tier-delete" title="حذف الشريحة" onClick={()=>setTiers(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/></button>
           </div>)}
         </div>}
-        <div className="wifi-admin-footer"><small>الوقت يبدأ عند تشغيل الخدمة من شاشة طلب جديد، ويتم حفظ بداية الجلسة في قاعدة البيانات.</small><button onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ الإعدادات'}</button></div>
+        <div className="wifi-admin-footer"><small>الوقت يبدأ عند تشغيل الخدمة من شاشة طلب جديد، ويتم حفظ بداية الجلسة في قاعدة البيانات.</small><button onClick={()=>void save()} disabled={saving||!canOpen('menu.charges.manage')}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ الإعدادات'}</button></div>
       </>}
     </section>
   </div>

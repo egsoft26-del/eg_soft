@@ -300,7 +300,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     partitionRows.sort((a,b) => b.amount-a.amount || a.name.localeCompare(b.name,'ar'))
     return { totals, partitionRows, orderCount: historyOrders.length }
   }, [historyPayments, historyOrders, historyItems, products, categories, partitions])
-  const historyDeliveryCommissionTotal = historyDays.reduce((sum, day) => sum + Number(day.closing_report?.delivery_commissions_total || 0), 0) + historyOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
+  const historyDeliveryCommissionTotal = historyOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
   const historyItemsByOrder = useMemo(() => {
     const map = new Map<string, Item[]>()
     for (const item of historyItems) map.set(item.order_id, [...(map.get(item.order_id) || []), item])
@@ -698,7 +698,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th><th>المتبقي</th></tr></thead><tbody>
             {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.status === 'cancelled' ? 0 : Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0))}</td></tr>)}
           </tbody></table></div>
-          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && canOpen('revenue.driver_settlement') && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
         {settlingDriver && <div className="daily-driver-settle-overlay"><section className="daily-driver-settle-dialog" dir="rtl">
           <h3>تصفية حساب الطيار: {settlingDriver.name}</h3>

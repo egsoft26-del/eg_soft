@@ -8,7 +8,7 @@ type Rule = { id:string; charge_type:ChargeType; scope_type:ScopeType; scope_id:
 type Choice = { id:string; name:string; category_id?:string; partition_id?:string }
 const orderTypes = [{value:'dine_in',label:'الصالة'},{value:'takeaway',label:'التيكاوي'},{value:'delivery',label:'الدليفري'}]
 
-export default function MenuChargesPage() {
+export default function MenuChargesPage({ canOpen }: { canOpen: (permission: string) => boolean }) {
   const [restaurantId,setRestaurantId]=useState('')
   const [partitions,setPartitions]=useState<Choice[]>([])
   const [categories,setCategories]=useState<Choice[]>([])
@@ -107,11 +107,11 @@ export default function MenuChargesPage() {
         <label>النسبة %<input type="number" min="0" max="100" step="0.01" value={rate} onChange={e=>setRate(e.target.value)}/></label>
         <label className="menu-charge-enabled"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/> مفعلة</label>
       </div>
-      <div className="menu-charge-actions"><button className="menu-charge-save" onClick={()=>void save()} disabled={saving||loading}><Save size={15}/>{saving?'جارٍ الحفظ...':editingId?'حفظ التعديل':'إضافة القاعدة'}</button>{editingId?<button onClick={reset}>إلغاء التعديل</button>:null}</div>
+      <div className="menu-charge-actions"><button className="menu-charge-save" onClick={()=>void save()} disabled={saving||loading||!canOpen('menu.charges.manage')}><Save size={15}/>{saving?'جارٍ الحفظ...':editingId?'حفظ التعديل':'إضافة القاعدة'}</button>{editingId?<button onClick={reset}>إلغاء التعديل</button>:null}</div>
     </div>
     {error?<p className="menu-charge-error">{error}</p>:null}{message?<p className="menu-charge-success">{message}</p>:null}
     <div className="menu-charge-rules"><h3>قواعد {chargeType==='service'?'الخدمة':'الضريبة'}</h3>
-      {loading?<p>جارٍ تحميل القواعد...</p>:filtered.length?<table><thead><tr><th>مكان التطبيق</th><th>نوع الطلب</th><th>النسبة</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>{filtered.map(rule=><tr key={rule.id}><td>{labelFor(rule)}</td><td>{rule.scope_type==='order_type'?'—':orderTypes.find(x=>x.value===rule.order_type)?.label||'كل الأنواع'}</td><td>{Number(rule.rate).toFixed(2)}%</td><td>{rule.is_enabled?'مفعلة':'متوقفة'}</td><td><button onClick={()=>edit(rule)}>تعديل</button><button onClick={()=>void remove(rule)}><Trash2 size={14}/> حذف</button></td></tr>)}</tbody></table>:<p>لا توجد قواعد مضافة لهذا النوع.</p>}
+      {loading?<p>جارٍ تحميل القواعد...</p>:filtered.length?<table><thead><tr><th>مكان التطبيق</th><th>نوع الطلب</th><th>النسبة</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>{filtered.map(rule=><tr key={rule.id}><td>{labelFor(rule)}</td><td>{rule.scope_type==='order_type'?'—':orderTypes.find(x=>x.value===rule.order_type)?.label||'كل الأنواع'}</td><td>{Number(rule.rate).toFixed(2)}%</td><td>{rule.is_enabled?'مفعلة':'متوقفة'}</td><td><button onClick={()=>edit(rule)} disabled={!canOpen('menu.charges.manage')}>تعديل</button><button onClick={()=>void remove(rule)} disabled={!canOpen('menu.charges.manage')}><Trash2 size={14}/> حذف</button></td></tr>)}</tbody></table>:<p>لا توجد قواعد مضافة لهذا النوع.</p>}
     </div>
   </section>
 }

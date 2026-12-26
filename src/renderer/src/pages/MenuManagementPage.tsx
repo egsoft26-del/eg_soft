@@ -15,7 +15,7 @@ type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 
 const emptyVariant = (): Variant => ({ name: '', price: '', printerId: '' })
 
-function MenuCatalogPage({ onBack }: Props) {
+function MenuCatalogPage({ onBack, canOpen }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [products, setProducts] = useState<Product[]>([])
@@ -305,7 +305,7 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
       <button className={tab === 'wifi' ? 'active' : ''} onClick={() => setTab('wifi')}><Wifi size={15}/> خدمة الواي فاي</button>
     </nav>
     <div className="menu-workspace-content">
-      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey}/> : <WiFiManagementPage key={reloadKey}/>}
+      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack} canOpen={canOpen}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey} canOpen={canOpen}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey} canOpen={canOpen}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey} canOpen={canOpen}/> : <WiFiManagementPage key={reloadKey} canOpen={canOpen}/>}
     </div>
   </div>
 }
