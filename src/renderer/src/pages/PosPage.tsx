@@ -142,7 +142,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setDiningTables(rows)
       setSelectedTable('')
     }
-    } finally { diningInFlightRef.current = false }
+    setDiningLoading(false)
+    } finally { diningInFlightRef.current = false; setDiningLoading(false) }
   }
   const loadOrders = async (options?: { heal?: boolean }) => {
     if (!supabase) return
