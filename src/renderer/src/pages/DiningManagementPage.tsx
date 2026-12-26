@@ -119,8 +119,22 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   }
 
   const removeRow = async (table: 'dining_halls' | 'dining_areas' | 'dining_tables', id: string, label: string) => {
-    if (!supabase || !window.confirm('هل تريد حذف ' + label + '؟' + (table !== 'dining_tables' ? ' سيتم حذف العناصر التابعة لها أيضاً.' : ''))) return
+    if (!supabase) return
     setBusy(true); setError('')
+    let tableIds: string[] = []
+    if (table === 'dining_tables') tableIds = [id]
+    else if (table === 'dining_areas') {
+      const rows = await supabase.from('dining_tables').select('id').eq('area_id', id)
+      tableIds = ((rows.data || []) as { id: string }[]).map(row => row.id)
+    } else {
+      const rows = await supabase.from('dining_tables').select('id').eq('hall_id', id)
+      tableIds = ((rows.data || []) as { id: string }[]).map(row => row.id)
+    }
+    if (tableIds.length) {
+      const openOrders = await supabase.from('orders').select('id').in('table_id', tableIds).eq('status','open').limit(1)
+      if ((openOrders.data || []).length) { setError('مش ممكن تحذف ' + label + ' لأن عليها أوردر مفتوح. اقفل الأوردر الأول.'); setBusy(false); return }
+    }
+    if (!window.confirm('هل تريد حذف ' + label + '؟' + (table !== 'dining_tables' ? ' سيتم حذف العناصر التابعة لها أيضاً.' : ''))) { setBusy(false); return }
     const result = await supabase.from(table).delete().eq('id', id)
     if (result.error) setError('تعذر الحذف: ' + result.error.message)
     else { setNotice('تم الحذف.'); if (table === 'dining_halls' && selectedHall === id) setSelectedHall(''); if (table === 'dining_areas' && selectedArea === id) setSelectedArea(''); await load(branchId) }

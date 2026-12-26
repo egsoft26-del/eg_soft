@@ -681,6 +681,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     if (!canOpen(`pos.${section}`) && tabs.length) onSectionChange(tabs[0].id)
   }, [section, visibleTabIds])
+  if (!tabs.length) return <div className="access-denied" dir="rtl">ليس لديك صلاحية لأي تابة في شاشة نقاط البيع.</div>
 
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>

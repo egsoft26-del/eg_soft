@@ -56,7 +56,10 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
     setBusy(false)
   }
   const remove = async (p: PrinterRow) => {
-    if(!supabase || !window.confirm('حذف الطابعة «'+p.name+'»؟')) return
+    if(!supabase) return
+    const linked = await supabase.from('products').select('id').eq('printer_id', p.id).limit(1)
+    if ((linked.data || []).length) { setError('مش ممكن تحذف الطابعة «' + p.name + '» لأن فيه أصناف مربوطة بيها. حوّل الأصناف لطابعة تانية الأول.'); return }
+    if(!window.confirm('حذف الطابعة «'+p.name+'»؟')) return
     const r=await supabase.from('printers').delete().eq('id',p.id)
     if(r.error) setError(r.error.message); else {setNotice('تم حذف الطابعة'); await load()}
   }
