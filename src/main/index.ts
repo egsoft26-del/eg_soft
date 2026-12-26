@@ -1,8 +1,15 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
+import { hostname, networkInterfaces } from 'node:os'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
+
+// النسخة المحمولة (portable) بتحتفظ ببياناتها في مجلد جانب الملف التنفيذي،
+// فتقدر تشغل نسختين على نفس الجهاز وكل واحدة بإعداداتها.
+if (process.env.PORTABLE_EXECUTABLE_DIR) {
+  try { app.setPath('userData', join(process.env.PORTABLE_EXECUTABLE_DIR, 'egsoft-data')) } catch (error) { console.warn('[config] portable userData', error) }
+}
 
 // أيقونة التطبيق: في التطوير بتتقرا من مجلد resources، وبعد التثبيت من موارد التطبيق.
 const appIconPath = () => (app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../resources/icon.png'))
@@ -207,7 +214,7 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
   }
 })
 
-type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen'
+type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices'
 
 // فتح روابط الاتصال بالبريد أو التليفون من برنامج سطح المكتب، ببروتوكولات محددة بس.
 ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
@@ -220,6 +227,39 @@ ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : 'رابط غير صالح' }
   }
+})
+
+// معلومات الجهاز: الاسم وعناوين الشبكة، عشان شاشة إعدادات الأجهزة تبني رابط الاتصال.
+ipcMain.handle('egsoft:device-info', () => {
+  const addresses: { name: string; address: string }[] = []
+  const interfaces = networkInterfaces()
+  for (const [name, list] of Object.entries(interfaces)) {
+    for (const entry of list || []) {
+      if (entry.family === 'IPv4' && !entry.internal) addresses.push({ name, address: entry.address })
+    }
+  }
+  let autostart = false
+  try { autostart = app.getLoginItemSettings().openAtLogin } catch (error) { console.warn('[config] autostart read', error) }
+  return { hostname: hostname(), addresses, isPackaged: app.isPackaged, autostart }
+})
+
+// الفتح مع الويندوز: بيتسجل على مستوى النظام، وبيشتغل في النسخة المثبتة والمحمولة.
+ipcMain.handle('egsoft:autostart-set', (_event, enabled: boolean) => {
+  try {
+    app.setLoginItemSettings({ openAtLogin: Boolean(enabled), args: [] })
+    return { ok: app.getLoginItemSettings().openAtLogin === Boolean(enabled) }
+  } catch (error) {
+    console.warn('[config] autostart write', error)
+    return { ok: false }
+  }
+})
+
+// بعد تغيير إعدادات الاتصال، كل النوافذ بتعيد التحميل عشان تقرا الإعدادات الجديدة.
+ipcMain.handle('egsoft:reload-app', () => {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.reloadIgnoringCache()
+  }
+  return { ok: true }
 })
 
 ipcMain.handle('egsoft:set-fullscreen', (event, enabled: boolean) => {
@@ -240,7 +280,7 @@ ipcMain.handle('egsoft:close-other-windows', (event) => {
 ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
   const stationMatch = /^kds-screen:([0-9a-f-]{36})$/i.exec(requestedPage)
   if (stationMatch) { createWindow('kds-screen', stationMatch[1]); return { ok: true } }
-  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds']
+  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'devices']
   if (!allowedPages.includes(requestedPage as AppWindowPage)) return { ok: false, message: 'الشاشة المطلوبة مش متاحة.' }
   createWindow(requestedPage as AppWindowPage)
   return { ok: true }
@@ -260,7 +300,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: '#f5f7fb',
-    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم' }[page]) : 'مطعم النخيل | EG SOFT POS',
+    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الأجهزة' }[page]) : 'مطعم النخيل | EG SOFT POS',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

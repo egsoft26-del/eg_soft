@@ -16,8 +16,25 @@ if (typeof window !== 'undefined' && window.egsoft?.freshLogin) {
 }
 
 
-const url = import.meta.env.VITE_SUPABASE_URL
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+// إعدادات الاتصال بتتقرا من الإعدادات المحفوظة على الجهاز (شاشة إعدادات الأجهزة)،
+// والقيم اللي جوه ملف .env بتبقى الاحتياطي لو الجهاز لسه ماتظبطش.
+export const readDeviceConfig = () => {
+  const fallbackUrl = String(import.meta.env.VITE_SUPABASE_URL || '')
+  const fallbackKey = String(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || '')
+  if (typeof window === 'undefined') return { url: fallbackUrl, key: fallbackKey, role: '', name: '' }
+  const savedUrl = window.localStorage.getItem('egsoft.server.url') || ''
+  const savedKey = window.localStorage.getItem('egsoft.server.key') || ''
+  return {
+    url: savedUrl || fallbackUrl,
+    key: savedKey || fallbackKey,
+    role: window.localStorage.getItem('egsoft.device.role') || '',
+    name: window.localStorage.getItem('egsoft.device.name') || ''
+  }
+}
+
+const deviceConfig = readDeviceConfig()
+const url = deviceConfig.url
+const publishableKey = deviceConfig.key
 
 export const isSupabaseConfigured = Boolean(url && publishableKey)
 

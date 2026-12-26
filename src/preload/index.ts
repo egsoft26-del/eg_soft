@@ -33,7 +33,10 @@ contextBridge.exposeInMainWorld('egsoft', {
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
   exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName),
-  exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName)
+  exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName),
+  deviceInfo: (): Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }> => ipcRenderer.invoke('egsoft:device-info'),
+  setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
+  reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app')
 })
 
 export type EgsoftBridge = {
@@ -49,6 +52,9 @@ export type EgsoftBridge = {
   printDocument: (html: string) => Promise<PrintResult>
   exportPdf: (html: string, fileName: string) => Promise<PdfResult>,
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
+  deviceInfo: () => Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }>
+  setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
+  reloadApp: () => Promise<{ ok: boolean }>
 }
 
 declare global {

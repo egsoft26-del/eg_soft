@@ -1,11 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { LockKeyhole, UserRound, Eye, EyeOff, Headset } from 'lucide-react'
+import { LockKeyhole, UserRound, Eye, EyeOff, Headset, Laptop } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { MakerContactDialog, MAKER_COMPANY, MAKER_VERSION, MAKER_SUPPORT } from '../components/MakerContact'
 
 type LoginUser = { username: string; display_name: string }
 
-export default function AuthPage() {
+export default function AuthPage({ onOpenDevices }: { onOpenDevices?: () => void } = {}) {
   const [users, setUsers] = useState<LoginUser[]>([])
   const [selectedUser, setSelectedUser] = useState('')
   const [loadingUsers, setLoadingUsers] = useState(true)
@@ -67,6 +67,8 @@ export default function AuthPage() {
       <button className="auth-submit" type="submit" disabled={busy || loadingUsers || !selectedUser || !password}>{busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}</button>
       {/* بيانات الشركة المصنعة مش ظاهرة على طول: زر صغير بيفتح نفس نافذة التواصل. */}
       <button type="button" className="auth-maker-btn" onClick={() => setMakerOpen(true)}><Headset size={15}/> بيانات الشركة المصنعة</button>
+      {/* إعدادات الأجهزة متاحة قبل الدخول، عشان جهاز جديد يقدر يتوصل بالجهاز الرئيسي من غير كود. */}
+      {onOpenDevices && <button type="button" className="auth-maker-btn" onClick={onOpenDevices}><Laptop size={15}/> إعدادات الأجهزة</button>}
       <div className="auth-page-credit"><span>{MAKER_COMPANY}</span><small>الإصدار {MAKER_VERSION}{MAKER_SUPPORT ? ' · ' + MAKER_SUPPORT : ''}</small></div>
     </form>
     <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
