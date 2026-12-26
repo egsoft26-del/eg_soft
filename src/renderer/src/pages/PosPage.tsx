@@ -803,7 +803,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (due > 0) {
       const methodLabel = paymentMethodLabels[hallPaymentMethod]
       const payment = await supabase.rpc('add_order_payment',{p_order_id:order.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
-      if (payment.error) { setHallActionError(describeDbError(payment.error, 'تعذر تنفيذ العملية')); return }
+      if (payment.error) {
+        // الخصم كان اتكتب على الأوردر قبل السداد؛ لو السداد فشل بنرجعه عشان مايتحسبش مرتين لو الكاشير جرب تاني.
+        const revert = await supabase.from('orders').update({discount:existingDiscount,total:gross,updated_at:new Date().toISOString()}).eq('id',order.id)
+        const reason = describeDbError(payment.error, 'تعذر تنفيذ العملية')
+        setHallActionError(revert.error
+          ? 'تم تسجيل الخصم على الأوردر لكن السداد فشل: ' + reason + ' — راجع الفاتورة قبل ما تحاول تاني.'
+          : 'السداد فشل (' + reason + ') فاتلغى الخصم والأوردر زي ما كان. جرب تاني.')
+        return
+      }
     }
     setDiscountDialogOpen(false)
     setDialogOrderId('')
