@@ -19,8 +19,10 @@ const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : sta
 // لو القراءة رجعت نفس البيانات مش بنعيد رسم الجدول، فالصفوف والاختيار بيفضلوا زي ما هما.
 const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
-// عدد السطور اللي بتترسم مرة واحدة؛ الباقي بزر «عرض المزيد».
+// عدد السطور اللي بتترسم مرة واحدة، والباقي بينزل لوحده مع النزول.
 const ROWS_PAGE_SIZE = 50
+// آخر فواتير محمّلة لكل تاب (تيك أواي / دليفري)، عشان التاب يفتح على طول باللي كان معروض والتحديث يمشي في الهدوء.
+const ordersCache: Record<string, Order[]> = {}
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
 // سطر الفاتورة: مكوّن محفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
@@ -41,9 +43,9 @@ const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery,
 })
 
 export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string; canOpen: (permission:string)=>boolean }) {
-  const [orders, setOrders] = useState<Order[]>([])
+  const [orders, setOrders] = useState<Order[]>(() => ordersCache[kind] || [])
   const [items, setItems] = useState<OrderItem[]>([])
-  const [selectedId, setSelectedId] = useState('')
+  const [selectedId, setSelectedId] = useState(() => ordersCache[kind]?.[0]?.id || '')
   const [filter, setFilter] = useState('الكل')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
@@ -57,7 +59,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [driverDiscountKind, setDriverDiscountKind] = useState<'amount'|'percent'>('amount')
   const [selectedDriverId, setSelectedDriverId] = useState('')
   const [driverReceivedUnpaid, setDriverReceivedUnpaid] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => !ordersCache[kind]?.length)
   const [lastUpdated, setLastUpdated] = useState<number | null>(null)
   const [visibleRows, setVisibleRows] = useState(ROWS_PAGE_SIZE)
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -89,17 +91,23 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
     if (!silent) { setLoading(true); setError('') }
     const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
+    // لو حصلت مشكلة بنسيب اللي معروض زي ما هو بدل ما الشاشة تفضى.
+    if (branch.error || !branch.data?.id) { setLoading(false); return }
+    // الطيارين ويوم التشغيل بيتقروا مع بعض، والفواتير بتترسم أول ما توصل.
+    const [drivers, openDay] = await Promise.all([
+      kind === 'دليفري'
+        ? supabase.from('employees').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).in('employee_type', ['driver','external_driver']).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
+        : Promise.resolve({ data: [], error: null }),
+      supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    ])
     if (kind === 'دليفري') {
-      const drivers = await supabase.from('employees').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).in('employee_type', ['driver','external_driver']).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
       if (drivers.error) setError(drivers.error.message)
       else {
         const driverRows = (drivers.data || []) as DeliveryDriver[]
         setDeliveryDrivers(previous => sameData(previous, driverRows) ? previous : driverRows)
       }
     } else setDeliveryDrivers([])
-    const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
-    if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
+    if (openDay.error || !openDay.data?.id) { setLoading(false); return }
     const result = await supabase.from('orders')
       .select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount')
       .eq('business_day_id', openDay.data.id)
@@ -109,7 +117,9 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (result.error) setError(result.error.message)
     else {
       const rows = (result.data || []) as Order[]
+      ordersCache[kind] = rows
       setOrders(previous => sameData(previous, rows) ? previous : rows)
+      setLoading(false)
       // الأوردر الملغي الفاضي مايظهرش في القايمة.
       if (rows.length) {
         const itemRows = await supabase.from('order_items').select('order_id').in('order_id', rows.map(row => row.id))
