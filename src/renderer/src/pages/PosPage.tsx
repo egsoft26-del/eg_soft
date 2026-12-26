@@ -1227,7 +1227,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="table-picker-grid">
               {diningTables.map(table=>{
                 const occupied=orders.some(order=>order.table_id===table.id && order.status==='مفتوحة')
-                const disabled=tablePickerMode==='move'?occupied:tablePickerMode==='merge'?!occupied:table.id===dialogOrder?.table_id
+                // الطاولة اللي فيها الأوردر نفسه مش هدف صالح، لا للنقل ولا للدمج.
+                const isSourceTable=table.id===dialogOrder?.table_id
+                const disabled=isSourceTable||(tablePickerMode==='move'?occupied:tablePickerMode==='merge'?!occupied:false)
                 return <button key={table.id} type="button" disabled={disabled || hallBusy} className={`table-picker-option ${disabled?'disabled':''} ${targetTableId===table.id?'chosen':''}`} onClick={()=>setTargetTableId(table.id)}>
                   <b>طاولة {table.number}</b><small>{table.hallName}</small><span>{occupied?'مشغولة':'متاحة'}</span>
                 </button>
