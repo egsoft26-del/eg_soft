@@ -64,12 +64,10 @@ export default function KdsScreenPage({ stationId, canReviewCancellation }: { st
   useEffect(() => { void load() }, [load])
   useEffect(() => {
     if (!supabase) return
-    const channel = supabase.channel('kds-live-' + stationId)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void load() })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, () => { void load() })
-      .subscribe()
     const clockTimer = window.setInterval(() => setClock(Date.now()), 1000)
-    return () => { window.clearInterval(clockTimer); void supabase.removeChannel(channel) }
+    // التحديث اللحظي: بدل الاشتراك في Realtime، بنعيد تحميل الشاشة كل ثانيتين.
+    const refreshTimer = window.setInterval(() => { void load() }, 2000)
+    return () => { window.clearInterval(clockTimer); window.clearInterval(refreshTimer) }
   }, [stationId, load])
 
   const visibleOrders = useMemo(() => orders.map(order => ({

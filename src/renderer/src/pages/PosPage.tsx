@@ -142,11 +142,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }
   useEffect(() => {
     if (!supabase) return
-    const channel = supabase.channel('pos-order-status-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => { void loadOrders() })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wifi_sessions' }, () => { void loadOrders() })
-      .subscribe()
-    return () => { void supabase.removeChannel(channel) }
+    // التحديث اللحظي: بدل الاشتراك في Realtime، بنعيد تحميل الأوردرات كل ثانيتين.
+    const refreshTimer = window.setInterval(() => { void loadOrders() }, 2000)
+    return () => { window.clearInterval(refreshTimer) }
   }, [])
   useEffect(() => { void loadDining(); void loadOrders() }, [])
   useEffect(() => { void loadOrders() }, [section])
