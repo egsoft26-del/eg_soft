@@ -495,7 +495,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }
 
   const requestCancelOrder = () => { if (!saving && !customerSaveLoading) setShowCancelOrderConfirm(true) }
-  const confirmCancelOrder = () => { setShowCancelOrderConfirm(false); onBack() }
+  // التراجع لازم يقفل نافذة بيانات العميل ويفضّي المسودة كلها، وإلا تفضل مفتوحة على طلب جديد.
+  const resetNewOrderDraft = () => {
+    setShowCancelOrderConfirm(false)
+    setShowDeliveryCustomerModal(false)
+    setShowDeliveryFeeDialog(false)
+    setShowStockConfirm(false)
+    setSaveError('')
+    setCustomer(''); setPhone(''); setLandline(''); setSecondaryPhone('')
+    clearAddressFields()
+    setCustomerId(''); setCustomerAddressId(''); setCustomerMatches([]); setCustomerAddresses([])
+    setCustomerError(''); setDeliveryCustomerReady(false); setAddingAddress(false)
+    setSelected([]); setEditingUid(null); setLastAddedProductId(''); setQuantity('1')
+    setCommentTarget(null); setItemComment(''); setSeparateNextItem(false)
+    setDeliveryFeeDraft('0'); setDeliveryFeeConfirmed(false)
+  }
+  const confirmCancelOrder = () => { resetNewOrderDraft(); onBack() }
 
   const saveOrder = async (confirmedWithoutMissing = false, confirmedDeliveryFee?: number) => {
     if (saving) return
@@ -778,7 +793,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </div>
         </div>
       </div>}
-      {showCancelOrderConfirm && <div className="pos-dialog-backdrop" onClick={()=>setShowCancelOrderConfirm(false)}>
+      {showCancelOrderConfirm && <div className="pos-dialog-backdrop cancel-confirm-backdrop" onClick={()=>setShowCancelOrderConfirm(false)}>
         <div className="pos-action-dialog cancel-new-order-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
           <h2>تأكيد التراجع عن الأوردر</h2>
           <p>{existingOrderId ? 'هيتم إلغاء الأصناف الجديدة اللي لسه ما اتحفظتش فقط، والأوردر الأصلي هيفضل زي ما هو.' : 'هيتم إلغاء الأوردر الحالي والخروج من شاشة الإضافة. لو كنت حفظت بيانات عميل الدليفري، هتفضل محفوظة.'}</p>

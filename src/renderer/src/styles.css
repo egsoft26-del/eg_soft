@@ -1532,3 +1532,6 @@ textarea:disabled,
 .cancel-lines-row{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:3px 0}
 .cancel-lines-row small{color:#6b7280}
 .cancel-lines-row small.cancel-line-made{color:#b91c1c;font-weight:600}
+
+/* نافذة تأكيد التراجع لازم تظهر فوق نافذة بيانات عميل الدليفري */
+.pos-dialog-backdrop.cancel-confirm-backdrop{z-index:1400}
