@@ -123,7 +123,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
         .eq('kds_partition_id', station.partition_id)
         .neq('kds_status', 'delivered')
         .select('id')
-      if (result.error) throw result.error
+      if (result.error) throw new Error(describeDbError(result.error, 'تعذر تسليم أصناف القسم.'))
       if (!result.data?.length) throw new Error('لا توجد أصناف جديدة للتسليم من هذا القسم')
       await load()
     } catch (e) {
@@ -141,7 +141,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       const itemsResult = await supabase.from('order_items')
         .select('id,kds_status,kds_partition_id')
         .eq('order_id', orderId)
-      if (itemsResult.error) throw itemsResult.error
+      if (itemsResult.error) throw new Error(describeDbError(itemsResult.error, 'تعذر قراءة أصناف الأوردر.'))
       const departmentItems = (itemsResult.data || []).filter(item => item.kds_partition_id !== null)
       if (!departmentItems.length) throw new Error('لا يمكن إغلاق الأوردر قبل استلام أصناف الأقسام')
       if (departmentItems.some(item => item.kds_status !== 'delivered')) {
@@ -151,7 +151,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
         .update({ kds_completed_at: new Date().toISOString() })
         .eq('id', orderId)
         .is('kds_completed_at', null)
-      if (result.error) throw result.error
+      if (result.error) throw new Error(describeDbError(result.error, 'تعذر إغلاق الأوردر.'))
       await load()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر إغلاق الأوردر')

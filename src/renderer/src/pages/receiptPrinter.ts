@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { qrSvg } from '../lib/qr'
 
 const money = (n: number) =>
   Number(n || 0).toLocaleString('en-US', {
@@ -276,7 +277,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     items: `<table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>`,
     totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}${(Number(o.wifi_amount) > 0 || hasWifiSession) ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''}${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
     payment: `<section>${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}${meta('المدفوع', money(paid), true)}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
-    footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${(receiptConfig.footer_lines || []).filter(Boolean).map(line => `<div class="small">${esc(line)}</div>`).join('')}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="small">QR: ${esc(receiptConfig.qr_value)}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? `<div class="small">Barcode: ${esc(receiptConfig.barcode_value)}</div>` : ''}</footer>`
+    footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${(receiptConfig.footer_lines || []).filter(Boolean).map(line => `<div class="small">${esc(line)}</div>`).join('')}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="qr">${qrSvg(receiptConfig.qr_value, is58 ? 88 : 112) || `<div class="small">${esc(receiptConfig.qr_value)}</div>`}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? `<div class="small">Barcode: ${esc(receiptConfig.barcode_value)}</div>` : ''}</footer>`
   }
   const fontScale = is58 ? 1.3 : 1.6
   const renderedSections = layout.filter(section => section.enabled && sections[section.id]).map(section => `<div style="font-size:${Math.round(Math.max(8,Math.min(24,Number(section.font_size)||12)) * fontScale)}px;text-align:${section.align};font-weight:${section.bold?'900':'700'}">${sections[section.id]}</div>`).join('')
@@ -414,10 +415,19 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       font-size: 0.95em;
     }
     .qr {
-      width: 22mm;
-      height: 22mm;
+      width: 24mm;
+      min-height: 24mm;
       border: 1px solid #000;
       margin: 8px auto 0;
+      padding: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .qr svg {
+      display: block;
+      width: 100%;
+      height: auto;
     }
   </style>
 </head>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, Save, Plus, Trash2, Eye } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { qrSvg } from '../lib/qr'
 
 type Department = { id: string; name: string; number: string; printer_id: string; copies: string; footer: string }
 type LayoutSection = { id: string; label: string; enabled: boolean; font_size: number; align: 'right' | 'center' | 'left'; bold: boolean }
@@ -61,7 +62,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
     setTestPrinting(true);setError('');setMessage('')
     try{
       const printer=await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurantId).eq('printer_type','cashier').eq('is_active',true).order('created_at').limit(1).maybeSingle()
-      if(printer.error||!printer.data)throw new Error(printer.error?.message||'لا توجد طابعة كاشير مفعلة')
+      if(printer.error||!printer.data)throw new Error(printer.error?describeDbError(printer.error,'لا توجد طابعة كاشير مفعلة'):'لا توجد طابعة كاشير مفعلة')
       const width=Number(printer.data.paper_width)===58?360:576
       const safe=(value:unknown)=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]||ch))
       const content:Record<string,string>={
@@ -70,7 +71,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
         items:`<table style="width:100%;border-collapse:collapse"><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></table><hr>`,
         totals:`<div>المجموع: 115.00</div><div>الخصم: 0.00</div><div style="font-size:1.2em;font-weight:bold;border-top:1px solid;padding-top:5px">الإجمالي: 115.00 ج.م</div><hr>`,
         payment:`<div>طريقة الدفع: كاش</div><div>المدفوع: 115.00</div><div>الباقي: 0.00</div>`,
-        footer:`<footer style="text-align:center;margin-top:12px">شكراً لزيارتكم${customer.tax_number?`<div>الرقم الضريبي: ${safe(customer.tax_number)}</div>`:''}${customer.footer_lines.filter(Boolean).map(line=>`<div>${safe(line)}</div>`).join('')}${customer.qr_enabled&&customer.qr_value?`<div>QR: ${safe(customer.qr_value)}</div>`:''}${customer.barcode_enabled&&customer.barcode_value?`<div>Barcode: ${safe(customer.barcode_value)}</div>`:''}</footer>`
+        footer:`<footer style="text-align:center;margin-top:12px">شكراً لزيارتكم${customer.tax_number?`<div>الرقم الضريبي: ${safe(customer.tax_number)}</div>`:''}${customer.footer_lines.filter(Boolean).map(line=>`<div>${safe(line)}</div>`).join('')}${customer.qr_enabled&&customer.qr_value?`<div style="text-align:center">${qrSvg(customer.qr_value,96)||safe(customer.qr_value)}</div>`:''}${customer.barcode_enabled&&customer.barcode_value?`<div>Barcode: ${safe(customer.barcode_value)}</div>`:''}</footer>`
       }
       const sections=customer.layout_sections.filter(section=>section.enabled&&content[section.id]).map(section=>`<div style="font-size:${Math.max(8,Math.min(24,section.font_size))}px;text-align:${section.align};font-weight:${section.bold?'bold':'normal'}">${content[section.id]}</div>`).join('')
       const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>@page{size:${Number(printer.data.paper_width)===58?'58mm':'80mm'} auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl}.receipt{width:${width}px;padding:14px ${Math.round(width*4/80)}px 20px;line-height:1.45}table{direction:rtl}th,td{padding:5px 3px;border-bottom:1px solid #777;text-align:center}th:first-child,td:first-child{text-align:right}hr{border:0;border-top:1px dashed #000;margin:9px 0}</style></head><body><main class="receipt">${sections}</main></body></html>`
@@ -125,7 +126,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
             {s.id==='items'&&<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></tbody></table>}
             {s.id==='totals'&&<div className="receipt-live-meta"><div>المجموع <b>115.00</b></div><div>الخصم <b>0.00</b></div><div className="receipt-live-grand">الإجمالي <b>115.00 ج.م</b></div></div>}
             {s.id==='payment'&&<div className="receipt-live-meta"><div>طريقة الدفع <b>كاش</b></div><div>المدفوع <b>115.00</b></div><div>الباقي <b>0.00</b></div></div>}
-            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{customer.tax_number&&<div>الرقم الضريبي: {customer.tax_number}</div>}{customer.footer_lines.filter(Boolean).map((line,i)=><div key={i}>{line}</div>)}{customer.qr_enabled&&customer.qr_value&&<div>QR: {customer.qr_value}</div>}{customer.barcode_enabled&&customer.barcode_value&&<div>Barcode: {customer.barcode_value}</div>}</div>}
+            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{customer.tax_number&&<div>الرقم الضريبي: {customer.tax_number}</div>}{customer.footer_lines.filter(Boolean).map((line,i)=><div key={i}>{line}</div>)}{customer.qr_enabled&&customer.qr_value&&<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(customer.qr_value, 72) || customer.qr_value}}/>}{customer.barcode_enabled&&customer.barcode_value&&<div>Barcode: {customer.barcode_value}</div>}</div>}
           </div>)}
         </div>
       </div>
