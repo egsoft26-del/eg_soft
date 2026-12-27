@@ -74,7 +74,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
     })()
     return ()=>{ alive=false; window.clearTimeout(watchdog) }
   },[reloadToken])
-  const markEdited=(key:keyof Customer)=>editedRef.current.add(String(key))
+  const markEdited=(key:keyof Customer|'departments')=>editedRef.current.add(String(key))
   const setField=(key:keyof Customer,value:string|boolean)=>{markEdited(key);setCustomer(old=>({...old,[key]:value}))}
   // الجملة اللي الفاتورة الجاية هتطبعها: واحدة بس بالترتيب، والموضع محفوظ مع إعدادات الطباعة.
   const footerLines = customer.footer_lines.filter(Boolean)
