@@ -15,6 +15,7 @@ import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrd
 import { tableOrderNotice } from '../lib/tableOrderNotice'
 import { isMainDevice } from '../lib/deviceRole'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
+import { useShopScreens } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
 
 type Props = {
@@ -77,6 +78,8 @@ type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
 const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
 
 export default function PosPage({ onAcceptTableOrder, section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
+  // المخزن لو مقفول من إعدادات المحل، مدخله مابيبانش من الكاشير.
+  const screens = useShopScreens()
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
   const [selectedTable, setSelectedTable] = useState('')
   const [diningLoading, setDiningLoading] = useState(false)
@@ -1377,7 +1380,7 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
         <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
-        {canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
+        {screens.inventory && canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
         <button className="rail-action" onClick={() => void printTableQrSheet()}><QrCode/> أكواد QR للطاولات</button>
         {tableOrderNoticeKind === 'unreachable' && <div className="rail-notice">طلبات الطاولات مش واصلة دلوقتي. بنحاول نوصل للموقع تاني، والكاشير ياخد الطلبات من الشاشة عادي.</div>}
         {tableOrderNoticeKind === 'setup' && <div className="rail-notice">طلبات الطاولات هتشتغل بعد ما الفرع يتربط بحساب صاحب المطعم من شاشة الأجهزة.</div>}

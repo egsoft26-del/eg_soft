@@ -4,6 +4,7 @@ import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
 import { ensureBranchIdentity, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 import RestaurantNameCard from '../components/RestaurantNameCard'
+import ShopScreensCard from '../components/ShopScreensCard'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean; lanUrl: string; lanReachable: boolean; addressUrl: string; addressFallback: string; shopId: string; firewall: string; gatewayMode: string }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
@@ -301,6 +302,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
 
   return <div className="devices-page" dir="rtl">
       <RestaurantNameCard />
+      <ShopScreensCard />
     <header className="devices-header">
       <button className="printer-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>
       <div><h1><Laptop size={20}/> إعدادات الجهاز ده</h1><p>نوع الجهاز (رئيسي أو فرعي) وعنوان الاتصال بيتحددوا وقت تثبيت البرنامج، ومش بيتغيّروا من هنا. الباقي في الشاشة دي إعدادات الجهاز ده لوحده.</p></div>

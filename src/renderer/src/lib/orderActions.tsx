@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
 import { normalizeAmountInput } from './numbers'
+import { screenEnabled } from './shopScreens'
 
 // كل الأصناف والأوردرات بتتحرك من هنا: نفس قواعد الحذف والنقل والإلغاء في الصالة والتيك أواي والدليفري.
 
@@ -81,7 +82,8 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
     const key = releaseKey(orderId, row.line.id, quantity)
     // الخامات بترجع قبل الحذف أو التقليل، لأن دالة الإرجاع بتحتاج سطر الصنف موجود.
     // اللي عليه علامة اتحضر خاماته اتخصمت وقت التحضير، فمش بنرجعها للمخزن تاني.
-    if (!row.prepared && !releasedLines.has(key)) {
+    // المخزن لو مقفول من إعدادات المحل، مفيش خصم اتحصل وقت البيع فمفيش حاجة ترجع للمخزن.
+    if (!row.prepared && !releasedLines.has(key) && screenEnabled('inventory')) {
       const released = await supabase.rpc('release_order_item_stock', { p_order_item_id: row.line.id, p_removed_qty: quantity, p_original_qty: currentQuantity })
       if (released.error) return { error: 'تعذر إرجاع خامات الصنف للمخزن: ' + describeDbError(released.error, 'تعذر تنفيذ العملية') + ' — مفيش حاجة اتغيرت في الأوردر، جرب تاني.' }
       releasedLines.add(key)
@@ -111,7 +113,8 @@ export async function cancelOrderNow(orderId: string, prepared: boolean, reason:
   const tableId = orderRow.data?.table_id || null
   // أوردر دليفري خرج مع الطيار: الأكل اتعمل وساب المحل، فالخامات مش بترجع للمخزن مهما كان اختيار اتحضر.
   const driverTookIt = Boolean(orderRow.data?.delivery_driver_received)
-  if (!prepared && !driverTookIt) {
+  // المخزن مقفول: الأوردر ماخصمش خامات وقت البيع، فإلغاؤه مابيلمسش المخزن.
+  if (!prepared && !driverTookIt && screenEnabled('inventory')) {
     const lines = await supabase.from('order_items').select('id,quantity').eq('order_id', orderId)
     if (lines.error) return { error: 'تعذر قراءة أصناف الأوردر: ' + describeDbError(lines.error, 'تعذر تنفيذ العملية') }
     for (const line of lines.data || []) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { screenEnabled, useShopScreens } from '../lib/shopScreens'
 
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type OrderRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; table_id: string | null; status: string; kds_completed_at: string | null; cancel_reason: string | null; cancel_requested_at: string | null }
@@ -17,6 +18,8 @@ const statusLabel = (status: string) => status === 'pending' ? 'جديد' : stat
 const formatElapsed = (totalSeconds: number) => { const hours = Math.floor(totalSeconds / 3600); const minutes = Math.floor((totalSeconds % 3600) / 60); const seconds = totalSeconds % 60; return hours > 0 ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` }
 
 export default function KdsScreenPage({ stationId }: { stationId: string }) {
+  // الشاشة دي بتتقفل من إعدادات المحل مع باقي شاشات نوعها (المطبخ أو الريسيبشن).
+  const screens = useShopScreens()
   const [station, setStation] = useState<Station | null>(null)
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [items, setItems] = useState<ItemRow[]>([])
@@ -35,6 +38,9 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     const currentStation = stationResult.data as Station
     setStation(previous => keepIfSame(previous, currentStation))
     if (!currentStation.is_active) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setLoading(false); return }
+    // شاشة مقفولة من إعدادات المحل: مفيش تحميل ولا متابعة، لحد ما تفتح تاني.
+    const stationOn = currentStation.station_type === 'department' ? screenEnabled('kitchen') : screenEnabled('reception')
+    if (!stationOn) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setLoading(false); return }
     const openDayResult = await supabase.from('business_days').select('id').eq('branch_id', currentStation.branch_id).eq('status','open').order('opened_at',{ascending:false}).limit(1).maybeSingle()
     const openDayId = openDayResult.data?.id || ''
     if (!openDayId) { setOrders(previous => previous.length ? [] : previous); setItems(previous => previous.length ? [] : previous); setTables(previous => previous.length ? [] : previous); setLoading(false); return }
@@ -99,7 +105,8 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     items: items.filter(item => item.order_id === order.id)
   })).filter(order => order.items.length > 0).map(order => {
     const departmentItems = order.items.filter(item => item.kds_partition_id !== null)
-    const isFullyPrepared = departmentItems.length > 0 && departmentItems.every(item => item.kds_status === 'delivered')
+    // شاشة المطبخ مقفولة: مفيش أقسام بتجهّز، فالأوردر جاهز للاستلام على طول.
+    const isFullyPrepared = !screens.kitchen || (departmentItems.length > 0 && departmentItems.every(item => item.kds_status === 'delivered'))
     const completedAt = isFullyPrepared
       ? Math.max(...departmentItems.map(item => Date.parse(item.kds_ready_at || item.kds_delivered_at || order.created_at)))
       : 0
@@ -111,7 +118,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       if (a.isFullyPrepared && b.isFullyPrepared) return b.completedAt - a.completedAt
     }
     return Date.parse(a.created_at) - Date.parse(b.created_at)
-  }), [orders, items, station?.station_type, station?.alert_after_minutes, clock])
+  }), [orders, items, station?.station_type, station?.alert_after_minutes, screens.kitchen, clock])
 
   const handoffDepartment = async (orderId: string) => {
     if (!supabase || !station?.partition_id) return
@@ -143,8 +150,9 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
         .eq('order_id', orderId)
       if (itemsResult.error) throw new Error(describeDbError(itemsResult.error, 'تعذر قراءة أصناف الأوردر.'))
       const departmentItems = (itemsResult.data || []).filter(item => item.kds_partition_id !== null)
-      if (!departmentItems.length) throw new Error('لا يمكن إغلاق الأوردر قبل استلام أصناف الأقسام')
-      if (departmentItems.some(item => item.kds_status !== 'delivered')) {
+      // شاشة المطبخ مقفولة: مفيش أقسام بتسلّم، فمفيش حاجة تستنى تأكيدها.
+      if (screenEnabled('kitchen') && !departmentItems.length) throw new Error('لا يمكن إغلاق الأوردر قبل استلام أصناف الأقسام')
+      if (screenEnabled('kitchen') && departmentItems.some(item => item.kds_status !== 'delivered')) {
         throw new Error('لا يمكن إغلاق الأوردر: لسه فيه أصناف لم يتم تجهيزها وتسليمها من الأقسام')
       }
       const result = await supabase.from('orders')
@@ -169,6 +177,8 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   if (loading && !station) return <div className="kds-screen-loading">جارٍ تحميل الشاشة...</div>
   if (error && !station) return <div className="kds-screen-loading">{error}</div>
   if (station && !station.is_active) return <div className="kds-screen-loading">الشاشة متوقفة من الإدارة.</div>
+  const screenStopped = station ? (station.station_type === 'department' ? !screens.kitchen : !screens.reception) : false
+  if (station && screenStopped) return <div className="kds-screen-loading">{station.station_type === 'department' ? 'شاشة المطبخ' : 'شاشة الريسيبشن'} مقفولة من إعدادات المحل. الأوردرات بتكمل من الكاشير عادي، ولو المحل محتاج الشاشة افتحها من الإعدادات.</div>
 
   return <main className="kds-screen" dir="rtl">
     <header className="kds-screen-header">
@@ -182,7 +192,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
           <header className="kds-order-card-header"><div><small>أوردر #{order.order_number}</small><strong>فاتورة #{order.invoice_number}</strong></div><span className="kds-order-type">{orderTypeLabel(order.order_type)}</span></header>
           <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><strong className="kds-order-timer" dir="ltr">{formatElapsed(order.elapsedSeconds)}</strong></div><div className="kds-order-items">{order.items.map(item => <div className="kds-order-item" key={item.id}>
             <div className="kds-item-copy"><b>{item.quantity} × {item.product_name}</b>{item.variant_name && <span>{item.variant_name}</span>}{item.notes && <em>ملاحظة: {item.notes}</em>}</div>
-            {station?.station_type === 'reception' && <span className={'kds-item-status ' + (item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'ready' : 'preparing')}>{item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'مجهز' : 'يتم التجهيز'}</span>}
+            {station?.station_type === 'reception' && <span className={'kds-item-status ' + (!screens.kitchen || item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'ready' : 'preparing')}>{!screens.kitchen || item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'مجهز' : 'يتم التجهيز'}</span>}
           </div>)}</div>
           {(station?.station_type === 'department' ? <button className="kds-handoff-btn" disabled={busyId === order.id} onClick={() => void handoffDepartment(order.id)}>تسليم القسم للريسيبشن</button> : <button className="kds-handoff-btn reception" disabled={!order.isFullyPrepared || busyId === order.id} onClick={() => void completeReception(order.id)}>تأكيد استلام الأوردر وإغلاقه</button>)}
         </article>

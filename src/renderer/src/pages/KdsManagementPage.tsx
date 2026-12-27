@@ -3,12 +3,16 @@ import { ArrowRight, Monitor, Plus, Power, ExternalLink } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
+import { useShopScreens } from '../lib/shopScreens'
 
 type Partition = { id: string; name: string }
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; is_active: boolean; sort_order: number; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type Props = { onBack: () => void }
 
 export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
+  // شاشات المحل: لو المطبخ أو الريسيبشن مقفولين من الإعدادات، الشاشة بتاعتهم مابيفتحش.
+  const screens = useShopScreens()
+  const stationOpen = (station: Station) => station.station_type === 'department' ? screens.kitchen : screens.reception
   const [restaurantId, setRestaurantId] = useState('')
   const [branchId, setBranchId] = useState('')
   const [partitions, setPartitions] = useState<Partition[]>([])
@@ -93,6 +97,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
         <button type="button" className="kds-primary-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void addStation()}><Plus size={17}/> إضافة الشاشة</button>
       </div>
       {stationType === 'department' && partitions.length === 0 && <p className="kds-warning">لا توجد أقسام منيو نشطة. أضف الأقسام أولاً من إدارة المنيو.</p>}
+      {(!screens.kitchen || !screens.reception) && <p className="kds-warning">{(screens.kitchen ? '' : 'شاشة المطبخ مقفولة من إعدادات المحل. ')}{(screens.reception ? '' : 'شاشة الريسيبشن مقفولة من إعدادات المحل. ')}الشاشات دي مابيفتحش ولا بيستنى تأكيدها، والأوردر بيكمل من الكاشير.</p>}
     </section>
     {error && <div className="kds-error">{error}</div>}
     {notice && <div className="kds-notice">{notice}</div>}
@@ -103,7 +108,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
           <div className="kds-station-icon"><Monitor size={22}/></div>
           <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام وتسليم الطلبات' : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small><div className="kds-grid-settings"><label>بالطول (صفوف)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.rows ?? 2} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), rows: Math.min(6, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>بالعرض (أعمدة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.columns ?? 3} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), columns: Math.min(8, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>تنبيه بعد (دقيقة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.alertMinutes ?? 10} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), alertMinutes: Math.min(240, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><button type="button" disabled={busy || !canOpen('pos.view')} onClick={() => void saveGrid(station)}>حفظ الإعدادات</button><small>هيظهر { (gridDrafts[station.id]?.rows ?? 2) * (gridDrafts[station.id]?.columns ?? 3) } أوردر كحد أقصى</small></div></div>
           <div className="kds-station-actions">
-            <button type="button" className="kds-open-btn" disabled={!station.is_active} onClick={() => void openStation(station)}><ExternalLink size={16}/> فتح الشاشة</button>
+            <button type="button" className="kds-open-btn" disabled={!station.is_active || !stationOpen(station)} onClick={() => void openStation(station)}><ExternalLink size={16}/> فتح الشاشة</button>
             <button type="button" className="kds-toggle-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button>
           </div>
         </article>)}

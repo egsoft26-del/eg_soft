@@ -6,6 +6,7 @@ import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } f
 import { LiveClock } from '../components/LiveClock'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/numbers'
+import { screenEnabled } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean
@@ -604,7 +605,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const deliveryFeeAmount = existingOrderId ? Number(existingOrder?.delivery_fee || 0) : Number(confirmedDeliveryFee ?? deliveryFee)
     setSaving(true); setSaveError('')
-    if (!confirmedWithoutMissing && selected.length) {
+    // المخزن لو مقفول من إعدادات المحل: مفيش مراجعة أرصدة ولا تحذير خامات ناقصة، والأوردر بيتحفظ عادي.
+    const inventoryOn = screenEnabled('inventory')
+    if (!confirmedWithoutMissing && selected.length && inventoryOn) {
       const preview = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
       if (preview.error) { setSaveError('تعذر مراجعة المخزون والوصفات: ' + describeDbError(preview.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
       const missing = (preview.data?.missing || []) as StockMissing[]
@@ -663,7 +666,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const lines = selected.map(item => ({
       order_id: orderId, product_id: item.productId, variant_id:item.variantId || null, product_name: item.name, variant_name:item.variantName || null,
-      kds_partition_id: categoryPartitionIds[products.find(product => product.id === item.productId)?.category_id || ''] || null,
+      // شاشة المطبخ لو مقفولة، الصنف مابيتحطش على قسم تحضير: مفيش حاجة بتستنى المطبخ.
+      kds_partition_id: screenEnabled('kitchen') ? (categoryPartitionIds[products.find(product => product.id === item.productId)?.category_id || ''] || null) : null,
       printer_id: (variants.find(variant => variant.id === item.variantId)?.printer_id || products.find(product => product.id === item.productId)?.printer_id || null),
       quantity: item.qty, unit_price: item.price, line_total: Number((item.price * item.qty).toFixed(2)), service_rate:getRate(item,'service'), service_amount:Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)), tax_rate:getRate(item,'tax'), tax_amount:Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)), notes: item.notes?.trim() || null
     }))
@@ -673,7 +677,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       setSaveError('تعذر حفظ أصناف الطلب: ' + describeDbError(savedLines.error, 'تعذر تنفيذ العملية'))
       setSaving(false); return
     }
-    const stockResult = selected.length ? await supabase.rpc('apply_order_recipe_stock', {
+    const stockResult = selected.length && inventoryOn ? await supabase.rpc('apply_order_recipe_stock', {
       p_order_id: orderId,
       p_order_item_ids: (savedLines.data || []).map(row => row.id),
       p_exclusions: confirmedWithoutMissing ? stockMissing.map(item => ({ product_id:item.product_id, variant_id:item.variant_id, menu_ingredient_id:item.menu_ingredient_id })) : []
@@ -709,7 +713,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         const rollbackRows = await supabase.from('order_items').select('id,quantity').in('id', rollbackIds)
         for (const rollback of rollbackRows.data || []) {
           const removedQty = Number(rollback.quantity || 0)
-          if (removedQty > 0) await supabase.rpc('release_order_item_stock',{p_order_item_id:rollback.id,p_removed_qty:removedQty,p_original_qty:removedQty})
+          if (removedQty > 0 && inventoryOn) await supabase.rpc('release_order_item_stock',{p_order_item_id:rollback.id,p_removed_qty:removedQty,p_original_qty:removedQty})
         }
         await supabase.from('order_items').delete().in('id', rollbackIds)
       }

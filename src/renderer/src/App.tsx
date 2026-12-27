@@ -30,10 +30,19 @@ import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError,
 import { describeDbError } from './lib/dbErrors'
 import { decideTableOrder, releaseTableOrder } from './lib/tableOrders'
 import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
+import { readShopScreens, startShopScreensWatch, subscribeShopScreens, type ShopScreens } from './lib/shopScreens'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices'
 const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen', 'devices']
+
+// الشاشات اللي بتتقفل من إعدادات المحل: المطبخ والريسيبشن والمخزن.
+// الشاشة المقفولة بتختفي من القوائم ومسارها مايفتحش، وشاشة الكاشير مش منهم.
+const pageAllowedByScreens = (target: AppPage, screens: ShopScreens = readShopScreens()) => {
+  if (target === 'kds' || target === 'kds-screen') return screens.kitchen || screens.reception
+  if (target === 'inventory') return screens.inventory
+  return true
+}
 
 // آخر صلاحيات اتأكدنا منها من قاعدة البيانات، محفوظة على الجهاز عشان انقطاع الشبكة
 // ما يخليش البرنامج ينسى مين اللي داخل ويقفل الشاشات في وش الكاشير.
@@ -55,7 +64,7 @@ const writeAccessCache = (cache: AccessCache) => {
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
-  const [page, setPage] = useState<AppPage>(() => { const requested = new URLSearchParams(window.location.search).get('egsoftWindow') as AppPage | null; return requested && appWindowPages.includes(requested) ? requested : 'admin' })
+  const [page, setPage] = useState<AppPage>(() => { const requested = new URLSearchParams(window.location.search).get('egsoftWindow') as AppPage | null; if (!requested || !appWindowPages.includes(requested)) return 'admin'; return pageAllowedByScreens(requested) ? requested : 'admin' })
   const [section, setSection] = useState<PosSection>('hall')
   const stationId = new URLSearchParams(window.location.search).get('egsoftStation') || ''
   const [newOrderType, setNewOrderType] = useState<'صالة' | 'تيك أواي' | 'دليفري'>('دليفري')
@@ -69,6 +78,8 @@ export default function App() {
   const [retrying, setRetrying] = useState(false)
   const [pageKey, setPageKey] = useState(0)
   const [printNotice, setPrintNotice] = useState('')
+  // شاشات المحل (مطبخ / ريسيبشن / مخزن): بتتقفل وتتفتح من الإعدادات، وبتتطبق على كل الأجهزة.
+  const [screens, setScreens] = useState<ShopScreens>(() => readShopScreens())
   // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
   const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string; ownerPassword?: string; attempt?: number; attempts?: number } | null>(null)
   // شاشة التشغيل بتفضل ظاهرة بكلمة سر المالك لحد ما يقر إنه كتبها.
@@ -82,6 +93,15 @@ export default function App() {
   useEffect(() => {
     void (async () => { const restaurant = await readRestaurant(); if (restaurant) applyWindowTitle(restaurant.name) })()
   }, [])
+
+  useEffect(() => {
+    const unsubscribe = subscribeShopScreens(setScreens)
+    const stop = startShopScreensWatch()
+    return () => { unsubscribe(); stop() }
+  }, [])
+
+  // شاشة اتقفلت من الإعدادات وهي مفتوحة (أو النافذة اتفتحت على مسارها): بنرجع للإدارة على طول.
+  useEffect(() => { if (!pageAllowedByScreens(page, screens)) setPage('admin') }, [page, screens])
 
   useEffect(() => {
     const unsubscribe = subscribeLink(setLink)
