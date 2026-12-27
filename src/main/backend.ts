@@ -33,7 +33,7 @@ const children: ChildProcess[] = []
 
 const backendRoot = () => (app.isPackaged ? join(process.resourcesPath, 'backend') : join(__dirname, '../../resources/backend'))
 const dataRoot = () => join(app.getPath('userData'), 'backend')
-// مسار مجلد بيانات المحل (اللي بيتأرشف وقت نقل الجهاز لمحل تاني).
+// مسار مجلد بيانات المحل (قاعدة البيانات والنسخ الاحتياطية).
 export const dataRootPath = () => dataRoot()
 const logFile = () => join(dataRoot(), 'backend.log')
 const winExe = (name: string) => join(backendRoot(), 'pgsql', 'bin', name + '.exe')

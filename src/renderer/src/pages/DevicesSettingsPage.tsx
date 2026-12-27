@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Printer, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
-import DeviceMoveCard from './DeviceMoveCard'
-import { readMoveDecision } from '../lib/branchSync'
 import { ensureBranchIdentity, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
@@ -235,7 +233,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
             <div><small>كود الفرع</small><b dir="ltr">{sync.branchCode}</b></div>
             <div><small>الفرع</small><b>{branchName || '—'} · {branchCurrency}</b></div>
           </div>
-          <small className="devices-hint">كود المحل وكود الفرع ثابتين للجهاز ده ومش بيتغيّروا بعد التسجيل، عشان بيانات الفرع ما تتلخبطش مع فرع تاني. لو محتاج تنقل الفرع لجهاز تاني، ده بيتعمل من لوحة المالك.</small>
+          <small className="devices-hint">كود المحل وكود الفرع ثابتين للجهاز ده ومش بيتغيّروا بعد التسجيل، عشان بيانات الفرع ما تتلخبطش مع فرع تاني.</small>
         </>
       ) : (
         <>
@@ -271,8 +269,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       </div>
       {/* أول رفع ناجح: بيبان بالاسم والوقت، عشان صاحب المحل يقول بنظرة واحدة إن فرعه وصل للوحة. */}
       {syncState.firstSuccessAt && <div className="devices-notice"><CheckCircle2 size={16}/> أول مرة يوصل الفرع للوحة: {syncState.firstSuccessBranch || 'الفرع'} — {new Date(syncState.firstSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
-      {readMoveDecision() && <div className="devices-notice">قرار الموقع بخصوص نقل الجهاز: {(readMoveDecision()?.decision === 'handed_over' || readMoveDecision()?.startOver) ? 'موافقة على التسليم — الجهاز بيسلّم المحل ويبدأ من جديد' : readMoveDecision()?.decision === 'approved' ? 'موافقة على استبدال الجهاز — نفس المحل هيكمل على الجهاز ده' : readMoveDecision()?.decision === 'refused' ? 'مرفوض — الجهاز بيفضل شغال محلي من غير رفع' : 'مستني قرار الموقع'}</div>}
-      {syncState.lastStatus === 'foreign' && <div className="devices-error">النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال عادي والرفع واقف، وطلب النقل اتبعت للموقع ومستني موافقة صاحب البرنامج. لو الجهاز اتباع لمحل تاني، الموافقة بتسلّمه للمحل الجديد وبيبدأ من جديد.</div>}
+      {syncState.lastStatus === 'foreign' && <div className="devices-error">النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال عادي والرفع واقف.</div>}
       {syncState.lastError && syncState.lastStatus !== 'foreign' && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
       {syncRegistered(sync) && <>
         <div className="devices-subhead"><b>كلمة سر الفرع على موقع المالك</b></div>
@@ -365,7 +362,5 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       <label className="devices-check"><input type="checkbox" checked={autostart} onChange={e => void toggleAutostart(e.target.checked)}/> افتح التطبيق لوحده أول ما الويندوز يقوم</label>
       <small className="devices-hint">ده بيفتح التطبيق بس. قاعدة البيانات على الجهاز الرئيسي لازم تكون شغالة قبله (Docker أو الخدمة اللي بتشغلها).</small>
     </section>
-
-    <DeviceMoveCard shopName={sync.branchName || sync.shopCode} onDone={() => { setNotice('الجهاز اتنقل لمحل جديد. سجّل الفرع الجديد من نفس الشاشة.') }} />
   </div>
 }

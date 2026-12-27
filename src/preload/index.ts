@@ -56,16 +56,9 @@ contextBridge.exposeInMainWorld('egsoft', {
   deviceInfo: (): Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }> => ipcRenderer.invoke('egsoft:device-info'),
   identityRead: (): Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-read'),
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
-  // موافقة اللوحة على نقل الجهاز: البصمة الحالية بتبقى هي بصمة النسخة، والرفع بيرجع.
-  identityAdoptMachine: (): Promise<{ ok: boolean; machineId?: string; message?: string }> => ipcRenderer.invoke('egsoft:identity-adopt-machine'),
-  // تسليم الجهاز بعد موافقة اللوحة على النقل: نسخة احتياطية وأرشفة، وبعدها البرنامج بيقوم من جديد.
-  handoverReset: (): Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }> => ipcRenderer.invoke('egsoft:handover-reset'),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
   // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
   ownerPasswordChanged: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:owner-password-changed'),
-  // نقل الجهاز لمحل تاني: اختيار مجلد النسخة الاحتياطية، وبعدها الأرشفة.
-  chooseFolder: (): Promise<{ ok: boolean; path?: string; canceled?: boolean; message?: string }> => ipcRenderer.invoke('egsoft:choose-folder'),
-  branchReset: (options: { folder: string; shopName: string; confirmShopName: string }): Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }> => ipcRenderer.invoke('egsoft:branch-reset', options),
   reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
   backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
   installerDevice,
@@ -103,12 +96,8 @@ export type EgsoftBridge = {
   deviceInfo: () => Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }>
   identityRead: () => Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
-  identityAdoptMachine: () => Promise<{ ok: boolean; machineId?: string; message?: string }>
-  handoverReset: () => Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   ownerPasswordChanged: () => Promise<{ ok: boolean }>
-  chooseFolder: () => Promise<{ ok: boolean; path?: string; canceled?: boolean; message?: string }>
-  branchReset: (options: { folder: string; shopName: string; confirmShopName: string }) => Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }>
   reloadApp: () => Promise<{ ok: boolean }>
   backendManaged: () => Promise<{ managed: boolean }>
   installerDevice: InstallerDevice | null

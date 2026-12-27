@@ -177,7 +177,7 @@ const writeSyncState = (patch: Partial<SyncState>) => writeJson(STATE_KEY, { ...
 
 // ---- الجهاز اللي النسخة اتنصبت عليه
 // ملف الهوية بيحفظ بصمة الجهاز وقت التنصيب. لو النسخة اتنسخت على جهاز تاني، البصمة ما بتطابقش:
-// المحل بيفضل شغال محلي، والرفع بيقف، واللوحة هي اللي توافق على النقل.
+// المحل بيفضل شغال محلي، والرفع بيقف.
 export type MachineBinding = { foreign: boolean; currentMachine: string; storedMachine: string }
 let binding: MachineBinding = { foreign: false, currentMachine: '', storedMachine: '' }
 
@@ -196,57 +196,6 @@ export const refreshMachineBinding = async (): Promise<MachineBinding> => {
     binding = { foreign: Boolean(result?.foreign), currentMachine: String(result?.machineId || ''), storedMachine: String(result?.storedMachineId || '') }
   } catch { /* الملف مش مقروء: بنكمل بالحالة اللي عندنا */ }
   return binding
-}
-
-const MOVE_REQUEST_KEY = 'egsoft.sync.moveRequest'
-const MOVE_REQUEST_EVERY = 60 * 60 * 1000
-
-// طلب نقل الجهاز للوحة: بيتبعت مرة كل ساعة بحد أقصى، وفيه البصمتين عشان اللوحة تقرر.
-export const requestMachineMove = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
-  if (!config.branchId || !config.ingestKey) return { ok: false, message: '' }
-  const current = await refreshMachineBinding()
-  if (!current.foreign) return { ok: false, message: '' }
-  const last = Number(readJson<{ at?: number }>(MOVE_REQUEST_KEY)?.at || 0)
-  if (last && Date.now() - last < MOVE_REQUEST_EVERY) return { ok: false, message: '' }
-  const result = await rpc('request_branch_move', {
-    p_branch_id: config.branchId,
-    p_ingest_key: config.ingestKey,
-    p_branch_code: config.serverBranchCode || config.branchCode,
-    p_stored_machine: current.storedMachine,
-    p_current_machine: current.currentMachine,
-    p_requested_at: new Date().toISOString(),
-  }, config)
-  if (result.ok) writeJson(MOVE_REQUEST_KEY, { at: Date.now() })
-  return { ok: result.ok, message: result.ok ? '' : result.message }
-}
-
-// قرار اللوحة نوعين، والفرق بينهم في start_over:
-// - تسليم (handed_over مع start_over): الجهاز بيتسلّم - نسخة احتياطية وأرشفة البيانات ومسح الهوية وإعادة تشغيل،
-//   ويقوم كأنه تنصيب جديد. المحل القديم ما بيكملش على الجهاز ده.
-// - استبدال (approved من غير start_over): نفس المحل على جهاز جديد. بنسجّل الجهاز الحالي وبنكمل رفع عادي،
-//   مفيش أرشفة ولا مسح ولا إعادة تشغيل.
-const APPLIED_MOVE_KEY = 'egsoft.sync.moveApplied'
-const applyMoveDecision = async (move: { decision: string; startOver: boolean }): Promise<void> => {
-  // الموافقة على استبدال جهاز = 'approved' من غير start_over. التسليم = 'handed_over' مع start_over.
-  const handover = move.decision === 'handed_over' || (move.decision === 'approved' && move.startOver)
-  // نفس القرار ممكن يرجع مع كل سؤال للوحة. بننفّذه مرة واحدة، وإلا الجهاز كان بيعيد
-  // طلب النقل كل دقيقة وبيقعد يتبنّى نفسه من جديد.
-  const applied = readJson<{ decision?: string; startOver?: boolean }>(APPLIED_MOVE_KEY)
-  if (applied && applied.decision === move.decision && Boolean(applied.startOver) === Boolean(move.startOver)) return
-  const replacement = move.decision === 'approved' && !move.startOver
-  if (!handover && !replacement) return
-  writeJson(APPLIED_MOVE_KEY, { decision: move.decision, startOver: Boolean(move.startOver), appliedAt: new Date().toISOString() })
-  if (handover) {
-    const handover = await import('./deviceReset')
-    try { await handover.handoverMachine() } catch { /* لو فشل، بنفضل زي ما إحنا: محلي بس */ }
-    return
-  }
-  const bridge = window.egsoft
-  if (!bridge?.identityAdoptMachine) return
-  try {
-    const result = await bridge.identityAdoptMachine()
-    if (result?.ok) { await refreshMachineBinding(); writeJson(MOVE_REQUEST_KEY, { at: 0 }) }
-  } catch { /* القرار هيتقرا تاني */ }
 }
 
 // ---- الاتصال: RPC على PostgREST بمفتاح المشروع المنشور
@@ -583,11 +532,6 @@ export const ingestAttendance = async (workDate: string, config = readSyncConfig
 
 // اللوحة بتطلب تحديث: سؤال رخيص كل دقيقة، والرد بيقفل الطلب بعد الرفع.
 // حالة الاشتراك زي ما الموقع شايفها: { active, expires_on, period_month, branch_code }
-// آخر قرار من اللوحة بخصوص نقل الجهاز، للعرض على شاشة الأجهزة.
-export type MoveDecision = { decision: string; startOver: boolean; seenAt: string }
-const MOVE_DECISION_KEY = 'egsoft.sync.moveDecision'
-export const readMoveDecision = (): MoveDecision | null => readJson<MoveDecision>(MOVE_DECISION_KEY)
-
 export type ServerSubscription = { active: boolean; expiresOn: string; periodMonth: string; branchCode: string; seenAt: string }
 const SERVER_SUBSCRIPTION_KEY = 'egsoft.sync.subscription'
 
@@ -610,10 +554,10 @@ const readServerSubscriptionValue = (row: Record<string, unknown> | null): Serve
 
 export const readServerSubscription = (): ServerSubscription | null => readJson<ServerSubscription>(SERVER_SUBSCRIPTION_KEY)
 
-export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string; moveDecision: string; moveStartOver: boolean }> => {
-  if (!config.branchId || !config.ingestKey) return { requested: false, message: '', moveDecision: '', moveStartOver: false }
+export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string }> => {
+  if (!config.branchId || !config.ingestKey) return { requested: false, message: '' }
   const result = await rpc('claim_sync_request', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey }, config)
-  if (!result.ok) return { requested: false, message: result.message, moveDecision: '', moveStartOver: false }
+  if (!result.ok) return { requested: false, message: result.message }
   const row = (Array.isArray(result.data) ? result.data[0] : result.data) as Record<string, unknown> | null
   const subscription = readServerSubscriptionValue(row)
   if (subscription) writeJson(SERVER_SUBSCRIPTION_KEY, subscription)
@@ -626,12 +570,7 @@ export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ req
       saveSyncConfig({ ...current, menuSlug: menuSlug || current.menuSlug, menuUrl: menuUrl || current.menuUrl })
     }
   }
-  // قرار نقل الجهاز، لو اللوحة بعتته مع نفس الرد.
-  const move = (row?.move || {}) as Record<string, unknown>
-  const moveDecision = String(move.decision || row?.move_decision || '').trim().toLowerCase()
-  const moveStartOver = move.start_over === true || move.startOver === true
-  if (moveDecision) writeJson(MOVE_DECISION_KEY, { decision: moveDecision, startOver: moveStartOver, seenAt: new Date().toISOString() })
-  return { requested: Boolean(row?.requested), message: '', moveDecision, moveStartOver }
+  return { requested: Boolean(row?.requested), message: '' }
 }
 
 // ---- كلمة سر الفرع للوحة المالك
@@ -691,11 +630,11 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
     writeSyncState({ lastAttemptAt: new Date().toISOString(), lastStatus: 'offline' })
     return { ok: false, status: 'offline', message: 'مفيش إنترنت دلوقتي، هنجرب لما يرجع.' }
   }
-  // النسخة اللي على جهاز غير اللي اتنصبت عليه ما بترفعش. المحل شغال، واللوحة بس اللي تقدر توافق.
+  // النسخة اللي على جهاز غير اللي اتنصبت عليه ما بترفعش. المحل شغال محلي، والربط بيتحدد وقت التنصيب.
   const machine = await refreshMachineBinding()
   if (machine.foreign) {
-    writeSyncState({ lastAttemptAt: new Date().toISOString(), lastStatus: 'foreign', lastError: 'النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال، والرفع واقف لحد ما صاحب البرنامج يوافق من الموقع.' })
-    return { ok: false, status: 'skipped', message: 'النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. الرفع واقف لحد ما يتم الموافقة من الموقع.' }
+    writeSyncState({ lastAttemptAt: new Date().toISOString(), lastStatus: 'foreign', lastError: 'النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال محلي، والرفع واقف.' })
+    return { ok: false, status: 'skipped', message: 'النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. الرفع واقف، والمحل شغال محلي.' }
   }
   if (running) { queued = true; return { ok: false, status: 'skipped', message: 'فيه رفع شغال، هيتكرر بعد ما يخلص.' } }
   // قاعدة: مش أكتر من رفعة في الدقيقة. لو اللوحة طلبت تحديث أو اليوم اتقفل في خلال الدقيقة دي،
@@ -749,8 +688,6 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
     if (queued) { queued = false; window.setTimeout(() => { void syncNow('request') }, 0) }
   }
 }
-
-export const syncBusy = () => running
 
 export const syncBackoffMs = () => Math.min(REPOST_EVERY, 15000 * Math.pow(2, Math.min(failureCount, 5)))
 
@@ -822,9 +759,6 @@ export const startBranchSync = () => {
       const config = readSyncConfig()
       if (!config.branchId || !config.ingestKey) return
       const claim = await claimSyncRequest(config)
-      // لو النسخة على جهاز تاني: بنطلب النقل مرة، وبنقرا قرار اللوحة من نفس الرد.
-      if (readMachineBinding().foreign) await requestMachineMove(config)
-      if (claim.moveDecision) await applyMoveDecision({ decision: claim.moveDecision, startOver: claim.moveStartOver })
       if (claim.requested) {
         await syncNow('request')
         await repostBusinessDay(await resolveBusinessDayId())
