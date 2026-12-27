@@ -56,8 +56,13 @@ export const claimNextTableOrder = async (): Promise<ClaimResult> => {
     // DVC01 بيرجع استثناء مش كائن: بنقرا الكود من الخطأ نفسه.
     if (result.error) {
       const code = String((result.error as { code?: string }).code || '')
-      const blocked = code === 'DVC01' || /DVC01/.test(result.error.message || '') ? 'device' : ''
-      return { ok: false, order: null, pending: 0, blocked, message: result.error.message || '' }
+      const text = result.error.message || ''
+      const blocked = code === 'DVC01' || /DVC01/.test(text) ? 'device'
+        // الدالة نفسها مش موجودة على القاعدة (زي القاعدة المحلية اللي لسه فيها دوال الطاولات):
+        // السؤال بيقف بدل ما يفضل يضرب 404 كل 3 ثواني.
+        : code === 'PGRST202' || /Could not find the function|does not exist|404/.test(text) ? 'missing'
+        : ''
+      return { ok: false, order: null, pending: 0, blocked, message: text }
     }
     const body = (result.data || {}) as Record<string, unknown>
     return { ok: true, order: parseTableOrder(body.order), pending: num(body.pending_count), blocked: '', message: '' }
@@ -122,7 +127,8 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
     busy = true
     try {
       const result = await claimNextTableOrder()
-      if (result.blocked === 'device' || result.blocked === 'foreign') { onBlocked(result.blocked); schedule(30000); return }
+      // جهاز مرفوض أو دالة مش موجودة: بنقف تمامًا بدل ما نعيد المحاولة كل 3 ثواني.
+      if (result.blocked === 'device' || result.blocked === 'foreign' || result.blocked === 'missing') { onBlocked(result.blocked); return }
       if (!result.ok) { failures += 1; schedule(Math.min(30000, 3000 * Math.pow(2, failures))); return }
       failures = 0
       if (result.order) onOrder(result.order, result.pending)
