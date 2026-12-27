@@ -21,6 +21,7 @@ export type SyncConfig = {
   branchName: string
   currency: string
   branchCode: string
+  serverBranchCode: string
   branchId: string
   ingestKey: string
   timezone: string
@@ -37,6 +38,7 @@ export type SyncState = {
   registeredAt: string
   firstSuccessAt: string
   firstSuccessBranch: string
+  passwordSetAt: string
 }
 
 const CONFIG_KEY = 'egsoft.sync.config'
@@ -125,6 +127,7 @@ export const readSyncConfig = (): SyncConfig => {
     branchName: String(saved.branchName || '').trim(),
     currency: String(saved.currency || 'EGP').trim(),
     branchCode: String(saved.branchCode || '').trim(),
+    serverBranchCode: String(saved.serverBranchCode || '').trim(),
     branchId: String(saved.branchId || '').trim(),
     ingestKey: String(saved.ingestKey || '').trim(),
     timezone: String(saved.timezone || 'Africa/Cairo'),
@@ -152,6 +155,7 @@ export const readSyncState = (): SyncState => {
     registeredAt: String(saved.registeredAt || ''),
     firstSuccessAt: String(saved.firstSuccessAt || ''),
     firstSuccessBranch: String(saved.firstSuccessBranch || ''),
+    passwordSetAt: String(saved.passwordSetAt || ''),
   }
 }
 const writeSyncState = (patch: Partial<SyncState>) => writeJson(STATE_KEY, { ...readSyncState(), ...patch })
@@ -223,9 +227,9 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
     result = await attempt(usedCode)
   }
   if (!result.ok) return { ok: false, message: result.message }
-  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string } | null
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string; branch_code?: string } | null
   if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
-  saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key) })
+  saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || '') })
   writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
   return { ok: true, message: 'تم تسجيل الفرع.' }
 }
@@ -395,6 +399,39 @@ export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ req
   if (!result.ok) return { requested: false, message: result.message }
   const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { requested?: boolean } | null
   return { requested: Boolean(row?.requested), message: '' }
+}
+
+// ---- كلمة سر الفرع للوحة المالك
+// كلمة السر ما بتتخزنش على الجهاز أبدًا: بتتبعت للوحة بالـingest key وبس، والجهاز بيحتفظ بوقت آخر تغيير.
+// اسم الدالة جايّ من عقد اللوحة، فبيتغيّر من المكان الواحد ده.
+// اسم الدالة المبدئي؛ لو عقد اللوحة سمّاها غير كده، التغيير هنا وبس.
+export const PASSWORD_RPC = 'set_branch_password'
+
+const WEAK_PASSWORDS = ['password', 'passw0rd', '12345678', '123456789', '1234567890', 'qwertyui', 'admin123', '11111111', '00000000', 'egsoft123']
+
+export const passwordProblem = (password: string): string => {
+  const value = String(password || '')
+  if (value.length < 8) return 'كلمة السر قصيرة. خليها 8 حروف أو أرقام على الأقل.'
+  if (/^[0-9]+$/.test(value)) return 'كلمة السر كلها أرقام. خليط حروف وأرقام أصعب في التخمين.'
+  if (WEAK_PASSWORDS.includes(value.toLowerCase())) return 'كلمة السر دي شائعة جدًا وسهل تخمينها. اختار حاجة تانية.'
+  if (/^[a-zA-Z]+$/.test(value)) return 'كلمة السر كلها حروف. ضيف عليها رقم أو رمز.'
+  return ''
+}
+
+export const setBranchPassword = async (password: string, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  const problem = passwordProblem(password)
+  if (problem) return { ok: false, message: problem }
+  if (!config.branchId || !config.ingestKey) return { ok: false, message: 'سجّل الفرع الأول، وبعدها تقدر تظبط كلمة السر.' }
+  if (!PASSWORD_RPC) return { ok: false, message: 'خدمة كلمة السر لسه ماوصلتش من اللوحة. هتشتغل أول ما العقد يوصل.' }
+  const result = await rpc(PASSWORD_RPC, { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_password: password }, config)
+  if (!result.ok) return { ok: false, message: result.message }
+  // كود الفرع اللي اللوحة بترجعه هو اللي بيتعرض ليه، مش واحد من عندنا.
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_code?: string } | null
+  const serverBranchCode = String(row?.branch_code || '').trim()
+  if (serverBranchCode && serverBranchCode !== config.serverBranchCode) saveSyncConfig({ ...readSyncConfig(), serverBranchCode })
+  // بنحتفظ بوقت التغيير بس، ومفيش أي نسخة من كلمة السر على الجهاز.
+  writeSyncState({ passwordSetAt: new Date().toISOString() })
+  return { ok: true, message: 'اتظبطت كلمة سر الفرع.' }
 }
 
 // ---- الجدولة

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Monitor, Printer, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
-import { ensureBranchIdentity, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
+import { ensureBranchIdentity, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
@@ -63,6 +63,10 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [syncState, setSyncState] = useState(() => readSyncState())
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncAdvanced, setSyncAdvanced] = useState(false)
+  // كلمة سر الفرع: مش بتتخزن على الجهاز ومش بتتعرض تاني بعد الحفظ.
+  const [passwordDraft, setPasswordDraft] = useState('')
+  const [passwordEditing, setPasswordEditing] = useState(false)
+  const [passwordBusy, setPasswordBusy] = useState(false)
 
   // كود الفرع بيتثبت عند أول تشغيل، وبعد التسجيل بيبقى للقراءة بس.
   useEffect(() => { void ensureBranchIdentity().then(next => setSync(next)) }, [])
@@ -160,6 +164,21 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     setSyncBusy(false)
     if (result.ok) setNotice('تم رفع بيانات الفرع دلوقتي.')
     else setError(result.status === 'offline' ? 'مفيش إنترنت دلوقتي. هنجرب لوحده لما يرجع.' : 'الرفع مافيش نجحش: ' + result.message)
+  }
+
+  const saveBranchPassword = async () => {
+    setError(''); setNotice('')
+    const problem = passwordProblem(passwordDraft)
+    if (problem) { setError(problem); return }
+    setPasswordBusy(true)
+    const result = await setBranchPassword(passwordDraft)
+    setPasswordBusy(false)
+    setPasswordDraft('')
+    setSyncState(readSyncState())
+    // كود الفرع اللي اللوحة رجعته بيتعرض على طول جنب كلمة السر.
+    setSync(readSyncConfig())
+    if (result.ok) { setPasswordEditing(false); setNotice('اتظبطت كلمة سر الفرع. استخدمها مع كود الفرع على موقع المالك.') }
+    else setError(result.message)
   }
 
   const saveDevicePrinter = () => {
@@ -275,6 +294,21 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       {/* أول رفع ناجح: بيبان بالاسم والوقت، عشان صاحب المحل يقول بنظرة واحدة إن فرعه وصل للوحة. */}
       {syncState.firstSuccessAt && <div className="devices-notice"><CheckCircle2 size={16}/> أول مرة يوصل الفرع للوحة: {syncState.firstSuccessBranch || 'الفرع'} — {new Date(syncState.firstSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
       {syncState.lastError && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
+      {syncRegistered(sync) && <>
+        <div className="devices-subhead"><b>كلمة سر الفرع على موقع المالك</b></div>
+        <div className="devices-summary"><div><small>كود الفرع (بتكتبه مع كلمة السر على الموقع)</small><b dir="ltr">{sync.serverBranchCode || sync.branchCode}</b></div></div>
+        <small className="devices-hint">كود الفرع وكلمة السر دول اللي بتكتبهم على موقع المالك عشان تضيف الفرع ده لحسابك. كلمة السر مش بتتخزن على الجهاز ومش بتتعرض تاني بعد الحفظ، ولو نسيتها اضغط «تغيير كلمة السر» وحطّ واحدة جديدة — التغيير بيسري على الموقع على طول.</small>
+        {syncState.passwordSetAt && !passwordEditing && <div className="devices-notice"><CheckCircle2 size={16}/> كلمة السر متظبطة — آخر تغيير {new Date(syncState.passwordSetAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
+        {(!syncState.passwordSetAt || passwordEditing) && <>
+          <div className="devices-field"><label>كلمة السر الجديدة</label><input type="password" dir="ltr" value={passwordDraft} onChange={e => setPasswordDraft(e.target.value)} placeholder="8 حروف أو أرقام على الأقل" autoComplete="new-password"/></div>
+          <div className="devices-actions">
+            <button type="button" className="primary-btn" onClick={() => void saveBranchPassword()} disabled={passwordBusy}>{passwordBusy ? 'جاري الحفظ...' : syncState.passwordSetAt ? 'حفظ كلمة السر الجديدة' : 'حفظ كلمة السر'}</button>
+            {passwordEditing && <button type="button" className="printer-cancel" onClick={() => { setPasswordEditing(false); setPasswordDraft('') }}>إلغاء</button>}
+          </div>
+        </>}
+        {syncState.passwordSetAt && !passwordEditing && <div className="devices-actions"><button type="button" className="printer-test" onClick={() => { setPasswordEditing(true); setError(''); setNotice('') }}>تغيير كلمة السر</button></div>}
+      </>}
+
       <div className="devices-actions">
         <button type="button" className="primary-btn" onClick={() => void saveSync()} disabled={syncBusy}><Save size={16}/> {syncBusy ? 'جاري التسجيل...' : 'حفظ وتسجيل الفرع'}</button>
         <button type="button" className="printer-test" onClick={() => void uploadNow()} disabled={syncBusy}>{syncBusy ? 'بيترفع...' : 'ارفع دلوقتي'}</button>

@@ -1639,6 +1639,7 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .auth-maker-btn{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:10px;padding:9px 12px;border:1px solid #e2e8f0;border-radius:9px;background:#fff;color:#5c6675;font-size:11px;cursor:pointer;width:100%}
 .auth-maker-btn:hover{border-color:#1478d4;color:#1478d4}
 .auth-maker-btn svg{width:15px;height:15px}
+.devices-subhead{margin:12px 0 4px;padding-top:10px;border-top:1px solid #eef1f6;font-size:12px;color:#263244}
 .devices-advanced-toggle{align-self:flex-start;margin:2px 0 6px;padding:6px 10px;border:1px dashed #cfd9e6;border-radius:8px;background:#fbfcfe;color:#5c6675;font-size:11px;cursor:pointer}
 .devices-advanced-toggle:hover{border-color:#1478d4;color:#1478d4}
 .receipt-design-hint{margin:2px 0 8px;font-size:11px;color:#5c6675;background:#f4f8fd;border:1px solid #e2ecf8;border-radius:8px;padding:7px 10px}
