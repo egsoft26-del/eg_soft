@@ -11,8 +11,16 @@ import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } f
 import { applyFirewallRules, firewallStatusNow } from './firewall'
 import { verifyLicencePassword } from './licence-password'
 import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
+import { rediscoverMain, runConnectionTest } from './connectionTest'
+import { readCachedServer, readPublishedAddress } from './mainAddress'
+import { readFirewallStatus } from './firewall'
+import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, runGatewayOnlyMode } from './gateway-daemon'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
+
+// وضع «البوابة بس»: مهمة الويندوز بتشغّل البرنامج بالوضع ده وقت الدخول عشان البوابة تفضل شغالة
+// حتى لو محدش فتح البرنامج. مفيش نافذة بتفتح ومفيش قاعدة بيانات بتتشغّل من هنا (بتقوم بمهمتها هي).
+const gatewayOnly = process.argv.includes('--gateway-only')
 
 // أداة الترخيص اللي جنب البرنامج (licence.bat) بتتأكد من باسورد المالك من هنا، قبل ما
 // تلمس أي حاجة في قاعدة البيانات. الباسورد بييجي على stdin، ومش بيتكتب في أي لوج ولا على
@@ -375,7 +383,50 @@ ipcMain.handle('egsoft:device-info', () => {
   }
   let autostart = false
   try { autostart = app.getLoginItemSettings().openAtLogin } catch (error) { console.warn('[config] autostart read', error) }
-  return { hostname: hostname(), addresses, isPackaged: app.isPackaged, autostart }
+  const state = backendState()
+  const published = readPublishedAddress()
+  return {
+    hostname: hostname(),
+    addresses,
+    isPackaged: app.isPackaged,
+    autostart,
+    // عنوان الجهاز الرئيسي كما هو منشور الآن: شاشة الجهاز بتبني كود الاتصال منه.
+    lanUrl: state.lanUrl || published?.fallbackUrl || '',
+    lanReachable: state.lanReachable === true,
+    addressUrl: state.addressUrl || published?.url || '',
+    addressFallback: state.addressFallback || published?.fallbackUrl || '',
+    shopId: state.shopId || published?.shopId || '',
+    firewall: state.firewall || 'unknown',
+    gatewayMode: state.gatewayMode || ''
+  }
+})
+
+// اختبار الاتصال: بيعمل طلبات حقيقية من العملية الرئيسية عشان يفرّق بين «الجهاز مش موجود»،
+// و«المنفذ مقفول»، و«المفتاح مرفوض»، و«قاعدة البيانات واقعة» — والواجهة بتقول النتيجة بالعربي.
+ipcMain.handle('egsoft:connection-test', () => runConnectionTest(installerDevice, readBackendConfig().managed))
+// «دوّر على الجهاز الرئيسي»: بيعيد البحث بالاسم والعنوان ويعمل مسح للشبكة لو الاتنين ماردوش.
+ipcMain.handle('egsoft:connection-recover', () => rediscoverMain(installerDevice))
+// البوابة ماتت وهي شغالة (أو حد قفلها): بنشغّلها تاني من غير ما حد يقفل البرنامج.
+ipcMain.handle('egsoft:gateway-restart', () => ensureGatewayRunning(backendState().apiKey))
+ipcMain.handle('egsoft:gateway-info', async () => {
+  const state = backendState()
+  return {
+    port: GATEWAY_PORT,
+    lanUrl: state.lanUrl || '',
+    lanReachable: state.lanReachable === true,
+    firewall: state.firewall || (await readFirewallStatus(readBackendConfig().managed)).state,
+    autostart: await gatewayAutostartRegistered(),
+    hostname: state.hostname || hostname(),
+    shopId: state.shopId || '',
+    addressUrl: state.addressUrl || '',
+    addressFallback: state.addressFallback || '',
+    gatewayMode: state.gatewayMode || ''
+  }
+})
+// العنوان اللي الفرع وصله آخر مرة: الواجهة بتقراه قبل ما تبني الاتصال،
+// فلو الـDHCP غيّر عنوان الرئيسي الفرع بيفضل داخل على العنوان الصح.
+ipcMain.on('egsoft:resolved-server', (event) => {
+  event.returnValue = readCachedServer()
 })
 
 // الفتح مع الويندوز: بيتسجل على مستوى النظام، وبيشتغل في النسخة المثبتة والمحمولة.
@@ -500,6 +551,11 @@ ipcMain.handle('egsoft:backup-open-folder', async () => {
 })
 
 app.whenReady().then(() => {
+  // وضع البوابة بس: مفيش نافذة ومفيش واجهة، البوابة بتقوم وخلاص.
+  if (gatewayOnly) {
+    void runGatewayOnlyMode()
+    return
+  }
   // ويندوز بيستخدم المعرّف ده لشريط المهام والأيقونة، وبيتظبط كمان من إعدادات البناء.
   if (process.platform === 'win32') app.setAppUserModelId('com.egsoft.pos')
   // علامة الدور: المثبّت بيقراها في الترقية لو مفيش ملف اختيار.
@@ -510,6 +566,16 @@ app.whenReady().then(() => {
     // جدار الحماية: قاعدة دخول على الشبكة المحلية عشان الأجهزة الفرعية توصل للمنفذ 8000.
     // مرة واحدة في كل تشغيل، ولو القاعدة موجودة مفيش أي طلب صلاحية ولا رسالة.
     void applyFirewallRules(true)
+  } else if (installerDevice) {
+    // جهاز فرعي: بندوّر على الرئيسي في الخلفية. لو العنوان اتغيّر (الـDHCP)،
+    // بنقول للشاشات العنوان الجديد وبيتحفظ، من غير ما حد يكتب حاجة.
+    void (async () => {
+      const result = await rediscoverMain(installerDevice)
+      if (!result.ok || !result.changed) return
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('egsoft:main-address', { url: result.url, key: result.key, source: result.source })
+      }
+    })()
   }
   createWindow()
   app.on('activate', () => {
@@ -524,6 +590,7 @@ app.whenReady().then(() => {
 // فأول ما البرنامج يتفتح تاني بيلاقيهم جاهزين من غير استنى ولا إعادة محاولة.
 let quitting = false
 app.on('before-quit', (event) => {
+  if (gatewayOnly) { detachBackend(); return }
   if (quitting) return
   const managed = readBackendConfig().managed
   if (!managed) { detachBackend(); return }

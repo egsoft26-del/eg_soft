@@ -89,6 +89,21 @@ export default function App() {
     return () => { unsubscribe(); stop() }
   }, [])
 
+  // الجهاز الرئيسي غيّر عنوانه على الشبكة (أو الفرع لقاه على عنوان جديد): بنحفظ العنوان
+  // الجديد ونعيد التحميل، فالشاشة تكمل على الرئيسي من غير ما حد يعيد التثبيت.
+  useEffect(() => {
+    const bridge = window.egsoft
+    if (!bridge?.onMainAddress) return
+    return bridge.onMainAddress(address => {
+      if (!address?.url) return
+      try {
+        window.localStorage.setItem('egsoft.server.url', address.url)
+        if (address.key) window.localStorage.setItem('egsoft.server.key', address.key)
+      } catch { /* مش قادر أحفظ: بنكمل بالعنوان القديم */ }
+      window.location.reload()
+    })
+  }, [])
+
   useEffect(() => {
     let alive = true
     const db = supabase

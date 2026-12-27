@@ -472,6 +472,10 @@ FunctionEnd
     StrCpy $0 "C:\ProgramData"
   ${EndIf}
   nsExec::ExecToLog 'schtasks /Delete /TN "EGSOFT Database" /F'
+  ; مهمة البوابة (بتفضل شغالة بعد قفل البرنامج) وقواعد جدار الحماية اللي اتضافت معاها
+  nsExec::ExecToLog 'schtasks /Delete /TN "EGSOFT Gateway" /F'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=EGSOFT-POS-Branch-TCP-8000'
+  nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=EGSOFT-POS-Branch-Program'
   nsExec::ExecToLog 'taskkill /IM postgrest.exe /F'
   nsExec::ExecToLog '"$INSTDIR\resources\backend\pgsql\bin\pg_ctl.exe" -D "$0\EGSOFT\backend\pgdata" -m fast -w -t 30 stop'
 !macroend

@@ -25,8 +25,12 @@ export const readDeviceConfig = () => {
   if (typeof window === 'undefined') return { url: fallbackUrl, key: fallbackKey, role: '', name: '' }
   const installed = window.egsoft?.installerDevice
   if (installed && installed.role === 'sub') {
-    // جهاز فرعي: العنوان والمفتاح اللي اتقرا وقت التثبيت، ومفيش رجوع للاحتياطي عشان مايتوصلش بمشروع تاني بالغلط.
-    return { url: installed.url, key: installed.key, role: 'client', name: window.localStorage.getItem('egsoft.device.name') || '' }
+    // جهاز فرعي: العنوان والمفتاح اللي اتقرا وقت التثبيت. ولو البرنامج لقى الجهاز الرئيسي
+    // على عنوان جديد (الـDHCP غيّر العنوان أو الاسم بقى هو الأساس)، العنوان الجديد هو اللي بيتستخدم.
+    // مفيش رجوع للاحتياطي عشان مايتوصلش بمشروع تاني بالغلط.
+    const resolvedUrl = window.localStorage.getItem('egsoft.server.url') || ''
+    const resolvedKey = window.localStorage.getItem('egsoft.server.key') || ''
+    return { url: resolvedUrl || installed.url, key: resolvedKey || installed.key, role: 'client', name: window.localStorage.getItem('egsoft.device.name') || '' }
   }
   const savedUrl = window.localStorage.getItem('egsoft.server.url') || ''
   const savedKey = window.localStorage.getItem('egsoft.server.key') || ''

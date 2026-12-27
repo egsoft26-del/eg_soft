@@ -1702,6 +1702,15 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .devices-summary>div{display:flex;justify-content:space-between;font-size:11px;padding:7px 0;border-bottom:1px solid #f0f2f5}
 .devices-summary>div:last-child{border-bottom:0}
 .devices-summary span{color:#8992a1}
+/* نتيجة اختبار الاتصال: جملة واحدة واضحة، وخطوات بعلامة صح أو خطأ، والتفاصيل التقنية مخفية تحتها */
+.devices-test{border-radius:10px;padding:12px 14px;font-size:11px;line-height:1.9}
+.devices-test p{margin:4px 0 8px;font-size:11px}
+.devices-test-ok{background:#eaf8f1;color:#1f7a4d}
+.devices-test-bad{background:#fdf1ee;color:#b03a2e}
+.devices-steps{list-style:none;margin:6px 0 8px;padding:0;display:grid;gap:3px}
+.devices-steps li{font-size:11px}
+.devices-step-ok{color:#238a57}
+.devices-step-bad{color:#c0392b}
 @media(max-width:760px){.devices-role{grid-template-columns:1fr}}
 
 /* شاشة تشغيل قاعدة البيانات */

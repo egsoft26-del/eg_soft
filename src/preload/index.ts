@@ -20,7 +20,44 @@ type PrinterTestResult = { ok: boolean; message: string }
 type PrintResult = { ok: boolean; message: string; canceled?: boolean }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
 type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
-type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; branchName: string; currency: string; problem: string }
+type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; fallbackUrl: string; shopId: string; branchName: string; currency: string; problem: string }
+// نتيجة اختبار الاتصال: خطوات بالعربي البسيط، ونتيجة واحدة مفهومة، وتفاصيل تقنية تحت سطر «تفاصيل».
+type ConnectionStep = { id: string; ok: boolean; label: string }
+type ConnectionTestResult = {
+  ok: boolean
+  device: 'main' | 'sub'
+  target: string
+  steps: ConnectionStep[]
+  title: string
+  advice: string
+  fix: '' | 'firewall' | 'restart' | 'rediscover' | 'reinstall' | 'open-main'
+  detail: string
+}
+type GatewayInfo = {
+  port: number
+  lanUrl: string
+  lanReachable: boolean
+  firewall: string
+  autostart: boolean
+  hostname: string
+  shopId: string
+  addressUrl: string
+  addressFallback: string
+  gatewayMode: string
+}
+type DeviceInfo = {
+  hostname: string
+  addresses: { name: string; address: string }[]
+  isPackaged: boolean
+  autostart: boolean
+  lanUrl: string
+  lanReachable: boolean
+  addressUrl: string
+  addressFallback: string
+  shopId: string
+  firewall: string
+  gatewayMode: string
+}
 // كلمة سر موقع المالك: الشاشة بتطلبها من العملية الرئيسية، وهي اللي بترفض الكتابة من جهاز فرعي.
 type OwnerSitePasswordRequest = { endpoint: string; key: string; branchId: string; ingestKey: string; password: string }
 type OwnerSitePasswordResult = { ok: boolean; message: string; code?: string; branchCode?: string }
@@ -34,10 +71,17 @@ type FirewallStatus = { applies: boolean; allowed: boolean; state: string; messa
 const installerDevice = ((): InstallerDevice | null => {
   try { return (ipcRenderer.sendSync('egsoft:installer-device') as InstallerDevice | null) || null } catch { return null }
 })()
+// العنوان اللي الفرع وصله آخر مرة (بالاسم أو بالمسح). بيقدّم على العنوان اللي في الكود،
+// عشان لو الراوتر غيّر عنوان الجهاز الرئيسي الفرع يفتح على العنوان الجديد من غير إعادة تثبيت.
+const resolvedServer = ((): { url: string; key: string; shopId: string } | null => {
+  try { return (ipcRenderer.sendSync('egsoft:resolved-server') as { url: string; key: string; shopId: string } | null) || null } catch { return null }
+})()
 if (installerDevice) {
   try {
-    if (installerDevice.url) window.localStorage.setItem('egsoft.server.url', installerDevice.url)
-    if (installerDevice.key) window.localStorage.setItem('egsoft.server.key', installerDevice.key)
+    const url = resolvedServer?.url || installerDevice.url
+    const key = resolvedServer?.key || installerDevice.key
+    if (url) window.localStorage.setItem('egsoft.server.url', url)
+    if (key) window.localStorage.setItem('egsoft.server.key', key)
     window.localStorage.setItem('egsoft.device.role', installerDevice.role === 'sub' ? 'client' : 'server')
   } catch (error) {
     console.warn('تعذر حفظ إعداد المثبّت', error)
@@ -59,7 +103,19 @@ contextBridge.exposeInMainWorld('egsoft', {
   setRestaurantName: (name: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-restaurant-name', name),
   exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName),
   exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName),
-  deviceInfo: (): Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }> => ipcRenderer.invoke('egsoft:device-info'),
+  deviceInfo: (): Promise<DeviceInfo> => ipcRenderer.invoke('egsoft:device-info'),
+  // اختبار الاتصال بالجهاز الرئيسي: طلبات حقيقية من العملية الرئيسية، والنتيجة بالعربي البسيط.
+  testConnection: (): Promise<ConnectionTestResult> => ipcRenderer.invoke('egsoft:connection-test'),
+  // «دوّر على الجهاز الرئيسي»: بيعيد البحث ويعمل مسح للشبكة لو الاسم والعنوان ماردوش.
+  recoverMainAddress: (): Promise<{ ok: boolean; url: string; key: string; source: string; changed: boolean; detail: string }> => ipcRenderer.invoke('egsoft:connection-recover'),
+  gatewayRestart: (): Promise<{ ok: boolean; mode: string; message: string }> => ipcRenderer.invoke('egsoft:gateway-restart'),
+  gatewayInfo: (): Promise<GatewayInfo> => ipcRenderer.invoke('egsoft:gateway-info'),
+  // عنوان الجهاز الرئيسي اتغيّر: الشاشة بتحفظ الجديد وبتعيد التحميل.
+  onMainAddress: (callback: (address: { url: string; key: string; source: string }) => void) => {
+    const listener = (_event: unknown, address: { url: string; key: string; source: string }) => callback(address)
+    ipcRenderer.on('egsoft:main-address', listener)
+    return () => ipcRenderer.removeListener('egsoft:main-address', listener)
+  },
   identityRead: (): Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-read'),
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
@@ -103,7 +159,12 @@ export type EgsoftBridge = {
   setRestaurantName: (name: string) => Promise<{ ok: boolean }>
   exportPdf: (html: string, fileName: string) => Promise<PdfResult>,
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
-  deviceInfo: () => Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }>
+  deviceInfo: () => Promise<DeviceInfo>
+  testConnection: () => Promise<ConnectionTestResult>
+  recoverMainAddress: () => Promise<{ ok: boolean; url: string; key: string; source: string; changed: boolean; detail: string }>
+  gatewayRestart: () => Promise<{ ok: boolean; mode: string; message: string }>
+  gatewayInfo: () => Promise<GatewayInfo>
+  onMainAddress: (callback: (address: { url: string; key: string; source: string }) => void) => () => void
   identityRead: () => Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>

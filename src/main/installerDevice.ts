@@ -24,6 +24,10 @@ export type InstallerDevice = {
   url: string
   key: string
   link: string
+  // عنوان احتياطي (رقمي) لو اسم الجهاز ماردّش على الشبكة.
+  fallbackUrl: string
+  // رقم المحل: الفرع بيتأكد إنه وصل لنفس المحل مش لمحل تاني على نفس الشبكة.
+  shopId: string
   // بيانات الفرع: الجهاز الرئيسي بيتسأل عنها وقت التثبيت، والفرعي بياخدها من كود الاتصال.
   branchName: string
   currency: string
@@ -67,18 +71,29 @@ const readIni = (file: string): Record<string, string> => {
 // نفس كود الاتصال اللي الجهاز الرئيسي بيبنيه: egsoft://connect?url=http://HOST:8000&key=...
 // العنوان بيتقبل http أو https، والمفتاح لازم يكون موجود. اسم الفرع والعملة اختياريين:
 // الجهاز الرئيسي بيحطّهم في الكود عشان الفرعي ياخدهم من غير ما حد يكتبهم تاني.
-export const parseConnectLink = (value: string): { url: string; key: string; branchName: string; currency: string } | null => {
+//
+// العنوان في url= بقى اسم الجهاز على الشبكة (زي http://DESKTOP-7Q2:8000) مش عنوان رقمي:
+// اسم الجهاز مش بيتغيّر لما الراوتر يوزّع عنوان جديد. ولو الشبكة مابتترجمش الأسماء،
+// الكود بيشيل العنوان الرقمي في ip= كاحتياطي، ورقم المحل في shop= عشان الفرع يتأكد من المحل.
+export type ConnectLink = { url: string; key: string; fallbackUrl: string; shopId: string; branchName: string; currency: string }
+
+const HOST_URL = /^https?:\/\/[A-Za-z0-9.\-]+(:\d{1,5})?$/i
+
+export const parseConnectLink = (value: string): ConnectLink | null => {
   const text = String(value || '').trim()
   if (!/^egsoft:\/\/connect\?/i.test(text)) return null
   let parsed: URL
   try { parsed = new URL(text) } catch { return null }
   const url = String(parsed.searchParams.get('url') || '').trim().replace(/\/+$/, '')
   const key = String(parsed.searchParams.get('key') || '').trim()
-  if (!/^https?:\/\/[A-Za-z0-9.\-]+(:\d{1,5})?$/i.test(url)) return null
+  if (!HOST_URL.test(url)) return null
   if (!key) return null
+  const fallback = String(parsed.searchParams.get('ip') || '').trim().replace(/\/+$/, '')
   return {
     url,
     key,
+    fallbackUrl: HOST_URL.test(fallback) && fallback !== url ? fallback : '',
+    shopId: /^[A-Za-z0-9]{6,32}$/.test(String(parsed.searchParams.get('shop') || '').trim()) ? String(parsed.searchParams.get('shop') || '').trim() : '',
     branchName: String(parsed.searchParams.get('branch') || '').trim(),
     currency: normalizeCurrency(parsed.searchParams.get('currency'))
   }
@@ -122,6 +137,8 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
         url: '',
         key: '',
         link: '',
+        fallbackUrl: '',
+        shopId: '',
         branchName: String(values.branchname || '').trim(),
         currency: normalizeCurrency(values.currency || null),
         problem: '',
@@ -135,6 +152,8 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
       url: parsed?.url || '',
       key: parsed?.key || '',
       link,
+      fallbackUrl: parsed?.fallbackUrl || '',
+      shopId: parsed?.shopId || '',
       branchName: parsed?.branchName || '',
       currency: parsed?.currency || '',
       problem: parsed ? '' : 'كود الاتصال اللي اتقرا وقت التثبيت مش مفهوم. أعد التثبيت بكود الجهاز الرئيسي.',

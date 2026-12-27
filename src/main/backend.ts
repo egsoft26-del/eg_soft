@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, chm
 import { join } from 'node:path'
 import { copyFileSync } from 'node:fs'
 import crypto from 'node:crypto'
-import Module from 'node:module'
 import { randomBytes } from 'node:crypto'
 import net from 'node:net'
 import {
@@ -18,6 +17,10 @@ import {
   type RetryInfo
 } from './startup'
 import { registerDatabaseAutostart } from './autostart-db'
+import { ensureGatewayRunning, registerGatewayAutostart, startGatewayWatchdog, stopGateway, GATEWAY_PORT } from './gateway-daemon'
+import { readFirewallStatus } from './firewall'
+import { machineName, preferredLanAddress, probeGateway, urlForHost } from './netAddress'
+import { publishAddress, type PublishedAddress } from './mainAddress'
 
 // مشرف الحزمة المحلية: بيشغّل Postgres و PostgREST والبوابة جوه التطبيق، من غير Docker ولا تيرمنال.
 // أول تشغيل بيعمل مجلد البيانات ويشغّل ملفات الـSQL بالترتيب، وبعدها بيشغّل الخدمات
@@ -28,9 +31,11 @@ import { registerDatabaseAutostart } from './autostart-db'
 // لوحده قبل ما يعرض أي شاشة فشل.
 
 export type BackendPhase = 'idle' | 'starting' | 'ready' | 'failed'
-export type BackendState = { phase: BackendPhase; step: string; progress: number; message: string; apiUrl: string; apiKey: string; detail?: string; dataRoot?: string; reason?: string; ownerPassword?: string; attempt?: number; attempts?: number }
+export type BackendState = { phase: BackendPhase; step: string; progress: number; message: string; apiUrl: string; apiKey: string; detail?: string; dataRoot?: string; reason?: string; ownerPassword?: string; attempt?: number; attempts?: number
+  // عنوان الشبكة اللي الأجهزة الفرعية بتوصل منه، وحالته: بيتحسب بعد كل تشغيل وعشان شاشة الجهاز تعرضه.
+  lanUrl?: string; lanReachable?: boolean; firewall?: string; firewallAllowed?: boolean; gatewayMode?: string; hostname?: string; shopId?: string; addressUrl?: string; addressFallback?: string }
 
-const PORTS = { pg: 54329, postgrest: 3001, gateway: 8000 }
+const PORTS = { pg: 54329, postgrest: 3001, gateway: GATEWAY_PORT }
 const DB = { name: 'egsoft' }
 // الباسوردات دي اللي جوه ملفات الـSQL، وبتتبدل على أول تشغيل بقيم خاصة بكل جهاز.
 // علامات مكان باسوردات الأدوار في ملفات الترحيل؛ بتتبدل بباسوردات الجهاز قبل التنفيذ.
@@ -517,15 +522,83 @@ const writeConfigs = (secrets: Secrets) => {
   const gatewayConfig = join(gatewayDir, 'config.json')
   const template = readFileSync(join(backendRoot(), 'gateway', 'config.template.json'), 'utf8')
   const parsed = JSON.parse(template)
+  // رقم المحل: بيتولّد مرة واحدة على الجهاز ده وبيفضل ثابت. كود الاتصال بيشيله،
+  // فالفرع بيتأكد إنه وصل لمحله هو مش لمحل تاني على نفس الشبكة.
+  const shop = shopId()
   writeFileSync(gatewayConfig, JSON.stringify({
     ...parsed,
     port: PORTS.gateway,
+    // البوابة بتسمع على كل واجهات الشبكة: الفرع بيكلم الجهاز الرئيسي بعنوانه على الشبكة،
+    // مش على اللوكال هوست.
     bind: '0.0.0.0',
+    shopId: shop,
+    hostname: machineName(),
     postgrestUrl: 'http://127.0.0.1:' + PORTS.postgrest,
     jwtSecret: secrets.jwtSecret,
     db: { ...parsed.db, port: PORTS.pg, database: DB.name, user: 'egsoft_api', password: secrets.apiPassword }
   }, null, 2))
+  setState({ shopId: shop, hostname: machineName() })
   return postgrestConf
+}
+
+// رقم المحل بيتحفظ في ملف جانب البوابة، فبيفضل نفسه بعد أي إعادة تشغيل أو ترقية.
+const shopId = () => {
+  const file = join(dataRoot(), 'gateway', 'gateway-id.txt')
+  try {
+    if (existsSync(file)) {
+      const saved = readFileSync(file, 'utf8').trim()
+      if (/^[A-Za-z0-9]{6,32}$/.test(saved)) return saved
+    }
+    mkdirSync(join(dataRoot(), 'gateway'), { recursive: true })
+    const fresh = randomBytes(6).toString('hex')
+    writeFileSync(file, fresh)
+    return fresh
+  } catch (error) {
+    log('could not read the shop id: ' + errorMessage(error))
+    return ''
+  }
+}
+
+// بعد ما البوابة تقوم: بنتأكد إنها مسموعة على عنوان الشبكة (مش اللوكال هوست بس)،
+// وبننشر العنوان الحالي، وبنعرف حالة جدار الحماية، وبنشغّل مهمة الويندوز والمراقبة.
+const refreshGatewayStatus = async (secrets: Secrets) => {
+  const published: { changed: boolean; address: PublishedAddress } = publishAddress(shopId())
+  setState({ addressUrl: published.address.url, addressFallback: published.address.fallbackUrl })
+  if (published.changed) log('published the main address ' + (published.address.url || published.address.fallbackUrl))
+
+  const lanAddress = preferredLanAddress()
+  const lanUrl = lanAddress ? urlForHost(lanAddress, PORTS.gateway) : ''
+  if (lanUrl) {
+    const probe = await probeGateway(lanUrl, { apikey: anonKeyFor(secrets), timeoutMs: 3000 })
+    setState({ lanUrl, lanReachable: probe.reachable })
+    log('lan ' + lanUrl + ' -> ' + (probe.reachable ? 'reachable' : 'not reachable (' + (probe.error || 'no answer') + ')'))
+  }
+
+  // حالة جدار الحماية بتيجي من نفس الوحدة اللي بتضيف القاعدة (firewall.ts)،
+  // فالشاشة والاختبار بيقروا نفس الحقيقة.
+  const firewall = await readFirewallStatus(true)
+  setState({ firewall: firewall.state, firewallAllowed: firewall.allowed })
+  if (firewall.applies && !firewall.allowed) log('the Windows firewall still blocks port ' + PORTS.gateway + ': branch devices cannot reach this machine until it is allowed')
+}
+
+// مراقبة عنوان الشبكة: لو الراوتر غيّر عنوان الجهاز، العنوان المنشور وكود الاتصال بيتحدّثوا لوحدهم
+// والفرع بيلاقي الرئيسي بالاسم أو بالمسح.
+let addressWatch: ReturnType<typeof setInterval> | null = null
+const startAddressWatch = (secrets: Secrets) => {
+  if (addressWatch) return
+  addressWatch = setInterval(() => {
+    void (async () => {
+      const published = publishAddress(shopId())
+      if (!published.changed) return
+      log('the network address changed: ' + (published.address.url || '') + ' / ' + (published.address.fallbackUrl || ''))
+      setState({ addressUrl: published.address.url, addressFallback: published.address.fallbackUrl })
+      for (const win of BrowserWindow.getAllWindows()) {
+        if (!win.isDestroyed()) win.webContents.send('egsoft:main-address', published.address)
+      }
+      await refreshGatewayStatus(secrets)
+    })()
+  }, 20000)
+  addressWatch.unref?.()
 }
 
 const startServices = async (secrets: Secrets) => {
@@ -537,14 +610,12 @@ const startServices = async (secrets: Secrets) => {
     if (!await waitForPort(PORTS.postgrest, 30000)) throw new StartupError('تشغيل خدمة الاتصال', 'postgrest did not open port ' + PORTS.postgrest + '\n' + daemonTail('postgrest'))
   }
   setState({ step: 'تشغيل البوابة', progress: 92, message: 'بنشغّل بوابة التطبيق...' })
-  if (!await portOpen(PORTS.gateway)) {
-    // البوابة ملف Node صغير، فبنشغّله جوه التطبيق نفسه بدل ما ننزّل Node لوحده.
-    const gatewayFile = join(dataRoot(), 'gateway', 'server.js')
-    process.env.NODE_PATH = join(app.getAppPath(), 'node_modules')
-    try { (Module as unknown as { _initPaths?: () => void })._initPaths?.() } catch (error) { log('node path init ' + String(error)) }
-    require(gatewayFile)
-    if (!await waitForPort(PORTS.gateway, 30000)) throw new StartupError('تشغيل البوابة', 'gateway did not open port ' + PORTS.gateway + '\n' + daemonTail('gateway'))
-  }
+  // البوابة بقت عملية مستقلة: بتفضل شغالة بعد ما البرنامج يقفل، والفرع بيفضل قادر يدخل
+  // وحدش فاتح البرنامج على الجهاز الرئيسي.
+  const gateway = await ensureGatewayRunning(anonKeyFor(secrets))
+  if (!gateway.ok) throw new StartupError('تشغيل البوابة', gateway.message || 'the gateway did not open port ' + PORTS.gateway)
+  setState({ gatewayMode: gateway.mode })
+  log('gateway ready (' + gateway.mode + ')')
 }
 
 // اقتراح للمسؤول، بيتحط في «تفاصيل للمسؤول» بس.
@@ -608,6 +679,12 @@ export const startBackend = async (): Promise<BackendState> => {
     })
     // القاعدة بقت شغالة ومظبوطة: بنسجّلها مع الويندوز عشان تبقى قايمة قبل البرنامج في الفتحة الجاية.
     void registerDatabaseAutostart()
+    // نفس الحاجة للبوابة: مهمة بتشغّلها وقت الدخول، عشان الفرع يشتغل والبرنامج مقفول.
+    void registerGatewayAutostart()
+    // بنقيس الوصول من عنوان الشبكة (اللي الفرع بيشوفه) مش من اللوكال هوست بس.
+    await refreshGatewayStatus(secrets)
+    startGatewayWatchdog(anonKeyFor(secrets), () => { void refreshGatewayStatus(secrets) })
+    startAddressWatch(secrets)
   } catch (error) {
     const message = errorMessage(error)
     const step = error instanceof StartupError ? error.step : ''
@@ -642,6 +719,7 @@ export const detachBackend = () => {
 // إيقاف حقيقي للخدمات. بيتنادى بس لما يكون مطلوب صراحة (إلغاء التثبيت مثلاً)،
 // مش وقت إقفال البرنامج العادي.
 export const stopBackend = () => {
+  stopGateway()
   for (const child of children) { try { child.kill() } catch (error) { console.warn('[backend] kill', error) } }
   children.length = 0
   daemons.clear()

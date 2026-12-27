@@ -5,7 +5,7 @@ import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrin
 import { ensureBranchIdentity, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 import RestaurantNameCard from '../components/RestaurantNameCard'
 
-type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
+type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean; lanUrl: string; lanReachable: boolean; addressUrl: string; addressFallback: string; shopId: string; firewall: string; gatewayMode: string }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
 // جدار الحماية على الجهاز الرئيسي: لو القاعدة مش موجودة، الأجهزة الفرعية مش بتوصل للمنفذ 8000.
 type FirewallStatus = { applies: boolean; allowed: boolean; state: string; message: string }
@@ -26,11 +26,28 @@ const backupSize = (bytes: number) => {
   return (bytes / (1024 * 1024)).toFixed(1) + ' ميجابايت'
 }
 
-// كود الاتصال بيشيل معاه اسم الفرع وعملته، فالجهاز الفرعي بياخدهم من غير ما حد يكتبهم.
-const buildLink = (url: string, key: string, branchName: string, currency: string) =>
-  'egsoft://connect?url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(key)
+// كود الاتصال: الاسم اللي الجهاز الرئيسي معروف بيه على الشبكة الأول، والعنوان الرقمي احتياطي،
+// ورقم المحل عشان الفرع يتأكد إنه وصل لمحله. الاسم مش بيتغيّر لما الراوتر يوزّع عنوان جديد،
+// فالكود بيفضل شغال.
+const buildLink = (primary: string, fallback: string, key: string, shopId: string, branchName: string, currency: string) =>
+  'egsoft://connect?url=' + encodeURIComponent(primary) + '&key=' + encodeURIComponent(key)
+  + (fallback ? '&ip=' + encodeURIComponent(fallback) : '')
+  + (shopId ? '&shop=' + encodeURIComponent(shopId) : '')
   + (branchName ? '&branch=' + encodeURIComponent(branchName) : '')
   + (currency ? '&currency=' + encodeURIComponent(currency) : '')
+
+// نتيجة اختبار الاتصال: جاية من العملية الرئيسية بعد طلبات حقيقية على الشبكة.
+type ConnectionTest = {
+  ok: boolean
+  device: 'main' | 'sub'
+  target: string
+  steps: { id: string; ok: boolean; label: string }[]
+  title: string
+  advice: string
+  fix: '' | 'firewall' | 'restart' | 'rediscover' | 'reinstall' | 'open-main'
+  detail: string
+}
+type GatewayInfo = { hostname: string; addressUrl: string; addressFallback: string; lanUrl: string; lanReachable: boolean; firewall: string; autostart: boolean; gatewayMode: string; shopId: string }
 
 export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) {
   // الموقع ممكن يرد إن الفرع محتاج كود تنصيب: بنطلّع الخانة فوق وقتها مع السبب.
@@ -41,7 +58,6 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const role: 'server' | 'client' = installed ? (installed.role === 'sub' ? 'client' : 'server') : (saved.role === 'client' ? 'client' : 'server')
   const [info, setInfo] = useState<DeviceInfo | null>(null)
   const [autostart, setAutostart] = useState(false)
-  const [busy, setBusy] = useState(false)
   const [backup, setBackup] = useState<BackupSnapshot | null>(null)
   const [backupBusy, setBackupBusy] = useState(false)
   // جدار الحماية: بيتبان سطر واحد بس لو الجهاز ده رئيسي والقاعدة لسه مش موجودة.
@@ -56,6 +72,12 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [printerPort, setPrinterPort] = useState(() => String(readLocalReceiptPrinter()?.port ?? 9100))
   const [printerWidth, setPrinterWidth] = useState(() => String(readLocalReceiptPrinter()?.paper_width ?? 80))
   const [printerTesting, setPrinterTesting] = useState(false)
+  // اختبار الاتصال بالجهاز الرئيسي: النتيجة بالعربي البسيط، والتفاصيل التقنية تحت سطر «تفاصيل».
+  const [test, setTest] = useState<ConnectionTest | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [showDetail, setShowDetail] = useState(false)
+  const [fixing, setFixing] = useState(false)
+  const [gateway, setGateway] = useState<GatewayInfo | null>(null)
   // رفع ملخص الفرع للوحة المالك.
   const [sync, setSync] = useState(() => readSyncConfig())
   const [syncState, setSyncState] = useState(() => readSyncState())
@@ -80,38 +102,92 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       if (backupResult) setBackup(backupResult)
       const firewallResult = await window.egsoft?.firewallStatus?.()
       if (firewallResult) setFirewall(firewallResult)
+      const gatewayResult = await window.egsoft?.gatewayInfo?.()
+      if (gatewayResult) setGateway(gatewayResult)
     }
     void load()
   }, [])
 
   const lanAddress = info?.addresses.find(entry => /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(entry.address))?.address || ''
-  const parentUrl = lanAddress ? 'http://' + lanAddress + ':8000' : ''
+  // الاسم هو الأساس في كود الاتصال، والعنوان الرقمي احتياطي.
+  const hostUrl = info?.addressUrl || (info?.hostname ? 'http://' + info.hostname + ':8000' : '')
+  const ipUrl = info?.addressFallback || (lanAddress ? 'http://' + lanAddress + ':8000' : '')
+  const parentUrl = hostUrl || ipUrl
   const branchName = installed?.branchName || sync.branchName
   const branchCurrency = installed?.currency || sync.currency
-  const parentLink = parentUrl && saved.key ? buildLink(parentUrl, saved.key, branchName, branchCurrency) : ''
+  const parentLink = parentUrl && saved.key
+    ? buildLink(parentUrl, hostUrl ? ipUrl : '', saved.key, info?.shopId || gateway?.shopId || '', branchName, branchCurrency)
+    : ''
+  const firewallLabel = gateway?.firewall === 'ready' ? 'مسموح' : gateway?.firewall === 'missing' || gateway?.firewall === 'declined' || gateway?.firewall === 'failed' ? 'محتاج إذن' : '—'
 
   const copy = async (value: string, label: string) => {
     try { await navigator.clipboard.writeText(value); setNotice('تم نسخ ' + label + '.') }
     catch { setError('مش قادر أنسخ. حدد النص وانسخه بإيدك.') }
   }
 
-  const testConnection = async () => {
-    setError(''); setNotice('')
-    const target = String(saved.url || '').replace(/\/+$/, '')
-    if (!target) { setError('مفيش عنوان اتصال متسجل على الجهاز ده.'); return }
-    setBusy(true)
-    // مهلة قصيرة: عنوان مش موجود ممكن يعلّق دقايق، والشاشة كانت بتقفل على «جاري الاختبار».
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 6000)
+  // الاختبار بيتم في العملية الرئيسية: بتفتح اتصال حقيقي على المنفذ، وبتسأل الخدمة عن نفسها
+  // وعن المفتاح وقاعدة البيانات، وبترجع نتيجة واحدة مفهومة. مفيش أرقام منافذ ولا أكواد هنا.
+  const runTest = async () => {
+    const bridge = window.egsoft
+    if (!bridge?.testConnection) { setError('اختبار الاتصال متاح في التطبيق المثبت بس.'); return }
+    setError(''); setNotice(''); setTesting(true); setShowDetail(false)
     try {
-      const response = await fetch(target + '/rest/v1/', { method: 'GET', headers: saved.key ? { apikey: saved.key } : undefined, signal: controller.signal })
-      if (response.status >= 500) setError('السيرفر موجود بس بيرد بخطأ. راجع قاعدة البيانات على الجهاز الرئيسي.')
-      else setNotice('السيرفر بيرد. الاتصال تمام.')
+      const result = await bridge.testConnection()
+      setTest(result)
+      if (result.ok) setNotice(result.title)
+      const gatewayResult = await bridge.gatewayInfo?.()
+      if (gatewayResult) setGateway(gatewayResult)
+      // العنوان المنشور ممكن يكون اتغيّر (الراوتر وزّع عنوان جديد)، فبنقراه تاني مع كل اختبار.
+      const refreshed = await bridge.deviceInfo?.()
+      if (refreshed) { setInfo(refreshed); setAutostart(Boolean(refreshed.autostart)) }
     } catch (error) {
-      setError(controller.signal.aborted
-        ? 'السيرفر ماردش في الوقت المتوقع. اتأكد إن الجهاز الرئيسي شغال وعلى نفس الشبكة.'
-        : 'مش قادر أوصل للعنوان ده. اتأكد إن الجهاز الرئيسي شغال وعلى نفس الشبكة.')
-    } finally { window.clearTimeout(timer); setBusy(false) }
+      setError('مش قادر أكمّل الاختبار: ' + (error instanceof Error ? error.message : String(error)))
+    } finally { setTesting(false) }
+  }
+
+  // إضافة استثناء جدار الحماية: ويندوز بيطلب صلاحية المسؤول، ولو اترفض بنقولها بوضوح.
+  const fixFirewall = async () => {
+    const bridge = window.egsoft
+    if (!bridge?.firewallApply) return
+    setError(''); setNotice(''); setFixing(true)
+    try {
+      const result = await bridge.firewallApply()
+      setFirewall(result)
+      if (result?.allowed) setNotice('سمحت للأجهزة التانية توصل للجهاز ده. جرّب الاختبار تاني.')
+      else setError(result?.message || 'الاستثناء ماتضافش. وافق على سؤال ويندوز اللي بيطلب صلاحية المسؤول.')
+      const gatewayResult = await bridge.gatewayInfo?.()
+      if (gatewayResult) setGateway(gatewayResult)
+    } finally { setFixing(false) }
+  }
+
+  // تشغيل البوابة من جديد على الجهاز الرئيسي من غير ما حد يقفل البرنامج.
+  const restartGateway = async () => {
+    const bridge = window.egsoft
+    if (!bridge?.gatewayRestart) return
+    setError(''); setNotice(''); setFixing(true)
+    try {
+      const result = await bridge.gatewayRestart()
+      if (result.ok) setNotice('الاتصال شغال تاني.')
+      else setError('مش قادر أشغّل الاتصال. اقفل البرنامج وافتحه تاني.')
+    } finally { setFixing(false) }
+    await runTest()
+  }
+
+  // الجهاز الفرعي بيدوّر على الرئيسي تاني: بالاسم، بالعنوان، وبمسح الشبكة.
+  const recoverMain = async () => {
+    const bridge = window.egsoft
+    if (!bridge?.recoverMainAddress) return
+    setError(''); setNotice(''); setFixing(true)
+    try {
+      const result = await bridge.recoverMainAddress()
+      if (!result.ok) { setError('مش لاقي الجهاز الرئيسي على الشبكة. اتأكد إنه شغال ومتوصّل على نفس الراوتر.'); return }
+      try {
+        window.localStorage.setItem('egsoft.server.url', result.url)
+        if (result.key) window.localStorage.setItem('egsoft.server.key', result.key)
+      } catch { /* بنكمل بالعنوان القديم */ }
+      setNotice('لقيت الجهاز الرئيسي. البرنامج هيعيد التحميل دلوقتي.')
+      window.setTimeout(() => window.location.reload(), 1200)
+    } finally { setFixing(false) }
   }
 
   const saveSync = async () => {
@@ -242,9 +318,24 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       </div>
       {installed?.problem && <div className="devices-error">{installed.problem}</div>}
       <p className="devices-hint">الدور وعنوان الاتصال والمفتاح بيتحددوا في خطوة «نوع الجهاز» وقت التثبيت، عشان أي مستخدم للبرنامج ما يقدرش يغيّر نظام المحل. لو محتاج تغيّرهم، أعد تثبيت البرنامج من جديد.</p>
+
+      {/* الاختبار بيفتح اتصال حقيقي ويسأل: الجهاز بيرد؟ المنفذ مفتوح؟ المفتاح مقبول؟ قاعدة البيانات شغالة؟
+          والنتيجة جملة واحدة، والتفاصيل التقنية تحت سطر «تفاصيل» بس. */}
       <div className="devices-actions">
-        <button type="button" className="printer-test" onClick={() => void testConnection()} disabled={busy}>{busy ? 'بجرب...' : 'اختبار الاتصال'}</button>
+        <button type="button" className="printer-test" onClick={() => void runTest()} disabled={testing}>{testing ? 'بجرب...' : 'اختبار الاتصال بالجهاز الرئيسي'}</button>
+        {test?.fix === 'firewall' && <button type="button" className="primary-btn" onClick={() => void fixFirewall()} disabled={fixing}>{fixing ? 'بسمح...' : 'اسمح للأجهزة التانية'}</button>}
+        {test?.fix === 'restart' && <button type="button" className="primary-btn" onClick={() => void restartGateway()} disabled={fixing}>{fixing ? 'بشغّل...' : 'تشغيل الاتصال من جديد'}</button>}
+        {test?.fix === 'rediscover' && <button type="button" className="primary-btn" onClick={() => void recoverMain()} disabled={fixing}>{fixing ? 'بدوّر...' : 'دوّر على الجهاز الرئيسي'}</button>}
       </div>
+      {test && <div className={test.ok ? 'devices-test devices-test-ok' : 'devices-test devices-test-bad'}>
+        <b>{test.title}</b>
+        {test.advice && <p>{test.advice}</p>}
+        <ul className="devices-steps">
+          {test.steps.map(step => <li key={step.id} className={step.ok ? 'devices-step-ok' : 'devices-step-bad'}>{step.ok ? '✓' : '✗'} {step.label}</li>)}
+        </ul>
+        <button type="button" className="devices-advanced-toggle" onClick={() => setShowDetail(value => !value)}>{showDetail ? 'إخفاء التفاصيل' : 'تفاصيل'}</button>
+        {showDetail && <pre className="startup-detail" dir="ltr">{test.detail || 'مفيش تفاصيل.'}</pre>}
+      </div>}
       {firewall?.applies && !firewall.allowed && <div className="devices-error devices-firewall">
         <ShieldAlert size={16}/>
         <span>{firewall.message}</span>
@@ -351,11 +442,19 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     {role === 'server' && <section className="panel devices-card">
       <h2><Wifi size={17}/> ربط جهاز فرعي بالجهاز ده</h2>
       <p className="devices-hint">الكود ده بيتاخد من الجهاز الرئيسي ويتحط وقت تثبيت الجهاز الفرعي في خطوة «نوع الجهاز». من غير الكود ده الجهاز الفرعي ما يقدرش يوصل للمحل.</p>
-      {lanAddress ? <>
+      <div className="devices-summary">
+        <div><small>اسم الجهاز على الشبكة</small><b dir="ltr">{info?.hostname || gateway?.hostname || '—'}</b></div>
+        <div><small>العنوان</small><b dir="ltr">{hostUrl || '—'}</b></div>
+        <div><small>العنوان الاحتياطي</small><b dir="ltr">{ipUrl || '—'}</b></div>
+        <div><small>جدار الحماية</small><b>{firewallLabel}</b></div>
+      </div>
+      {/* لو جدار الحماية لسه مش مسموح، السطر اللي فوق في «نوع الجهاز» هو اللي بيقولها وبيضيفها بضغطة. */}
+      <small className="devices-hint">لو الأجهزة التانية لسه مش بتوصل، اضغط «اختبار الاتصال بالجهاز الرئيسي» فوق وهو هيقولك السبب بالظبط.</small>
+      {parentUrl ? <>
         <div className="devices-link"><code dir="ltr">{parentLink || parentUrl}</code>
           <button type="button" onClick={() => void copy(parentLink || parentUrl, 'الكود')} disabled={!parentLink && !parentUrl}><Copy size={15}/> نسخ</button>
         </div>
-        <small className="devices-hint">عنوان الجهاز على الشبكة: {lanAddress} · منفذ قاعدة البيانات 8000. لو الكود ناقص مفتاح، افتح البرنامج مرة تانية بعد ما قاعدة البيانات تجهز وهيطلع كامل.</small>
+        <small className="devices-hint">الكود بيشيل اسم الجهاز (مش بيتغيّر لما الراوتر يوزّع عنوان جديد) والعنوان الرقمي كاحتياطي، فالفرع بيفضل واصل حتى لو العنوان اتغيّر. لو الكود ناقص مفتاح، افتح البرنامج مرة تانية بعد ما قاعدة البيانات تجهز وهيطلع كامل.</small>
       </> : <small className="devices-hint">مفيش عنوان شبكة ظاهر على الجهاز ده. وصّل الجهاز بكابل أو Wi-Fi وشغّل الصفحة تاني.</small>}
     </section>}
 

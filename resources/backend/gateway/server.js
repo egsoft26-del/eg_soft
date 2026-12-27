@@ -13,6 +13,7 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const os = require('node:os');
 const { Pool } = require('pg');
 const config = require('./config.json');
 
@@ -24,6 +25,12 @@ const pool = new Pool({
   password: config.db.password,
   max: 10,
   idleTimeoutMillis: 30000,
+});
+
+// اتصال قاعدة بيانات بيسقط في الخلفية مش المفروض يوقّع البوابة كلها:
+// بنسجّله وبنسيب الطلب اللي جاي يرد بخطأه هو.
+pool.on('error', (error) => {
+  console.error('database pool error: ' + error.message);
 });
 
 const CORS = {
@@ -46,6 +53,41 @@ function sendJson(res, status, body) {
     'Cache-Control': 'no-store',
   });
   res.end(text);
+}
+
+// اسم الجهاز وعناوينه: الفرع بيدوّر على الرئيسي بيهم لما عنوان الـDHCP يتغيّر،
+// وشاشة «اختبار الاتصال» بتعرضهم في التفاصيل.
+function localAddresses() {
+  const list = [];
+  try {
+    const interfaces = os.networkInterfaces();
+    for (const [name, entries] of Object.entries(interfaces)) {
+      for (const entry of entries || []) {
+        if (entry.family === 'IPv4' && !entry.internal) list.push({ name, address: entry.address });
+      }
+    }
+  } catch {
+    // مفيش عناوين: البوابة شغالة برضه على اللوكال هوست.
+  }
+  return list;
+}
+
+function machineName() {
+  try {
+    return os.hostname();
+  } catch {
+    return '';
+  }
+}
+
+function identity() {
+  return {
+    name: 'egsoft-gateway',
+    shopId: config.shopId || '',
+    hostname: machineName(),
+    port: config.port,
+    addresses: localAddresses(),
+  };
 }
 
 function readBody(req) {
@@ -483,6 +525,7 @@ async function handleUserAdmin(req, res) {
 
 const PASS_HEADERS = [
   'authorization',
+  'apikey',
   'content-type',
   'accept',
   'accept-profile',
@@ -569,9 +612,22 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/auth/v1/health') return sendJson(res, 200, { name: 'egsoft-auth', ok: true });
     if (url.pathname === '/functions/v1/login-users') return await handleLoginUsers(req, res);
     if (url.pathname === '/functions/v1/user-admin') return await handleUserAdmin(req, res);
+    // هوية الجهاز: الفرع بيسأل عنها وهو بيدوّر على الرئيسي في الشبكة.
+    if (url.pathname === '/gateway/announce') return sendJson(res, 200, identity());
     if (url.pathname === '/health') {
-      const { rows } = await pool.query('select now() as now');
-      return sendJson(res, 200, { ok: true, time: rows[0].now, postgrest: config.postgrestUrl });
+      // الاختبار الحقيقي اللي الكاشير بيعمله: الجهاز بيرد؟ الخدمة هي خدمة البرنامج؟
+      // المفتاح مقبول؟ قاعدة البيانات شغالة؟ الخدمة بترد 200 حتى لو القاعدة واقعة،
+      // عشان الشاشة تقول «القاعدة مش شغالة» بدل ما تقول «مفيش اتصال».
+      const supplied = bearer(req) || String(req.headers.apikey || '');
+      const keyState = !supplied ? 'missing' : verifyToken(supplied) ? 'accepted' : 'rejected';
+      let database = 'down';
+      try {
+        await pool.query('select 1');
+        database = 'up';
+      } catch {
+        database = 'down';
+      }
+      return sendJson(res, 200, { ...identity(), ok: true, key: keyState, database, postgrest: config.postgrestUrl, time: new Date().toISOString() });
     }
     return sendJson(res, 404, { error: 'not_found', path: url.pathname });
   } catch (error) {
@@ -580,13 +636,64 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(config.port, config.bind || '0.0.0.0', () => {
-  console.log(`EG SOFT gateway شغالة على http://${config.bind || '0.0.0.0'}:${config.port}`);
-  console.log(`PostgREST: ${config.postgrestUrl}`);
-  console.log(`قاعدة البيانات: ${config.db.host}:${config.db.port}/${config.db.database}`);
+// البوابة شغالة لوحدها (عملية مستقلة أو مهمة ويندوز) ولا جوه البرنامج؟
+// لو جوه البرنامج، ممنوع نخرج من العملية عند أي خطأ: ده هيقفل البرنامج كله.
+const standalone = require.main === module;
+
+// البوابة بتتشغّل من البرنامج كعملية مستقلة، أو من مهمة الويندوز بوضع «البوابة بس».
+// start() بترجع لما السيرفر يسمع فعلاً، وبترفض لو المنفذ واخده برنامج تاني —
+// من غير كده كان الخطأ بيعدي صامت والفرع بيقول «مفيش اتصال» من غير سبب.
+let started = null;
+
+function start() {
+  if (started) return started;
+  started = new Promise((resolve, reject) => {
+    const onError = (error) => {
+      server.removeListener('listening', onListening);
+      started = null;
+      console.error('EG SOFT gateway could not open port ' + config.port + ': ' + error.message);
+      reject(error);
+    };
+    const onListening = () => {
+      server.removeListener('error', onError);
+      const addresses = localAddresses();
+      console.log('EG SOFT gateway شغالة على ' + (config.bind || '0.0.0.0') + ':' + config.port);
+      console.log('عناوين الجهاز على الشبكة: ' + (addresses.map((entry) => entry.address + ':' + config.port).join(', ') || 'مفيش واجهة شبكة'));
+      console.log('PostgREST: ' + config.postgrestUrl);
+      console.log('قاعدة البيانات: ' + config.db.host + ':' + config.db.port + '/' + config.db.database);
+      resolve({ port: config.port, bind: config.bind || '0.0.0.0', addresses });
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen(config.port, config.bind || '0.0.0.0');
+  });
+  return started;
+}
+
+// خطأ بعد ما السيرفر قام: بيتكتب في اللوج والعملية تخرج، والبرنامج (أو مهمة الويندوز)
+// بيشغّلها تاني بدل ما تفضل ميتة والفرع مش عارف ليه.
+server.on('error', (error) => {
+  console.error('gateway error: ' + error.message);
+});
+process.on('uncaughtException', (error) => {
+  console.error('gateway crashed: ' + (error && error.stack ? error.stack : String(error)));
+  if (standalone) process.exit(1);
+});
+process.on('unhandledRejection', (error) => {
+  console.error('gateway rejected: ' + (error && error.stack ? error.stack : String(error)));
+  if (standalone) process.exit(1);
 });
 
 process.on('SIGINT', async () => {
-  await pool.end();
+  await pool.end().catch(() => {});
   process.exit(0);
 });
+
+module.exports = { start, server };
+
+if (standalone) {
+  start().catch((error) => {
+    // المنفذ واخده بوابة شغالة بالفعل: مفيش مشكلة، والعملية بتقفل بهدوء.
+    process.exit(error && error.code === 'EADDRINUSE' ? 3 : 1);
+  });
+}
