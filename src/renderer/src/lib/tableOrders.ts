@@ -111,7 +111,7 @@ export const releaseTableOrder = async (orderId: string): Promise<{ ok: boolean;
 
 // السؤال الدوري: 3 ثواني طول ما شاشة الكاشير ظاهرة والوصلة سليمة، وتهدئة عند الفشل.
 // بيقف تمامًا لو المشروع قال إن الجهاز مش معتمد (DVC01)، عشان ما نضربش الطلبات كل شوية.
-export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number) => void, onBlocked: (reason: string) => void) => {
+export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number) => void, onBlocked: (reason: string) => void, onReachable?: (reachable: boolean) => void) => {
   let stopped = false
   let busy = false
   let failures = 0
@@ -127,7 +127,15 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
       const result = await claimNextTableOrder()
       // جهاز مرفوض: بنقف تمامًا. أي فشل تاني بيعيد المحاولة بتهدئة.
       if (result.blocked === 'device' || result.blocked === 'foreign') { onBlocked(result.blocked); return }
-      if (!result.ok) { failures += 1; schedule(Math.min(30000, 3000 * Math.pow(2, failures))); return }
+      if (!result.ok) {
+        failures += 1
+        // بعد تلات محاولات فاشلة بنقول للكاشير بصراحة إن طلبات الطاولات مش واصلة،
+        // بدل ما يقعد يستنى طلب مش هييجي ومفيش أي حاجة على الشاشة.
+        if (failures >= 2) onReachable?.(false)
+        schedule(Math.min(30000, 3000 * Math.pow(2, failures)))
+        return
+      }
+      if (failures >= 2) onReachable?.(true)
       failures = 0
       if (result.order) onOrder(result.order, result.pending)
       schedule(result.order ? 3000 : 3000)

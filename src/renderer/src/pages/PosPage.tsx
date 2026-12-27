@@ -178,6 +178,7 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
   const [tableOrderBusy, setTableOrderBusy] = useState(false)
   const [tableOrderError, setTableOrderError] = useState('')
   const [tableOrderBlocked, setTableOrderBlocked] = useState('')
+  const [tableOrderUnreachable, setTableOrderUnreachable] = useState(false)
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
   // طلب واحد بس في الهوا لكل مورد، وفشل قريب مايعملش محاولة جديدة على طول.
@@ -478,6 +479,7 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
     const stop = startTableOrderPoll(
       (order, pending) => { setTableOrder(current => current || order); setTableOrderPending(pending) },
       (reason) => setTableOrderBlocked(reason),
+      (reachable) => setTableOrderUnreachable(!reachable),
     )
     return stop
   }, [tableOrderBlocked])
@@ -1369,6 +1371,7 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         {canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
         <button className="rail-action" onClick={() => void printTableQrSheet()}><QrCode/> أكواد QR للطاولات</button>
+        {tableOrderUnreachable && <div className="rail-notice">طلبات الطاولات مش واصلة دلوقتي. بنحاول نوصل للموقع تاني، والكاشير ياخد الطلبات من الشاشة عادي.</div>}
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
         <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}>الشركة المصنعة</button>
         <div className="rail-bottom">EGSOFT · POS</div>
