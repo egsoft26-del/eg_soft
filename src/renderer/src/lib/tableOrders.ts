@@ -1,4 +1,5 @@
 import { currentMachineId, readMachineBinding, readSyncConfig, syncRegistered, syncRpc } from './branchSync'
+import { isMainDevice } from './deviceRole'
 
 // طلبات الطاولات من QR: البرنامج بيسأل اللوحة عن الطلب اللي مستني، بيعرضه للكاشير واحد واحد
 // بترتيب الوصول، وبعد قراره بيقول للوحة النتيجة. طلب واحد بس في أي لحظة، ومفيش تأكيد
@@ -48,7 +49,9 @@ const params = async () => {
 
 export const claimNextTableOrder = async (): Promise<ClaimResult> => {
   const config = readSyncConfig()
-  if (!syncRegistered(config)) return { ok: false, order: null, pending: 0, blocked: '', message: 'الفرع لسه مش متسجل.' }
+  // الفرع اللي لسه مش مربوط بحساب صاحب المطعم: دي حالة إعداد مش انقطاع، ومفيش طلب بيتعمل أصلاً.
+  // السؤال بيقف هنا من غير ما يلمس الموقع، ويرجع لوحده أول ما الفرع يتربط.
+  if (!syncRegistered(config)) return { ok: false, order: null, pending: 0, blocked: 'unlinked', message: 'الفرع لسه مش مربوط بحساب صاحب المطعم.' }
   if (readMachineBinding().foreign) return { ok: false, order: null, pending: 0, blocked: 'foreign', message: 'النسخة دي على جهاز غير المعتمد.' }
   try {
     // الدوال دي على لوحة المشروع، مش على القاعدة المحلية: الطلب جاي من الموقع أصلاً.
@@ -111,7 +114,14 @@ export const releaseTableOrder = async (orderId: string): Promise<{ ok: boolean;
 
 // السؤال الدوري: 3 ثواني طول ما شاشة الكاشير ظاهرة والوصلة سليمة، وتهدئة عند الفشل.
 // بيقف تمامًا لو المشروع قال إن الجهاز مش معتمد (DVC01)، عشان ما نضربش الطلبات كل شوية.
-export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number) => void, onBlocked: (reason: string) => void, onReachable?: (reachable: boolean) => void) => {
+// والجهاز الفرعي مالوش دعوة بالسؤال خالص: بياخد كل حاجة من قاعدة الجهاز الرئيسي.
+const LINK_RECHECK = 15000
+
+export type TableOrderLink = 'linked' | 'unlinked'
+
+export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number) => void, onBlocked: (reason: string) => void, onReachable?: (reachable: boolean) => void, onLink?: (link: TableOrderLink) => void) => {
+  // الفرعي: مفيش سؤال ومفيش أي طلب للموقع، والشاشة عندها مفيش رسالة انقطاع توصّلها.
+  if (!isMainDevice()) return () => {}
   let stopped = false
   let busy = false
   let failures = 0
@@ -121,10 +131,18 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
 
   const tick = async () => {
     if (stopped) return
+    // لو الدور اتغيّر والنسخة بقت فرعي في نص التشغيل، بنقف من غير ما نكمل سؤال.
+    if (!isMainDevice()) return
     if (document.visibilityState === 'hidden' || busy) { schedule(3000); return }
+    // الفرع لسه مش مربوط بحساب صاحب المطعم: بنقرا الإعدادات المحلية بس، من غير أي طلب للموقع،
+    // والسؤال بيرجع لوحده أول ما الربط يتم. دي حالة إعداد، فمش بنحسبها فشل اتصال.
+    if (!syncRegistered(readSyncConfig())) { failures = 0; onLink?.('unlinked'); schedule(LINK_RECHECK); return }
+    onLink?.('linked')
     busy = true
     try {
       const result = await claimNextTableOrder()
+      // الفرع اتفك ربطه في نص الطلب: نفس حالة الإعداد، مش فشل اتصال.
+      if (result.blocked === 'unlinked') { failures = 0; onLink?.('unlinked'); schedule(LINK_RECHECK); return }
       // جهاز مرفوض: بنقف تمامًا. أي فشل تاني بيعيد المحاولة بتهدئة.
       if (result.blocked === 'device' || result.blocked === 'foreign') { onBlocked(result.blocked); return }
       if (!result.ok) {

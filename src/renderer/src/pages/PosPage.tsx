@@ -12,6 +12,8 @@ import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
+import { tableOrderNotice } from '../lib/tableOrderNotice'
+import { isMainDevice } from '../lib/deviceRole'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import logoUrl from '../assets/egsoft-logo.svg'
 
@@ -179,6 +181,8 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
   const [tableOrderError, setTableOrderError] = useState('')
   const [tableOrderBlocked, setTableOrderBlocked] = useState('')
   const [tableOrderUnreachable, setTableOrderUnreachable] = useState(false)
+  // الربط بحساب صاحب المطعم: الرئيسي بس بيسأل الموقع، ولو لسه مش مربوط دي حالة إعداد مش انقطاع.
+  const [tableOrderLinked, setTableOrderLinked] = useState(true)
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
   // طلب واحد بس في الهوا لكل مورد، وفشل قريب مايعملش محاولة جديدة على طول.
@@ -473,13 +477,16 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
       ordersInFlightRef.current = false
     }
   }
-  // سؤال اللوحة عن طلب طاولة مستني: بيبدأ مع شاشة الكاشير، وبيقف لوحده لو الجهاز مش معتمد.
+  // سؤال اللوحة عن طلب طاولة مستني: الجهاز الرئيسي بس هو اللي بيسأل، والفرعي بياخد الطلبات
+  // من قاعدة الرئيسي فمايبدأش سؤال خالص. والسؤال بيقف لوحده لو الجهاز مش معتمد.
   useEffect(() => {
+    if (!isMainDevice()) return
     if (tableOrderBlocked) return
     const stop = startTableOrderPoll(
       (order, pending) => { setTableOrder(current => current || order); setTableOrderPending(pending) },
       (reason) => setTableOrderBlocked(reason),
       (reachable) => setTableOrderUnreachable(!reachable),
+      (link) => setTableOrderLinked(link === 'linked'),
     )
     return stop
   }, [tableOrderBlocked])
@@ -1169,6 +1176,7 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
       setTableOrder(null); setTableOrderPending(0)
     } finally { setTableOrderBusy(false) }
   }
+  const tableOrderNoticeKind = tableOrderNotice({ mainDevice: isMainDevice(), linked: tableOrderLinked, unreachable: tableOrderUnreachable })
 
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
@@ -1371,7 +1379,8 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         {canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
         <button className="rail-action" onClick={() => void printTableQrSheet()}><QrCode/> أكواد QR للطاولات</button>
-        {tableOrderUnreachable && <div className="rail-notice">طلبات الطاولات مش واصلة دلوقتي. بنحاول نوصل للموقع تاني، والكاشير ياخد الطلبات من الشاشة عادي.</div>}
+        {tableOrderNoticeKind === 'unreachable' && <div className="rail-notice">طلبات الطاولات مش واصلة دلوقتي. بنحاول نوصل للموقع تاني، والكاشير ياخد الطلبات من الشاشة عادي.</div>}
+        {tableOrderNoticeKind === 'setup' && <div className="rail-notice">طلبات الطاولات هتشتغل بعد ما الفرع يتربط بحساب صاحب المطعم من شاشة الأجهزة.</div>}
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
         <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}>الشركة المصنعة</button>
         <div className="rail-bottom">EGSOFT · POS</div>
