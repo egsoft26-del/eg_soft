@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Plus, Pencil, Trash2, Printer, Wifi, RefreshCw, Power, X, TestTube2, CheckCircle2, AlertCircle, Armchair } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import DiningManagementPage from './DiningManagementPage'
 import ReceiptDesignSettings from './ReceiptDesignSettings'
-import { describeDbError } from '../lib/dbErrors'
+import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
 
 type PrinterType = 'cashier' | 'kitchen' | 'bar' | 'delivery' | 'other'
@@ -46,16 +46,38 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
   }
   const close = () => { setFormOpen(false); setEditing(null); setDraft(blank()) }
   const update = (key: keyof Draft, value: string) => setDraft(d => ({...d,[key]:value}))
+  // حارس حفظ: دبل كليك على الحفظ كان بيبعت الحفظ مرتين.
+  const savingRef = useRef(false)
   const save = async () => {
-    if (!supabase || !restaurantId) return
+    if (!supabase || !restaurantId || savingRef.current) return
     const port=Number(draft.port), copies=Number(draft.copies)
     if (!draft.name.trim() || !draft.ip_address.trim() || !Number.isInteger(port) || port<1 || port>65535 || !Number.isInteger(copies) || copies<1 || copies>5) { setError('راجع الاسم وعنوان IP والمنفذ وعدد النسخ.'); return }
+    savingRef.current = true
     setBusy(true); setError(''); setNotice('')
-    const payload={name:draft.name.trim(),printer_type:draft.printer_type,connection_type:'network',ip_address:draft.ip_address.trim(),port,paper_width:Number(draft.paper_width),copies,notes:draft.notes.trim()||null}
-    const result=editing ? await supabase.from('printers').update(payload).eq('id',editing) : await supabase.from('printers').insert({...payload,restaurant_id:restaurantId})
-    if(result.error) setError('تعذر حفظ الطابعة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
-    else { setNotice(editing?'تم تحديث إعدادات الطابعة':'تمت إضافة الطابعة'); close(); await load() }
-    setBusy(false)
+    try {
+      // الحفظ بيحدّث الطابعة الموجودة بدل ما يضيف واحدة جديدة لما تكون هي نفسها:
+      // نفس الاسم، أو نفس العنوان والمنفذ. قبل كده الإضافة كانت بتخبط في القيد وترجع 409،
+      // فالطابعة تتحفظش خالص ويبان للمستخدم إن الإعدادات مش بتتحفظ.
+      // طابعة تانية بنفس الاستخدام واسم وعنوان مختلفين بتتضاف عادي (مطبخين، بارين...).
+      const name = draft.name.trim(), ip = draft.ip_address.trim()
+      const existing = editing ? null : rows.find(row => row.printer_type === draft.printer_type && (row.name.trim() === name || (row.ip_address === ip && Number(row.port) === port)))
+      const payload={name:draft.name.trim(),printer_type:draft.printer_type,connection_type:'network',ip_address:draft.ip_address.trim(),port,paper_width:Number(draft.paper_width),copies,notes:draft.notes.trim()||null,updated_at:new Date().toISOString(),...(existing ? { is_active: true } : {})}
+      const targetId = editing || existing?.id || ''
+      const result = targetId
+        ? await supabase.from('printers').update(payload).eq('id', targetId)
+        : await supabase.from('printers').insert({...payload,restaurant_id:restaurantId})
+      if (result.error) {
+        setError(isUniqueViolation(result.error)
+          ? 'فيه طابعة تانية بنفس الاسم أو بنفس العنوان والمنفذ. غيّر الاسم أو العنوان، أو عدّل الطابعة الموجودة من القائمة.'
+          : 'تعذر حفظ الطابعة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
+      } else {
+        setNotice(editing ? 'تم تحديث إعدادات الطابعة' : existing ? 'كان فيه طابعة بنفس الاسم أو نفس العنوان، فاتحدّثت بدل ما تتضاف واحدة جديدة' : 'تمت إضافة الطابعة')
+        close(); await load()
+      }
+    } finally {
+      savingRef.current = false
+      setBusy(false)
+    }
   }
   const remove = async (p: PrinterRow) => {
     if(!supabase) return

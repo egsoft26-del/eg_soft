@@ -62,7 +62,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
     if(!supabase)return
     setTestPrinting(true);setError('');setMessage('')
     try{
-      const printer=await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurantId).eq('printer_type','cashier').eq('is_active',true).order('created_at').limit(1).maybeSingle()
+      const printer=await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurantId).eq('printer_type','cashier').eq('is_active',true).order('updated_at',{ascending:false}).order('created_at',{ascending:false}).limit(1).maybeSingle()
       if(printer.error||!printer.data)throw new Error(printer.error?describeDbError(printer.error,'لا توجد طابعة كاشير مفعلة'):'لا توجد طابعة كاشير مفعلة')
       const width=Number(printer.data.paper_width)===58?360:576
       const safe=(value:unknown)=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]||ch))

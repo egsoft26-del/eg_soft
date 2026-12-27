@@ -155,7 +155,10 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       .eq('restaurant_id', restaurant.data.id)
       .eq('printer_type', 'cashier')
       .eq('is_active', true)
-      .order('created_at')
+      // آخر طابعة اتعدّلت هي اللي تطبع: قبل كده كان بياخد الأقدم، فتغيير عنوان IP مكانش بيسري
+      // والفاتورة تفضل رايحة على العنوان القديم وتفشل.
+      .order('updated_at', { ascending: false })
+      .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
     supabase

@@ -18,6 +18,7 @@ import UsersPermissionsPage from './pages/UsersPermissionsPage'
 import KdsManagementPage from './pages/KdsManagementPage'
 import KdsScreenPage from './pages/KdsScreenPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -34,6 +35,10 @@ export default function App() {
   const [newOrderTableId, setNewOrderTableId] = useState('')
   const [existingOrderId, setExistingOrderId] = useState('')
   const [globalError, setGlobalError] = useState('')
+  // الاتصال بجهاز الكاشير الرئيسي: لو ضاع، بنحاول لوحدنا لحد ما يرجع وبنحمّل الشاشة تاني.
+  const [offline, setOffline] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [pageKey, setPageKey] = useState(0)
   const [printNotice, setPrintNotice] = useState('')
   // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
   const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string } | null>(null)
@@ -63,6 +68,46 @@ export default function App() {
     })
     return () => { alive = false }
   }, [])
+
+  // أي طلب بيرجع بخطأ شبكة معناه إن الجهاز الرئيسي مش متاح، فبنعلنها مرة واحدة ونبدأ نحاول نوصل تاني.
+  useEffect(() => {
+    const onRequestFailed = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail || {}
+      if (!looksLikeNetworkError(detail.message)) return
+      reportConnectionLost()
+      setOffline(true)
+    }
+    window.addEventListener(REQUEST_FAILED_EVENT, onRequestFailed)
+    return () => window.removeEventListener(REQUEST_FAILED_EVENT, onRequestFailed)
+  }, [])
+
+  const probeConnection = async () => {
+    if (!supabase) return false
+    const result = await supabase.from('restaurants').select('id').limit(1)
+    return !result.error || !looksLikeNetworkError(result.error)
+  }
+
+  const comeBackOnline = () => {
+    reportConnectionRestored()
+    setOffline(false)
+    // إعادة تركيب الشاشة الحالية بتخليها تقرا بياناتها من جديد، من غير ما حد يقفل البرنامج.
+    setPageKey(key => key + 1)
+  }
+
+  useEffect(() => {
+    if (!offline) return
+    let alive = true
+    const tick = async () => {
+      const ok = await probeConnection()
+      if (!alive) return
+      if (ok) comeBackOnline()
+    }
+    void tick()
+    const timer = window.setInterval(() => void tick(), 5000)
+    const onRestored = () => { if (alive) setOffline(false) }
+    window.addEventListener(CONNECTION_RESTORED_EVENT, onRestored)
+    return () => { alive = false; window.clearInterval(timer); window.removeEventListener(CONNECTION_RESTORED_EVENT, onRestored) }
+  }, [offline])
 
   useEffect(() => {
     const onPrintFailed = (event: Event) => {
@@ -182,6 +227,11 @@ export default function App() {
   if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">
+    {offline && <div className="app-global-error app-offline-banner" role="alert">
+      <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
+      <span>بنجرب نوصل تاني لوحدنا كل ٥ ثواني، وأول ما يرجع الشاشة هتحمّل بياناتها من جديد.</span>
+      <button type="button" onClick={async () => { setRetrying(true); const ok = await probeConnection(); setRetrying(false); if (ok) comeBackOnline() }}>{retrying ? 'بجرب...' : 'جرب دلوقتي'}</button>
+    </div>}
     {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
     {page === 'revenue' ? (canOpen('revenue.view') ? <DailyRevenuePage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الإيراد اليومي.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'users' ? (canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
@@ -194,7 +244,7 @@ export default function App() {
       : page === 'kds' ? (canOpen('kds.manage') ? <KdsManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة شاشات التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'kds-screen' ? ((canOpen('kds.view') || canOpen('kds.manage')) ? <KdsScreenPage stationId={stationId} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح شاشة التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'admin' ? <AdminPage onOpenDevices={() => setPage('devices')} onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
-      : page === 'pos' ? (canOpen('pos.view') ? <PosPage canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+      : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
     {printNotice && <div className="print-failed-notice" dir="rtl" role="status"><span>{printNotice}</span><button onClick={() => setPrintNotice('')}>إخفاء</button></div>}
   </div>
