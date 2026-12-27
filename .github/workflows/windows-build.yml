@@ -40,6 +40,16 @@ jobs:
           "VITE_SUPABASE_PUBLISHABLE_KEY=$env:VITE_SUPABASE_PUBLISHABLE_KEY" | Add-Content -Encoding utf8 .env
           "VITE_EGSOFT_LICENSE_SECRET=$env:VITE_EGSOFT_LICENSE_SECRET" | Add-Content -Encoding utf8 .env
 
+      # The database binaries do not change between builds, so keep them: the
+      # download is 386 MB and takes minutes.
+      - name: Cache the database binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            resources/backend/pgsql
+            resources/backend/bin
+          key: pg-17.12.2-postgrest-12.2.12
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer

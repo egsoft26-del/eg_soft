@@ -1,4 +1,4 @@
-﻿# Downloads the binaries the app needs to run its own database, and puts them in place.
+# Downloads the binaries the app needs to run its own database, and puts them in place.
 # Run it once (or let `npm run dist:win` run it for you). It skips anything already there.
 param(
   [string]$PostgresUrl = 'https://get.enterprisedb.com/postgresql/postgresql-17.12-2-windows-x64-binaries.zip',
@@ -29,17 +29,47 @@ if (Test-Path $postgresExe) {
 } else {
   Write-Host 'Downloading PostgreSQL 17 (about 300 MB, this takes a few minutes)...'
   $zip = Join-Path $work 'postgres.zip'
-  try {
-    Invoke-WebRequest -Uri $PostgresUrl -OutFile $zip -UseBasicParsing
-  } catch {
+  # curl.exe is on every Windows runner and handles a file this size far better
+  # than Invoke-WebRequest, which buffers it in memory.
+  & curl.exe -L --fail --retry 5 --retry-delay 5 --retry-all-errors -o $zip $PostgresUrl
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $zip)) {
     Stop-Build "could not download PostgreSQL from $PostgresUrl"
   }
+  $size = (Get-Item $zip).Length
+  Write-Host ("Downloaded {0:N0} bytes" -f $size)
+  if ($size -lt 200MB) {
+    Stop-Build 'the PostgreSQL download is much smaller than it should be'
+  }
+
+  # Only the parts the app calls are unpacked: bin, lib, share and the files at
+  # the top of pgsql. Expanding the whole archive fails on this runner because
+  # the pgAdmin folders inside it have paths longer than Windows allows, and
+  # pgAdmin is not used anyway.
   Write-Host 'Unpacking PostgreSQL...'
   try {
-    Expand-Archive -Path $zip -DestinationPath $work -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+    $wanted = @('pgsql/bin/', 'pgsql/lib/', 'pgsql/share/')
+    $count = 0
+    foreach ($entry in $archive.Entries) {
+      $name = $entry.FullName.Replace('\', '/')
+      if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+      $take = $false
+      foreach ($w in $wanted) { if ($name.StartsWith($w)) { $take = $true; break } }
+      if (-not $take -and $name.StartsWith('pgsql/') -and -not $name.Substring(6).Contains('/')) { $take = $true }
+      if (-not $take) { continue }
+      $dest = Join-Path $work $name
+      $dir = Split-Path -Parent $dest
+      if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+      $count++
+    }
+    $archive.Dispose()
+    Write-Host ("Unpacked {0} files" -f $count)
   } catch {
-    Stop-Build 'the PostgreSQL download finished but the archive could not be opened'
+    Stop-Build ("the PostgreSQL archive could not be opened: " + $_.Exception.Message)
   }
+
   $inner = Join-Path $work 'pgsql'
   if (-not (Test-Path (Join-Path $inner 'bin\postgres.exe'))) {
     Stop-Build 'the downloaded PostgreSQL archive does not contain pgsql\bin\postgres.exe'
