@@ -21,6 +21,9 @@ type PrintResult = { ok: boolean; message: string; canceled?: boolean }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
 type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
 type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; branchName: string; currency: string; problem: string }
+// كلمة سر موقع المالك: الشاشة بتطلبها من العملية الرئيسية، وهي اللي بترفض الكتابة من جهاز فرعي.
+type OwnerSitePasswordRequest = { endpoint: string; key: string; branchId: string; ingestKey: string; password: string }
+type OwnerSitePasswordResult = { ok: boolean; message: string; code?: string; branchCode?: string }
 
 // دور الجهاز وعنوانه ومفتاحه بيتحددوا وقت التثبيت (build/installer.nsh).
 // بنقراهم من العملية الرئيسية قبل أي كود في الواجهة، وبنحطّهم في المكان اللي البرنامج بيقرا منه،
@@ -60,6 +63,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
   // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
   ownerPasswordChanged: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:owner-password-changed'),
+  // كلمة سر موقع المالك: الكتابة بتمر بالعملية الرئيسية، والجهاز الفرعي بيترفض فيها.
+  ownerSitePassword: (request: OwnerSitePasswordRequest): Promise<OwnerSitePasswordResult> => ipcRenderer.invoke('egsoft:owner-site-password', request),
   reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
   backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
   installerDevice,
@@ -99,6 +104,7 @@ export type EgsoftBridge = {
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   ownerPasswordChanged: () => Promise<{ ok: boolean }>
+  ownerSitePassword: (request: OwnerSitePasswordRequest) => Promise<OwnerSitePasswordResult>
   reloadApp: () => Promise<{ ok: boolean }>
   backendManaged: () => Promise<{ managed: boolean }>
   installerDevice: InstallerDevice | null

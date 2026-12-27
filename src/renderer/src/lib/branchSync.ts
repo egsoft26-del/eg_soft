@@ -1,6 +1,7 @@
 import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
 import { cairoDate } from './businessDay'
+import { isMainDevice } from './deviceRole'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -571,6 +572,7 @@ export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ req
 
 // ---- كلمة سر الفرع للوحة المالك
 // كلمة السر ما بتتخزنش على الجهاز أبدًا: بتتبعت للوحة بالـingest key وبس، والجهاز بيحتفظ بوقت آخر تغيير.
+// الجهاز الفرعي مالوش دعوة بيها: بتتظبط من الرئيسي بس، والشاشة بتخفي الخانات عليه.
 // اسم الدالة جايّ من عقد اللوحة، فبيتغيّر من المكان الواحد ده.
 // اسم الدالة المبدئي؛ لو عقد اللوحة سمّاها غير كده، التغيير هنا وبس.
 export const PASSWORD_RPC = 'set_branch_password'
@@ -589,13 +591,36 @@ export const passwordProblem = (password: string): string => {
 export const setBranchPassword = async (password: string, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
   const problem = passwordProblem(password)
   if (problem) return { ok: false, message: problem }
+  // الجهاز الفرعي: مفيش كتابة ولا نداء للوحة، حتى لو الشاشة اتنادات من مكان تاني.
+  if (!isMainDevice()) return { ok: false, message: 'كلمة سر موقع المالك بتتظبط من الجهاز الرئيسي، ومش بتتغيّر من الجهاز ده.' }
   if (!config.branchId || !config.ingestKey) return { ok: false, message: 'سجّل الفرع الأول، وبعدها تقدر تظبط كلمة السر.' }
   if (!PASSWORD_RPC) return { ok: false, message: 'خدمة كلمة السر لسه ماوصلتش من اللوحة. هتشتغل أول ما العقد يوصل.' }
-  const result = await rpc(PASSWORD_RPC, { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_password: password }, config)
-  if (!result.ok) return { ok: false, message: result.message }
-  // كود الفرع اللي اللوحة بترجعه هو اللي بيتعرض ليه، مش واحد من عندنا.
-  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_code?: string } | null
-  const serverBranchCode = String(row?.branch_code || '').trim()
+  // الكتابة بتمر بالعملية الرئيسية: هي اللي بتعرف الجهاز رئيسي ولا فرعي، وهي اللي بترفض الفرعي.
+  const bridge = typeof window === 'undefined' ? null : window.egsoft
+  let ok = false
+  let message = ''
+  let serverBranchCode = ''
+  if (bridge?.ownerSitePassword) {
+    const result = await bridge.ownerSitePassword({
+      endpoint: syncEndpoint(config),
+      key: syncKey(config),
+      branchId: config.branchId,
+      ingestKey: config.ingestKey,
+      password,
+    })
+    ok = result.ok
+    message = result.message
+    serverBranchCode = String(result.branchCode || '').trim()
+  } else {
+    // نسخة بتشتغل في المتصفح (من غير العملية الرئيسية): نفس النداء مباشرة.
+    const result = await rpc(PASSWORD_RPC, { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_password: password }, config)
+    ok = result.ok
+    message = result.message
+    // كود الفرع اللي اللوحة بترجعه هو اللي بيتعرض ليه، مش واحد من عندنا.
+    const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_code?: string } | null
+    serverBranchCode = String(row?.branch_code || '').trim()
+  }
+  if (!ok) return { ok: false, message }
   if (serverBranchCode && serverBranchCode !== config.serverBranchCode) saveSyncConfig({ ...readSyncConfig(), serverBranchCode })
   // بنحتفظ بوقت التغيير بس، ومفيش أي نسخة من كلمة السر على الجهاز.
   writeSyncState({ passwordSetAt: new Date().toISOString() })

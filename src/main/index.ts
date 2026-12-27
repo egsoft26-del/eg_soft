@@ -9,6 +9,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync
 import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
 import { verifyLicencePassword } from './licence-password'
+import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
@@ -325,6 +326,9 @@ const machineFingerprint = () => {
 ipcMain.handle('egsoft:owner-password-changed', () => {
   try { markOwnerPasswordChanged(); return { ok: true } } catch (error) { return { ok: false, message: String(error) } }
 })
+// كلمة سر موقع المالك: كل الكتابة بتمر من هنا. الجهاز الفرعي بيترفض قبل ما أي طلب يخرج للنت،
+// فالشاشة المخفية مش الحماية الوحيدة.
+ipcMain.handle('egsoft:owner-site-password', (_event, request: OwnerSitePasswordRequest) => setOwnerSitePassword(request || {}, installerDevice))
 ipcMain.handle('egsoft:identity-read', () => {
   try {
     const current = machineFingerprint()

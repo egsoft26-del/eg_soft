@@ -142,6 +142,8 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
 
   const saveBranchPassword = async () => {
     setError(''); setNotice('')
+    // الجهاز الفرعي: مفيش خانة ولا حفظ. الكلمة بتتظبط من الرئيسي بس.
+    if (role !== 'server') { setError('كلمة سر موقع المالك بتتظبط من الجهاز الرئيسي، ومش بتتغيّر من الجهاز ده.'); return }
     const problem = passwordProblem(passwordDraft)
     if (problem) { setError(problem); return }
     setPasswordBusy(true)
@@ -273,7 +275,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       {syncState.firstSuccessAt && <div className="devices-notice"><CheckCircle2 size={16}/> أول مرة يوصل الفرع للوحة: {syncState.firstSuccessBranch || 'الفرع'} — {new Date(syncState.firstSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
       {syncState.lastStatus === 'foreign' && <div className="devices-error">النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال عادي والرفع واقف.</div>}
       {syncState.lastError && syncState.lastStatus !== 'foreign' && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
-      {syncRegistered(sync) && <>
+      {syncRegistered(sync) && (role === 'server' ? <>
         <div className="devices-subhead"><b>كلمة سر الفرع على موقع المالك</b></div>
         <div className="devices-summary"><div><small>كود الفرع (بتكتبه مع كلمة السر على الموقع)</small><b dir="ltr">{sync.serverBranchCode || sync.branchCode}</b></div></div>
         <small className="devices-hint">كود الفرع وكلمة السر دول اللي بتكتبهم على موقع المالك عشان تضيف الفرع ده لحسابك. كلمة السر مش بتتخزن على الجهاز ومش بتتعرض تاني بعد الحفظ، ولو نسيتها اضغط «تغيير كلمة السر» وحطّ واحدة جديدة — التغيير بيسري على الموقع على طول.</small>
@@ -286,7 +288,11 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
           </div>
         </>}
         {syncState.passwordSetAt && !passwordEditing && <div className="devices-actions"><button type="button" className="printer-test" onClick={() => { setPasswordEditing(true); setError(''); setNotice('') }}>تغيير كلمة السر</button></div>}
-      </>}
+      </> : <>
+        {/* الجهاز الفرعي: الكلمة بتتظبط من الرئيسي. سطر واحد بالمعنى، ومفيش خانات ولا كود فرع. */}
+        <div className="devices-subhead"><b>كلمة سر موقع المالك</b></div>
+        <small className="devices-hint">كلمة سر موقع المالك بتتظبط من الجهاز الرئيسي، ومش بتتغيّر من الجهاز ده.</small>
+      </>)}
 
       <div className="devices-actions">
         <button type="button" className="primary-btn" onClick={() => void saveSync()} disabled={syncBusy}><Save size={16}/> {syncBusy ? 'جاري التسجيل...' : 'حفظ وتسجيل الفرع'}</button>

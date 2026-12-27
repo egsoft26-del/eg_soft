@@ -106,6 +106,10 @@ export const writeDeviceRoleMarker = (dataRoot: string, role: InstallerDeviceRol
 // من غير اختيار مثبّت) مالهاش دعوة بتشغيل قاعدة بيانات محلية.
 export const deviceRunsLocalDatabase = (device: InstallerDevice | null): boolean => device?.role === 'main'
 
+// الرئيسي بالنسبة لحاجات المالك (كلمة سر موقع المالك): الفرعي بس هو اللي ممنوع،
+// والنسخة اللي بتشتغل من غير ملف مثبّت بتتعامل كرئيسي عشان ما تتقفلش على نفسها.
+export const deviceIsMain = (device: InstallerDevice | null): boolean => device?.role !== 'sub'
+
 export const readInstallerDevice = (dataRoot: string): InstallerDevice | null => {
   for (const file of installerDevicePaths(dataRoot)) {
     if (!existsSync(file)) continue
