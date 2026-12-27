@@ -12,6 +12,7 @@ import { licenceExpired, licenceMessage } from './lib/licence'
 import LinkBanner from './components/LinkBanner'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
 import StartupGate from './pages/StartupGate'
+import ScreenBoundary from './components/ScreenBoundary'
 import { startBranchSync } from './lib/branchSync'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
@@ -33,6 +34,23 @@ import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices'
 const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen', 'devices']
+
+// آخر صلاحيات اتأكدنا منها من قاعدة البيانات، محفوظة على الجهاز عشان انقطاع الشبكة
+// ما يخليش البرنامج ينسى مين اللي داخل ويقفل الشاشات في وش الكاشير.
+type AccessCache = { userId: string; isOwner: boolean; keys: string[] }
+const ACCESS_CACHE_KEY = 'egsoft.access.cache'
+const readAccessCache = (userId: string): AccessCache | null => {
+  try {
+    const raw = window.localStorage.getItem(ACCESS_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as AccessCache
+    if (parsed && parsed.userId === userId && Array.isArray(parsed.keys)) return parsed
+  } catch { /* الكاش مش مقروء: بنكمل من غير كاش */ }
+  return null
+}
+const writeAccessCache = (cache: AccessCache) => {
+  try { window.localStorage.setItem(ACCESS_CACHE_KEY, JSON.stringify(cache)) } catch { /* مش قادر أكتب: بنكمل */ }
+}
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -142,6 +160,8 @@ export default function App() {
   const comeBackOnline = () => {
     reportConnectionRestored()
     setOffline(false)
+    // أول ما الاتصال يرجع بنسأل عن الصلاحيات تاني، وبعدها بنخلي الشاشة تقرا بياناتها من جديد.
+    setAccessAttempt(attempt => attempt + 1)
     // إعادة تركيب الشاشة الحالية بتخليها تقرا بياناتها من جديد، من غير ما حد يقفل البرنامج.
     setPageKey(key => key + 1)
   }
@@ -182,6 +202,10 @@ export default function App() {
   const [permissionKeys, setPermissionKeys] = useState<string[]>([])
   // الصلاحيات بتتحسب لمستخدم معيّن؛ لحد ما تخلص مالناش نعرض «ليس لديك صلاحية».
   const [accessUserId, setAccessUserId] = useState('')
+  // آخر صلاحيات اتأكدنا منها بتتحفظ على الجهاز: لو الشبكة قطعت بعدها بنكمل بيها بدل ما نطرد الكاشير.
+  const [accessOffline, setAccessOffline] = useState('')
+  const [accessAttempt, setAccessAttempt] = useState(0)
+  const [accessRetrying, setAccessRetrying] = useState(false)
   const canOpen = (permission: string) => isOwner || permissionKeys.includes(permission)
 
   useEffect(() => {
@@ -222,18 +246,38 @@ export default function App() {
   useEffect(() => { if (!session) clearOrdersCache() }, [session?.user.id])
   useEffect(() => {
     if (!supabase || !session) {
-      setIsOwner(false); setPermissionKeys([]); setAccessUserId(''); setAccessLoading(false);
+      setIsOwner(false); setPermissionKeys([]); setAccessUserId(''); setAccessLoading(false); setAccessOffline('');
       return;
     }
     let active = true;
     const db = supabase;
-    setAccessLoading(true);
+    // آخر صلاحيات معروفة بتتطبق على طول، فالبرنامج ما يقفش على شاشة تحميل وهو مش قادر يوصل للجهاز الرئيسي.
+    const cachedAtStart = readAccessCache(session.user.id);
+    if (cachedAtStart) {
+      setIsOwner(cachedAtStart.isOwner);
+      setPermissionKeys(cachedAtStart.keys);
+      setAccessUserId(session.user.id);
+      setAccessLoading(false);
+    } else {
+      setAccessLoading(true);
+    }
     Promise.all([
       db.from('app_users').select('is_owner,is_active').eq('id', session.user.id).maybeSingle(),
       db.from('app_user_permissions').select('permission_key').eq('user_id', session.user.id),
     ]).then(([profileResult, permissionsResult]) => {
       if (!active) return;
-      if (profileResult.error || !profileResult.data || !profileResult.data.is_active) {
+      // فشل في القراءة مش دليل إن الحساب موقوف: الشبكة أو جهاز الكاشير الرئيسي ممكن يكونوا واقعين.
+      // في الحالة دي بنسيب الجلسة زي ما هي، بنكمّل بآخر صلاحيات اتأكدنا منها، وبنقول للمستخدم بصراحة.
+      if (profileResult.error || permissionsResult.error) {
+        const cached = readAccessCache(session.user.id);
+        setAccessUserId(session.user.id);
+        setAccessOffline('تعذر التحقق من صلاحيات المستخدم دلوقتي (مفيش اتصال بجهاز الكاشير الرئيسي). البرنامج شغال بآخر صلاحيات معروفة، وبيحاول تاني لوحده.');
+        if (cached) { setIsOwner(cached.isOwner); setPermissionKeys(cached.keys); }
+        setAccessLoading(false);
+        return;
+      }
+      // الرد نفسه هو اللي بيقول إن الحساب موقوف أو مش مسجل: هنا بس بنطلّعه برّه.
+      if (!profileResult.data || !profileResult.data.is_active) {
         setAccessUserId(session.user.id);
         setGlobalError('الحساب غير مفعل أو لم يتم تسجيله في إدارة المستخدمين.');
         // الخروج التلقائي بيفضّي كاش الفواتير كمان، مش زرار الخروج بس.
@@ -243,23 +287,31 @@ export default function App() {
         setAccessLoading(false);
         return;
       }
-      if (permissionsResult.error) {
-        setGlobalError('تعذر تحميل صلاحيات المستخدم.');
-        setPermissionKeys([]);
-      } else {
-        setPermissionKeys((permissionsResult.data || []).map(row => row.permission_key));
-      }
-      setIsOwner(profileResult.data.is_owner === true);
+      const keys = (permissionsResult.data || []).map(row => row.permission_key);
+      const owner = profileResult.data.is_owner === true;
+      setPermissionKeys(keys);
+      setIsOwner(owner);
       setAccessUserId(session.user.id);
+      setAccessOffline('');
       setAccessLoading(false);
+      writeAccessCache({ userId: session.user.id, isOwner: owner, keys });
     }).catch(error => {
       if (!active) return;
-      setGlobalError(describeDbError(error, 'تعذر التحقق من الصلاحيات.'));
+      const cached = readAccessCache(session.user.id);
       setAccessUserId(session.user.id);
+      setAccessOffline(describeDbError(error, 'تعذر التحقق من الصلاحيات دلوقتي.'));
+      if (cached) { setIsOwner(cached.isOwner); setPermissionKeys(cached.keys); }
       setAccessLoading(false);
     });
     return () => { active = false; };
-  }, [session?.user.id]);
+  }, [session?.user.id, accessAttempt]);
+
+  // بنحاول نعرف الصلاحيات تاني لوحدنا كل ٨ ثواني لحد ما الاتصال يرجع، من غير ما نطرد حد.
+  useEffect(() => {
+    if (!accessOffline) return;
+    const timer = window.setInterval(() => setAccessAttempt(attempt => attempt + 1), 8000);
+    return () => window.clearInterval(timer);
+  }, [accessOffline]);
 
   const logout = async () => {
     // كاش الفواتير بيتفضّى مع الخروج، فمايفضلش من حساب لتاني.
@@ -286,6 +338,18 @@ export default function App() {
   />
   if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
+  // مفيش صلاحيات معروفة ومفيش اتصال: بنقولها بصراحة ونسمح بإعادة المحاولة، بدل ما نطرد الكاشير
+  // أو نعرض «ليس لديك صلاحية» على شاشات هو أصلاً من حقه يفتحها.
+  if (accessOffline && !isOwner && permissionKeys.length === 0) return <div className="access-retry" dir="rtl">
+    <h2>مفيش اتصال بجهاز الكاشير الرئيسي</h2>
+    <p>{accessOffline}</p>
+    <p className="access-retry-note">الجلسة مفتوحة زي ما هي، وأول ما الاتصال يرجع البرنامج بيكمّل لوحده.</p>
+    <button type="button" onClick={() => { setAccessRetrying(true); setAccessAttempt(attempt => attempt + 1); window.setTimeout(() => setAccessRetrying(false), 1500) }}>{accessRetrying ? 'بنحاول...' : 'إعادة المحاولة'}</button>
+    <button type="button" className="access-retry-logout" onClick={() => void logout()}>تسجيل الخروج</button>
+  </div>
+
+
+  const screenTitles: Record<AppPage, string> = { admin: 'لوحة التحكم', pos: 'نقاط البيع', 'new-order': 'شاشة الطلب', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الجهاز' }
   return <div className="app-shell" dir="rtl">
     <LicenceBanner />
     <BackupNotice />
@@ -296,6 +360,8 @@ export default function App() {
       <button type="button" onClick={async () => { setRetrying(true); const ok = await probeConnection(); setRetrying(false); if (ok) comeBackOnline() }}>{retrying ? 'بجرب...' : 'جرب دلوقتي'}</button>
     </div>}
     {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
+    {accessOffline && <div className="app-access-warning" role="status"><strong>شغالين بآخر صلاحيات معروفة</strong><span>{accessOffline}</span></div>}
+    <ScreenBoundary key={page + ':' + pageKey} title={screenTitles[page] || 'الشاشة'} onRetry={() => setPageKey(key => key + 1)}>
     {page === 'revenue' ? (canOpen('revenue.view') ? <DailyRevenuePage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الإيراد اليومي.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'users' ? (canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'attendance' ? (canOpen('attendance.view') ? <AttendanceManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الحضور والانصراف.<button onClick={() => setPage('admin')}>رجوع</button></div>)
@@ -315,6 +381,7 @@ export default function App() {
                     if (result.saved) await decideTableOrder({ orderId: draft.orderId, accept: true, appOrderNo: String(result.invoiceNumber || '') })
                     else await releaseTableOrder(draft.orderId)
                   }} onBack={() => { setExistingOrderId(''); setTableOrderDraft(null); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
+    </ScreenBoundary>
     {printNotice && <div className="print-failed-notice" dir="rtl" role="status"><span>{printNotice}</span><button onClick={() => setPrintNotice('')}>إخفاء</button></div>}
   </div>
 }

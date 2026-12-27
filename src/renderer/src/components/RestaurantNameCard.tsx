@@ -41,7 +41,7 @@ export default function RestaurantNameCard() {
     <h3>بيانات المطعم</h3>
     <p className="device-hint">الاسم ده بيظهر على عنوان البرنامج، وعلى شريط شاشة الكاشير، وعلى هيدر الفاتورة اللي بتتطبع للعميل.</p>
     <div className="restaurant-name-row">
-      <input value={name} onChange={event => setName(event.target.value)} placeholder="اكتب اسم المطعم" maxLength={80} disabled={busy || !restaurantId} />
+      <input value={name} onChange={event => setName(event.target.value)} placeholder="اكتب اسم المطعم" maxLength={80} />
       <button type="button" className="primary-btn" onClick={() => void save()} disabled={busy || !restaurantId || name.trim() === savedName}>{busy ? 'جارٍ الحفظ...' : <><Save size={16}/> حفظ الاسم</>}</button>
     </div>
     {error && <div className="device-alert">{error}</div>}

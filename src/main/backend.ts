@@ -312,6 +312,30 @@ const ensurePostgresConf = (dataDir: string) => {
   } catch (error) { log('could not write postgresql.conf: ' + errorMessage(error)) }
 }
 
+// انحراف السكيما: قاعدة بيانات اتعملت بنسخة قديمة من البرنامج بتفضل ناقصة أي عمود اتضاف بعد كده،
+// والواجهة كانت بتاخد 400 على عمود مش موجود بدل ما الشاشة تشتغل. هنا بنقرا السكيما الحالية
+// وبنضيف أي عمود ناقص (إضافة عمود بس، من غير أي مساس بالبيانات الموجودة).
+const buildSchemaRepairSql = (schemaPath: string): string => {
+  const source = readFileSync(schemaPath, 'utf8')
+  const statements: string[] = []
+  const tablePattern = /CREATE TABLE IF NOT EXISTS "public"\."([a-z_0-9]+)" \(\n([\s\S]*?)\n\);/g
+  let match: RegExpExecArray | null
+  while ((match = tablePattern.exec(source))) {
+    const table = match[1]
+    for (const rawLine of match[2].split('\n')) {
+      const line = rawLine.trim().replace(/,$/, '')
+      if (!line.startsWith('"')) continue
+      // العمود الإجباري من غير قيمة افتراضية بيتضاف اختياري، عشان الإضافة تنجح على قاعدة فيها صفوف.
+      const definition = line.includes('DEFAULT') ? line : line.replace(/\s+NOT NULL$/, '')
+      statements.push('ALTER TABLE IF EXISTS "public"."' + table + '" ADD COLUMN IF NOT EXISTS ' + definition + ';')
+    }
+  }
+  if (!statements.length) return ''
+  // PostgREST بيقرا الأعمدة مرة واحدة عند التشغيل، فبنقوله يقراها تاني بعد الإضافة.
+  statements.push("NOTIFY pgrst, 'reload schema';")
+  return statements.join('\n')
+}
+
 const ensureDatabase = async () => {
   const sql = 'select 1 from pg_database where datname = \'' + DB.name + '\''
   let exists = await psql(sql, undefined, 'postgres')
@@ -427,6 +451,17 @@ const prepareDatabase = async (remainingMs: number) => {
     if (result.code !== 0) throw new StartupError('تجهيز قاعدة البيانات (' + file + ')', 'migration ' + file + ' failed: ' + result.output.slice(-400), { retryable: false })
     writeFileSync(marker, file)
     log('applied ' + file)
+  }
+
+  // بعد الترحيل: بنطابق قاعدة الجهاز مع السكيما الحالية عمود بعمود.
+  // الإصلاح مش إجباري: لو فشل بنسجله ونكمّل، والشاشات بتقول إن العمود ناقص بدل ما البرنامج يقف.
+  const repairSql = buildSchemaRepairSql(join(backendRoot(), 'sql', '02-schema.sql'))
+  if (repairSql) {
+    setState({ step: 'مطابقة الأعمدة', progress: 80, message: 'بنتأكد إن كل الأعمدة اللي البرنامج بيقراها موجودة...' })
+    const repairPath = join(dataRoot(), 'sql', 'schema-repair.sql')
+    writeFileSync(repairPath, repairSql)
+    const repair = await psql('', repairPath, DB.name, [])
+    log('schema repair ' + (repair.code === 0 ? 'ok' : 'with errors: ' + repair.output.slice(-400)))
   }
 }
 
