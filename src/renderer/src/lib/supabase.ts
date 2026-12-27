@@ -17,12 +17,17 @@ if (typeof window !== 'undefined' && window.egsoft?.freshLogin) {
 }
 
 
-// إعدادات الاتصال بتتقرا من الإعدادات المحفوظة على الجهاز (شاشة إعدادات الأجهزة)،
-// والقيم اللي جوه ملف .env بتبقى الاحتياطي لو الجهاز لسه ماتظبطش.
+// إعدادات الاتصال بتتقرا من الإعدادات المحفوظة على الجهاز، والقيم اللي جوه ملف .env بتبقى الاحتياطي لو الجهاز لسه ماتظبطش.
+// لو المثبّت قال إن الجهاز فرعي، العنوان والمفتاح من المثبّت بس: البرنامج مايقراش حاجة المستخدم يقدر يغيّرها.
 export const readDeviceConfig = () => {
   const fallbackUrl = String(import.meta.env.VITE_SUPABASE_URL || '')
   const fallbackKey = String(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || '')
   if (typeof window === 'undefined') return { url: fallbackUrl, key: fallbackKey, role: '', name: '' }
+  const installed = window.egsoft?.installerDevice
+  if (installed && installed.role === 'sub') {
+    // جهاز فرعي: العنوان والمفتاح اللي اتقرا وقت التثبيت، ومفيش رجوع للاحتياطي عشان مايتوصلش بمشروع تاني بالغلط.
+    return { url: installed.url, key: installed.key, role: 'client', name: window.localStorage.getItem('egsoft.device.name') || '' }
+  }
   const savedUrl = window.localStorage.getItem('egsoft.server.url') || ''
   const savedKey = window.localStorage.getItem('egsoft.server.key') || ''
   return {

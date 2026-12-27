@@ -20,6 +20,23 @@ type PrinterTestResult = { ok: boolean; message: string }
 type PrintResult = { ok: boolean; message: string; canceled?: boolean }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
 type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
+type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; problem: string }
+
+// دور الجهاز وعنوانه ومفتاحه بيتحددوا وقت التثبيت (build/installer.nsh).
+// بنقراهم من العملية الرئيسية قبل أي كود في الواجهة، وبنحطّهم في المكان اللي البرنامج بيقرا منه،
+// فأي قيمة قديمة على الجهاز بتتبدّل باللي في المثبّت. مفيش شاشة في البرنامج بتكتب فيهم.
+const installerDevice = ((): InstallerDevice | null => {
+  try { return (ipcRenderer.sendSync('egsoft:installer-device') as InstallerDevice | null) || null } catch { return null }
+})()
+if (installerDevice) {
+  try {
+    if (installerDevice.url) window.localStorage.setItem('egsoft.server.url', installerDevice.url)
+    if (installerDevice.key) window.localStorage.setItem('egsoft.server.key', installerDevice.key)
+    window.localStorage.setItem('egsoft.device.role', installerDevice.role === 'sub' ? 'client' : 'server')
+  } catch (error) {
+    console.warn('تعذر حفظ إعداد المثبّت', error)
+  }
+}
 
 contextBridge.exposeInMainWorld('egsoft', {
   platform: process.platform,
@@ -49,7 +66,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   branchReset: (options: { folder: string; shopName: string; confirmShopName: string }): Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }> => ipcRenderer.invoke('egsoft:branch-reset', options),
   reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
   backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
-  setBackendManaged: (managed: boolean): Promise<{ ok: boolean; managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed-set', managed),
+  installerDevice,
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
   backupNow: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-now'),
@@ -86,7 +103,7 @@ export type EgsoftBridge = {
   branchReset: (options: { folder: string; shopName: string; confirmShopName: string }) => Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }>
   reloadApp: () => Promise<{ ok: boolean }>
   backendManaged: () => Promise<{ managed: boolean }>
-  setBackendManaged: (managed: boolean) => Promise<{ ok: boolean; managed: boolean }>
+  installerDevice: InstallerDevice | null
   backendState: () => Promise<BackendSnapshot>
   backendStart: () => Promise<BackendSnapshot>
   onBackendProgress: (callback: (state: BackendSnapshot) => void) => () => void

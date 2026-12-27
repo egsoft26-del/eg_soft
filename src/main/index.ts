@@ -7,6 +7,7 @@ import { backendState, dataRootPath, markOwnerPasswordChanged, startBackend, sto
 import { backupStatus, backupsDir, lastBackupPath, runBackup, startDailyBackup } from './backup'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
+import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
@@ -14,6 +15,9 @@ type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 // عشان أي نسخة شغالة على Docker ماتتأثرش.
 const backendConfigPath = () => join(app.getPath('userData'), 'backend-config.json')
 const readBackendConfig = (): { managed: boolean } => {
+  // المثبّت هو اللي بيحدد الدور: جهاز فرعي مايشغّلش قاعدة بيانات ولا مرة، ومفيش أي مسار
+  // في البرنامج بيغيّر الاختيار ده (شاشة إعدادات الجهاز مابقاش فيها دور ولا عنوان ولا مفتاح).
+  if (installerDevice) return { managed: deviceRunsLocalDatabase(installerDevice) }
   try {
     if (!existsSync(backendConfigPath())) {
       // نسخة مسطّبة على جهاز محل بتدير قاعدة بياناتها بنفسها من أول تشغيل.
@@ -40,6 +44,13 @@ try {
   app.setPath('userData', dataRootChoice.root)
   console.warn('[config] data root ' + dataRootChoice.root + ' (' + dataRootChoice.source + ')' + (dataRootChoice.migratedFrom ? ', moved from ' + dataRootChoice.migratedFrom : ''))
 } catch (error) { console.warn('[config] userData', error) }
+
+// اختيار المثبّت: رئيسي ولا فرعي، والعنوان والمفتاح لو فرعي.
+// ده المصدر الوحيد للدور، وبيتقرا مرة واحدة بعد ما مجلد البيانات يتحدد.
+const installerDevice = readInstallerDevice(dataRootChoice.root)
+if (installerDevice) {
+  console.warn('[config] installer device ' + installerDevice.role + ' from ' + installerDevice.source + (installerDevice.problem ? ' (' + installerDevice.problem + ')' : ''))
+}
 
 // أيقونة التطبيق: في التطوير بتتقرا من مجلد resources، وبعد التثبيت من موارد التطبيق.
 const appIconPath = () => (app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../resources/icon.png'))
@@ -259,16 +270,22 @@ ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
   }
 })
 
-// معلومات الجهاز: الاسم وعناوين الشبكة، عشان شاشة إعدادات الأجهزة تبني رابط الاتصال.
+// معلومات الجهاز: الاسم وعناوين الشبكة، عشان شاشة الجهاز تبني رابط الاتصال.
+// الدور والعنوان والمفتاح بيتقروا من المثبّت للعرض بس: مفيش IPC بيغيّرهم.
 ipcMain.handle('egsoft:backend-managed', () => readBackendConfig())
-ipcMain.handle('egsoft:backend-managed-set', (_event, managed: boolean) => {
-  try {
-    writeFileSync(backendConfigPath(), JSON.stringify({ managed: Boolean(managed) }, null, 2))
-    return { ok: true, managed: Boolean(managed) }
-  } catch (error) { console.warn('[backend] config write', error); return { ok: false, managed: readBackendConfig().managed } }
+ipcMain.on('egsoft:installer-device', (event) => {
+  event.returnValue = installerDevice
+    ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, problem: installerDevice.problem }
+    : null
 })
 ipcMain.handle('egsoft:backend-state', () => backendState())
-ipcMain.handle('egsoft:backend-start', () => startBackend())
+ipcMain.handle('egsoft:backend-start', () => {
+  // جهاز فرعي مالوش قاعدة بيانات على الجهاز خالص، فمافيش أي طريقة نشغّلها.
+  if (installerDevice && !deviceRunsLocalDatabase(installerDevice)) {
+    return { ...backendState(), phase: 'idle' as const, step: '', progress: 0, message: 'الجهاز ده فرعي: قاعدة البيانات شغالة على الجهاز الرئيسي.', apiUrl: '', apiKey: '', detail: '', reason: '' }
+  }
+  return startBackend()
+})
 
 // هوية الجهاز: كود الفرع بيتولد مرة واحدة وبيتخزن في ملف جوه مجلد بيانات البرنامج (مش في التطبيق نفسه)،
 // فإعادة التثبيت فوق نفس الجهاز بتحتفظ بنفس الكود، والتثبيت على جهاز تاني بياخد كود جديد.
@@ -454,7 +471,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     minWidth: Math.min(1100, winWidth),
     minHeight: Math.min(720, winHeight),
     backgroundColor: '#f5f7fb',
-    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الأجهزة' }[page]) : 'مطعم النخيل | EG SOFT POS',
+    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الجهاز' }[page]) : 'مطعم النخيل | EG SOFT POS',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -504,6 +521,8 @@ ipcMain.handle('egsoft:backup-open-folder', async () => {
 app.whenReady().then(() => {
   // ويندوز بيستخدم المعرّف ده لشريط المهام والأيقونة، وبيتظبط كمان من إعدادات البناء.
   if (process.platform === 'win32') app.setAppUserModelId('com.egsoft.pos')
+  // علامة الدور: المثبّت بيقراها في الترقية لو مفيش ملف اختيار.
+  writeDeviceRoleMarker(dataRootChoice.root, readBackendConfig().managed ? 'main' : 'sub')
   // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.
   if (readBackendConfig().managed) {
     void startBackend().then(() => startDailyBackup())
