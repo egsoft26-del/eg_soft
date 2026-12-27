@@ -93,16 +93,29 @@ if (Test-Path $postgrestExe) {
 } else {
   Write-Host 'Downloading PostgREST 12.2.12...'
   $zip = Join-Path $work 'postgrest.zip'
-  try {
-    Invoke-WebRequest -Uri $PostgrestUrl -OutFile $zip -UseBasicParsing
-  } catch {
+  # The release link redirects to a signed URL, so let curl follow it rather
+  # than trusting Invoke-WebRequest with a file of this kind.
+  & curl.exe -L --fail --retry 5 --retry-delay 3 --retry-all-errors -o $zip $PostgrestUrl
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $zip)) {
     Stop-Build "could not download PostgREST from $PostgrestUrl"
   }
+  if ((Get-Item $zip).Length -lt 1MB) {
+    Stop-Build 'the PostgREST download is much smaller than it should be'
+  }
   Write-Host 'Unpacking PostgREST...'
+  $pgRestDir = Join-Path $work 'postgrest'
+  New-Item -ItemType Directory -Force -Path $pgRestDir | Out-Null
   try {
-    Expand-Archive -Path $zip -DestinationPath (Join-Path $work 'postgrest') -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+    foreach ($entry in $archive.Entries) {
+      if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+      $dest = Join-Path $pgRestDir $entry.Name
+      [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dest, $true)
+    }
+    $archive.Dispose()
   } catch {
-    Stop-Build 'the PostgREST download finished but the archive could not be opened'
+    Stop-Build ("the PostgREST archive could not be opened: " + $_.Exception.Message)
   }
   $found = Get-ChildItem -Path (Join-Path $work 'postgrest') -Recurse -Filter 'postgrest.exe' | Select-Object -First 1
   if (-not $found) {
