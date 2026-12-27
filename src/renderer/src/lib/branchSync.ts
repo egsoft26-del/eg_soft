@@ -245,6 +245,18 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
 const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0 }
 // الفلوس بتتقرب لقرشين عشان الجمع ما يطلعش 145.99999999 على اللوحة.
 const money2 = (value: number) => Math.round((Number.isFinite(value) ? value : 0) * 100) / 100
+// قوائم المعرفات بتتبعت على دفعات: ساعة مزدحمة فيها مئات الأوردرات، والطلب الواحد الطويل بيرجع
+// «Failed to fetch» من المشروع. نفس اللي شاشة الإيراد بتعمله.
+const IN_CHUNK = 100
+const fetchInChunks = async <T,>(ids: string[], run: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>): Promise<{ data: T[]; error: { message?: string } | null }> => {
+  const rows: T[] = []
+  for (let start = 0; start < ids.length; start += IN_CHUNK) {
+    const result = await run(ids.slice(start, start + IN_CHUNK))
+    if (result.error) return { data: rows, error: result.error }
+    rows.push(...((result.data || []) as T[]))
+  }
+  return { data: rows, error: null }
+}
 // سداد عمولة الطيار بيتسجل في order_payments بطرق زي driver_commission و driver_commission_cash.
 // دي فلوس بتتسلم للطيار، مش تحصيل من عميل، فما تدخلش في المحصّل ولا في خانات طرق السداد.
 const isCommissionPayment = (method: string) => method.toLowerCase().startsWith('driver_commission')
@@ -276,7 +288,9 @@ export type HourPayload = {
   delivery_commissions_total: number
   orders_count: number
   payments: { cash: number; card: number; wallet: number }
-  top_items: { name: string; category: string; quantity: number; revenue: number }[]
+  // كل الأصناف المتباعة في الساعة، مش أعلى 20 بس: اللوحة بتجمع الساعات، ولو قصينا هنا
+  // مجموع اليوم على الموقع يطلع أقل من الحقيقة. الترتيب: الكمية، وبعدها القيمة، وبعدها الاسم.
+  top_items: { product_id: string; name: string; category: string; quantity: number; revenue: number }[]
   expenses: { category: string; amount: number }[]
   expenses_total: number
   returns_count: number
@@ -329,29 +343,37 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   const cancelled = hourOrders.filter(order => order.status === 'cancelled')
   const ids = live.map(order => String(order.id))
 
+  const db = supabase
   let items: Record<string, unknown>[] = []
   if (ids.length) {
-    const itemsResult = await supabase.from('order_items').select('order_id,product_id,product_name,quantity,line_total').in('order_id', ids)
+    const itemsResult = await fetchInChunks<Record<string, unknown>>(ids, batch => db.from('order_items').select('order_id,product_id,product_name,quantity,line_total').in('order_id', batch))
     if (itemsResult.error) throw new Error(describeDbError(itemsResult.error, 'تعذر قراءة أصناف الساعة'))
-    items = (itemsResult.data || []) as Record<string, unknown>[]
+    items = itemsResult.data
   }
   const paymentsResult = ids.length
-    ? await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id', ids)
+    ? await fetchInChunks<Record<string, unknown>>(ids, batch => db.from('order_payments').select('order_id,payment_method,amount').in('order_id', batch))
     : { data: [] as Record<string, unknown>[], error: null }
-  const payments = (paymentsResult.data || []) as Record<string, unknown>[]
+  const payments = paymentsResult.data
 
   const products = await supabase.from('products').select('id,category_id')
   const categories = await supabase.from('menu_categories').select('id,name')
   const productCategory = new Map(((products.data || []) as Record<string, unknown>[]).map(product => [String(product.id), String(product.category_id || '')]))
   const categoryName = new Map(((categories.data || []) as Record<string, unknown>[]).map(category => [String(category.id), String(category.name || '')]))
 
-  const byItem = new Map<string, { name: string; category: string; quantity: number; revenue: number }>()
+  // التجميع بالصنف نفسه (product_id) مش بالاسم: اسمين متشابهين ممكن يكونوا صنفين مختلفين،
+  // والاسم بيتغير على الصنف فيبقى في أوردرات قديمة بالاسم القديم. الأصناف اللي بلا product_id
+  // (سطر يدوي) بتتجمّع بالاسم.
+  const byItem = new Map<string, { product_id: string; name: string; category: string; quantity: number; revenue: number }>()
   for (const item of items) {
+    const productId = String(item.product_id || '')
     const name = String(item.product_name || '—')
-    const category = categoryName.get(productCategory.get(String(item.product_id || '')) || '') || ''
-    const current = byItem.get(name) || { name, category, quantity: 0, revenue: 0 }
-    byItem.set(name, { ...current, quantity: current.quantity + num(item.quantity), revenue: current.revenue + num(item.line_total) })
+    const key = productId ? 'id:' + productId : 'name:' + name
+    const category = categoryName.get(productCategory.get(productId) || '') || ''
+    const current = byItem.get(key) || { product_id: productId, name, category, quantity: 0, revenue: 0 }
+    byItem.set(key, { ...current, quantity: current.quantity + num(item.quantity), revenue: current.revenue + num(item.line_total) })
   }
+  // ترتيب ثابت: الكمية الأول (هو اللي بيخصه)، وبعدها القيمة، وبعدها الاسم عشان التعادل ما يبقاش صدفة.
+  const itemRows = [...byItem.values()].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue || a.name.localeCompare(b.name, 'ar'))
 
   const totals = { cash: 0, card: 0, wallet: 0 }
   // المحصّل: نفس أوردرات الساعة بالظبط (نفس مجموعة الصفوف ونفس فلتر يوم التشغيل)، وبناخد منها
@@ -386,7 +408,7 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
     delivery_commissions_total: money2(deliveryCommissions),
     orders_count: live.length,
     payments: { cash: money2(totals.cash), card: money2(totals.card), wallet: money2(totals.wallet) },
-    top_items: [...byItem.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 20),
+    top_items: itemRows,
     expenses: [],
     expenses_total: 0,
     returns_count: cancelled.length,
