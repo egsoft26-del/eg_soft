@@ -243,6 +243,18 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
 // ---- تجهيز بيانات الساعة
 
 const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0 }
+// الفلوس بتتقرب لقرشين عشان الجمع ما يطلعش 145.99999999 على اللوحة.
+const money2 = (value: number) => Math.round((Number.isFinite(value) ? value : 0) * 100) / 100
+// سداد عمولة الطيار بيتسجل في order_payments بطرق زي driver_commission و driver_commission_cash.
+// دي فلوس بتتسلم للطيار، مش تحصيل من عميل، فما تدخلش في المحصّل ولا في خانات طرق السداد.
+const isCommissionPayment = (method: string) => method.toLowerCase().startsWith('driver_commission')
+// نفس خانات اللوحة التلاتة (نقدي، بطاقة، محفظة) عشان العقد ما يتغيّرش.
+const paymentBucket = (method: string): 'cash' | 'card' | 'wallet' => {
+  const value = method.toLowerCase()
+  if (value === 'cash') return 'cash'
+  if (value === 'card' || value === 'bank_transfer') return 'card'
+  return 'wallet'
+}
 const hourStart = (date = new Date()) => new Date(Math.floor(date.getTime() / 3600000) * 3600000)
 const hourKey = (date: Date) => date.toISOString().slice(0, 13) + ':00:00Z'
 const cairoDate = (date: Date) => {
@@ -254,7 +266,14 @@ const cairoDate = (date: Date) => {
 export type HourPayload = {
   currency: string
   business_date: string
+  // المسجّل: مجموع قيمة أوردرات الساعة (اللي اتحاسب عليه العميل، مش اللي دخل الدرج).
   sales_total: number
+  // نفس رقم sales_total بالاسم الصريح، عشان اللوحة تسميه «المسجّل» وما يتلخبطش مع المحصّل.
+  billed_total: number
+  // المحصّل: اللي دخل فعلاً من العملاء على نفس أوردرات الساعة (بدون سداد عمولة الطيار).
+  collected_total: number
+  // عمولات الدليفري على نفس الأوردرات، عشان اللوحة تقدر تعرض الصافي لو حبّت.
+  delivery_commissions_total: number
   orders_count: number
   payments: { cash: number; card: number; wallet: number }
   top_items: { name: string; category: string; quantity: number; revenue: number }[]
@@ -269,7 +288,7 @@ export type HourPayload = {
   running_delivery: number
 }
 
-export const buildHourPayload = async (bucket: Date): Promise<HourPayload | null> => {
+export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promise<HourPayload | null> => {
   if (!supabase) return null
   const restaurant = await supabase.from('restaurants').select('id,name,currency_code').order('is_active', { ascending: false }).limit(1).maybeSingle()
   const from = bucket.toISOString()
@@ -277,20 +296,29 @@ export const buildHourPayload = async (bucket: Date): Promise<HourPayload | null
   // يوم التشغيل مش تاريخ الميلادي: البرنامج كله بيحسب باليوم اللي بيتقفل الساعة 1-2 صباحًا.
   // لو حسبنا الساعة بالساعة من created_at بس، أوردر الساعة 12:30 بعد نص الليل بيتحسب في يوم
   // غير اللي الشاشة بتحسبه، وأرقام اللوحة تختلف عن أرقام المحل. فبنفلتر على يوم التشغيل كمان.
-  const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-  // يوم التشغيل المفتوح هو اللي الشاشة بتحسب عليه. لو مفيش مفتوح (بعد الإقفال) بناخد آخر يوم.
-  const openDay = branch.data?.id
-    ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).eq('status', 'open').order('business_day_number', { ascending: false }).limit(1).maybeSingle()
-    : { data: null }
-  const day = openDay.data
-    ? openDay
-    : branch.data?.id
-      ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+  // لما بنعيد رفع ساعات يوم مقفول بنثبّت اليوم بالمعرف، عشان الإقفال بيفتح يوم جديد والبحث عن
+  // «اليوم المفتوح» هيلاقي اليوم الجديد مش اللي بنرفع ساعاته.
+  let day: { data: Record<string, unknown> | null } = { data: null }
+  if (businessDayId) {
+    const pinned = await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('id', businessDayId).maybeSingle()
+    day = { data: (pinned.data || null) as Record<string, unknown> | null }
+  }
+  if (!day.data) {
+    const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+    // يوم التشغيل المفتوح هو اللي الشاشة بتحسب عليه. لو مفيش مفتوح (بعد الإقفال) بناخد آخر يوم.
+    const openDay = branch.data?.id
+      ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).eq('status', 'open').order('business_day_number', { ascending: false }).limit(1).maybeSingle()
       : { data: null }
+    day = openDay.data
+      ? { data: openDay.data as Record<string, unknown> }
+      : branch.data?.id
+        ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+        : { data: null }
+  }
   const dayId = String(day.data?.id || '')
   let ordersQuery = supabase
     .from('orders')
-    .select('id,invoice_number,order_type,status,total,paid_amount,table_id,created_at')
+    .select('id,invoice_number,order_type,status,total,paid_amount,table_id,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_commission_amount')
     .gte('created_at', from)
     .lt('created_at', to)
   if (dayId) ordersQuery = ordersQuery.eq('business_day_id', dayId)
@@ -326,24 +354,38 @@ export const buildHourPayload = async (bucket: Date): Promise<HourPayload | null
   }
 
   const totals = { cash: 0, card: 0, wallet: 0 }
+  // المحصّل: نفس أوردرات الساعة بالظبط (نفس مجموعة الصفوف ونفس فلتر يوم التشغيل)، وبناخد منها
+  // سداد العميل بس. صفوف سداد عمولة الطيار مش تحصيل، فبتتستثنى من المحصّل ومن الخانات التلاتة،
+  // وبالتالي المحصّل ما بيكبرش بأرقام مش داخلة الدرج.
+  let collected = 0
   for (const payment of payments) {
     const method = String(payment.payment_method || '')
     const amount = num(payment.amount)
-    if (method === 'cash') totals.cash += amount
-    else if (method === 'card' || method === 'bank_transfer') totals.card += amount
-    else totals.wallet += amount
+    // نفس قاعدة شاشة الإيراد: الصفوف الصفرية أو السالبة مش تحصيل.
+    if (amount <= 0) continue
+    if (isCommissionPayment(method)) continue
+    collected += amount
+    totals[paymentBucket(method)] += amount
   }
+  // عمولة الدليفري على نفس أوردرات الساعة، زي «عمولات الدليفري» في شاشة الإيراد.
+  const deliveryCommissions = live
+    .filter(order => String(order.order_type) === 'delivery' && order.delivery_driver_received && order.delivery_driver_id)
+    .reduce((sum, order) => sum + Math.max(0, num(order.delivery_driver_commission_amount)), 0)
 
   // الحالة اللحظية: طاولات مفتوحة ودليفري شغال (مش محدودة بالساعة).
   const openOrders = await supabase.from('orders').select('id,order_type,table_id,status').eq('status', 'open')
   const openRows = (openOrders.data || []) as Record<string, unknown>[]
 
+  const billed = live.reduce((sum, order) => sum + num(order.total), 0)
   return {
     currency: String(restaurant.data?.currency_code || 'EGP'),
     business_date: day.data?.opened_at ? cairoDate(new Date(String(day.data.opened_at))) : cairoDate(bucket),
-    sales_total: live.reduce((sum, order) => sum + num(order.total), 0),
+    sales_total: money2(billed),
+    billed_total: money2(billed),
+    collected_total: money2(collected),
+    delivery_commissions_total: money2(deliveryCommissions),
     orders_count: live.length,
-    payments: totals,
+    payments: { cash: money2(totals.cash), card: money2(totals.card), wallet: money2(totals.wallet) },
     top_items: [...byItem.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 20),
     expenses: [],
     expenses_total: 0,
@@ -367,13 +409,13 @@ export const buildHourPayload = async (bucket: Date): Promise<HourPayload | null
 // شكل الحمولة اللي بيتبعت في p_payload. لو العقد اتغيّر، بيتغيّر هنا وبس.
 export const toContractPayload = (payload: HourPayload) => payload
 
-export const ingestHour = async (bucket: Date, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+export const ingestHour = async (bucket: Date, config = readSyncConfig(), businessDayId = ''): Promise<{ ok: boolean; message: string }> => {
   if (!config.branchId || !config.ingestKey) {
     const registered = await registerBranch(config)
     if (!registered.ok) return registered
     config = readSyncConfig()
   }
-  const payload = await buildHourPayload(bucket)
+  const payload = await buildHourPayload(bucket, businessDayId)
   if (!payload) return { ok: false, message: 'مش قادر أجهّز بيانات الساعة.' }
   const result = await rpc('ingest_hourly_summary', {
     p_branch_id: config.branchId,
@@ -534,6 +576,53 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
 
 export const syncBackoffMs = () => Math.min(REPOST_EVERY, 15000 * Math.pow(2, Math.min(failureCount, 5)))
 
+// يوم التشغيل اللي بنشتغل عليه دلوقتي: المفتوح، ولو مفيش (بعد الإقفال) آخر يوم.
+const resolveBusinessDayId = async (): Promise<string> => {
+  if (!supabase) return ''
+  const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+  if (!branch.data?.id) return ''
+  const open = await supabase.from('business_days').select('id,status').eq('branch_id', branch.data.id).eq('status', 'open').order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+  if (open.data?.id) return String(open.data.id)
+  const latest = await supabase.from('business_days').select('id,status').eq('branch_id', branch.data.id).order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+  return String(latest.data?.id || '')
+}
+
+// إعادة رفع ساعات يوم تشغيل كامل مرة واحدة.
+// السبب: التحصيل بيوصل بعد ساعة الأوردر. الطيار بيسلّم فلوسه في تصفية آخر اليوم، فالدفعة بتتسجل
+// في ساعة متأخرة، وساعة الأوردر كانت اترفعت بدري وهي ناقصة تحصيل. ولحد دلوقتي الساعة القديمة
+// ما كانتش بتترفع تاني أبدًا، فالمحصّل على اللوحة يفضل ناقص للأبد. فبنعيد رفع ساعات اليوم
+// في اللحظتين اللي الرقم فيهما مهم: لما اللوحة تطلب تحديث، ولما اليوم يتقفل.
+// الرفع upsert على نفس الساعة، فالتكرار مش بيعمل صفوف زيادة.
+export const repostBusinessDay = async (businessDayId: string): Promise<{ ok: boolean; hours: number; failed: number; message: string }> => {
+  if (!supabase || !businessDayId) return { ok: true, hours: 0, failed: 0, message: '' }
+  const config = readSyncConfig()
+  if (!config.branchId || !config.ingestKey) return { ok: true, hours: 0, failed: 0, message: '' }
+  const dayResult = await supabase.from('business_days').select('id,opened_at,closed_at').eq('id', businessDayId).maybeSingle()
+  const openedAt = String(dayResult.data?.opened_at || '')
+  if (!openedAt) return { ok: false, hours: 0, failed: 0, message: 'مش قادر أقرأ يوم التشغيل عشان أعيد رفع ساعاته.' }
+  const openedMs = new Date(openedAt).getTime()
+  const closedAt = String(dayResult.data?.closed_at || '')
+  const closedMs = closedAt ? new Date(closedAt).getTime() : 0
+  const ordersResult = await supabase.from('orders').select('created_at').eq('business_day_id', businessDayId)
+  if (ordersResult.error) return { ok: false, hours: 0, failed: 0, message: describeDbError(ordersResult.error, 'تعذر قراءة ساعات اليوم') }
+  // الساعات اللي فيها أوردرات بس، من غير ساعات فاضية تتبعت من غير داعي.
+  const buckets = new Set<string>()
+  for (const row of (ordersResult.data || []) as Record<string, unknown>[]) {
+    const at = new Date(String(row.created_at || '')).getTime()
+    if (!Number.isFinite(at)) continue
+    if (Number.isFinite(openedMs) && at < openedMs) continue
+    if (closedMs && at > closedMs) continue
+    buckets.add(hourKey(hourStart(new Date(at))))
+  }
+  const keys = [...buckets].sort()
+  let failed = 0
+  for (const key of keys) {
+    const result = await ingestHour(new Date(key), readSyncConfig(), businessDayId)
+    if (!result.ok) failed += 1
+  }
+  return { ok: failed === 0, hours: keys.length, failed, message: failed ? 'فيه ' + failed + ' ساعة من اليوم ما اترفعتش على اللوحة.' : '' }
+}
+
 export const startBranchSync = () => {
   const timers: number[] = []
   let stopped = false
@@ -547,22 +636,30 @@ export const startBranchSync = () => {
     safe(() => syncNow('quarter'))
   }, REPOST_EVERY))
 
-  // سؤال اللوحة: كل دقيقة، ولو فيه طلب بنرفع على طول.
+  // سؤال اللوحة: كل دقيقة، ولو فيه طلب بنرفع على طول. مع الطلب بنعيد رفع ساعات اليوم كلها،
+  // عشان تحصيل اتسجل بعد ساعة الأوردر (تصفية طيار مثلًا) يظهر على اللوحة مش يفضل ناقص.
   timers.push(window.setInterval(() => {
     if (stopped) return
     safe(async () => {
       const config = readSyncConfig()
       if (!config.branchId || !config.ingestKey) return
       const claim = await claimSyncRequest(config)
-      if (claim.requested) await syncNow('request')
+      if (claim.requested) {
+        await syncNow('request')
+        await repostBusinessDay(await resolveBusinessDayId())
+      }
     })
   }, REQUEST_POLL))
 
   const onOnline = () => { if (!stopped) safe(() => syncNow('online')) }
-  const onClose = () => {
+  const onClose = (event: Event) => {
     if (stopped) return
     safe(async () => {
+      // صفحة الإيراد بتبعت معرف اليوم اللي اتقفل، عشان الإقفال بيفتح يوم جديد وإحنا عايزين
+      // نرفع ساعات اليوم المقفول هو.
+      const detail = (event as CustomEvent<{ businessDayId?: string }>).detail
       await syncNow('close')
+      await repostBusinessDay(String(detail?.businessDayId || '') || await resolveBusinessDayId())
       await ingestAttendance(cairoDate(new Date()))
     })
   }
