@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2, Wifi } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { currentDeviceId } from '../lib/deviceId'
 import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } from './receiptPrinter'
 import { LiveClock } from '../components/LiveClock'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
@@ -401,7 +402,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (!sessionOrderId) {
         const opened = await supabase.from('orders').insert({
           restaurant_id:restaurantId, branch_id:branchId, order_type:'dine_in', table_id:tableId,
-          subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open'
+          subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open',
+          device_id: await currentDeviceId()
         }).select('id').single()
         if (opened.error || !opened.data) { setSaveError('تعذر فتح طلب على الطاولة: ' + describeDbError(opened.error, 'خطأ غير معروف')); setWifiBusy(false); return }
         sessionOrderId = opened.data.id
@@ -631,6 +633,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (!orderId) {
       const created = await supabase.from('orders').insert({
         restaurant_id: restaurantId, branch_id: branchId, order_type: orderType,
+        device_id: await currentDeviceId(),
         table_id: type === 'صالة' ? tableId : null,
         customer_name: customer.trim() || null, customer_phone: phone.trim() || null,
         customer_address: type === 'دليفري' ? [address.trim(), governorate.trim(), city.trim(), street.trim(), buildingNumber.trim() ? 'عمارة ' + buildingNumber.trim() : '', apartmentNumber.trim() ? 'شقة ' + apartmentNumber.trim() : '', floor.trim() ? 'الدور ' + floor.trim() : '', landmark.trim() ? 'علامة مميزة: ' + landmark.trim() : '', deliveryNotes.trim() ? 'ملاحظات: ' + deliveryNotes.trim() : ''].filter(Boolean).join(' - ') : null,

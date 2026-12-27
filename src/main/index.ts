@@ -8,8 +8,19 @@ import { backupStatus, backupsDir, clearQuitBackupReport, lastBackupPath, QUIT_B
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
+import { verifyLicencePassword } from './licence-password'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
+
+// أداة الترخيص اللي جنب البرنامج (licence.bat) بتتأكد من باسورد المالك من هنا، قبل ما
+// تلمس أي حاجة في قاعدة البيانات. الباسورد بييجي على stdin، ومش بيتكتب في أي لوج ولا على
+// الشاشة: النتيجة كلها في كود الخروج (0 = الباسورد صح، 1 = غلط). الوضع ده بيقفل على طول
+// قبل ما أي نافذة تفتح أو قاعدة البيانات تقوم، فمفيش أي أثر ليه في البرنامج.
+if (process.argv.includes('--licence-check')) {
+  let licencePassword = ''
+  try { licencePassword = (readFileSync(0, 'utf8').split(/\r?\n/)[0] || '') } catch { licencePassword = '' }
+  process.exit(verifyLicencePassword(licencePassword) ? 0 : 1)
+}
 
 // إعداد إدارة قاعدة البيانات: بيتخزن في ملف جانب بيانات المستخدم، والافتراضي إنه مقفول
 // عشان أي نسخة شغالة على Docker ماتتأثرش.
