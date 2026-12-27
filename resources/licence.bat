@@ -34,12 +34,7 @@ echo ============================================
 echo.
 
 if not exist "%PSQL%" goto :no_database
-if not exist "%APPEXE%" goto :no_device
-echo [X] This device id could not be read, so the licence cannot be set here.
-echo     Run this file on the device itself, on Windows, as an administrator.
-goto :done
-
-:no_program
+if not exist "%APPEXE%" goto :no_program
 
 rem This device's id: the same machine fingerprint the program uses.
 set "DEVICE="
@@ -156,6 +151,7 @@ echo Cancelled. Nothing was changed.
 :done
 if exist "%OUT%" del "%OUT%" >nul 2>&1
 echo.
-pause
+echo Press any key to close this window.
+pause >nul
 endlocal
 exit /b 0

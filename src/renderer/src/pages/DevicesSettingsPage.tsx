@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Printer, RefreshCw, Save, Server, Wifi } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Printer, RefreshCw, Save, Server, ShieldAlert, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
 import { ensureBranchIdentity, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
@@ -7,6 +7,8 @@ import RestaurantNameCard from '../components/RestaurantNameCard'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
+// جدار الحماية على الجهاز الرئيسي: لو القاعدة مش موجودة، الأجهزة الفرعية مش بتوصل للمنفذ 8000.
+type FirewallStatus = { applies: boolean; allowed: boolean; state: string; message: string }
 
 const backupTime = (iso: string) => {
   if (!iso) return 'لسه مفيش نسخة'
@@ -42,6 +44,9 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [busy, setBusy] = useState(false)
   const [backup, setBackup] = useState<BackupSnapshot | null>(null)
   const [backupBusy, setBackupBusy] = useState(false)
+  // جدار الحماية: بيتبان سطر واحد بس لو الجهاز ده رئيسي والقاعدة لسه مش موجودة.
+  const [firewall, setFirewall] = useState<FirewallStatus | null>(null)
+  const [firewallBusy, setFirewallBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   // طابعة فاتورة العميل على الجهاز ده: بتتحفظ على الجهاز نفسه، مش في قاعدة البيانات المشتركة.
@@ -73,6 +78,8 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       setAutostart(Boolean(result.autostart))
       const backupResult = await window.egsoft?.backupStatus?.()
       if (backupResult) setBackup(backupResult)
+      const firewallResult = await window.egsoft?.firewallStatus?.()
+      if (firewallResult) setFirewall(firewallResult)
     }
     void load()
   }, [])
@@ -195,6 +202,19 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     } finally { setPrinterTesting(false) }
   }
 
+  // إعادة المحاولة: بترجع تطلب الصلاحية وتضيف قاعدة المنفذ 8000 على الشبكة المحلية.
+  const allowFirewall = async () => {
+    const bridge = window.egsoft
+    if (!bridge?.firewallApply) return
+    setError(''); setNotice('')
+    setFirewallBusy(true)
+    try {
+      const result = await bridge.firewallApply()
+      if (result) setFirewall(result)
+      if (result?.allowed) setNotice('Windows Firewall now allows branch devices on the local network.')
+    } finally { setFirewallBusy(false) }
+  }
+
   const toggleAutostart = async (next: boolean) => {
     const bridge = window.egsoft
     if (!bridge?.setAutostart) { setError('فتح مع الويندوز متاح في النسخة المثبتة بس.'); return }
@@ -225,6 +245,11 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       <div className="devices-actions">
         <button type="button" className="printer-test" onClick={() => void testConnection()} disabled={busy}>{busy ? 'بجرب...' : 'اختبار الاتصال'}</button>
       </div>
+      {firewall?.applies && !firewall.allowed && <div className="devices-error devices-firewall">
+        <ShieldAlert size={16}/>
+        <span>{firewall.message}</span>
+        <button type="button" className="printer-test" onClick={() => void allowFirewall()} disabled={firewallBusy}>{firewallBusy ? 'Allowing...' : 'Allow'}</button>
+      </div>}
     </section>
 
     <section className="panel devices-card devices-sync-card">

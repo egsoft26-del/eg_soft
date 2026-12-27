@@ -1696,6 +1696,9 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .devices-notice,.devices-error{display:flex;align-items:center;gap:8px;border-radius:9px;padding:10px 12px;font-size:11px}
 .devices-notice{background:#eaf8f1;color:#238a57}
 .devices-error{background:#fdecec;color:#c0392b}
+/* سطر جدار الحماية: النص بيملا السطر، والزر في الطرف. */
+.devices-firewall span{flex:1;line-height:1.7}
+.devices-firewall .printer-test{margin-inline-start:auto;background:#fff;color:#c0392b;border:1px solid #f3c7c3}
 .devices-summary>div{display:flex;justify-content:space-between;font-size:11px;padding:7px 0;border-bottom:1px solid #f0f2f5}
 .devices-summary>div:last-child{border-bottom:0}
 .devices-summary span{color:#8992a1}

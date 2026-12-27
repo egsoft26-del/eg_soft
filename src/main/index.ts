@@ -8,6 +8,7 @@ import { backupStatus, backupsDir, clearQuitBackupReport, lastBackupPath, QUIT_B
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
+import { applyFirewallRules, firewallStatusNow } from './firewall'
 import { verifyLicencePassword } from './licence-password'
 import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
 
@@ -294,6 +295,10 @@ ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
 // معلومات الجهاز: الاسم وعناوين الشبكة، عشان شاشة الجهاز تبني رابط الاتصال.
 // الدور والعنوان والمفتاح بيتقروا من المثبّت للعرض بس: مفيش IPC بيغيّرهم.
 ipcMain.handle('egsoft:backend-managed', () => readBackendConfig())
+// جدار الحماية: الجهاز الرئيسي هو اللي بيستقبل اتصال الأجهزة الفرعية على المنفذ 8000.
+// الشاشة بتقرا الحالة، والزر بيرجع يحاول يضيف القاعدة (بطلب صلاحية لو لسه مش موجودة).
+ipcMain.handle('egsoft:firewall-status', () => firewallStatusNow(readBackendConfig().managed))
+ipcMain.handle('egsoft:firewall-apply', () => applyFirewallRules(readBackendConfig().managed))
 ipcMain.on('egsoft:installer-device', (event) => {
   event.returnValue = installerDevice
     ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, branchName: installerDevice.branchName, currency: installerDevice.currency, problem: installerDevice.problem }
@@ -502,6 +507,9 @@ app.whenReady().then(() => {
   // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.
   if (readBackendConfig().managed) {
     void startBackend().then(() => startDailyBackup())
+    // جدار الحماية: قاعدة دخول على الشبكة المحلية عشان الأجهزة الفرعية توصل للمنفذ 8000.
+    // مرة واحدة في كل تشغيل، ولو القاعدة موجودة مفيش أي طلب صلاحية ولا رسالة.
+    void applyFirewallRules(true)
   }
   createWindow()
   app.on('activate', () => {

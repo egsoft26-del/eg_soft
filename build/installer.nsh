@@ -370,6 +370,49 @@ Function EgsoftDevicePageLeave
   ${EndIf}
 FunctionEnd
 
+; ---------------------------------------------------------------------------------------------
+; جدار الحماية على الجهاز الرئيسي: بوابة التطبيق بتسمع على المنفذ 8000، والأجهزة الفرعية بتوصل
+; عليها من الشبكة المحلية. ويندوز بيمنع الاتصال ده لحد ما قاعدة دخول تتضاف، فالجهاز الفرعي بيقول
+; «تعذر تحميل قاعدة المستخدمين» وهو شغال تمام.
+;
+; القاعدة على الشبكة المحلية بس (بروفايل private وعناوين LocalSubnet)، ومفيش أي قفل للجدار ولا
+; فتح للمنفذ على الإنترنت. لو القاعدة موجودة بالفعل مفيش طلب صلاحية ولا رسالة.
+; البرنامج بيعمل نفس الحاجة أول تشغيل (src/main/firewall.ts) لو المثبّت مالوش صلاحية.
+; ---------------------------------------------------------------------------------------------
+Function EgsoftEnsureFirewallRule
+  nsExec::ExecToStack 'netsh advfirewall firewall show rule name=EGSOFT-POS-Branch-TCP-8000'
+  Pop $0
+  ${If} $0 == 0
+    Return
+  ${EndIf}
+
+  ; الملف المساعد: القاعدتين في طلب صلاحية واحد.
+  ClearErrors
+  FileOpen $9 "$TEMP\egsoft-firewall.cmd" w
+  IfErrors egsoft_firewall_end
+  FileWrite $9 '@echo off$\r$\n'
+  FileWrite $9 'chcp 65001 >nul$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-TCP-8000 dir=in action=allow protocol=TCP localport=8000 profile=private remoteip=localsubnet enable=yes$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-Program dir=in action=allow program="$INSTDIR\${PRODUCT_FILENAME}.exe" profile=private remoteip=localsubnet enable=yes$\r$\n'
+  FileClose $9
+
+  ; الأول من غير طلب صلاحية: المثبّت اللي اتشغل كمسؤول بيضيفها على طول.
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-TCP-8000 dir=in action=allow protocol=TCP localport=8000 profile=private remoteip=localsubnet enable=yes'
+  nsExec::ExecToLog 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-Program dir=in action=allow program="$INSTDIR\${PRODUCT_FILENAME}.exe" profile=private remoteip=localsubnet enable=yes'
+
+  nsExec::ExecToStack 'netsh advfirewall firewall show rule name=EGSOFT-POS-Branch-TCP-8000'
+  Pop $0
+  ${If} $0 == 0
+    Delete "$TEMP\egsoft-firewall.cmd"
+    Return
+  ${EndIf}
+
+  ; المثبّت مش مسؤول: طلب صلاحية واحد للملف المساعد. لو المستخدم رفض، التسطيب بيكمل عادي
+  ; والبرنامج بيحاول تاني أول تشغيل.
+  ExecShell "runas" "$TEMP\egsoft-firewall.cmd" "" SW_HIDE
+  egsoft_firewall_end:
+FunctionEnd
+
 !macro customInstall
   ; اختيار المثبّت بيتكتب في المكان اللي البرنامج بيقراه منه أول تشغيل.
   ; الملف UTF-16LE مع BOM، عشان اسم الفرع بالعربي يتقرا صح، وReadINIStr بيقراه عادي في الترقية.
@@ -395,6 +438,11 @@ FunctionEnd
   ; فالجهاز بيبقى خفيف ومفيش عليه postgres ولا postgrest.
   ${If} $EgsoftRole == "sub"
     RMDir /r "$INSTDIR\resources\backend"
+  ${EndIf}
+
+  ; الجهاز الرئيسي بس هو اللي بيستقبل اتصال الأجهزة الفرعية على المنفذ 8000.
+  ${If} $EgsoftRole == "main"
+    Call EgsoftEnsureFirewallRule
   ${EndIf}
 !macroend
 

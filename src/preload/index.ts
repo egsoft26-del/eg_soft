@@ -24,6 +24,8 @@ type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: s
 // كلمة سر موقع المالك: الشاشة بتطلبها من العملية الرئيسية، وهي اللي بترفض الكتابة من جهاز فرعي.
 type OwnerSitePasswordRequest = { endpoint: string; key: string; branchId: string; ingestKey: string; password: string }
 type OwnerSitePasswordResult = { ok: boolean; message: string; code?: string; branchCode?: string }
+// جدار الحماية: سطر واحد بيتعرض في شاشة الجهاز لو الأجهزة الفرعية مش قادرة توصل، مع زر بيحاول تاني.
+type FirewallStatus = { applies: boolean; allowed: boolean; state: string; message: string }
 
 // دور الجهاز وعنوانه ومفتاحه بيتحددوا وقت التثبيت (build/installer.nsh).
 // بنقراهم من العملية الرئيسية قبل أي كود في الواجهة، وبنحطّهم في المكان اللي البرنامج بيقرا منه،
@@ -67,6 +69,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   ownerSitePassword: (request: OwnerSitePasswordRequest): Promise<OwnerSitePasswordResult> => ipcRenderer.invoke('egsoft:owner-site-password', request),
   reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
   backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
+  firewallStatus: (): Promise<FirewallStatus> => ipcRenderer.invoke('egsoft:firewall-status'),
+  firewallApply: (): Promise<FirewallStatus> => ipcRenderer.invoke('egsoft:firewall-apply'),
   installerDevice,
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
@@ -107,6 +111,8 @@ export type EgsoftBridge = {
   ownerSitePassword: (request: OwnerSitePasswordRequest) => Promise<OwnerSitePasswordResult>
   reloadApp: () => Promise<{ ok: boolean }>
   backendManaged: () => Promise<{ managed: boolean }>
+  firewallStatus: () => Promise<FirewallStatus>
+  firewallApply: () => Promise<FirewallStatus>
   installerDevice: InstallerDevice | null
   backendState: () => Promise<BackendSnapshot>
   backendStart: () => Promise<BackendSnapshot>
