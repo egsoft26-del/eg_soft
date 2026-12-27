@@ -5,11 +5,14 @@ import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput } from '../lib/numbers'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
+// بيانات الراتب وعمولة الطيار مش في جدول الموظفين نفسه للـAPI: السكيما بتقفل الأعمدة دي
+// وبتفتحها بس لصاحب المحل من خلال واجهات مخصصة. فالحقول دي بتيجي اختيارية، وبتظهر
+// وتتحفظ بس للمستخدم اللي معاه صلاحية الراتب.
 type Employee = {
   id: string; employee_type: 'employee' | 'driver' | 'external_driver'; employee_code: string | null; name: string; job_title: string; department: string | null;
-  phone: string | null; landline: string | null; address: string | null; base_salary: number; delivery_commission_per_order: number;
-  overtime_hour_rate: number; shortage_hour_rate: number; shift_start: string | null; shift_end: string | null; shift_hours: number;
-  break_minutes: number; grace_minutes: number; hire_date: string | null; branch_id: string | null;
+  phone: string | null; landline: string | null; address: string | null; base_salary?: number; delivery_commission_per_order?: number;
+  overtime_hour_rate?: number; shortage_hour_rate?: number; shift_start?: string | null; shift_end?: string | null; shift_hours?: number;
+  break_minutes?: number; grace_minutes?: number; hire_date: string | null; branch_id: string | null;
   emergency_contact_name: string | null; emergency_contact_phone: string | null; notes: string | null; is_active: boolean
 }
 type Branch = { id: string; name: string }
@@ -56,17 +59,35 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [attendanceEdit,setAttendanceEdit]=useState({checkIn:'',checkOut:''})
   const [attendanceSaving,setAttendanceSaving]=useState(false)
 
+  // صلاحية الراتب: مفيش مفتاح ليها في شاشة الصلاحيات، فاللي بيشوفها فعليًا صاحب المحل بس.
+  // القرار ده بيطابق قاعدة البيانات: أعمدة الراتب مقفولة على الـAPI ومتاحة للمالك بس.
+  const canSeeSalary=canOpen('employees.salary.view')||canOpen('employees.salary.edit')
+
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
     const restaurant=await supabase.from('restaurants').select('id').eq('is_active',true).limit(1).maybeSingle()
     if(restaurant.error||!restaurant.data){setError(describeDbError(restaurant.error, 'لم يتم العثور على المطعم'));setLoading(false);return}
     setRestaurantId(restaurant.data.id)
+    // القائمة بتتقرا من واجهات السكيما بدل جدول employees: القراءة المباشرة بـ select('*')
+    // بتطلب أعمدة الراتب المقفولة على دور التطبيق، فقاعدة البيانات بترفض الطلب كله.
     const [branchResult,employeeResult]=await Promise.all([
       supabase.from('branches').select('id,name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name'),
-      supabase.from('employees').select('*').eq('restaurant_id',restaurant.data.id).order('name')
+      supabase.from('employee_public_directory').select('*').eq('restaurant_id',restaurant.data.id).order('name')
     ])
     if(branchResult.error)setError(describeDbError(branchResult.error, 'تعذر تنفيذ العملية'));else setBranches(branchResult.data||[])
-    if(employeeResult.error)setError(describeDbError(employeeResult.error, 'تعذر تنفيذ العملية'));else setEmployees((employeeResult.data||[]) as Employee[])
+    if(employeeResult.error){setError(describeDbError(employeeResult.error, 'تعذر تنفيذ العملية'));setEmployees([])}
+    else{
+      const directory=(employeeResult.data||[]) as Employee[]
+      // واجهة الراتب وواجهة العمولة بيرجعوا فاضي لو المستخدم مش معاه الصلاحية، وده المقصود.
+      const [salaryResult,commissionResult]=await Promise.all([
+        supabase.from('employee_salary_directory').select('*'),
+        supabase.from('employee_driver_commission_directory').select('*')
+      ])
+      const byId=<T extends {id:string}>(rows:T[]|null|undefined)=>new Map((rows||[]).map(row=>[row.id,row]))
+      const salaryById=byId(salaryResult.data as (Partial<Employee>&{id:string})[]|null)
+      const commissionById=byId(commissionResult.data as (Partial<Employee>&{id:string})[]|null)
+      setEmployees(directory.map(employee=>({...employee,...(salaryById.get(employee.id)||{}),...(commissionById.get(employee.id)||{})})))
+    }
     setLoading(false)
   }
   useEffect(()=>{void load()},[])
@@ -119,6 +140,9 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
     if(editingId){ delete (payload as any).shift_start; delete (payload as any).shift_end; delete (payload as any).break_minutes; delete (payload as any).grace_minutes }
+    // من غير صلاحية الراتب مبنبعتش الأعمدة دي خالص، عشان الحفظ ميرفضش من حارس الحقول
+    // ولا يكتب صفر مكان راتب حقيقي.
+    if(!canSeeSalary){ delete (payload as any).base_salary; delete (payload as any).overtime_hour_rate; delete (payload as any).shortage_hour_rate; delete (payload as any).shift_hours }
     let employeeId=editingId
     const result=editingId
       ? await supabase.from('employees').update(payload).eq('id',editingId)
@@ -191,11 +215,11 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         {field('رقم أرضي','landline','tel')}
         <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         {field('تاريخ التعيين','hire_date','date')}
-        {field('الراتب الأساسي','base_salary','number')}
+        {canSeeSalary&&<>{field('الراتب الأساسي','base_salary','number')}
         {activeTab==='drivers'&&field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number')}
         {field('سعر ساعة الإضافي','overtime_hour_rate','number')}
         {field('سعر ساعة العجز','shortage_hour_rate','number')}
-        {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}
+        {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}</>}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
         {field('رقم شخص للطوارئ','emergency_contact_phone','tel')}
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
@@ -206,8 +230,8 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     <main className="employees-list-panel">
       <div className="employees-list-head"><div><h2>{activeTab==='drivers'?'قائمة الطيارين':activeTab==='external'?'قائمة الطيارين الخارجيين':'قائمة الموظفين'}</h2><small>الإجمالي: {tabEmployees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا توجد سجلات في هذا التصنيف.</p>:
-      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th>{activeTab!=='external'&&<><th>الوظيفة</th><th>القسم</th></>}<th>الموبايل</th>{activeTab!=='employees'&&<th>عمولة الأوردر</th>}{activeTab!=='external'&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
-        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}<button onClick={()=>startEdit(employee)} disabled={!canOpen('employees.edit')} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} disabled={!canOpen('employees.edit')} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} disabled={!canOpen('employees.delete')} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
+      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th>{activeTab!=='external'&&<><th>الوظيفة</th><th>القسم</th></>}<th>الموبايل</th>{activeTab!=='employees'&&<th>عمولة الأوردر</th>}{activeTab!=='external'&&canSeeSalary&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
+        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&canSeeSalary&&<><td>{Number(employee.base_salary||0).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate||0).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate||0).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}<button onClick={()=>startEdit(employee)} disabled={!canOpen('employees.edit')} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} disabled={!canOpen('employees.edit')} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} disabled={!canOpen('employees.delete')} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
       </tbody></table></div>}
     </main>
     {reportEmployee&&<section className="employees-form-panel employee-attendance-month-report">
