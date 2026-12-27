@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ShieldAlert } from 'lucide-react'
-import { licenceMessage, startLicenceWatch, subscribeLicence, type LicenceState } from '../lib/licence'
+import { LICENCE_WARN_DAYS, licenceMessage, startLicenceWatch, subscribeLicence, type LicenceState } from '../lib/licence'
 
 // شريط الترخيص: بيظهر لما الترخيص يخلص (أحمر) أو يبقى فاضل له أسبوع (أصفر).
 // مفيش هنا أي خانة لتعديل التاريخ: الترخيص بيتظبط من ملف licence.bat على قاعدة البيانات،
 // مش من البرنامج، عشان أي مستخدم للكاشير ما يقدرش يغيّره.
-const WARN_DAYS = 7
-
 const bar = (background: string, color: string) => ({
   display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' as const,
   padding: '10px 16px', background, color, fontWeight: 600, fontSize: '14px',
@@ -30,7 +28,7 @@ export default function LicenceBanner() {
     </div>
   }
 
-  if (state.daysLeft <= WARN_DAYS) {
+  if (state.daysLeft <= LICENCE_WARN_DAYS) {
     return <div role="status" style={bar('#78350f', '#fef3c7')}>
       <AlertTriangle size={18}/>
       <span>ترخيص البرنامج بينتهي بعد {state.daysLeft} يوم ({state.endsOn}). كلّم المورّد قبل الميعاد.</span>

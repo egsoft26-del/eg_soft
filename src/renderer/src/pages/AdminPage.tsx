@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { MakerContactDialog } from '../components/MakerContact'
+import LicenceCard from '../components/LicenceCard'
 import { supabase } from '../lib/supabase'
 import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor, Laptop, BadgeCheck } from 'lucide-react'
 import logoUrl from '../assets/egsoft-logo.svg'
@@ -66,6 +67,7 @@ export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpen
     <main className="admin-main">
       <header className="admin-topbar"><div><b>لوحة التحكم</b><small>مرحباً بك في نظام EG SOFT لإدارة المطاعم</small></div><div className="admin-user"><span>{(currentUser.displayName || 'م').trim().charAt(0)}</span><div><b>{currentUser.displayName || 'مدير النظام'}</b><small dir="ltr">{currentUser.username ? '@' + currentUser.username : 'Administrator'}</small></div><button className="admin-logout" onClick={onLogout}><LogOut size={15}/> تسجيل الخروج</button></div></header>
       <section className="admin-welcome"><div className="admin-welcome-copy"><span className="admin-eyebrow">EG SOFT · RESTAURANT POS</span><h1>الإدارة الشاملة</h1><p>من هنا تقدر تدخل على نظام تشغيل المطعم وتتابع إدارة الطلبات والصالة والدليفري والتيك أواي.</p>{canOpen("pos.view") && <button onClick={onOpenPos}>فتح شاشة POS <ChevronLeft size={17}/></button>}</div><div className="admin-welcome-art"><div className="admin-art-circle"><LayoutDashboard size={64}/></div><span>POS MANAGEMENT</span></div></section>
+      <LicenceCard />
       <section className="admin-shortcuts">
         {canOpen("pos.view") && <button className="admin-shortcut primary" onClick={onOpenPos}><span className="admin-shortcut-icon"><LayoutDashboard size={23}/></span><span><b>الإدارة الشاملة</b><small>فتح شاشة نقاط البيع POS</small></span><ChevronLeft size={18}/></button>}
         {canOpen("menu.view") && <button className="admin-shortcut primary" onClick={onOpenMenu}><span className="admin-shortcut-icon"><Package size={23}/></span><span><b>إدارة المنيو</b><small>إضافة وتعديل أصناف المطعم</small></span><ChevronLeft size={18}/></button>}

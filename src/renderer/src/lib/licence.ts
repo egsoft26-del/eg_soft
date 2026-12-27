@@ -3,9 +3,11 @@
 // البرنامج، والقاعدة نفسها هي اللي بترفض الأوردرات بعد التاريخ. اللي هنا للعرض بس:
 // بنقول للكاشير إن الترخيص خلص، وبنمنع فتح شاشة طلب جديد من غير ما نستنى رد القاعدة.
 import { supabase } from './supabase'
+import { currentDeviceId } from './deviceId'
 
 export type LicenceState = {
   known: boolean
+  // installedOn هو أول يوم في الفترة المالية، و endsOn آخر يوم فيها.
   installedOn: string
   endsOn: string
   daysLeft: number
@@ -30,6 +32,9 @@ const publish = (next: LicenceState) => {
 export const licenceState = () => current
 export const licenceExpired = () => current.expired
 
+// أقل من الأيام دي يعني الترخيص قرب يخلص، والشريط والكارت بيلوّنوا نفسه.
+export const LICENCE_WARN_DAYS = 7
+
 type RawState = { installed_on?: string; ends_on?: string; days_left?: number | string; expired?: boolean }
 
 const parse = (raw: RawState | null): LicenceState => {
@@ -48,8 +53,11 @@ const parse = (raw: RawState | null): LicenceState => {
 // والقاعدة نفسها هي اللي بتمنع البيع في الآخر.
 export const readLicence = async (): Promise<LicenceState> => {
   if (!supabase) return UNKNOWN
+  // الترخيص بقى لكل جهاز: بنسأل عن ترخيص الجهاز اللي شغال عليه البرنامج دلوقتي.
+  const device = await currentDeviceId()
+  if (!device) return UNKNOWN
   try {
-    const result = await supabase.rpc('licence_state')
+    const result = await supabase.rpc('licence_state', { p_device: device })
     if (result.error) return UNKNOWN
     const row = (Array.isArray(result.data) ? result.data[0] : result.data) as RawState | null
     return parse(row)
@@ -70,15 +78,31 @@ export const subscribeLicence = (listener: (state: LicenceState) => void) => {
 
 // بنقرا الحالة أول ما التطبيق يقوم، وبعدها كل دقيقة ولما النافذة ترجع للشغل،
 // فلو صاحب المحل كتب تاريخ جديد من licence.bat الأوردرات بترجع تشتغل من غير ما حد يقفل البرنامج.
+// الشريط وكارت الإدارة بيشتركوا في نفس القراءة: مؤقّت واحد بس مهما كان عدد الشاشات المفتوحة،
+// وبيتوقف لما آخر شاشة تقفل.
+let watchCount = 0
+let stopWatch: (() => void) | null = null
+
 export const startLicenceWatch = () => {
-  void refreshLicence()
-  const timer = window.setInterval(() => void refreshLicence(), 60 * 1000)
-  const onWake = () => { void refreshLicence() }
-  window.addEventListener('focus', onWake)
-  document.addEventListener('visibilitychange', onWake)
+  if (!stopWatch) {
+    void refreshLicence()
+    const timer = window.setInterval(() => void refreshLicence(), 60 * 1000)
+    const onWake = () => { void refreshLicence() }
+    window.addEventListener('focus', onWake)
+    document.addEventListener('visibilitychange', onWake)
+    stopWatch = () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', onWake)
+      document.removeEventListener('visibilitychange', onWake)
+      stopWatch = null
+    }
+  }
+  watchCount += 1
+  let stopped = false
   return () => {
-    window.clearInterval(timer)
-    window.removeEventListener('focus', onWake)
-    document.removeEventListener('visibilitychange', onWake)
+    if (stopped) return
+    stopped = true
+    watchCount -= 1
+    if (watchCount <= 0 && stopWatch) stopWatch()
   }
 }

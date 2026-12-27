@@ -228,6 +228,28 @@
 .admin-welcome{margin-top:25px;min-height:280px;border-radius:17px;padding:36px 42px;background:linear-gradient(115deg,#086bc8,#1688e8);color:#fff;display:flex;align-items:center;justify-content:space-between;overflow:hidden;position:relative;box-shadow:0 12px 28px #0876d822}
 .admin-welcome-copy{max-width:560px;position:relative;z-index:1}.admin-eyebrow{font-size:10px;letter-spacing:1.7px;opacity:.8}.admin-welcome h1{font-size:30px;margin:13px 0 10px}.admin-welcome p{font-size:13px;line-height:2;opacity:.9;max-width:500px;margin:0 0 21px}.admin-welcome-copy button{height:42px;padding:0 18px;border:0;border-radius:9px;background:#fff;color:#0876d8;font-weight:700;font-size:12px;display:flex;align-items:center;gap:9px;cursor:pointer}
 .admin-welcome-art{width:260px;display:flex;flex-direction:column;align-items:center;gap:14px;opacity:.9}.admin-art-circle{width:150px;height:150px;border:1px solid #ffffff55;border-radius:50%;background:#ffffff19;display:grid;place-items:center}.admin-welcome-art>span{font-size:10px;letter-spacing:3px;opacity:.75}
+/* كارت الترخيص في شاشة الإدارة: عرض بس، مفيش أي زر أو خانة بتعدّل الفترة. */
+.admin-licence{margin-top:18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 18px;align-items:center;background:#fff;border:1px solid #e8edf3;border-radius:14px;padding:16px 18px;box-shadow:0 2px 10px #2538580a;--lic:#1478d4;--lic-soft:#eaf4ff}
+.admin-licence.soon{--lic:#b45309;--lic-soft:#fef3c7}
+.admin-licence.expired{--lic:#b42318;--lic-soft:#fee4e2}
+.admin-licence.unknown{--lic:#7b8798;--lic-soft:#f2f4f7}
+.admin-licence-head{display:flex;align-items:center;gap:12px;min-width:0}
+.admin-licence-icon{width:44px;height:44px;flex:0 0 44px;border-radius:12px;background:var(--lic-soft);color:var(--lic);display:grid;place-items:center}
+.admin-licence-title{display:flex;flex-direction:column;gap:4px;min-width:0}
+.admin-licence-title small{font-size:10px;color:#98a2b1}
+.admin-licence-title b{font-size:14px;color:var(--lic)}
+.admin-licence-days{display:flex;flex-direction:column;gap:3px;align-items:flex-end;text-align:left;padding-inline-start:18px;border-inline-start:1px solid #eef2f7}
+.admin-licence-days small{font-size:10px;color:#98a2b1}
+.admin-licence-days b{font-size:15px;color:var(--lic);white-space:nowrap}
+.admin-licence-period{grid-column:1/-1;display:flex;align-items:center;gap:9px;flex-wrap:wrap;background:#f8fafc;border:1px solid #eef2f7;border-radius:10px;padding:10px 12px}
+.admin-licence-period svg{color:var(--lic);flex:0 0 auto}
+.admin-licence-period span{font-size:10px;color:#98a2b1}
+.admin-licence-period b{font-size:12px;color:#263244;font-weight:700}
+.admin-licence-period em{font-style:normal;font-size:10px;color:#98a2b1}
+.admin-licence-bar{grid-column:1/-1;height:6px;border-radius:20px;background:#eef2f7;overflow:hidden}
+.admin-licence-bar>span{display:block;height:100%;border-radius:20px;background:var(--lic);transition:width .35s}
+.admin-licence-note{grid-column:1/-1;margin:0;font-size:10px;color:#98a2b1;line-height:1.9}
+@media(max-width:800px){.admin-licence{grid-template-columns:1fr}.admin-licence-days{grid-column:1;align-items:flex-start;text-align:right;padding-inline-start:0;border-inline-start:0;border-top:1px solid #eef2f7;padding-top:10px}}
 .admin-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin-top:22px}
 .admin-shortcut{min-height:92px;border:1px solid #e8edf3;border-radius:12px;background:#fff;padding:15px;display:flex;align-items:center;gap:12px;text-align:right;color:#283548}
 .admin-shortcut.primary{cursor:pointer}.admin-shortcut>span:nth-child(2){display:flex;flex-direction:column;gap:6px;flex:1}.admin-shortcut b{font-size:12px}.admin-shortcut small{font-size:10px;color:#98a2b1}.admin-shortcut>svg{color:#9ba5b3}.admin-shortcut-icon{width:42px;height:42px;border-radius:10px;background:#edf6ff;color:#0876d8;display:grid;place-items:center}.admin-shortcut.muted{opacity:.65}
