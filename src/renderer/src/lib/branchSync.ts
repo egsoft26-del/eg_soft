@@ -291,6 +291,10 @@ const rpc = async (fn: string, body: Record<string, unknown>, config = readSyncC
   } finally { window.clearTimeout(timer) }
 }
 
+// نداء للوحة المشروع (نفس المسار اللي بيرفع المنيو والساعات): دوال الطاولات بتاعت اللوحة،
+// مش بتاعت القاعدة المحلية.
+export const syncRpc = rpc
+
 // تسجيل الفرع مرة واحدة: بيرجع branch_id و ingest_key وبيتحفظوا في إعدادات الجهاز.
 // نفس الاسم بيرجع نفس الفرع ونفس المفتاح، فالتكرار آمن.
 export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {

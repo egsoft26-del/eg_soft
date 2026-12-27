@@ -1,5 +1,4 @@
-import { supabase } from './supabase'
-import { currentMachineId, readMachineBinding, readSyncConfig, syncRegistered } from './branchSync'
+import { currentMachineId, readMachineBinding, readSyncConfig, syncRegistered, syncRpc } from './branchSync'
 
 // طلبات الطاولات من QR: البرنامج بيسأل اللوحة عن الطلب اللي مستني، بيعرضه للكاشير واحد واحد
 // بترتيب الوصول، وبعد قراره بيقول للوحة النتيجة. طلب واحد بس في أي لحظة، ومفيش تأكيد
@@ -49,14 +48,15 @@ const params = async () => {
 
 export const claimNextTableOrder = async (): Promise<ClaimResult> => {
   const config = readSyncConfig()
-  if (!supabase || !syncRegistered(config)) return { ok: false, order: null, pending: 0, blocked: '', message: 'الفرع لسه مش متسجل.' }
+  if (!syncRegistered(config)) return { ok: false, order: null, pending: 0, blocked: '', message: 'الفرع لسه مش متسجل.' }
   if (readMachineBinding().foreign) return { ok: false, order: null, pending: 0, blocked: 'foreign', message: 'النسخة دي على جهاز غير المعتمد.' }
   try {
-    const result = await supabase.rpc('claim_next_table_order', { ...(await params()), p_device_id: config.branchCode || 'till' })
+    // الدوال دي على لوحة المشروع، مش على القاعدة المحلية: الطلب جاي من الموقع أصلاً.
+    const result = await syncRpc('claim_next_table_order', { ...(await params()), p_device_id: config.branchCode || 'till' })
     // DVC01 بيرجع استثناء مش كائن: بنقرا الكود من الخطأ نفسه.
-    if (result.error) {
-      const code = String((result.error as { code?: string }).code || '')
-      const text = result.error.message || ''
+    if (!result.ok) {
+      const code = String((result.data as { code?: string } | null)?.code || '')
+      const text = result.message || ''
       const blocked = code === 'DVC01' || /DVC01/.test(text) ? 'device'
         // الدالة نفسها مش موجودة على القاعدة (زي القاعدة المحلية اللي لسه فيها دوال الطاولات):
         // السؤال بيقف بدل ما يفضل يضرب 404 كل 3 ثواني.
@@ -79,9 +79,8 @@ export const REFUSE_CODES = [
 ] as const
 
 export const decideTableOrder = async (input: { orderId: string; accept: boolean; appOrderNo?: string; refuseCode?: string; refuseReason?: string }): Promise<{ ok: boolean; message: string }> => {
-  if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
   try {
-    const result = await supabase.rpc('decide_table_order', {
+    const result = await syncRpc('decide_table_order', {
       ...(await params()),
       p_order_id: input.orderId,
       p_accept: input.accept,
@@ -91,7 +90,7 @@ export const decideTableOrder = async (input: { orderId: string; accept: boolean
       p_refuse_code: input.accept ? null : String(input.refuseCode || 'other'),
       p_refuse_reason: input.accept ? null : String(input.refuseReason || ''),
     })
-    if (result.error) return { ok: false, message: result.error.message || 'تعذر إرسال القرار.' }
+    if (!result.ok) return { ok: false, message: result.message || 'تعذر إرسال القرار.' }
     // الموقع ممكن يرد بكائن ok:false (مش استثناء) — ما بنعتبرهوش نجاح.
     const body = (result.data || {}) as Record<string, unknown>
     if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض القرار.') }
@@ -101,10 +100,9 @@ export const decideTableOrder = async (input: { orderId: string; accept: boolean
 
 // إرجاع الطلب للطابور بدل ما يعلق على جهاز مش شايفه.
 export const releaseTableOrder = async (orderId: string): Promise<{ ok: boolean; message: string }> => {
-  if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
   try {
-    const result = await supabase.rpc('release_table_order', { ...(await params()), p_order_id: orderId })
-    if (result.error) return { ok: false, message: result.error.message || 'تعذر إرجاع الطلب.' }
+    const result = await syncRpc('release_table_order', { ...(await params()), p_order_id: orderId })
+    if (!result.ok) return { ok: false, message: result.message || 'تعذر إرجاع الطلب.' }
     const body = (result.data || {}) as Record<string, unknown>
     if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض الإرجاع.') }
     return { ok: true, message: '' }
@@ -127,8 +125,8 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
     busy = true
     try {
       const result = await claimNextTableOrder()
-      // جهاز مرفوض أو دالة مش موجودة: بنقف تمامًا بدل ما نعيد المحاولة كل 3 ثواني.
-      if (result.blocked === 'device' || result.blocked === 'foreign' || result.blocked === 'missing') { onBlocked(result.blocked); return }
+      // جهاز مرفوض: بنقف تمامًا. أي فشل تاني بيعيد المحاولة بتهدئة.
+      if (result.blocked === 'device' || result.blocked === 'foreign') { onBlocked(result.blocked); return }
       if (!result.ok) { failures += 1; schedule(Math.min(30000, 3000 * Math.pow(2, failures))); return }
       failures = 0
       if (result.order) onOrder(result.order, result.pending)
