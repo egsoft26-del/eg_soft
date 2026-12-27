@@ -1912,9 +1912,8 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .print-failed-notice { pointer-events: none; }
 .print-failed-notice button { pointer-events: auto; }
 
-/* شاشات المحل في الإعدادات: مفتاح لكل شاشة، واللي مقفول بيبان هادي وبشرح اللي بيحصل */
+/* شاشات المحل في الإعدادات: مفتاح واحد للمحل كله، والمقفول بيبان هادي */
 .shop-screens-card{border-top:3px solid #1d4ed8}
-.shop-screen-list{display:flex;flex-direction:column;gap:8px;margin:10px 0}
 .shop-screen-row{display:flex;align-items:center;gap:11px;border:1px solid #e3eaf1;border-radius:11px;background:#fff;padding:11px 13px}
 .shop-screen-row.is-off{background:#fbfcfe;border-style:dashed}
 .shop-screen-icon{width:34px;height:34px;flex:0 0 auto;border-radius:9px;background:#eaf4ff;color:#1478d4;display:grid;place-items:center}

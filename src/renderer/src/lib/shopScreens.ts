@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
 
-// شاشات المحل: كل شاشة بتشتغل كقسم لوحده (المطبخ، الريسيبشن، المخزن) بتقدر تتقفل من إعدادات المحل.
-// الكاشير (نقاط البيع) مش من الشاشات دي: شغال دايمًا ومابيتقفلش.
-// القيمة متخزنة في صف المطعم في قاعدة البيانات، فكل أجهزة المحل بتقرا نفس الحاجة.
+// شاشات المحل: مفتاح واحد للمحل كله. مقفول = شاشة المطبخ والريسيبشن والمخزن بيتقفلوا مع بعض،
+// ومفتوح = بيرجعوا كلهم مع بعض. الكاشير (نقاط البيع) مش من الشاشات دي: شغال دايمًا ومابيتقفلش.
+// التخزين على 3 أعمدة في صف المطعم (كل شاشة عمودها)، والمفتاح الواحد بيكتبهم كلهم بنفس القيمة،
+// فكل أجهزة المحل بتقرا نفس الحاجة، وأي جهاز لسه بيقرا الأعمدة لوحدها بيلاقيها متفقة.
 // نسخة محلية بتتحفظ على الجهاز عشان الشاشة تفتح صح حتى لو النت أو الرئيسي مش متاح.
 
 export type ShopScreenKey = 'kitchen' | 'reception' | 'inventory'
@@ -12,16 +13,23 @@ export type ShopScreens = Record<ShopScreenKey, boolean>
 
 const CACHE_KEY = 'egsoft.shop.screens'
 const CHANGE_EVENT = 'egsoft:shop-screens'
-// أي حاجة مش معروفة = مفعّلة. المحل اللي مش بيلعب في الإعداد دي مش بيتغيّر عنده حاجة.
+// أي حاجة مش معروفة = مفتوحة. المحل اللي مش بيلعب في الإعداد دي مش بيتغيّر عنده حاجة.
 export const allScreensOn: ShopScreens = { kitchen: true, reception: true, inventory: true }
+const allScreensOff: ShopScreens = { kitchen: false, reception: false, inventory: false }
 
-const normalize = (raw: unknown): ShopScreens => {
+const uniform = (on: boolean): ShopScreens => on ? allScreensOn : allScreensOff
+
+// صف قاعدة البيانات: 3 أعمدة، والمفتاح واحد فالحالة وحدة: مفتوحة بس لما التلاتة مفتوحين،
+// وأي عمود مقفول = مقفولة كلها (الأعمدة القديمة ممكن يكون فيها حالة مختلفة لكل شاشة).
+const normalizeRow = (raw: unknown): ShopScreens => {
   const row = (raw || {}) as Record<string, unknown>
-  return {
-    kitchen: row.kitchen_screen_enabled !== false,
-    reception: row.reception_screen_enabled !== false,
-    inventory: row.inventory_enabled !== false,
-  }
+  return uniform(row.kitchen_screen_enabled !== false && row.reception_screen_enabled !== false && row.inventory_enabled !== false)
+}
+
+// النسخة المحلية على الجهاز بنفس شكل اللي بنكتبه: مفتاح لكل شاشة بنفس القيمة.
+const normalizeCache = (raw: unknown): ShopScreens => {
+  const row = (raw || {}) as Record<string, unknown>
+  return uniform(row.kitchen !== false && row.reception !== false && row.inventory !== false)
 }
 
 const sameScreens = (a: ShopScreens, b: ShopScreens) => a.kitchen === b.kitchen && a.reception === b.reception && a.inventory === b.inventory
@@ -31,9 +39,12 @@ export const readShopScreens = (): ShopScreens => {
   try {
     const raw = window.localStorage.getItem(CACHE_KEY)
     if (!raw) return allScreensOn
-    return normalize(JSON.parse(raw))
+    return normalizeCache(JSON.parse(raw))
   } catch { return allScreensOn }
 }
+
+// المفتاح الواحد: المحل كله مفتوح ولا مقفول.
+export const shopScreensOn = (screens: ShopScreens = readShopScreens()) => screens.kitchen && screens.reception && screens.inventory
 
 // قراءة سريعة من غير انتظار شبكة: بقت مستخدمة في مسارات الحفظ والإلغاء.
 export const screenEnabled = (key: ShopScreenKey) => readShopScreens()[key]
@@ -67,7 +78,7 @@ export const loadShopScreens = async (): Promise<ShopScreens> => {
     .maybeSingle()
   if (result.error || !result.data) return readShopScreens()
   lastLoadAt = Date.now()
-  const screens = normalize(result.data)
+  const screens = normalizeRow(result.data)
   writeShopScreens(screens)
   return screens
 }
@@ -80,14 +91,14 @@ export const ensureShopScreensFresh = () => {
   void loadShopScreens()
 }
 
-// الحفظ: بيتكتب في قاعدة البيانات الأول، وبعدها بيتطبق على الشاشة وعلى كل الأجهزة اللي بتقرا نفس الصف.
-export const saveShopScreens = async (patch: Partial<ShopScreens>): Promise<{ error?: string; screens?: ShopScreens }> => {
+// الحفظ: المفتاح الواحد بيكتب التلات أعمدة مع بعض في قاعدة البيانات، وبعدها بيتطبق على الشاشة وعلى كل الأجهزة.
+export const saveShopScreens = async (on: boolean): Promise<{ error?: string; screens?: ShopScreens }> => {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
-  const next: ShopScreens = { ...readShopScreens(), ...patch }
+  const next: ShopScreens = on ? allScreensOn : allScreensOff
   const columns = {
-    kitchen_screen_enabled: next.kitchen,
-    reception_screen_enabled: next.reception,
-    inventory_enabled: next.inventory,
+    kitchen_screen_enabled: on,
+    reception_screen_enabled: on,
+    inventory_enabled: on,
   }
   const restaurant = await supabase.from('restaurants').select('id').order('is_active', { ascending: false }).limit(1).maybeSingle()
   if (restaurant.error || !restaurant.data?.id) return { error: describeDbError(restaurant.error, 'تعذر قراءة بيانات المطعم.') }
@@ -98,7 +109,7 @@ export const saveShopScreens = async (patch: Partial<ShopScreens>): Promise<{ er
 }
 
 // المتابعة: قراءة أول ما البرنامج يفتح، وكل دقيقة، وكل مرة النافذة ترجع تبان.
-// عشان جهاز فاتح شاشة مطبخ يحس فورًا لو المحل قفل الشاشة من جهاز تاني.
+// عشان جهاز فاتح شاشة مطبخ يحس فورًا لو المحل قفل الشاشات من جهاز تاني.
 export const startShopScreensWatch = () => {
   void loadShopScreens()
   const timer = window.setInterval(() => { if (!document.hidden) void loadShopScreens() }, 60000)

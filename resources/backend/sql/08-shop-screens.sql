@@ -1,11 +1,14 @@
 -- ============================================================
 -- 08-shop-screens.sql
--- شاشات المحل بقت تتقفل وتتفتح من الإعدادات:
---   • شاشة المطبخ (KDS) وشاشة الريسيبشن وشاشة المخزن. الكاشير مش منهم، شغال دايمًا.
---   • الإعداد متخزن في صف المطعم، فكل أجهزة المحل (الرئيسي والفرعي) بتقرا نفس القيمة.
+-- شاشات المحل بقت تتقفل وتتفتح من الإعدادات بمفتاح واحد:
+--   • مفتاح واحد للمحل كله: مقفول = شاشة المطبخ (KDS) والريسيبشن والمخزن بيتقفلوا مع بعض،
+--     ومفتوح = بيرجعوا كلهم. الكاشير مش منهم، شغال دايمًا.
+--   • التخزين على 3 أعمدة في صف المطعم (المفتاح الواحد بيكتبهم كلهم بنفس القيمة)،
+--     فكل أجهزة المحل (الرئيسي والفرعي) بتقرا نفس القيمة، وأي جهاز لسه بيقرا الأعمدة
+--     لوحده بيلاقيها متفقة.
 --   • الافتراضي «مفتوحة»، فالمحل اللي مش بيلمس الإعداد مابيتغيّرش عنده أي حاجة.
---   • قفل شاشة المطبخ معناه إن مفيش حاجة تستنى تأكيد المطبخ: تسليم الأوردر للطيار
---     بقى مش بيتشرط عليه تسليم الأقسام لما شاشة المطبخ تكون مقفولة.
+--   • الشاشات مقفولة معناها إن مفيش حاجة تستنى تأكيد المطبخ: تسليم الأوردر للطيار
+--     بقى مش بيتشرط عليه تسليم الأقسام.
 -- الملف آمن لو اشتغل أكتر من مرة.
 -- ============================================================
 
@@ -26,7 +29,7 @@ CREATE OR REPLACE FUNCTION "public"."prevent_delivery_driver_reassignment"() RET
     AS $$
 DECLARE
   v_day_status text;
-  v_kitchen_on boolean;
+  v_screens_on boolean;
 BEGIN
   IF old.delivery_driver_received IS TRUE THEN
     SELECT status INTO v_day_status
@@ -51,12 +54,16 @@ BEGIN
       RAISE EXCEPTION 'لا يمكن تسليم أوردر مقفول أو ملغي أو عليه طلب إلغاء للطيار';
     END IF;
 
-    -- شاشة المطبخ مقفولة في المحل: مفيش أقسام تحضير مستنية تسليم، فالأوردر بيمشي من الكاشير.
-    SELECT coalesce(r.kitchen_screen_enabled, true) INTO v_kitchen_on
+    -- شاشات المحل مقفولة: مفيش أقسام تحضير مستنية تسليم، فالأوردر بيمشي من الكاشير.
+    -- المفتاح واحد بيكتب التلات أعمدة مع بعض، فالمحل مفتوح بس لما التلاتة مفتوحين.
+    SELECT coalesce(r.kitchen_screen_enabled, true)
+       AND coalesce(r.reception_screen_enabled, true)
+       AND coalesce(r.inventory_enabled, true)
+      INTO v_screens_on
     FROM public.restaurants r
     WHERE r.id = new.restaurant_id;
 
-    IF coalesce(v_kitchen_on, true) AND new.kds_completed_at IS NULL AND (
+    IF coalesce(v_screens_on, true) AND new.kds_completed_at IS NULL AND (
       NOT EXISTS (
         SELECT 1 FROM public.order_items
         WHERE order_id = new.id AND kds_partition_id IS NOT NULL

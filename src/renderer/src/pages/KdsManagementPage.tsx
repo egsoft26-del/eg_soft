@@ -10,7 +10,7 @@ type Station = { id: string; name: string; station_type: 'department' | 'recepti
 type Props = { onBack: () => void }
 
 export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
-  // شاشات المحل: لو المطبخ أو الريسيبشن مقفولين من الإعدادات، الشاشة بتاعتهم مابيفتحش.
+  // شاشات المحل: المفتاح واحد، فلو مقفول مفيش شاشة مطبخ ولا ريسيبشن ولا أي شاشة بتفتح.
   const screens = useShopScreens()
   const stationOpen = (station: Station) => station.station_type === 'department' ? screens.kitchen : screens.reception
   const [restaurantId, setRestaurantId] = useState('')
@@ -97,7 +97,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
         <button type="button" className="kds-primary-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void addStation()}><Plus size={17}/> إضافة الشاشة</button>
       </div>
       {stationType === 'department' && partitions.length === 0 && <p className="kds-warning">لا توجد أقسام منيو نشطة. أضف الأقسام أولاً من إدارة المنيو.</p>}
-      {(!screens.kitchen || !screens.reception) && <p className="kds-warning">{(screens.kitchen ? '' : 'شاشة المطبخ مقفولة من إعدادات المحل. ')}{(screens.reception ? '' : 'شاشة الريسيبشن مقفولة من إعدادات المحل. ')}الشاشات دي مابيفتحش ولا بيستنى تأكيدها، والأوردر بيكمل من الكاشير.</p>}
+      {!screens.kitchen && <p className="kds-warning">شاشات المحل مقفولة من الإعدادات: مفيش شاشة مطبخ ولا ريسيبشن، والأوردر بيكمل من الكاشير.</p>}
     </section>
     {error && <div className="kds-error">{error}</div>}
     {notice && <div className="kds-notice">{notice}</div>}
