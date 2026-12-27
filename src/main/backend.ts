@@ -39,6 +39,9 @@ const SQL_AUTHENTICATOR_PASSWORD = '__AUTHENTICATOR_PASSWORD__'
 // علامة مكان باسورد المالك في ملف الترحيل؛ بتتبدل بباسورد الجهاز قبل التنفيذ.
 const SQL_OWNER_PASSWORD = '__OWNER_PASSWORD__'
 const SQL_API_PASSWORD = '__API_PASSWORD__'
+// ترحيلات آمنة التكرار (IF NOT EXISTS) بنعيد تنفيذها لو كانت متسجلة قبل كده، عشان أي جهاز
+// عدّاها بالغلط في نسخة قديمة يتصلح لوحده. مفيش هنا أي ملف بيمسح بيانات أو بيعيد كتابة باسورد.
+const REPAIR_MIGRATIONS = ['06-licence.sql', '07-business-day-date.sql']
 const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql', '07-business-day-date.sql']
 
 // 5 محاولات بفواصل متزايدة في حدود دقيقة وربع: الشاشة بتفضل على «بنشغّل قاعدة البيانات»
@@ -428,10 +431,27 @@ const prepareDatabase = async (remainingMs: number) => {
   await ensureDatabase()
 
   const marker = join(dataRoot(), 'schema-version.txt')
-  const applied = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : ''
+  // الملف ده كان بيخزن آخر ترحيل اشتغل كاسم واحد، والمقارنة كانت نصية: أي ملف جديد اسمه
+  // أصغر من اللي اتسجل كان بيتخطى للأبد (06-licence.sql اتحط بعد 07-business-day-date.sql
+  // فمااشتغلش على أجهزة نزلت النسخة اللي قبلها). دلوقتي بنسجل كل ملف باسمه.
+  const markerRaw = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : ''
+  const appliedFiles = new Set<string>()
+  if (markerRaw) {
+    let parsed: unknown = null
+    try { parsed = JSON.parse(markerRaw) } catch { parsed = null }
+    if (Array.isArray(parsed)) {
+      for (const name of parsed) if (typeof name === 'string' && name) appliedFiles.add(name)
+    } else {
+      // شكل قديم: الاسم ده وكل اللي قبله في القائمة بيتعتبروا شغالين.
+      const upTo = MIGRATIONS.indexOf(markerRaw)
+      for (const name of MIGRATIONS.slice(0, upTo + 1)) appliedFiles.add(name)
+    }
+  }
+  const saveMarker = () => { try { writeFileSync(marker, JSON.stringify([...appliedFiles])) } catch (error) { log('could not write schema marker: ' + errorMessage(error)) } }
   const secrets = loadSecrets()
   for (const file of MIGRATIONS) {
-    if (applied && file <= applied) continue
+    // الترحيلات اللي بتضيف حاجات جديدة وآمنة التكرار بتتنفذ كمان لو القاعدة عدّتها بالغلط.
+    if (appliedFiles.has(file) && !REPAIR_MIGRATIONS.includes(file)) continue
     const source = join(backendRoot(), 'sql', file)
     if (!existsSync(source)) throw new StartupError('تجهيز قاعدة البيانات', 'missing sql file ' + file, { retryable: false })
     // بنستبدل باسوردات الأدوار بباسوردات الجهاز قبل التنفيذ.
@@ -449,7 +469,8 @@ const prepareDatabase = async (remainingMs: number) => {
     const result = await psql('', path)
     // ترحيل فشل مش بيصلح نفسه بمحاولة تانية، فبنوقفه على طول بدل ما نضيّع دقيقة في إعادة المحاولة.
     if (result.code !== 0) throw new StartupError('تجهيز قاعدة البيانات (' + file + ')', 'migration ' + file + ' failed: ' + result.output.slice(-400), { retryable: false })
-    writeFileSync(marker, file)
+    appliedFiles.add(file)
+    saveMarker()
     log('applied ' + file)
   }
 
