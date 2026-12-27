@@ -5,11 +5,12 @@ import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/order
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
+import { screenEnabled } from '../lib/shopScreens'
 import ShiftCloseDialog, { type ShiftCloseBackup } from '../components/ShiftCloseDialog'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string; cancel_review_status?: string | null; cancel_requested_at?: string | null; cancel_reason?: string | null }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number; commissionTotal: number }
 type ArchivedDriverSettlement = { dayDate: string; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
@@ -38,6 +39,9 @@ const describeLoadError = (error: { message?: string } | null | undefined) => {
 type BusinessDay = { id: string; business_date: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
 type Totals = { all: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
 
+// حالات الصنف اللي معناها إن الأكل اتعمل في المطبخ، فخاماته بتتحرق لو الأوردر اتلغى.
+const madeKdsStatuses = ['preparing', 'ready', 'delivered']
+const orderLabel = (order: { invoice_number?: number | null; order_number?: number | null }) => 'SH' + (order.invoice_number ?? order.order_number ?? '—')
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 const timeOnly = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -65,6 +69,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [cancelBlockedItems, setCancelBlockedItems] = useState<ActionLine[]>([])
   const [cancelBlockedBusy, setCancelBlockedBusy] = useState(false)
   const [cancelBlockedError, setCancelBlockedError] = useState('')
+  // طلبات الإلغاء اللي مستنية قرار: بتتحل من هنا كمان، مش من شاشة المطبخ بس.
+  const [reviewBusyId, setReviewBusyId] = useState('')
+  const [reviewError, setReviewError] = useState('')
   const [cancelledPaymentsTotal, setCancelledPaymentsTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -118,7 +125,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const currentDay = dayResult.data as BusinessDay
     setBusinessDay(currentDay)
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee').eq('business_day_id', currentDay.id).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,cancel_review_status,cancel_requested_at,cancel_reason').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
@@ -247,6 +254,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     partitionRows.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'ar'))
     return { totals, partitionRows, orderCount: orders.length }
   }, [payments, orders, items, products, categories, partitions])
+
+  // طلبات الإلغاء اللي مستنية قرار من مسؤول: محدش بيقفل اليوم قبل ما تتقرر، والقرار هنا بدل شاشة الريسيبشن.
+  const cancelRequests = useMemo(() => orders.filter(order => order.cancel_review_status === 'awaiting_response' || order.cancel_review_status === 'pending_review'), [orders])
+  const cancelRequestIds = useMemo(() => new Set(cancelRequests.map(order => order.id)), [cancelRequests])
 
   const driverCommissionPaidByOrder = useMemo(() => {
     const result = new Map<string, number>()
@@ -590,6 +601,60 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       setCancelBlockedBusy(false)
     }
   }
+  // قرار طلب الإلغاء من غير شاشة مطبخ: بنسجل حالة كل صنف (اتحرق ولا رجع للمخزن) وبعدها الأوردر بيتلغى،
+  // أو بنرفض الطلب والأوردر بيفضل مفتوح عادي. الشاشتين (المطبخ والريسيبشن) مش شرط، فاليوم مايتعلقش أبدًا.
+  const approveCancelRequest = async (order: Order) => {
+    if (!supabase || reviewBusyId) return
+    const label = orderLabel(order)
+    if (!window.confirm('قبول إلغاء أوردر ' + label + '؟ الأوردر هيتلغى، والأصناف اللي اتحضرت خاماتها بتتحرق.')) return
+    setReviewBusyId(order.id); setReviewError('')
+    try {
+      const itemsResult = await supabase.from('order_items').select('id,kds_status').eq('order_id', order.id)
+      if (itemsResult.error) { setReviewError('تعذر قراءة أصناف أوردر ' + label + ': ' + describeDbError(itemsResult.error, 'تعذر تنفيذ العملية')); return }
+      const rows = (itemsResult.data || []) as Array<{ id: string; kds_status: string | null }>
+      // المخزن مقفول: مفيش خامات اتخصمت وقت البيع، فمفيش حاجة ترجع للمخزن.
+      // المطبخ مقفول: مفيش صنف اتحضر، فكله بيرجع للمخزن (لو المخزن مفتوح).
+      const inventoryOn = screenEnabled('inventory')
+      const kitchenOn = screenEnabled('kitchen')
+      if (!rows.length) {
+        const closed = await supabase.from('orders').update({ status: 'cancelled', cancel_review_status: 'reviewed', cancel_reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', order.id)
+        if (closed.error) { setReviewError('تعذر إلغاء أوردر ' + label + ': ' + describeDbError(closed.error, 'تعذر تنفيذ العملية')); return }
+        setBlockedOrders(old => old.filter(row => row.id !== order.id))
+        await load(); return
+      }
+      for (const row of rows) {
+        const burned = !inventoryOn || (kitchenOn && madeKdsStatuses.includes(String(row.kds_status || '')))
+        const result = await supabase.rpc('review_hall_order_cancel_item', { p_order_item_id: row.id, p_burned: burned })
+        if (result.error) { setReviewError('تعذر تسجيل قرار أصناف أوردر ' + label + ': ' + describeDbError(result.error, 'تعذر تنفيذ العملية')); return }
+      }
+      setBlockedOrders(old => old.filter(row => row.id !== order.id))
+      await load()
+    } finally {
+      setReviewBusyId('')
+    }
+  }
+  const rejectCancelRequest = async (order: Order) => {
+    if (!supabase || reviewBusyId) return
+    const label = orderLabel(order)
+    if (!window.confirm('رفض طلب إلغاء أوردر ' + label + '؟ الأوردر هيفضل مفتوح وبيتكمل عادي.')) return
+    setReviewBusyId(order.id); setReviewError('')
+    try {
+      const now = new Date().toISOString()
+      const result = await supabase.from('orders').update({
+        status: Number(order.paid_amount || 0) > 0 ? 'confirmed' : 'open',
+        cancel_review_status: null, cancel_requested_at: null, cancel_reason: null,
+        cancel_reviewed_at: now, updated_at: now
+      }).eq('id', order.id)
+      if (result.error) { setReviewError('تعذر رفض طلب الإلغاء: ' + describeDbError(result.error, 'تعذر تنفيذ العملية')); return }
+      const cleared = await supabase.from('order_items').update({ cancel_burned: null, cancel_reviewed_at: null, cancel_reviewed_by: null }).eq('order_id', order.id)
+      if (cleared.error) setReviewError('اترفض الطلب، بس حالات الأصناف مااتمسحتش: ' + describeDbError(cleared.error, 'تعذر تنفيذ العملية'))
+      setBlockedOrders(old => old.filter(row => row.id !== order.id))
+      await load()
+    } finally {
+      setReviewBusyId('')
+    }
+  }
+
   // قفل بالمرجع مش بالحالة بس: دبل كليك على زرار الإقفال كان بيبعت إقفالين قبل ما الحالة تتحدث.
   const closingRef = useRef(false)
   const closeDay = async () => {
@@ -655,10 +720,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       // بنعرض الأوردرات اللي واقفة في طريق الإقفال، وكل واحد منها بيتلغي من هنا على طول.
       setBlockedOrders(openOrders.map(order => ({
         id: order.id,
-        label: 'SH' + (order.invoice_number ?? order.order_number ?? '—'),
+        label: orderLabel(order),
         total: Number(order.total || 0)
       })))
-      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم من القائمة اللي تحت.')
+      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح.' + (cancelRequests.length ? ' منهم ' + cancelRequests.length + ' طلب إلغاء مستني قرار من القسم اللي تحت.' : '') + ' اقفلهم من القائمة اللي تحت.')
       setClosing(false); return
     }
     setBlockedOrders([])
@@ -763,9 +828,21 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing || !canOpen('revenue.close_day')}>
           <LockKeyhole size={16}/>{closing ? 'جارٍ إقفال اليوم...' : 'إقفال اليوم وبدء يوم جديد'}
         </button>
-        {blockedOrders.length > 0 && <div className="close-blocking-orders">
+        {cancelRequests.length > 0 && <div className="close-cancel-requests">
+          <b>طلبات إلغاء محتاجة قرار</b>
+          <small>أوردرات عملاؤها طلبوا إلغاء وهي واقفة تستنى قرار. اليوم مايتقفلش قبل ما تتقرر، والقرار من هنا مش من شاشة المطبخ أو الريسيبشن.</small>
+          {cancelRequests.map(order => <div className="close-review-row" key={order.id}>
+            <span>{orderLabel(order)} · {money(Number(order.total || 0))}{order.cancel_requested_at ? ' · ' + timeOnly(order.cancel_requested_at) : ''}{order.cancel_reason ? ' · السبب: ' + order.cancel_reason : ''}</span>
+            <span className="close-review-actions">
+              <button onClick={() => void approveCancelRequest(order)} disabled={reviewBusyId !== '' || !canOpen('orders.cancel')}>{reviewBusyId === order.id ? 'بيتحفظ...' : 'قبول الإلغاء'}</button>
+              <button className="secondary" onClick={() => void rejectCancelRequest(order)} disabled={reviewBusyId !== '' || !canOpen('orders.cancel')}>رفض الطلب</button>
+            </span>
+          </div>)}
+          {reviewError && <small className="close-review-error">{reviewError}</small>}
+        </div>}
+        {blockedOrders.filter(order => !cancelRequestIds.has(order.id)).length > 0 && <div className="close-blocking-orders">
           <b>أوردرات مفتوحة مانعة الإقفال</b>
-          {blockedOrders.map(order => <div className="close-blocking-row" key={order.id}>
+          {blockedOrders.filter(order => !cancelRequestIds.has(order.id)).map(order => <div className="close-blocking-row" key={order.id}>
             <span>{order.label} · {money(order.total)} ج.م</span>
             <button onClick={() => void openCancelBlocked(order)} disabled={cancelBlockedBusy || !canOpen('orders.cancel')}>إلغاء الأوردر</button>
           </div>)}
