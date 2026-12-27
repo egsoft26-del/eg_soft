@@ -58,7 +58,10 @@ jobs:
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer
-        run: npm run dist:win
+        run: |
+          npm run fetch-backend
+          npx electron-vite build
+          npx electron-builder --win --x64 --publish never
 
       - name: Show what was built
         shell: pwsh
