@@ -67,16 +67,17 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
     setSaving(true);setError('');setMessage('')
     const targetOrderType=scopeType==='order_type'?orderType:(orderType||null)
     const payload={restaurant_id:restaurantId,charge_type:chargeType,scope_type:scopeType,scope_id:['partition','category','product'].includes(scopeType)?scopeId:null,order_type:targetOrderType,is_enabled:enabled,rate:numericRate,updated_at:new Date().toISOString()}
+    // رسالة الخطأ بتتكتب بالعربي، مش نص قاعدة البيانات الخام.
     let resultError: string | null = null
     if(editingId) {
       const result=await supabase.from('restaurant_charge_rules').update(payload).eq('id',editingId)
-      resultError=result.error?.message || null
+      resultError=result.error ? describeDbError(result.error, 'تعذر حفظ قاعدة النسبة') : null
     } else {
       const existing=rules.find(r=>r.charge_type===chargeType&&r.scope_type===scopeType&&r.scope_id===(payload.scope_id||null)&&r.order_type===targetOrderType)
       const result=existing
         ? await supabase.from('restaurant_charge_rules').update(payload).eq('id',existing.id)
         : await supabase.from('restaurant_charge_rules').insert(payload)
-      resultError=result.error?.message || null
+      resultError=result.error ? describeDbError(result.error, 'تعذر حفظ قاعدة النسبة') : null
     }
     if(resultError)setError(resultError)
     else{setMessage('تم حفظ القاعدة بنجاح');reset();await load()}

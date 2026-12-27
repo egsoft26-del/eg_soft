@@ -21,7 +21,7 @@ async function usernameEmail(username: string) {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (req.method !== "POST") return json({ error: "الطلب لازم يتبعت بطريقة POST." }, 405);
 
   const authorization = req.headers.get("Authorization");
   if (!authorization) return json({ error: "يجب تسجيل الدخول أولاً." }, 401);
@@ -116,14 +116,15 @@ Deno.serve(async (req: Request) => {
         email_confirm: true,
         user_metadata: { username, display_name: displayName },
       });
-      if (createError || !created.user) return json({ error: createError?.message || "تعذر إنشاء الحساب." }, 400);
+      if (createError || !created.user) { console.error("create user failed", createError); return json({ error: "تعذر إنشاء الحساب. راجع بيانات المستخدم وجرب تاني." }, 400); }
 
       const { error: profileError } = await admin.from("app_users").insert({
         id: created.user.id, username, display_name: displayName, is_owner: false, is_active: true,
       });
       if (profileError) {
         await admin.auth.admin.deleteUser(created.user.id);
-        return json({ error: profileError.message }, 400);
+        console.error("app_users insert failed", profileError);
+        return json({ error: "تعذر حفظ بيانات المستخدم في قاعدة البيانات." }, 400);
       }
 
       if (permissions.length) {
@@ -131,7 +132,8 @@ Deno.serve(async (req: Request) => {
         const { error: permissionError } = await admin.from("app_user_permissions").insert(rows);
         if (permissionError) {
           await admin.auth.admin.deleteUser(created.user.id);
-          return json({ error: permissionError.message }, 400);
+          console.error("app_user_permissions insert failed", permissionError);
+          return json({ error: "تعذر حفظ صلاحيات المستخدم." }, 400);
         }
       }
       return json({ ok: true, user_id: created.user.id });
@@ -161,19 +163,19 @@ Deno.serve(async (req: Request) => {
       };
       if (password) authUpdate.password = password;
       const { error: authUpdateError } = await admin.auth.admin.updateUserById(userId, authUpdate);
-      if (authUpdateError) return json({ error: authUpdateError.message }, 400);
+      if (authUpdateError) { console.error("update user failed", authUpdateError); return json({ error: "تعذر تحديث بيانات الدخول للمستخدم." }, 400); }
 
       const { error: profileError } = await admin.from("app_users")
         .update({ username, display_name: displayName, updated_at: new Date().toISOString() })
         .eq("id", userId);
-      if (profileError) return json({ error: profileError.message }, 400);
+      if (profileError) { console.error("app_users update failed", profileError); return json({ error: "تعذر تحديث بيانات المستخدم في قاعدة البيانات." }, 400); }
 
       const { error: deletePermissionsError } = await admin.from("app_user_permissions").delete().eq("user_id", userId);
-      if (deletePermissionsError) return json({ error: deletePermissionsError.message }, 400);
+      if (deletePermissionsError) { console.error("permissions delete failed", deletePermissionsError); return json({ error: "تعذر تحديث صلاحيات المستخدم." }, 400); }
       if (permissions.length) {
         const rows = permissions.map((permission_key: string) => ({ user_id: userId, permission_key }));
         const { error: insertPermissionsError } = await admin.from("app_user_permissions").insert(rows);
-        if (insertPermissionsError) return json({ error: insertPermissionsError.message }, 400);
+        if (insertPermissionsError) { console.error("permissions insert failed", insertPermissionsError); return json({ error: "تعذر حفظ صلاحيات المستخدم." }, 400); }
       }
       return json({ ok: true });
     }
@@ -191,16 +193,17 @@ Deno.serve(async (req: Request) => {
       const { error: authUpdateError } = await admin.auth.admin.updateUserById(userId, {
         ban_duration: active ? "none" : "876000h",
       });
-      if (authUpdateError) return json({ error: authUpdateError.message }, 400);
+      if (authUpdateError) { console.error("update user failed", authUpdateError); return json({ error: "تعذر تحديث بيانات الدخول للمستخدم." }, 400); }
       const { error: profileError } = await admin.from("app_users")
         .update({ is_active: active, updated_at: new Date().toISOString() })
         .eq("id", userId);
-      if (profileError) return json({ error: profileError.message }, 400);
+      if (profileError) { console.error("app_users update failed", profileError); return json({ error: "تعذر تحديث بيانات المستخدم في قاعدة البيانات." }, 400); }
       return json({ ok: true });
     }
 
     return json({ error: "طلب غير معروف." }, 400);
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "حدث خطأ غير متوقع." }, 500);
+    console.error("user-admin unexpected error", error);
+    return json({ error: "حدث خطأ غير متوقع في خدمة المستخدمين. جرب تاني." }, 500);
   }
 });
