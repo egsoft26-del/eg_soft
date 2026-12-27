@@ -274,12 +274,27 @@ export const buildHourPayload = async (bucket: Date): Promise<HourPayload | null
   const restaurant = await supabase.from('restaurants').select('id,name,currency_code').order('is_active', { ascending: false }).limit(1).maybeSingle()
   const from = bucket.toISOString()
   const to = new Date(bucket.getTime() + 3600000).toISOString()
-  const ordersResult = await supabase
+  // يوم التشغيل مش تاريخ الميلادي: البرنامج كله بيحسب باليوم اللي بيتقفل الساعة 1-2 صباحًا.
+  // لو حسبنا الساعة بالساعة من created_at بس، أوردر الساعة 12:30 بعد نص الليل بيتحسب في يوم
+  // غير اللي الشاشة بتحسبه، وأرقام اللوحة تختلف عن أرقام المحل. فبنفلتر على يوم التشغيل كمان.
+  const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+  // يوم التشغيل المفتوح هو اللي الشاشة بتحسب عليه. لو مفيش مفتوح (بعد الإقفال) بناخد آخر يوم.
+  const openDay = branch.data?.id
+    ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).eq('status', 'open').order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+    : { data: null }
+  const day = openDay.data
+    ? openDay
+    : branch.data?.id
+      ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+      : { data: null }
+  const dayId = String(day.data?.id || '')
+  let ordersQuery = supabase
     .from('orders')
     .select('id,invoice_number,order_type,status,total,paid_amount,table_id,created_at')
     .gte('created_at', from)
     .lt('created_at', to)
-    .order('created_at')
+  if (dayId) ordersQuery = ordersQuery.eq('business_day_id', dayId)
+  const ordersResult = await ordersQuery.order('created_at')
   if (ordersResult.error) throw new Error(describeDbError(ordersResult.error, 'تعذر قراءة فواتير الساعة'))
   const hourOrders = (ordersResult.data || []) as Record<string, unknown>[]
   const live = hourOrders.filter(order => order.status !== 'cancelled')
@@ -325,7 +340,7 @@ export const buildHourPayload = async (bucket: Date): Promise<HourPayload | null
 
   return {
     currency: String(restaurant.data?.currency_code || 'EGP'),
-    business_date: cairoDate(bucket),
+    business_date: day.data?.opened_at ? cairoDate(new Date(String(day.data.opened_at))) : cairoDate(bucket),
     sales_total: live.reduce((sum, order) => sum + num(order.total), 0),
     orders_count: live.length,
     payments: totals,
