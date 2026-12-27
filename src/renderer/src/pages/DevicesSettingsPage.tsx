@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
 import DeviceMoveCard from './DeviceMoveCard'
+import { readMoveDecision } from '../lib/branchSync'
 import { ensureBranchIdentity, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
@@ -306,6 +307,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       </div>
       {/* أول رفع ناجح: بيبان بالاسم والوقت، عشان صاحب المحل يقول بنظرة واحدة إن فرعه وصل للوحة. */}
       {syncState.firstSuccessAt && <div className="devices-notice"><CheckCircle2 size={16}/> أول مرة يوصل الفرع للوحة: {syncState.firstSuccessBranch || 'الفرع'} — {new Date(syncState.firstSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
+      {readMoveDecision() && <div className="devices-notice">قرار الموقع بخصوص نقل الجهاز: {(readMoveDecision()?.decision === 'handed_over' || readMoveDecision()?.startOver) ? 'موافقة على التسليم — الجهاز بيسلّم المحل ويبدأ من جديد' : readMoveDecision()?.decision === 'approved' ? 'موافقة على استبدال الجهاز — نفس المحل هيكمل على الجهاز ده' : readMoveDecision()?.decision === 'refused' ? 'مرفوض — الجهاز بيفضل شغال محلي من غير رفع' : 'مستني قرار الموقع'}</div>}
       {syncState.lastStatus === 'foreign' && <div className="devices-error">النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال عادي والرفع واقف، وطلب النقل اتبعت للموقع ومستني موافقة صاحب البرنامج. لو الجهاز اتباع لمحل تاني، الموافقة بتسلّمه للمحل الجديد وبيبدأ من جديد.</div>}
       {syncState.lastError && syncState.lastStatus !== 'foreign' && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
       {syncRegistered(sync) && <>

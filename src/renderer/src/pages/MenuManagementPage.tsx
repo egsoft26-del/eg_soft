@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { QrCode } from 'lucide-react'
+import { markMenuDirty, startMenuPush } from '../lib/menuPush'
+import { readSyncConfig } from '../lib/branchSync'
+import { qrSvg } from '../lib/qr'
 import MenuMaterialsPage from './MenuMaterialsPage'
 import MenuRecipesPage from './MenuRecipesPage'
 import MenuChargesPage from './MenuChargesPage'
@@ -76,6 +80,8 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
   }
 
   useEffect(() => { void load() }, [])
+  // رفع المنيو للوحة: بيبدأ مع شاشة المنيو وبيشتغل في الخلفية من غير ما يعطّل أي حفظ.
+  useEffect(() => startMenuPush(), [])
   useEffect(() => {
     if (!activePartition && partitions.length) setActivePartition(partitions[0].id)
   }, [partitions, activePartition])
@@ -103,7 +109,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       ? await db.from('menu_partitions').update(payload).eq('id', editingPartition)
       : await db.from('menu_partitions').insert({ ...payload, restaurant_id: restaurantId, sort_order: partitions.length })
     if (result.error) setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
-    else { setNotice(editingPartition ? 'تم تعديل البارتشن' : 'تمت إضافة البارتشن'); resetPartition(); await load() }
+    else { setNotice(editingPartition ? 'تم تعديل البارتشن' : 'تمت إضافة البارتشن'); resetPartition(); markMenuDirty(); await load() }
     setBusy(false)
   }
   const editPartition = (p: Partition) => { setEditingPartition(p.id); setPartitionName(p.name); setPartitionEditorOpen(true) }
@@ -112,7 +118,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     if (!db || !window.confirm('حذف البارتشن «' + p.name + '»؟ يجب نقل أو حذف الأقسام التابعة له أولاً.')) return
     const r = await db.from('menu_partitions').delete().eq('id', p.id)
     if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية'))
-    else { setNotice('تم حذف البارتشن'); if (activePartition === p.id) setActivePartition(''); await load() }
+    else { setNotice('تم حذف البارتشن'); if (activePartition === p.id) setActivePartition(''); markMenuDirty(); await load() }
   }
 
   const resetCategory = () => { setEditingCategory(null); setCategoryName(''); setCategoryPartition(activePartition); setCategoryEditorOpen(false) }
@@ -126,7 +132,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       ? await db.from('menu_categories').update(payload).eq('id', editingCategory)
       : await db.from('menu_categories').insert({ ...payload, restaurant_id: restaurantId, sort_order: categories.length })
     if (result.error) setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
-    else { setNotice(editingCategory ? 'تم تعديل القسم' : 'تمت إضافة القسم'); resetCategory(); await load() }
+    else { setNotice(editingCategory ? 'تم تعديل القسم' : 'تمت إضافة القسم'); resetCategory(); markMenuDirty(); await load() }
     setBusy(false)
   }
   const editCategory = (c: Category) => { setEditingCategory(c.id); setCategoryName(c.name); setCategoryPartition(c.partition_id); setCategoryEditorOpen(true) }
@@ -135,7 +141,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     if (!db || !window.confirm('حذف القسم «' + c.name + '»؟ لا يمكن حذفه إذا كان يحتوي على أصناف.')) return
     const r = await db.from('menu_categories').delete().eq('id', c.id)
     if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية'))
-    else { setNotice('تم حذف القسم'); await load() }
+    else { setNotice('تم حذف القسم'); markMenuDirty(); await load() }
   }
 
   const resetProduct = () => {
@@ -192,16 +198,26 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       if (oldVariants.error) { setError(describeDbError(oldVariants.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
     }
     setNotice(editing ? 'تم تعديل الصنف وربط اختياراته' : 'تمت إضافة الصنف')
-    resetProduct(); await load(); setBusy(false)
+    resetProduct(); markMenuDirty(); await load(); setBusy(false)
   }
 
-  const toggleProduct = async (p: Product) => { const db = supabase; if (!db) return; const r = await db.from('products').update({ is_active: !p.is_active }).eq('id', p.id); if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية')); else await load() }
+  const toggleProduct = async (p: Product) => { const db = supabase; if (!db) return; const r = await db.from('products').update({ is_active: !p.is_active }).eq('id', p.id); if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية')); else { markMenuDirty(); await load() } }
   const deleteProduct = async (p: Product) => {
     const db = supabase
     if (!db || !window.confirm('حذف الصنف «' + p.name + '» نهائياً؟')) return
     const r = await db.from('products').delete().eq('id', p.id)
     if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية'))
-    else { setNotice('تم حذف الصنف'); await load() }
+    else { setNotice('تم حذف الصنف'); markMenuDirty(); await load() }
+  }
+
+  // رابط صفحة المنيو من إعدادات الفرع (بييجي من اللوحة)، وكود QR بيتطبع على ورقة واحدة.
+  const menuLink = useMemo(() => { const config = readSyncConfig(); return { url: config.menuUrl, slug: config.menuSlug } }, [])
+  const printMenuQr = async () => {
+    if (!menuLink.url) { setError('صفحة المنيو لسه ما اتظبطتش على الموقع، فمفيش كود يتطبع.'); return }
+    const shop = 'منيو الفرع'
+    const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كود QR للمنيو</title><style>body{font-family:Arial,Tahoma,sans-serif;text-align:center;padding:24px}h1{font-size:20px;margin:0 0 6px}p{color:#555;margin:0 0 18px;font-size:13px}svg{width:320px;height:320px}small{display:block;margin-top:12px;color:#666;font-size:11px;word-break:break-all}@page{size:A4;margin:12mm}</style></head><body><h1>امسح الكود تشوف المنيو</h1><p>' + shop + '</p>' + qrSvg(menuLink.url, 320) + '<small>' + menuLink.url + '</small></body></html>'
+    const result = await window.egsoft.printDocument(html)
+    if (!result.ok && !result.canceled) setError(result.message)
   }
 
   return <div className="menu-admin-page menu-admin-v2" dir="rtl">
@@ -293,12 +309,32 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
 export default function MenuManagementPage({ onBack, canOpen }: Props) {
   const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>('menu')
   const [reloadKey, setReloadKey] = useState(0)
+  const [qrError, setQrError] = useState('')
+  // رابط صفحة المنيو من إعدادات الفرع (بييجي من اللوحة)، وكود QR بيتطبع على ورقة واحدة.
+  const menuLink = useMemo(() => { const config = readSyncConfig(); return { url: config.menuUrl, slug: config.menuSlug } }, [])
+  const printMenuQr = async () => {
+    setQrError('')
+    if (!menuLink.url) { setQrError('صفحة المنيو لسه ما اتظبطتش على الموقع، فمفيش كود يتطبع.'); return }
+    const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كود QR للمنيو</title><style>body{font-family:Arial,Tahoma,sans-serif;text-align:center;padding:24px}h1{font-size:20px;margin:0 0 6px}p{color:#555;margin:0 0 18px;font-size:13px}svg{width:320px;height:320px}small{display:block;margin-top:12px;color:#666;font-size:11px;word-break:break-all}@page{size:A4;margin:12mm}</style></head><body><h1>امسح الكود تشوف المنيو</h1><p>منيو الفرع</p>' + qrSvg(menuLink.url, 320) + '<small>' + menuLink.url + '</small></body></html>'
+    const result = await window.egsoft.printDocument(html)
+    if (!result.ok && !result.canceled) setQrError(result.message)
+  }
   return <div className="menu-workspace" dir="rtl">
     <header className="menu-workspace-header">
       <button className="menu-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>
       <div><h1>إدارة المنيو</h1><p>إدارة المنيو والخامات والوصفات في أماكن منفصلة</p></div>
-      <button className="menu-refresh" onClick={() => setReloadKey(x => x + 1)}><RefreshCw size={16}/> تحديث العرض</button>
+      <div className="menu-header-actions">
+        {/* كود QR لصفحة منيو الفرع على الموقع. العنوان بييجي من اللوحة، والبرنامج ما بيكوّنوش بنفسه. */}
+        <button
+          className="menu-qr"
+          onClick={() => void printMenuQr()}
+          disabled={!menuLink.url}
+          title={menuLink.url ? 'طباعة كود QR لصفحة المنيو' : 'صفحة المنيو لسه ما اتظبطتش على الموقع'}
+        ><QrCode size={16}/> طباعة كود QR للمنيو</button>
+        <button className="menu-refresh" onClick={() => setReloadKey(x => x + 1)}><RefreshCw size={16}/> تحديث العرض</button>
+      </div>
     </header>
+    {!menuLink.url && <div className="menu-hint-line">صفحة المنيو على الموقع لسه ما اتظبطتش للفرع ده. أول ما اللوحة تبعت رابط المنيو، الزرار ده بيشتغل لوحده.</div>}
     <nav className="inventory-tabs menu-workspace-tabs">
       <button className={tab === 'menu' ? 'active' : ''} onClick={() => setTab('menu')}><Package size={15}/> المنيو</button>
       <button className={tab === 'materials' ? 'active' : ''} onClick={() => setTab('materials')}><Layers3 size={15}/> الخامات</button>

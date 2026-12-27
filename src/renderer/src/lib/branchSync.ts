@@ -30,6 +30,10 @@ export type SyncConfig = {
   timezone: string
   urlOverride: string
   keyOverride: string
+  // صفحة منيو الفرع على الموقع: السلاج والعنوان بييجوا من اللوحة (وقت التسجيل ومع كل سؤال تحديث).
+  // البرنامج ما بيكوّنش العنوان بنفسه أبدًا.
+  menuSlug: string
+  menuUrl: string
 }
 
 export type SyncState = {
@@ -139,6 +143,8 @@ export const readSyncConfig = (): SyncConfig => {
     timezone: String(saved.timezone || 'Africa/Cairo'),
     urlOverride: String(saved.urlOverride || '').trim(),
     keyOverride: String(saved.keyOverride || '').trim(),
+    menuSlug: String(saved.menuSlug || '').trim(),
+    menuUrl: String(saved.menuUrl || '').trim(),
   }
 }
 
@@ -206,12 +212,27 @@ export const requestMachineMove = async (config = readSyncConfig()): Promise<{ o
   return { ok: result.ok, message: result.ok ? '' : result.message }
 }
 
-// قرار اللوحة: الموافقة تسليم مش ترميم. الجهاز بيتسلّم (نسخة احتياطية + أرشفة البيانات + مسح الهوية)
-// ويقوم كأنه تنصيب جديد، والمحل القديم ما بيكملش على الجهاز ده. رفض أو مفيش رد = بنفضل محلي بس.
-const applyMoveDecision = async (decision: string): Promise<void> => {
-  if (decision !== 'approved') return
-  const handover = await import('./deviceReset')
-  try { await handover.handoverMachine() } catch { /* لو فشل، بنفضل زي ما إحنا: محلي بس */ }
+// قرار اللوحة نوعين، والفرق بينهم في start_over:
+// - تسليم (handed_over مع start_over): الجهاز بيتسلّم - نسخة احتياطية وأرشفة البيانات ومسح الهوية وإعادة تشغيل،
+//   ويقوم كأنه تنصيب جديد. المحل القديم ما بيكملش على الجهاز ده.
+// - استبدال (approved من غير start_over): نفس المحل على جهاز جديد. بنسجّل الجهاز الحالي وبنكمل رفع عادي،
+//   مفيش أرشفة ولا مسح ولا إعادة تشغيل.
+const applyMoveDecision = async (move: { decision: string; startOver: boolean }): Promise<void> => {
+  // الموافقة على استبدال جهاز = 'approved' من غير start_over. التسليم = 'handed_over' مع start_over.
+  const handover = move.decision === 'handed_over' || (move.decision === 'approved' && move.startOver)
+  const replacement = move.decision === 'approved' && !move.startOver
+  if (!handover && !replacement) return
+  if (handover) {
+    const handover = await import('./deviceReset')
+    try { await handover.handoverMachine() } catch { /* لو فشل، بنفضل زي ما إحنا: محلي بس */ }
+    return
+  }
+  const bridge = window.egsoft
+  if (!bridge?.identityAdoptMachine) return
+  try {
+    const result = await bridge.identityAdoptMachine()
+    if (result?.ok) { await refreshMachineBinding(); writeJson(MOVE_REQUEST_KEY, { at: 0 }) }
+  } catch { /* القرار هيتقرا تاني */ }
 }
 
 // ---- الاتصال: RPC على PostgREST بمفتاح المشروع المنشور
@@ -289,12 +310,12 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
     result = await attempt(usedCode)
   }
   if (!result.ok) return { ok: false, message: result.message }
-  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string; branch_code?: string; ok?: boolean; error?: string; install_code_required?: boolean } | null
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string; branch_code?: string; ok?: boolean; error?: string; install_code_required?: boolean; menu_slug?: string; menu_url?: string } | null
   // الرفض بيرجع 200 وجواه ok:false و error بالعربي (كود تنصيب مطلوب، كود غلط، اتستخدم قبل كده،
   // الفرع مش متسجل). بنعرض نص اللوحة زي ما هو بدل ما نقول «رد مش مفهوم».
   if (row && row.ok === false) return { ok: false, message: String(row.error || 'اللوحة رفضت تسجيل الفرع.') }
   if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
-  saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || '') })
+  saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || ''), menuSlug: String(row.menu_slug || config.menuSlug || ''), menuUrl: String(row.menu_url || config.menuUrl || '') })
   writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
   return { ok: true, message: 'تم تسجيل الفرع.' }
 }
@@ -541,6 +562,11 @@ export const ingestAttendance = async (workDate: string, config = readSyncConfig
 
 // اللوحة بتطلب تحديث: سؤال رخيص كل دقيقة، والرد بيقفل الطلب بعد الرفع.
 // حالة الاشتراك زي ما الموقع شايفها: { active, expires_on, period_month, branch_code }
+// آخر قرار من اللوحة بخصوص نقل الجهاز، للعرض على شاشة الأجهزة.
+export type MoveDecision = { decision: string; startOver: boolean; seenAt: string }
+const MOVE_DECISION_KEY = 'egsoft.sync.moveDecision'
+export const readMoveDecision = (): MoveDecision | null => readJson<MoveDecision>(MOVE_DECISION_KEY)
+
 export type ServerSubscription = { active: boolean; expiresOn: string; periodMonth: string; branchCode: string; seenAt: string }
 const SERVER_SUBSCRIPTION_KEY = 'egsoft.sync.subscription'
 
@@ -563,17 +589,28 @@ const readServerSubscriptionValue = (row: Record<string, unknown> | null): Serve
 
 export const readServerSubscription = (): ServerSubscription | null => readJson<ServerSubscription>(SERVER_SUBSCRIPTION_KEY)
 
-export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string; moveDecision: string }> => {
-  if (!config.branchId || !config.ingestKey) return { requested: false, message: '', moveDecision: '' }
+export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string; moveDecision: string; moveStartOver: boolean }> => {
+  if (!config.branchId || !config.ingestKey) return { requested: false, message: '', moveDecision: '', moveStartOver: false }
   const result = await rpc('claim_sync_request', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey }, config)
-  if (!result.ok) return { requested: false, message: result.message, moveDecision: '' }
+  if (!result.ok) return { requested: false, message: result.message, moveDecision: '', moveStartOver: false }
   const row = (Array.isArray(result.data) ? result.data[0] : result.data) as Record<string, unknown> | null
   const subscription = readServerSubscriptionValue(row)
   if (subscription) writeJson(SERVER_SUBSCRIPTION_KEY, subscription)
+  // سلاج وعنوان صفحة المنيو، لو اللوحة بعتتهم مع نفس الرد.
+  const menuSlug = String(row?.menu_slug || '').trim()
+  const menuUrl = String(row?.menu_url || '').trim()
+  if (menuSlug || menuUrl) {
+    const current = readSyncConfig()
+    if ((menuSlug && menuSlug !== current.menuSlug) || (menuUrl && menuUrl !== current.menuUrl)) {
+      saveSyncConfig({ ...current, menuSlug: menuSlug || current.menuSlug, menuUrl: menuUrl || current.menuUrl })
+    }
+  }
   // قرار نقل الجهاز، لو اللوحة بعتته مع نفس الرد.
   const move = (row?.move || {}) as Record<string, unknown>
   const moveDecision = String(move.decision || row?.move_decision || '').trim().toLowerCase()
-  return { requested: Boolean(row?.requested), message: '', moveDecision }
+  const moveStartOver = move.start_over === true || move.startOver === true
+  if (moveDecision) writeJson(MOVE_DECISION_KEY, { decision: moveDecision, startOver: moveStartOver, seenAt: new Date().toISOString() })
+  return { requested: Boolean(row?.requested), message: '', moveDecision, moveStartOver }
 }
 
 // ---- كلمة سر الفرع للوحة المالك
@@ -766,7 +803,7 @@ export const startBranchSync = () => {
       const claim = await claimSyncRequest(config)
       // لو النسخة على جهاز تاني: بنطلب النقل مرة، وبنقرا قرار اللوحة من نفس الرد.
       if (readMachineBinding().foreign) await requestMachineMove(config)
-      if (claim.moveDecision) await applyMoveDecision(claim.moveDecision)
+      if (claim.moveDecision) await applyMoveDecision({ decision: claim.moveDecision, startOver: claim.moveStartOver })
       if (claim.requested) {
         await syncNow('request')
         await repostBusinessDay(await resolveBusinessDayId())
