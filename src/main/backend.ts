@@ -21,6 +21,12 @@ import { ensureGatewayRunning, registerGatewayAutostart, startGatewayWatchdog, s
 import { readFirewallStatus } from './firewall'
 import { machineName, preferredLanAddress, probeGateway, urlForHost } from './netAddress'
 import { publishAddress, type PublishedAddress } from './mainAddress'
+import { verifyLicencePassword } from './licence-password'
+import {
+  checkOwnerPassword,
+  newOwnerPassword as generateOwnerPassword,
+  resetOwnerPasswordFile
+} from './ownerPasswordRecovery'
 
 // مشرف الحزمة المحلية: بيشغّل Postgres و PostgREST والبوابة جوه التطبيق، من غير Docker ولا تيرمنال.
 // أول تشغيل بيعمل مجلد البيانات ويشغّل ملفات الـSQL بالترتيب، وبعدها بيشغّل الخدمات
@@ -32,6 +38,9 @@ import { publishAddress, type PublishedAddress } from './mainAddress'
 
 export type BackendPhase = 'idle' | 'starting' | 'ready' | 'failed'
 export type BackendState = { phase: BackendPhase; step: string; progress: number; message: string; apiUrl: string; apiKey: string; detail?: string; dataRoot?: string; reason?: string; ownerPassword?: string; attempt?: number; attempts?: number
+  // صاحب المحل عنده باسورد بتاعه في القاعدة، واللي في ملف الأسرار مختلف عنه: شاشة الدخول بتقول
+  // بصراحة إن أداة egsoft-tools.bat موجودة جنب البرنامج، بدل ما تسيب المحل واقف من غير كلام.
+  ownerPasswordResetHint?: boolean
   // عنوان الشبكة اللي الأجهزة الفرعية بتوصل منه، وحالته: بيتحسب بعد كل تشغيل وعشان شاشة الجهاز تعرضه.
   lanUrl?: string; lanReachable?: boolean; firewall?: string; firewallAllowed?: boolean; gatewayMode?: string; hostname?: string; shopId?: string; addressUrl?: string; addressFallback?: string }
 
@@ -47,7 +56,7 @@ const SQL_API_PASSWORD = '__API_PASSWORD__'
 // ترحيلات آمنة التكرار (IF NOT EXISTS) بنعيد تنفيذها لو كانت متسجلة قبل كده، عشان أي جهاز
 // عدّاها بالغلط في نسخة قديمة يتصلح لوحده. مفيش هنا أي ملف بيمسح بيانات أو بيعيد كتابة باسورد.
 const REPAIR_MIGRATIONS = ['06-licence.sql', '07-business-day-date.sql', '08-shop-screens.sql']
-const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql', '07-business-day-date.sql', '08-shop-screens.sql']
+const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql', '07-business-day-date.sql', '08-shop-screens.sql', '09-owner-recovery.sql']
 
 // 5 محاولات بفواصل متزايدة في حدود دقيقة وربع: الشاشة بتفضل على «بنشغّل قاعدة البيانات»
 // لحد ما كل المحاولات تخلص، ومفيش أي ضغطة من الكاشير في النص.
@@ -149,12 +158,8 @@ const loadSecrets = (): Secrets => {
 }
 
 // باسورد أول مرة: 4 مجموعات سهلة القراءة من غير حروف بتتلخبط (0/O و 1/I/l).
-const newOwnerPassword = () => {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const bytes = randomBytes(16)
-  const pick = (index: number) => alphabet[bytes[index] % alphabet.length]
-  return [0, 1, 2, 3].map(group => [0, 1, 2, 3].map(offset => pick(group * 4 + offset)).join('')).join('-')
-}
+// الشكل نفسه اللي أداة egsoft-tools.bat بتولّده، فالمحل بيشوف باسورد بشكل واحد في الحالتين.
+const newOwnerPassword = () => generateOwnerPassword(randomBytes(16))
 
 // المفتاح اللي التطبيق بيبعت بيه للـAPI قبل تسجيل الدخول: توكن anon موقّع بنفس سر الجهاز.
 const anonKeyFor = (secrets: Secrets) => signToken({
@@ -247,6 +252,28 @@ const psqlValue = async (sql: string) => {
   if (result.code !== 0) return ''
   return result.output.split(/\r?\n/).map(line => line.trim()).filter(Boolean)[0] || ''
 }
+
+// نفس psql، بس الاستعلام بيتبعت على الـstdin بدل سطر الأوامر.
+// باسورد المالك بيمشي في المسار ده، فمفيش أي وقت بيبان فيه في قائمة العمليات على الجهاز.
+const psqlScript = (script: string) => new Promise<{ code: number; output: string }>((resolve) => {
+  const child = spawn(winExe('psql'), [
+    '-X', '-q', '-t', '-A',
+    '-h', '127.0.0.1', '-p', String(PORTS.pg), '-U', 'postgres', '-d', DB.name,
+    '-v', 'ON_ERROR_STOP=1'
+  ], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const chunks: Buffer[] = []
+  const collect = (chunk: Buffer) => chunks.push(Buffer.from(chunk))
+  child.stdout?.on('data', collect)
+  child.stderr?.on('data', collect)
+  child.on('error', error => resolve({ code: -1, output: String(error) }))
+  child.on('close', code => resolve({ code: code ?? -1, output: decodeOutput(Buffer.concat(chunks)) }))
+  try {
+    child.stdin?.write(script)
+    child.stdin?.end()
+  } catch (error) {
+    resolve({ code: -1, output: String(error) })
+  }
+})
 
 // مكان بيانات السيرفر اللي سامع على المنفذ. فاضي لو مردّش (لسه بيقوم أو مش بوستجريس).
 const serverDataDir = async () => (await psqlValue('show data_directory')) || null
@@ -489,16 +516,68 @@ const prepareDatabase = async (remainingMs: number) => {
     const repair = await psql('', repairPath, DB.name, [])
     log('schema repair ' + (repair.code === 0 ? 'ok' : 'with errors: ' + repair.output.slice(-400)))
   }
+
+  // بعد ما السكيما بقت محدّثة: باسورد المالك في القاعدة هو اللي بيحدد تعرض إيه الشاشات.
+  await reconcileOwnerPassword(secrets)
 }
 
-// باسورد المالك الأول لسه شغال؟ (must_change_password = true يعني صاحب المحل ما غيّرش بعد).
-// بنسأل قاعدة البيانات نفسها، فمفيش نسخة من الباسورد بتتخزن بره ملف أسرار الجهاز.
-const ownerPasswordPending = () => {
-  try {
-    const marker = join(dataRoot(), 'owner-password-changed.txt')
-    return !existsSync(marker)
-  } catch { return true }
+// باسورد المالك: قاعدة البيانات هي الحقيقة، مش ملف جانبي.
+// الملف القديم owner-password-changed.txt كان بيمنع عرض الباسورد، وده اللي كان بيقفل المحل:
+// مجلد بيانات قديم معاه العلامة دي + قاعدة بيانات اتعملت من جديد = باسورد متولّد محدش شافه.
+// دلوقتي بنسأل القاعدة نفسها في كل تشغيل، وبنقرر من حالتها هي.
+const ownerPasswordChangedMarker = () => {
+  try { return existsSync(join(dataRoot(), 'owner-password-changed.txt')) } catch { return false }
 }
+
+// اللي بيتعرض على شاشة التشغيل، وهل شاشة الدخول تقول إن فيه ملف إعادة ضبط.
+let ownerPasswordOnScreen = ''
+let ownerPasswordResetHint = false
+
+const reconcileOwnerPassword = async (secrets: Secrets) => {
+  ownerPasswordOnScreen = ''
+  ownerPasswordResetHint = false
+  const password = secrets.ownerPassword || ''
+  if (!password) return
+  const check = await checkOwnerPassword(password, psqlScript)
+  if (check.state === 'unavailable') {
+    // الاستعلام نفسه فشل (نسخة قديمة من غير الدالة، أو القاعدة مش جاهزة): بنكمّل عادي،
+    // واللوج فيه السبب. ما بنعرضش ولا بنمسح أي باسورد على الشك.
+    log('could not check the owner password against the database')
+    return
+  }
+  log('owner password check: ' + check.state)
+  if (check.showPassword) {
+    ownerPasswordOnScreen = password
+    return
+  }
+  // صاحب المحل عنده باسورده هو، واللي في ملف الأسرار مختلف عنه، ومفيش على الجهاز علامة إنه
+  // هو اللي غيّره: بنقولها على شاشة الدخول بدل ما نسيبه يدوّر على حل.
+  if (check.state === 'changed' && !ownerPasswordChangedMarker()) ownerPasswordResetHint = true
+  if (check.state === 'pending-chosen') ownerPasswordResetHint = true
+}
+
+// إعادة ضبط باسورد المالك من أداة egsoft-tools.bat. باسورد الترخيص بيتأكد جوه البرنامج
+// (نفس الهاش اللي licence.bat بيستخدمه)، فمفيش أي مسار إعادة ضبط بيفتح من غيره.
+export const resetOwnerPasswordFromFile = async (
+  licencePassword: string,
+  newPassword: string,
+  setByOwner: boolean
+): Promise<number> => resetOwnerPasswordFile(licencePassword, newPassword, setByOwner, {
+  verifyLicence: verifyLicencePassword,
+  run: psqlScript,
+  readOwnerPassword: () => loadSecrets().ownerPassword || '',
+  // باسورد مولّد بيتحفظ في ملف الأسرار عشان شاشة التشغيل تقدر تعرضه تاني لو المحل قفل البرنامج.
+  // باسورد كتبه صاحب المحل بنفسه ما بيتبعتش هنا خالص: مفيش باسورد بتاعه نص صريح على الجهاز.
+  writeOwnerPassword: (password: string) => {
+    const secrets = loadSecrets()
+    const next: Secrets = { ...secrets, ownerPassword: password }
+    const file = join(dataRoot(), 'secrets.json')
+    writeFileSync(file, JSON.stringify(next, null, 2))
+    try { chmodSync(file, 0o600) } catch (error) { console.warn('[backend] chmod', error) }
+  },
+  clearChangedMarker: () => { try { rmSync(join(dataRoot(), 'owner-password-changed.txt'), { force: true }) } catch { /* مفيش ملف */ } },
+  log
+})
 
 export const markOwnerPasswordChanged = () => {
   try { writeFileSync(join(dataRoot(), 'owner-password-changed.txt'), new Date().toISOString()) } catch (error) { console.warn('[backend] owner marker', error) }
@@ -675,7 +754,9 @@ export const startBackend = async (): Promise<BackendState> => {
       attempt: undefined, attempts: undefined,
       // باسورد المالك الأول بيتعرض في شاشة التشغيل لحد ما صاحب المحل يدخل ويغيّره،
       // عشان لو قفل البرنامج قبل ما يكتبه ما يقفلش نفسه برّه محله.
-      ownerPassword: ownerPasswordPending() ? (secrets.ownerPassword || '') : ''
+      // القرار جاي من حالة قاعدة البيانات نفسها (reconcileOwnerPassword)، مش من ملف جانبي.
+      ownerPassword: ownerPasswordOnScreen,
+      ownerPasswordResetHint
     })
     // القاعدة بقت شغالة ومظبوطة: بنسجّلها مع الويندوز عشان تبقى قايمة قبل البرنامج في الفتحة الجاية.
     void registerDatabaseAutostart()

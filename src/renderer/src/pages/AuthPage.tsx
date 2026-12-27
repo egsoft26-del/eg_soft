@@ -5,7 +5,10 @@ import { MakerContactDialog, MAKER_COMPANY, MAKER_VERSION, MAKER_SUPPORT } from 
 
 type LoginUser = { username: string; display_name: string }
 
-export default function AuthPage({ onOpenDevices, initialError, onConsumeInitialError }: { onOpenDevices?: () => void; initialError?: string; onConsumeInitialError?: () => void } = {}) {
+// passwordResetHint: البرنامج لقى إن باسورد المالك في القاعدة مش هو اللي في ملف الإعدادات،
+// ومفيش علامة إن صاحب المحل هو اللي غيّره. بدل ما المحل يفضل واقف من غير كلام، بنقول
+// بصراحة إن ملف إعادة الضبط موجود جنب البرنامج.
+export default function AuthPage({ onOpenDevices, initialError, onConsumeInitialError, passwordResetHint }: { onOpenDevices?: () => void; initialError?: string; onConsumeInitialError?: () => void; passwordResetHint?: boolean } = {}) {
   const [users, setUsers] = useState<LoginUser[]>([])
   const [selectedUser, setSelectedUser] = useState('')
   const [loadingUsers, setLoadingUsers] = useState(true)
@@ -74,6 +77,10 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
       <label className="auth-field"><span>المستخدم</span><div><UserRound size={17}/><select value={selectedUser} onChange={e=>setSelectedUser(e.target.value)} required disabled={loadingUsers || users.length===0}><option value="" disabled>{loadingUsers ? 'جارٍ تحميل المستخدمين...' : 'اختر المستخدم'}</option>{users.map(user=><option key={user.username} value={user.username}>{user.display_name}</option>)}</select></div></label>
       <label className="auth-field"><span>كلمة المرور</span><div><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="كلمة المرور" autoComplete="current-password" required/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
       {error && <div className="auth-error">{error}</div>}
+      {passwordResetHint && <div className="auth-reset-hint">
+        <strong>مش قادر تدخل بباسورد المالك؟</strong>
+        <span>فيه ملف اسمه <code dir="ltr">egsoft-tools.bat</code> جنب البرنامج بيعمل باسورد جديد للمالك، ومش محتاج الباسورد القديم.</span>
+      </div>}
       <button className="auth-submit" type="submit" disabled={busy || loadingUsers || !selectedUser || !password}>{busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}</button>
       {/* بيانات الشركة المصنعة مش ظاهرة على طول: زر صغير بيفتح نفس نافذة التواصل. */}
       <button type="button" className="auth-maker-btn" onClick={() => setMakerOpen(true)}><Headset size={15}/> بيانات الشركة المصنعة</button>

@@ -14,6 +14,7 @@
     "test:owner-password": "node --experimental-strip-types --test scripts/owner-site-password.test.mjs",
     "test:table-orders": "node --experimental-strip-types --test scripts/table-order-poll.test.mjs",
     "test:device-network": "node --experimental-strip-types --test scripts/device-role-network.test.mjs",
+    "test:owner-reset": "node --experimental-strip-types --test scripts/owner-password-reset.test.mjs",
     "dist:win": "npm run fetch-backend && electron-vite build && electron-builder --win --x64",
     "pack:win": "npm run fetch-backend && electron-vite build && electron-builder --win --dir",
     "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1"
@@ -63,6 +64,10 @@
       {
         "from": "resources/licence.bat",
         "to": "licence.bat"
+      },
+      {
+        "from": "resources/egsoft-tools.bat",
+        "to": "egsoft-tools.bat"
       }
     ],
     "win": {

@@ -20,8 +20,9 @@ export default function StartupGate({ snapshot, onRetry, onOwnerPasswordSeen }: 
       {!failed && <small className="startup-step">{snapshot?.step || 'البداية'} · {progress}%</small>}
       {/* المحاولات بتحصل لوحدها: السطر ده بيطمّن الكاشير إن البرنامج شغال مش واقف. */}
       {!failed && attempts > 1 && attempt > 1 && <small className="startup-step startup-attempt">محاولة {attempt} من {attempts}، والبرنامج بيعيد المحاولة لوحده</small>}
+      {/* الكلمة دي هي اللي قاعدة البيانات بتقبلها دلوقتي، والبرنامج متأكد منها قبل ما يعرضها. */}
       {snapshot?.ownerPassword && <div className="startup-owner-password">
-        <strong>كلمة سر المالك لأول مرة</strong>
+        <strong>كلمة سر المالك المؤقتة</strong>
         <p>البرنامج ولّد كلمة سر خاصة بالجهاز ده. اكتبها دلوقتي في مكان آمن، وبتتغير من أول ما تدخل.</p>
         <code dir="ltr">{snapshot.ownerPassword}</code>
         <small>لو قفلت البرنامج قبل ما تكتبها، هتلاقيها تاني هنا لما تفتحه.</small>

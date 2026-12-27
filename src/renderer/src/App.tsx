@@ -81,7 +81,7 @@ export default function App() {
   // شاشات المحل (مطبخ / ريسيبشن / مخزن): بتتقفل وتتفتح من الإعدادات، وبتتطبق على كل الأجهزة.
   const [screens, setScreens] = useState<ShopScreens>(() => readShopScreens())
   // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
-  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string; ownerPassword?: string; attempt?: number; attempts?: number } | null>(null)
+  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string; ownerPassword?: string; ownerPasswordResetHint?: boolean; attempt?: number; attempts?: number } | null>(null)
   // شاشة التشغيل بتفضل ظاهرة بكلمة سر المالك لحد ما يقر إنه كتبها.
   const [ownerPasswordSeen, setOwnerPasswordSeen] = useState(false)
   // أول دخول بعد التنصيب: لازم يتغيّر الباسورد قبل أي شاشة تانية.
@@ -364,7 +364,7 @@ export default function App() {
   // وشاشة التشغيل بتفضل كمان لو فيها كلمة سر المالك الأول، لحد ما يضغط «كتبتها»:
   // كلمة السر دي بتتعرض مرة واحدة، وما ينفعش تفلت منه وهو مش واخد باله.
   if (backend && (backend.phase !== 'ready' || (backend.ownerPassword && !ownerPasswordSeen))) return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} onOwnerPasswordSeen={() => setOwnerPasswordSeen(true)} />
-  if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} initialError={globalError} onConsumeInitialError={() => setGlobalError('')} />
+  if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} initialError={globalError} onConsumeInitialError={() => setGlobalError('')} passwordResetHint={backend?.ownerPasswordResetHint === true} />
   // الباسورد الأول لازم يتغيّر قبل أي شاشة. الفشل في التغيير بيسيب المستخدم داخل ومش بيقفله.
   if (mustChangePassword) return <ChangePasswordPage
     userName={String((session.user.user_metadata as { display_name?: string } | undefined)?.display_name || '')}

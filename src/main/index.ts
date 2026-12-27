@@ -3,7 +3,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, dataRootPath, detachBackend, markOwnerPasswordChanged, startBackend } from './backend'
+import { backendState, dataRootPath, detachBackend, markOwnerPasswordChanged, resetOwnerPasswordFromFile, startBackend } from './backend'
 import { backupStatus, backupsDir, clearQuitBackupReport, lastBackupPath, QUIT_BACKUP_MS, readQuitBackupReport, runBackup, runQuitBackup, startDailyBackup } from './backup'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
@@ -65,6 +65,20 @@ try {
   app.setPath('userData', dataRootChoice.root)
   console.warn('[config] data root ' + dataRootChoice.root + ' (' + dataRootChoice.source + ')' + (dataRootChoice.migratedFrom ? ', moved from ' + dataRootChoice.migratedFrom : ''))
 } catch (error) { console.warn('[config] userData', error) }
+
+// إعادة ضبط باسورد المالك من ملف أداة egsoft-tools.bat اللي جنب البرنامج.
+// الـstdin فيه تلات سطور: باسورد الترخيص، والباسورد الجديد، وسطر أخير بيقول مين اللي كتب الباسورد.
+// باسورد الترخيص بيتأكد جوه البرنامج نفسه، فمفيش أي مسار إعادة ضبط بيفتح من غيره، ومفيش نافذة بتفتح.
+// الكود اللي بيرجع: 0 تم، 1 فشل، 2 باسورد الترخيص غلط.
+if (process.argv.includes('--owner-password-reset')) {
+  void (async () => {
+    let lines: string[] = []
+    try { lines = readFileSync(0, 'utf8').split(/\r?\n/) } catch { lines = [] }
+    const typedByOwner = (lines[2] || '').trim() === 'owner-chosen'
+    const code = await resetOwnerPasswordFromFile(lines[0] || '', lines[1] || '', typedByOwner)
+    process.exit(code)
+  })()
+}
 
 // اختيار المثبّت: رئيسي ولا فرعي، والعنوان والمفتاح لو فرعي.
 // ده المصدر الوحيد للدور، وبيتقرا مرة واحدة بعد ما مجلد البيانات يتحدد.
@@ -551,6 +565,8 @@ ipcMain.handle('egsoft:backup-open-folder', async () => {
 })
 
 app.whenReady().then(() => {
+  // إعادة ضبط الباسورد بتقفل العملية بنفسها، فمافيش نافذة بتفتح في الوضع ده.
+  if (process.argv.includes('--owner-password-reset')) return
   // وضع البوابة بس: مفيش نافذة ومفيش واجهة، البوابة بتقوم وخلاص.
   if (gatewayOnly) {
     void runGatewayOnlyMode()
