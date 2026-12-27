@@ -1691,3 +1691,25 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .brand{max-width:min(360px,42vw)}
 .brand>div{min-width:0}
 .brand small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* شاشة الاشتراك: حالة، وخانة كود، ومن غير أي حاجة تمنع الكاشير */
+.license-card { margin-bottom: 14px; }
+.license-status-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.license-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }
+.license-status-active { background: #e7f7ee; color: #17603a; }
+.license-status-expiring { background: #fff4dd; color: #7a4b00; }
+.license-status-expired { background: #fdeaea; color: #8d1c1c; }
+.license-status-none { background: #eef1f6; color: #404a5c; }
+.license-refresh { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid #d6dbe4; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
+.license-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.license-facts > div { background: #f7f9fc; border: 1px solid #e6eaf1; border-radius: 10px; padding: 9px 12px; display: flex; flex-direction: column; gap: 4px; }
+.license-facts small { color: #6b7686; font-size: 12px; }
+.license-facts b { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; }
+.license-note { margin: 10px 0 0; font-size: 13px; color: #5a6678; }
+.license-hint { margin: 0 0 10px; font-size: 13px; color: #5a6678; line-height: 1.7; }
+.license-input { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; letter-spacing: 0.5px; padding: 10px; border: 1px solid #d6dbe4; border-radius: 10px; resize: vertical; }
+.license-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.license-preview { font-size: 12px; color: #6b7686; }
+.license-success { margin: 10px 0 0; color: #17603a; font-weight: 600; font-size: 13px; }
+.license-error { margin: 10px 0 0; color: #8d1c1c; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.license-stored { margin: 8px 0 0; font-size: 12px; color: #6b7686; }
