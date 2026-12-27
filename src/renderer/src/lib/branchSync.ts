@@ -165,6 +165,12 @@ const writeSyncState = (patch: Partial<SyncState>) => writeJson(STATE_KEY, { ...
 // رد المشروع بلغة مفهومة لصاحب المحل، مش كود حالة لوحده.
 const describeSyncFailure = (status: number, body: string) => {
   const detail = String(body || '').replace(/\s+/g, ' ').slice(0, 180)
+  // لو المشروع رد برسالة عربية مفهومة، هي الأولى بالعرض (زي «مفتاح الفرع غير صحيح»).
+  try {
+    const parsed = JSON.parse(String(body || '{}')) as { message?: string }
+    const message = String(parsed?.message || '')
+    if (message && /[\u0600-\u06FF]/.test(message)) return message
+  } catch { /* الرد مش JSON */ }
   if (!status) return detail || 'مش قادر أوصل للوحة. اتأكد من الإنترنت.'
   if (status === 401 || status === 403) return 'المشروع رفض المفتاح (' + status + '). راجع المفتاح المنشور في الإعدادات المتقدمة.'
   if (status === 404) return 'اللوحة مردتش على الطلب (404): الدالة مش موجودة على المشروع.' + (detail ? ' رد المشروع: ' + detail : '')
