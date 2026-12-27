@@ -1927,3 +1927,22 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .shop-screen-switch input:disabled{opacity:.55}
 .shop-screen-row.is-off .shop-screen-switch{color:#8b96a5}
 .shop-screen-switch input:disabled{cursor:progress}
+/* تعديل كمية صنف اتضاف في الطلب الحالي: ناقص وزائد على السطر نفسه، وزرار كتابة الكمية */
+.qty-stepper{display:inline-flex;align-items:center;justify-content:center;gap:4px;direction:ltr}
+.qty-stepper b{min-width:16px;font-size:11px;color:#26364b}
+.new-order-items-table .qty-stepper button{width:21px;height:21px;margin:0;padding:0;display:grid;place-items:center;border-radius:5px;border:1px solid #dbe4ee;background:#fff;color:#4c586a}
+.new-order-items-table .qty-stepper button:last-child{color:#1478d4}
+.new-order-items-table .qty-stepper button:disabled{opacity:.4;cursor:not-allowed}
+.keypad-cart .selected-line>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.keypad-cart .selected-line>.qty-stepper{flex:0 0 auto;gap:2px}
+.keypad-cart .qty-stepper b{min-width:11px;font-size:8px}
+.keypad-cart .selected-line button{width:20px;height:20px}
+.keypad-cart .selected-line .qty-minus{color:#4c586a}
+.keypad-cart .selected-line .qty-plus,.keypad-cart .selected-line .qty-edit{color:#1478d4}
+.keypad-cart .selected-line .qty-remove{color:#d45d5d}
+.keypad-cart .selected-line button:disabled{opacity:.4;cursor:not-allowed}
+.pos-action-dialog .qty-edit-line{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;margin:0;color:#26364b}
+.pos-action-dialog .qty-edit-line small{font-size:10px;font-weight:500;color:#7d8796}
+.qty-edit-dialog input{height:48px;font-size:22px;font-weight:700;text-align:center;color:#1478d4}
+.qty-edit-hint{font-size:9px;color:#8c95a4;line-height:1.6}
+.pos-dialog-actions>button.danger-btn{background:#fdecec;color:#c0392b;font-weight:700}

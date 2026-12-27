@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Search, Plus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2, Wifi } from 'lucide-react'
+import { ArrowRight, Search, Plus, Minus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2, Wifi } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { currentDeviceId } from '../lib/deviceId'
 import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } from './receiptPrinter'
@@ -88,7 +88,10 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [customerSaveLoading, setCustomerSaveLoading] = useState(false)
   const [customerError, setCustomerError] = useState('')
   const [quantity, setQuantity] = useState('1')
-  const [editingUid, setEditingUid] = useState<string | null>(null)
+  // تعديل كمية صنف في الطلب الحالي: نافذة بيكتب فيها الرقم، وتأكيد مسح لو الكمية بقت صفر.
+  const [qtyEditUid, setQtyEditUid] = useState<string | null>(null)
+  const [qtyEditDraft, setQtyEditDraft] = useState('')
+  const [qtyRemoveUid, setQtyRemoveUid] = useState<string | null>(null)
   const [lastAddedProductId, setLastAddedProductId] = useState('')
   const [existingOrder, setExistingOrder] = useState<ExistingOrderSummary | null>(null)
   const [existingOrderItems, setExistingOrderItems] = useState<ExistingOrderLine[]>([])
@@ -515,7 +518,6 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const handleProductClick = (product: Product) => {
     const productVariants = variants.filter(v => v.product_id === product.id)
-    setEditingUid(null)
     setPending({ id: product.id, name: product.name, price: Number(product.base_price), category })
     setPendingVariantId('')
     if (productVariants.length) return
@@ -528,29 +530,49 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   const confirmAdd = () => {
     const amount = Math.max(1, Number(quantity) || 1)
-    if (editingUid !== null) {
-      const target = editingUid
-      setSelected(old => old.map(item => item.uid === target ? { ...item, qty: amount } : item).filter(item => item.qty > 0))
-      setEditingUid(null)
-      setPending(null)
-      setQuantity('1')
-      return
-    }
     if (pending) { const variant=variants.find(v=>v.id===pendingVariantId && v.product_id===pending.id); const price=variant ? Number(variant.price_override ?? (Number(pending.price)+Number(variant.price_delta))) : pending.price; add({...pending,price,variantId:variant?.id,variantName:variant?.name}); setPending(null); setPendingVariantId(''); setQuantity('1') }
   }
 
-  const editItem = (uid: string) => {
+  // فتح نافذة كتابة كمية الصنف: بتبدأ بالكمية الحالية محددة، فأول رقم بيكتبه بيستبدلها.
+  const openQtyEditor = (uid: string) => {
     const item = selected.find(row => row.uid === uid)
     if (!item) return
-    setEditingUid(uid)
-    setPending(null)
-    setQuantity(String(item.qty))
+    setQtyEditUid(uid)
+    setQtyEditDraft(String(item.qty))
+  }
+
+  const closeQtyEditor = () => { setQtyEditUid(null); setQtyEditDraft('') }
+
+  // + و − : الكمية بتتغير على طول، والناقص من 1 بيسأل قبل ما يمسح الصنف.
+  const changeQty = (uid: string, delta: number) => {
+    const item = selected.find(row => row.uid === uid)
+    if (!item) return
+    const next = item.qty + delta
+    if (next < 1) { setQtyRemoveUid(uid); return }
+    setSelected(old => old.map(row => row.uid === uid ? { ...row, qty: next } : row))
+  }
+
+  // تطبيق الكمية المكتوبة: الصفر أو الفراغ بيسأل عن مسح الصنف بدل ما يمسحه على طول.
+  const applyQtyEdit = () => {
+    if (qtyEditUid === null) return
+    const target = qtyEditUid
+    const amount = Math.floor(Number(qtyEditDraft))
+    if (!qtyEditDraft.trim() || !Number.isFinite(amount) || amount < 1) {
+      closeQtyEditor()
+      setQtyRemoveUid(target)
+      return
+    }
+    setSelected(old => old.map(row => row.uid === target ? { ...row, qty: amount } : row))
+    closeQtyEditor()
   }
 
   const removeItem = (uid: string) => {
     setSelected(old => old.filter(item => item.uid !== uid))
-    if (editingUid === uid) { setEditingUid(null); setQuantity('1') }
+    if (qtyEditUid === uid) closeQtyEditor()
+    setQtyRemoveUid(current => current === uid ? null : current)
   }
+
+  const confirmRemoveLine = () => { if (qtyRemoveUid) removeItem(qtyRemoveUid) }
 
   const openExistingComment = (item: ExistingOrderLine) => { setCommentTarget({kind:'existing',id:item.id}); setItemComment(item.notes || '') }
   const openNewComment = (item: typeof selected[number], index: number) => { setCommentTarget({kind:'new',key:item.uid}); setItemComment(item.notes || '') }
@@ -580,7 +602,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     clearAddressFields()
     setCustomerId(''); setCustomerAddressId(''); setCustomerMatches([]); setCustomerAddresses([])
     setCustomerError(''); setDeliveryCustomerReady(false); setAddingAddress(false)
-    setSelected([]); setEditingUid(null); setLastAddedProductId(''); setQuantity('1')
+    setSelected([]); setLastAddedProductId(''); setQuantity('1')
+    setQtyEditUid(null); setQtyEditDraft(''); setQtyRemoveUid(null)
     setCommentTarget(null); setItemComment(''); setSeparateNextItem(false)
     setDeliveryFeeDraft('0'); setDeliveryFeeConfirmed(false)
   }
@@ -754,6 +777,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     onBack()
   }
 
+  // كمية الأصناف بتتعدل للطلب اللي لسه ما اتحفظش بس. الطلب المحفوظ بيتعدل من شاشة الطلبات.
+  const linesEditable = canOpen(existingOrderId ? 'orders.edit' : 'orders.create')
+
   return <div className="new-order-page" dir="rtl">
     <header className="topbar new-order-topbar" dir="rtl">
       <div className="brand"><img className="brand-logo" src={logoUrl} alt="EG SOFT"/><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
@@ -772,10 +798,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         <div className="quantity-display"><small>الكمية المدخلة</small><b>{quantity}</b></div>
         <div className="keypad">{['9','8','7','6','5','4','3','2','1','مسح','0','⌫'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(k === 'مسح' ? '0' : k === '⌫' ? quantity.slice(0, -1) || '0' : quantity === '0' ? k : quantity + k)}>{k}</button>)}</div>
         <div className="quick-qty">{['1+','2+','5+','10+'].map(k => <button key={k} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => setQuantity(String(Number(quantity) + Number(k[0])))}>{k}</button>)}</div>
-        {editingUid !== null && <button className="primary-btn add-order-btn" onClick={confirmAdd} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || !selected.some(item => item.uid === editingUid)}><Save/> حفظ تعديل الكمية</button>}
         <div className="selected-product">
           <small>الصنف المحدد</small>
-          {editingUid !== null ? <p>{selected.find(item => item.uid === editingUid)?.name}</p> : pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
+          {pending ? <p>{pending.name}</p> : <p>اختر صنفًا من القائمة</p>}
           {pendingVariants.length > 0 && <select className="pending-variant-select" value={pendingVariantId} onChange={e => {
             const variant = pendingVariants.find(v => v.id === e.target.value)
             setPendingVariantId(e.target.value)
@@ -789,12 +814,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
               setQuantity('1')
             }
           }}><option value="">اختر النوع لإضافته</option>{pendingVariants.map(v => <option key={v.id} value={v.id}>{v.name} · {Number(v.price_override ?? (pending!.price + Number(v.price_delta))).toFixed(2)} ج.م</option>)}</select>}
-          <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : selected.find(item => item.uid === editingUid)?.price.toFixed(2) || '0.00'} ج.م</strong>
+          <strong>{pending ? Number(pendingSelectedVariant?.price_override ?? (pending.price+Number(pendingSelectedVariant?.price_delta||0))).toFixed(2) : '0.00'} ج.م</strong>
         </div>
         <div className="keypad-cart">
-          {selected.length ? selected.map(item => <div className={editingUid === item.uid ? 'selected-line editing' : 'selected-line'} key={item.uid}>
-            <span>{item.name} × {item.qty}</span>
-            <div><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => editItem(item.uid)}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={() => removeItem(item.uid)}><Trash2/></button></div>
+          {selected.length ? selected.map(item => <div className="selected-line" key={item.uid}>
+            <span>{item.name}</span>
+            <div><span className="qty-stepper"><button type="button" className="qty-minus" title="تقليل الكمية" disabled={!linesEditable} onClick={() => changeQty(item.uid, -1)}><Minus/></button><b>{item.qty}</b><button type="button" className="qty-plus" title="زيادة الكمية" disabled={!linesEditable} onClick={() => changeQty(item.uid, 1)}><Plus/></button></span><button type="button" className="qty-edit" title="تعديل الكمية" disabled={!linesEditable} onClick={() => openQtyEditor(item.uid)}><Pencil/></button><button type="button" className="qty-remove" title="مسح الصنف" disabled={!linesEditable} onClick={() => removeItem(item.uid)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + wifiCharge + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
@@ -811,9 +836,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
                 {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row" onClick={()=>openExistingComment(item)} title="اضغط لإضافة تعليق للصنف">
                   <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td>{item.notes ? '📝' : '＋'}</td>
                 </tr>)}
-                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} className={editingUid === item.uid ? 'editing-row' : ''} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
-                  <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{item.price.toFixed(2)}</td><td>{item.qty}</td><td>{(item.price*item.qty).toFixed(2)}</td>
-                  <td><button title="تعديل الكمية" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();editItem(item.uid)}}><Pencil/></button><button title="مسح الصنف" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} onClick={e=>{e.stopPropagation();removeItem(item.uid)}}><Trash2/></button></td>
+                {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
+                  <td>{existingOrderItems.length + index+1}</td><td>{item.name}{item.variantName ? ' - '+item.variantName : ''}</td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{item.price.toFixed(2)}</td>
+                  <td><div className="qty-stepper"><button type="button" className="qty-minus" title="تقليل الكمية" disabled={!linesEditable} onClick={e=>{e.stopPropagation();changeQty(item.uid,-1)}}><Minus/></button><b>{item.qty}</b><button type="button" className="qty-plus" title="زيادة الكمية" disabled={!linesEditable} onClick={e=>{e.stopPropagation();changeQty(item.uid,1)}}><Plus/></button></div></td>
+                  <td>{(item.price*item.qty).toFixed(2)}</td>
+                  <td><button type="button" title="تعديل الكمية" disabled={!linesEditable} onClick={e=>{e.stopPropagation();openQtyEditor(item.uid)}}><Pencil/></button><button type="button" title="مسح الصنف" disabled={!linesEditable} onClick={e=>{e.stopPropagation();removeItem(item.uid)}}><Trash2/></button></td>
                 </tr>)}
                 {wifiSession && wifiTierLines.map((line,index)=><tr key={'wifi-tier-'+line.id} className="wifi-order-item-row">
                   <td>{existingOrderItems.length + selected.length + index + 1}</td><td>{line.name}</td><td className="order-item-comment-cell">{line.usedMinutes} دقيقة مستخدمة{line.isFree?' — مجانية':''}</td><td>{line.minutePrice.toFixed(4)} / دقيقة</td><td>{line.usedMinutes}</td><td>{(line.amount * (wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2)}</td><td>—</td>
@@ -945,6 +972,28 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           {deliveryCustomerReady && <button type="button" className="primary-btn delivery-start-order-btn" onClick={startDeliveryOrder}>ابدأ عمل الأوردر</button>}
         </div>
       </div>}
+
+      {qtyEditUid !== null && (() => {
+        const line = selected.find(item => item.uid === qtyEditUid)
+        if (!line) return null
+        return <div className="pos-dialog-backdrop" onClick={closeQtyEditor}><div className="pos-action-dialog qty-edit-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
+          <h2>تعديل كمية الصنف</h2>
+          <p className="qty-edit-line">{line.name}{line.variantName ? ' - ' + line.variantName : ''}<small>الكمية الحالية {line.qty} · سعر الوحدة {line.price.toFixed(2)} ج.م</small></p>
+          <label>الكمية الجديدة<input type="text" inputMode="numeric" autoFocus value={qtyEditDraft} onFocus={e=>e.currentTarget.select()} onChange={e=>setQtyEditDraft(normalizeIntegerInput(e.target.value))} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();applyQtyEdit()}}} placeholder="اكتب الكمية الجديدة"/></label>
+          <small className="qty-edit-hint">لو كتبت صفر أو سبت الخانة فاضية، هنسألك قبل ما نمسح الصنف.</small>
+          <div className="pos-dialog-actions"><button type="button" onClick={closeQtyEditor}>رجوع</button><button type="button" className="primary-btn" onClick={applyQtyEdit} disabled={!linesEditable}>تطبيق الكمية</button></div>
+        </div></div>
+      })()}
+
+      {qtyRemoveUid && (() => {
+        const line = selected.find(item => item.uid === qtyRemoveUid)
+        if (!line) return null
+        return <div className="pos-dialog-backdrop" onClick={()=>setQtyRemoveUid(null)}><div className="pos-action-dialog qty-remove-dialog" dir="rtl" onClick={e=>e.stopPropagation()}>
+          <h2>مسح الصنف من الطلب</h2>
+          <p className="qty-edit-line">{line.name}{line.variantName ? ' - ' + line.variantName : ''}<small>الكمية بقت صفر. لو كملت، الصنف هيتمسح من الطلب وتقدر تضيفه تاني في أي وقت.</small></p>
+          <div className="pos-dialog-actions"><button type="button" onClick={()=>setQtyRemoveUid(null)}>رجوع</button><button type="button" className="danger-btn" onClick={confirmRemoveLine}>مسح الصنف</button></div>
+        </div></div>
+      })()}
 
       {commentTarget && <div className="pos-dialog-backdrop" onClick={()=>{if(!commentSaving)setCommentTarget(null)}}><div className="pos-action-dialog item-comment-dialog" onClick={e=>e.stopPropagation()}>
         <h2>تعليق على الصنف</h2>
