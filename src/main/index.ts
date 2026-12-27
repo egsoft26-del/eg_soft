@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell , screen } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { basename, join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
@@ -441,9 +441,11 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
   // أول نافذة بس هي اللي بتمسح جلسة الدخول القديمة، وباقي النوافذ بتشارك نفس الجلسة.
   const freshLogin = !firstWindowCreated
   firstWindowCreated = true
+  // النافذة ما تبقاش أكبر من شاشة الجهاز، وإلا المحتوى بيتقص من فوق ومن تحت.
+  const work = screen.getPrimaryDisplay().workAreaSize
   const win = new BrowserWindow({
-    width: 1600,
-    height: 1000,
+    width: Math.min(1600, Math.max(1100, work.width)),
+    height: Math.min(1000, Math.max(720, work.height)),
     show: false,
     icon: appIconPath(),
     minWidth: 1100,
