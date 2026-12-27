@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { MakerContactDialog } from '../components/MakerContact'
 import { supabase } from '../lib/supabase'
-import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor, Laptop } from 'lucide-react'
+import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor, Laptop, BadgeCheck } from 'lucide-react'
+import logoUrl from '../assets/egsoft-logo.svg'
 
 type Props = { onOpenDevices: () => void; onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenBilling: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
 
@@ -44,7 +45,7 @@ export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpen
   }, [])
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
-      <div className="admin-brand"><img src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>EG SOFT</b><small>نظام إدارة المطاعم</small></div></div>
+      <div className="admin-brand"><img src={logoUrl} alt="EG SOFT" /><div><b>EG SOFT</b><small>نظام إدارة المطاعم</small></div></div>
       <div className="admin-restaurant"><span className="admin-restaurant-icon"><Store size={18}/></span><div><b>{restaurantName || 'مطعم'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
       <div className="admin-menu-title">القائمة الرئيسية</div>
       {canOpen("pos.view") && <div className="admin-menu-row"><button className="admin-menu-item active" onClick={onOpenPos}><LayoutDashboard size={19}/><span>الإدارة الشاملة</span><ChevronLeft size={16} className="admin-menu-arrow"/></button><button className="admin-open-window" type="button" title="فتح الإدارة الشاملة في نافذة جديدة" aria-label="فتح الإدارة الشاملة في نافذة جديدة" onClick={() => onOpenInNewWindow('pos')}><ExternalLink size={15}/></button></div>}

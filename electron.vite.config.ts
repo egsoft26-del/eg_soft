@@ -17,6 +17,8 @@ export default defineConfig({
     resolve: { alias: { '@': resolve(__dirname, 'src/renderer/src') } },
     plugins: [react()],
     root: resolve(__dirname, 'src/renderer'),
+    // الملفات بتتحمل من file:// في النسخة المثبتة، فأي مسار بيبدأ بـ/ بيروح لجذر القرص (C:/) ومالوش وجود.
+    base: './',
     build: { rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') } }
   }
 })

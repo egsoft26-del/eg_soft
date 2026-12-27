@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 290" role="img" aria-label="EG SOFT POS SYSTEM">
+  <rect width="192" height="290" fill="#fff"/>
+  <circle cx="96" cy="118" r="66" fill="#0878df"/>
+  <text x="96" y="141" text-anchor="middle" font-family="Arial, sans-serif" font-size="67" font-weight="700" fill="#fff">EG</text>
+  <text x="95" y="224" text-anchor="middle" font-family="Arial, sans-serif" font-size="43" font-weight="800" letter-spacing="-2" fill="#151515">EG</text>
+  <text x="141" y="224" text-anchor="middle" font-family="Arial, sans-serif" font-size="43" font-weight="800" letter-spacing="-2" fill="#0878df" dx="34">SOFT</text>
+  <text x="96" y="253" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" letter-spacing="5" fill="#555">POS SYSTEM</text>
+</svg>

@@ -5,6 +5,7 @@ import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } f
 import { LiveClock } from '../components/LiveClock'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/numbers'
+import logoUrl from '../assets/egsoft-logo.svg'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean
   // طلب طاولة جاي من QR: أصنافه بتتملا في السلة، والقرار بيرجع بعد الحفظ أو التراجع.
@@ -748,7 +749,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
 
   return <div className="new-order-page" dir="rtl">
     <header className="topbar new-order-topbar" dir="rtl">
-      <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT"/><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
+      <div className="brand"><img className="brand-logo" src={logoUrl} alt="EG SOFT"/><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
       <div className="header-breadcrumb"><b>طلب جديد</b><span>/</span><small>إضافة طلب</small></div>
       <div className="clock"><LiveClock withIcon={false}/></div>
       <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>

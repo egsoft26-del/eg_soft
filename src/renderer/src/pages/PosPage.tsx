@@ -13,6 +13,7 @@ import { normalizeAmountInput } from '../lib/numbers'
 import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
+import logoUrl from '../assets/egsoft-logo.svg'
 
 type Props = {
   section: PosSection
@@ -1170,7 +1171,7 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
       <header className="topbar">
-        <div className="brand"><img className="brand-logo" src="/egsoft-logo.svg" alt="EG SOFT" /><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
+        <div className="brand"><img className="brand-logo" src={logoUrl} alt="EG SOFT" /><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
         <div className="global-search"><Search size={17}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
         <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>
         <div className="clock"><LiveClock/></div>
