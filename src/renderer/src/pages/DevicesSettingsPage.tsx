@@ -306,7 +306,8 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       </div>
       {/* أول رفع ناجح: بيبان بالاسم والوقت، عشان صاحب المحل يقول بنظرة واحدة إن فرعه وصل للوحة. */}
       {syncState.firstSuccessAt && <div className="devices-notice"><CheckCircle2 size={16}/> أول مرة يوصل الفرع للوحة: {syncState.firstSuccessBranch || 'الفرع'} — {new Date(syncState.firstSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
-      {syncState.lastError && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
+      {syncState.lastStatus === 'foreign' && <div className="devices-error">النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال عادي والرفع واقف، وطلب النقل اتبعت للموقع ومستني موافقة صاحب البرنامج. لو الجهاز اتباع لمحل تاني، الموافقة بتسلّمه للمحل الجديد وبيبدأ من جديد.</div>}
+      {syncState.lastError && syncState.lastStatus !== 'foreign' && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
       {syncRegistered(sync) && <>
         <div className="devices-subhead"><b>كلمة سر الفرع على موقع المالك</b></div>
         <div className="devices-summary"><div><small>كود الفرع (بتكتبه مع كلمة السر على الموقع)</small><b dir="ltr">{sync.serverBranchCode || sync.branchCode}</b></div></div>

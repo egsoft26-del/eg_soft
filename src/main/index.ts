@@ -311,26 +311,60 @@ ipcMain.handle('egsoft:branch-reset', async (_event, options: { folder?: string;
     return { ok: true, backupPath: target, archivedTo: archived }
   } catch (error) { return { ok: false, message: String(error) } }
 })
+// موافقة اللوحة على نقل الجهاز: بنسجّل بصمة الجهاز الحالي في ملف الهوية، والرفع بيرجع يشتغل.
+ipcMain.handle('egsoft:identity-adopt-machine', () => {
+  try {
+    const file = identityPath()
+    if (!existsSync(file)) return { ok: false, message: 'ملف هوية الجهاز مش موجود.' }
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    const next = { ...parsed, machineId: machineFingerprint(), adoptedAt: new Date().toISOString() }
+    writeFileSync(file, JSON.stringify(next, null, 2))
+    return { ok: true, machineId: next.machineId }
+  } catch (error) { return { ok: false, message: String(error) } }
+})
+
+// تسليم الجهاز بعد موافقة اللوحة على النقل: نسخة احتياطية في مجلد البرنامج، وبعدها أرشفة مجلد
+// بيانات المحل القديم وإعادة التشغيل. مفيش حذف، والبرنامج بيقوم كأنه تنصيب جديد.
+ipcMain.handle('egsoft:handover-reset', async () => {
+  try {
+    await runBackup('before-machine-handover')
+    const latest = lastBackupPath()
+    if (!latest || !existsSync(latest)) return { ok: false, message: 'النسخة الاحتياطية ما اتعملتش، فما اتعملش أي حاجة.' }
+    await stopBackend()
+    const source = dataRootPath()
+    const archived = source + '-archived-' + new Date().toISOString().replace(/[:.]/g, '-')
+    renameSync(source, archived)
+    return { ok: true, backupPath: latest, archivedTo: archived }
+  } catch (error) { return { ok: false, message: String(error) } }
+})
+
 ipcMain.handle('egsoft:owner-password-changed', () => {
   try { markOwnerPasswordChanged(); return { ok: true } } catch (error) { return { ok: false, message: String(error) } }
 })
 ipcMain.handle('egsoft:identity-read', () => {
   try {
-    if (!existsSync(identityPath())) return { ok: true, machineId: machineFingerprint(), identity: null }
-    const parsed = JSON.parse(readFileSync(identityPath(), 'utf8')) as { deviceId?: string; branchCode?: string; createdAt?: string }
-    if (!parsed || typeof parsed !== 'object') return { ok: true, identity: null }
-    return { ok: true, machineId: machineFingerprint(), identity: { deviceId: String(parsed.deviceId || ''), branchCode: String(parsed.branchCode || ''), createdAt: String(parsed.createdAt || '') } }
+    const current = machineFingerprint()
+    if (!existsSync(identityPath())) return { ok: true, machineId: current, foreign: false, identity: null }
+    const parsed = JSON.parse(readFileSync(identityPath(), 'utf8')) as { deviceId?: string; branchCode?: string; createdAt?: string; machineId?: string }
+    if (!parsed || typeof parsed !== 'object') return { ok: true, machineId: current, foreign: false, identity: null }
+    // البصمة المحفوظة من وقت التنصيب. لو مختلفة عن بصمة الجهاز ده، يبقى النسخة اتنقلت/اتنسخت.
+    // ملفات قديمة من غير بصمة: بنعتبرها بتاعة الجهاز ده لحد ما تتكتب (ما بنقفلش على حد شغله).
+    const stored = String(parsed.machineId || '')
+    const foreign = Boolean(stored) && stored !== current
+    return { ok: true, machineId: current, storedMachineId: stored, foreign, identity: { deviceId: String(parsed.deviceId || ''), branchCode: String(parsed.branchCode || ''), createdAt: String(parsed.createdAt || ''), machineId: stored } }
   } catch (error) { return { ok: false, machineId: machineFingerprint(), identity: null, message: String(error) } }
 })
-ipcMain.handle('egsoft:identity-write', (_event, identity: { deviceId?: string; branchCode?: string }) => {
+ipcMain.handle('egsoft:identity-write', (_event, identity: { deviceId?: string; branchCode?: string; machineId?: string }) => {
   try {
     const file = identityPath()
-    const existing = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as { deviceId?: string; branchCode?: string; createdAt?: string } : {}
+    const existing = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as { deviceId?: string; branchCode?: string; createdAt?: string; machineId?: string } : {}
     const next = {
       // الكود القائم ما بيتغيّرش أبدًا: الكتابة بتكمّل الناقص بس.
       deviceId: String(existing.deviceId || identity?.deviceId || ''),
       branchCode: String(existing.branchCode || identity?.branchCode || ''),
       createdAt: String(existing.createdAt || new Date().toISOString()),
+      // بصمة الجهاز اللي الهوية دي اتنصبت عليه. بتتغيّر بس لما اللوحة توافق على نقل الجهاز.
+      machineId: String(existing.machineId || identity?.machineId || machineFingerprint()),
       updatedAt: new Date().toISOString(),
     }
     writeFileSync(file, JSON.stringify(next, null, 2))

@@ -36,7 +36,11 @@ contextBridge.exposeInMainWorld('egsoft', {
   exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName),
   deviceInfo: (): Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }> => ipcRenderer.invoke('egsoft:device-info'),
   identityRead: (): Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-read'),
-  identityWrite: (identity: { deviceId?: string; branchCode?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
+  identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
+  // موافقة اللوحة على نقل الجهاز: البصمة الحالية بتبقى هي بصمة النسخة، والرفع بيرجع.
+  identityAdoptMachine: (): Promise<{ ok: boolean; machineId?: string; message?: string }> => ipcRenderer.invoke('egsoft:identity-adopt-machine'),
+  // تسليم الجهاز بعد موافقة اللوحة على النقل: نسخة احتياطية وأرشفة، وبعدها البرنامج بيقوم من جديد.
+  handoverReset: (): Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }> => ipcRenderer.invoke('egsoft:handover-reset'),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
   // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
   ownerPasswordChanged: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:owner-password-changed'),
@@ -73,7 +77,9 @@ export type EgsoftBridge = {
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
   deviceInfo: () => Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }>
   identityRead: () => Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
-  identityWrite: (identity: { deviceId?: string; branchCode?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
+  identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
+  identityAdoptMachine: () => Promise<{ ok: boolean; machineId?: string; message?: string }>
+  handoverReset: () => Promise<{ ok: boolean; backupPath?: string; archivedTo?: string; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   ownerPasswordChanged: () => Promise<{ ok: boolean }>
   chooseFolder: () => Promise<{ ok: boolean; path?: string; canceled?: boolean; message?: string }>

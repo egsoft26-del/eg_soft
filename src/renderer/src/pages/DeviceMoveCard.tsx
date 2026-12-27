@@ -6,11 +6,7 @@ import { readSyncConfig, syncBusy } from '../lib/branchSync'
 // نقل الجهاز لمحل تاني: بيشيل هوية المحل من الجهاز بعد نسخة احتياطية إجبارية،
 // وبعدها الجهاز يبقى زي جهاز جديد. مفيش حذف: مجلد بيانات المحل القديم بيتأرشف على الجهاز.
 // الشاشة دي مش موجودة في شاشات الكاشير، وبتطلب باسورد المدير تاني وقت التنفيذ نفسه.
-const KEYS = [
-  'egsoft.sync.config', 'egsoft.sync.state', 'egsoft.sync.subscription',
-  'egsoft.identity', 'egsoft.license', 'egsoft.license.lastSeenAt',
-  'egsoft.menu.slug', 'egsoft.menu.url',
-]
+import { clearLocalBranchIdentity } from '../lib/deviceReset'
 
 export default function DeviceMoveCard({ shopName, onDone }: { shopName: string; onDone: () => void }) {
   const [open, setOpen] = useState(false)
@@ -55,7 +51,7 @@ export default function DeviceMoveCard({ shopName, onDone }: { shopName: string;
     try {
       const result = await window.egsoft?.branchReset?.({ folder, shopName, confirmShopName: typedName })
       if (!result?.ok) { setError(result?.message || 'مش قادر أنقل الجهاز.'); return }
-      for (const key of KEYS) { try { window.localStorage.removeItem(key) } catch { /* مش موجود */ } }
+      clearLocalBranchIdentity()
       setNotice('الجهاز اتنقل. النسخة الاحتياطية في: ' + (result.backupPath || folder))
       onDone()
       window.setTimeout(() => window.location.reload(), 1200)
