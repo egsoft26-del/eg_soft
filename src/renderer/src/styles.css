@@ -1778,3 +1778,29 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .table-order-refuse-list button:hover{border-color:#b91c1c}
 .table-order-refuse-list small{color:#64748b;font-size:12px}
 .table-order-reason{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-size:13px;font-family:inherit}
+
+/* شاشات قصيرة وضيقة: الصفحة بتقف على قد الشاشة، والأعمدة ما تتكسرش، والقوايم هي اللي بتعمل سكرول */
+.new-order-page{height:100vh;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.new-order-page>.new-order-layout.reference-order-layout{flex:1 1 auto;height:auto;min-height:0}
+/* لوحة الأرقام هي اللي بتتنازل عن طولها الأول لما الشاشة تبقى قصيرة، وزرار الحفظ بيفضل ظاهر */
+.reference-order-layout>.keypad-panel{min-height:0;overflow:hidden}
+.reference-order-layout .keypad{flex:1 1 auto;min-height:0;max-height:206px;grid-template-rows:repeat(4,minmax(0,1fr))}
+.reference-order-layout .keypad button{height:100%;min-height:0}
+@media(max-width:1250px){
+  .new-order-layout.reference-order-layout{grid-template-columns:205px minmax(300px,1fr) 225px;gap:9px}
+  .new-order-layout.reference-order-layout>.keypad-panel{grid-column:auto}
+  .new-order-layout.reference-order-layout>.order-side{grid-column:auto}
+}
+@media(max-height:820px){
+  .reference-order-layout .keypad-panel h3{height:24px;margin:0 0 8px}
+  .reference-order-layout .quantity-display{height:48px;min-height:48px;margin:0 0 8px}
+  .reference-order-layout .quick-qty{margin:6px 0 10px}
+  .reference-order-layout .selected-product{margin-top:10px;min-height:52px}
+  .keypad-cart{max-height:52px}
+}
+/* الكل: الشريط السفلي ليه حد أدنى للارتفاع عشان زرايره ما تتضغطش على الشاشات القصيرة */
+.pos-fixed-workspace .all-order-bottom{min-height:190px}
+@media(max-width:1250px){
+  .pos-fixed-workspace .all-order-bottom{grid-template-columns:170px minmax(0,1fr) 170px}
+  .pos-fixed-workspace .all-movement-panel{grid-column:auto}
+}

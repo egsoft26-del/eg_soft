@@ -442,14 +442,17 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
   const freshLogin = !firstWindowCreated
   firstWindowCreated = true
   // النافذة ما تبقاش أكبر من شاشة الجهاز، وإلا المحتوى بيتقص من فوق ومن تحت.
+  // على شاشة أصغر من الحد الأدنى، الحد الأدنى نفسه بينزل مع الشاشة بدل ما يكبّر النافذة برهها.
   const work = screen.getPrimaryDisplay().workAreaSize
+  const winWidth = Math.min(1600, work.width)
+  const winHeight = Math.min(1000, work.height)
   const win = new BrowserWindow({
-    width: Math.min(1600, Math.max(1100, work.width)),
-    height: Math.min(1000, Math.max(720, work.height)),
+    width: winWidth,
+    height: winHeight,
     show: false,
     icon: appIconPath(),
-    minWidth: 1100,
-    minHeight: 720,
+    minWidth: Math.min(1100, winWidth),
+    minHeight: Math.min(720, winHeight),
     backgroundColor: '#f5f7fb',
     title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الأجهزة' }[page]) : 'مطعم النخيل | EG SOFT POS',
     autoHideMenuBar: true,
