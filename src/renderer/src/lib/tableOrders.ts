@@ -1,0 +1,128 @@
+import { supabase } from './supabase'
+import { currentMachineId, readMachineBinding, readSyncConfig, syncRegistered } from './branchSync'
+
+// طلبات الطاولات من QR: البرنامج بيسأل اللوحة عن الطلب اللي مستني، بيعرضه للكاشير واحد واحد
+// بترتيب الوصول، وبعد قراره بيقول للوحة النتيجة. طلب واحد بس في أي لحظة، ومفيش تأكيد
+// لأوردر مش موجود في الكاشير: الأول بنعمل الأوردر محليًا، وبعدها بنأكد.
+
+export type TableOrderLine = { item_id: string; name: string; qty: number; price: number; line_total: number; variant_id: string | null; variant_name: string | null }
+export type TableOrder = {
+  id: string
+  table_label: string
+  items: TableOrderLine[]
+  total: number
+  currency: string
+  created_at: string
+  expires_at: string
+  note: string
+  lines_count: number
+  units_count: number
+}
+export type ClaimResult = { ok: boolean; order: TableOrder | null; pending: number; blocked: string; message: string }
+
+const text = (value: unknown) => (typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value))
+const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0 }
+
+// أسماء الحقول زي ما الدالة الحقيقية بترجعها بالظبط: id، table_label، items[].qty/price/line_total،
+// pending_count. أي حقل ناقص بياخد قيمة آمنة بدل ما الشاشة تقع.
+export const parseTableOrder = (raw: unknown): TableOrder | null => {
+  if (!raw || typeof raw !== 'object') return null
+  const row = raw as Record<string, unknown>
+  if (!row.id) return null
+  const items = Array.isArray(row.items) ? row.items as Record<string, unknown>[] : []
+  return {
+    id: text(row.id),
+    table_label: text(row.table_label),
+    items: items.map(item => ({
+      item_id: text(item.item_id), name: text(item.name), qty: num(item.qty), price: num(item.price),
+      line_total: num(item.line_total), variant_id: item.variant_id ? text(item.variant_id) : null, variant_name: item.variant_name ? text(item.variant_name) : null,
+    })),
+    total: num(row.total), currency: text(row.currency), created_at: text(row.created_at), expires_at: text(row.expires_at),
+    note: text(row.note), lines_count: num(row.lines_count), units_count: num(row.units_count),
+  }
+}
+
+const params = async () => {
+  const config = readSyncConfig()
+  return { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_machine_id: await currentMachineId() }
+}
+
+export const claimNextTableOrder = async (): Promise<ClaimResult> => {
+  const config = readSyncConfig()
+  if (!supabase || !syncRegistered(config)) return { ok: false, order: null, pending: 0, blocked: '', message: 'الفرع لسه مش متسجل.' }
+  if (readMachineBinding().foreign) return { ok: false, order: null, pending: 0, blocked: 'foreign', message: 'النسخة دي على جهاز غير المعتمد.' }
+  try {
+    const result = await supabase.rpc('claim_next_table_order', { ...(await params()), p_device_id: config.branchCode || 'till' })
+    // DVC01 بيرجع استثناء مش كائن: بنقرا الكود من الخطأ نفسه.
+    if (result.error) {
+      const code = String((result.error as { code?: string }).code || '')
+      const blocked = code === 'DVC01' || /DVC01/.test(result.error.message || '') ? 'device' : ''
+      return { ok: false, order: null, pending: 0, blocked, message: result.error.message || '' }
+    }
+    const body = (result.data || {}) as Record<string, unknown>
+    return { ok: true, order: parseTableOrder(body.order), pending: num(body.pending_count), blocked: '', message: '' }
+  } catch (error) { return { ok: false, order: null, pending: 0, blocked: '', message: error instanceof Error ? error.message : String(error) } }
+}
+
+// أكواد الرفض ثابتة، والجملة العربية اللي بتوصل للعميل معروفة عندنا وعند الموقع.
+export const REFUSE_CODES = [
+  { code: 'sold_out', label: 'صنف خلص', customer: 'الطلب ما اتقبلش: فيه صنف خلص دلوقتي. كلّم الكاشير لو تحب تطلب حاجة تانية.' },
+  { code: 'table_busy', label: 'الطاولة مشغولة', customer: 'الطلب ما اتقبلش: الطاولة عليها طلب مفتوح. كلّم الكاشير.' },
+  { code: 'closed', label: 'المحل مقفول', customer: 'الطلب ما اتقبلش: المطعم مش بيستقبل طلبات دلوقتي.' },
+  { code: 'duplicate', label: 'طلب مكرر', customer: 'الطلب ما اتقبلش: فيه طلب زي ده اتبعت بالفعل.' },
+  { code: 'other', label: 'سبب تاني', customer: 'الطلب ما اتقبلش. كلّم الكاشير.' },
+] as const
+
+export const decideTableOrder = async (input: { orderId: string; accept: boolean; appOrderNo?: string; refuseCode?: string }): Promise<{ ok: boolean; message: string }> => {
+  if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
+  try {
+    const result = await supabase.rpc('decide_table_order', {
+      ...(await params()),
+      p_order_id: input.orderId,
+      p_accept: input.accept,
+      // رقم الفاتورة المحلية بيتبعت مع القبول بس، وبعد ما الأوردر يبقى موجود فعلًا.
+      p_app_order_no: input.accept ? String(input.appOrderNo || '') : null,
+      p_refuse_code: input.accept ? null : String(input.refuseCode || 'other'),
+    })
+    if (result.error) return { ok: false, message: result.error.message || 'تعذر إرسال القرار.' }
+    return { ok: true, message: '' }
+  } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
+}
+
+// إرجاع الطلب للطابور بدل ما يعلق على جهاز مش شايفه.
+export const releaseTableOrder = async (orderId: string): Promise<{ ok: boolean; message: string }> => {
+  if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
+  try {
+    const result = await supabase.rpc('release_table_order', { ...(await params()), p_order_id: orderId })
+    if (result.error) return { ok: false, message: result.error.message || 'تعذر إرجاع الطلب.' }
+    return { ok: true, message: '' }
+  } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
+}
+
+// السؤال الدوري: 3 ثواني طول ما شاشة الكاشير ظاهرة والوصلة سليمة، وتهدئة عند الفشل.
+// بيقف تمامًا لو المشروع قال إن الجهاز مش معتمد (DVC01)، عشان ما نضربش الطلبات كل شوية.
+export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number) => void, onBlocked: (reason: string) => void) => {
+  let stopped = false
+  let busy = false
+  let failures = 0
+  let timer = 0
+
+  const schedule = (delay: number) => { window.clearTimeout(timer); timer = window.setTimeout(tick, delay) }
+
+  const tick = async () => {
+    if (stopped) return
+    if (document.visibilityState === 'hidden' || busy) { schedule(3000); return }
+    busy = true
+    try {
+      const result = await claimNextTableOrder()
+      if (result.blocked === 'device' || result.blocked === 'foreign') { onBlocked(result.blocked); schedule(30000); return }
+      if (!result.ok) { failures += 1; schedule(Math.min(30000, 3000 * Math.pow(2, failures))); return }
+      failures = 0
+      if (result.order) onOrder(result.order, result.pending)
+      schedule(result.order ? 3000 : 3000)
+    } finally { busy = false }
+  }
+
+  schedule(2000)
+  return () => { stopped = true; window.clearTimeout(timer) }
+}

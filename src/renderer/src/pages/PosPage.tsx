@@ -14,6 +14,8 @@ import { LiveClock } from '../components/LiveClock'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
+import TableOrderPanel from '../components/TableOrderPanel'
+import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
 
 type Props = {
   section: PosSection
@@ -170,6 +172,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
+  // طلبات الطاولات من QR: طلب واحد في المرة، والقرار قبل اللي بعده.
+  const [tableOrder, setTableOrder] = useState<TableOrder | null>(null)
+  const [tableOrderPending, setTableOrderPending] = useState(0)
+  const [tableOrderBusy, setTableOrderBusy] = useState(false)
+  const [tableOrderError, setTableOrderError] = useState('')
+  const [tableOrderBlocked, setTableOrderBlocked] = useState('')
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
   // طلب واحد بس في الهوا لكل مورد، وفشل قريب مايعملش محاولة جديدة على طول.
@@ -464,6 +472,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       ordersInFlightRef.current = false
     }
   }
+  // سؤال اللوحة عن طلب طاولة مستني: بيبدأ مع شاشة الكاشير، وبيقف لوحده لو الجهاز مش معتمد.
+  useEffect(() => {
+    if (tableOrderBlocked) return
+    const stop = startTableOrderPoll(
+      (order, pending) => { setTableOrder(current => current || order); setTableOrderPending(pending) },
+      (reason) => setTableOrderBlocked(reason),
+    )
+    return stop
+  }, [tableOrderBlocked])
+
   useEffect(() => {
     // الصالة بس هي الشاشة اللحظية (كل 4 ثواني). باقي التابات بتتحمل مرة واحدة والتحديث بإيد المستخدم.
     // والتحديث بيقف خالص لما تكون النافذة مش ظاهرة، ويرجع يعمل تحميل واحد أول ما ترجع.
@@ -1110,6 +1128,26 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [section, visibleTabIds])
   if (!tabs.length) return <div className="access-denied" dir="rtl">ليس لديك صلاحية لأي تابة في شاشة نقاط البيع.</div>
 
+                // رفض الطلب: بيتسجل السبب عندنا وعند الموقع، والعميل بيشوف الجملة المكتوبة جنبه.
+  const refuseTableOrder = async (order: TableOrder, code: string) => {
+    setTableOrderBusy(true); setTableOrderError('')
+    try {
+      const result = await decideTableOrder({ orderId: order.id, accept: false, refuseCode: code })
+      if (!result.ok) { setTableOrderError(result.message || 'تعذر إرسال الرفض.'); return }
+      setTableOrder(null); setTableOrderPending(0)
+    } finally { setTableOrderBusy(false) }
+  }
+
+  // لاحقًا: الطلب بيرجع للطابور بدل ما يفضل معلق على الجهاز ده.
+  const postponeTableOrder = async (order: TableOrder) => {
+    setTableOrderBusy(true); setTableOrderError('')
+    try {
+      const result = await releaseTableOrder(order.id)
+      if (!result.ok) { setTableOrderError(result.message || 'تعذر إرجاع الطلب.'); return }
+      setTableOrder(null); setTableOrderPending(0)
+    } finally { setTableOrderBusy(false) }
+  }
+
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
       <header className="topbar">
@@ -1238,7 +1276,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 // الطاولة اللي فيها الأوردر نفسه مش هدف صالح، لا للنقل ولا للدمج.
                 const isSourceTable=table.id===dialogOrder?.table_id
                 const disabled=isSourceTable||(tablePickerMode==='move'?occupied:tablePickerMode==='merge'?!occupied:false)
-                return <button key={table.id} type="button" disabled={disabled || hallBusy} className={`table-picker-option ${disabled?'disabled':''} ${targetTableId===table.id?'chosen':''}`} onClick={()=>setTargetTableId(table.id)}>
+  return <button key={table.id} type="button" disabled={disabled || hallBusy} className={`table-picker-option ${disabled?'disabled':''} ${targetTableId===table.id?'chosen':''}`} onClick={()=>setTargetTableId(table.id)}>
                   <b>طاولة {table.number}</b><small>{table.hallName}</small><span>{occupied?'مشغولة':'متاحة'}</span>
                 </button>
               })}
@@ -1316,6 +1354,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       </aside>
       )}
       <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
+      {tableOrder && <TableOrderPanel order={tableOrder} pending={tableOrderPending} busy={tableOrderBusy} error={tableOrderError} onRefuse={refuseTableOrder} onLater={postponeTableOrder} />}
     </div>
   )
 }

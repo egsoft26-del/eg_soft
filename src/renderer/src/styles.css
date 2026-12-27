@@ -1747,3 +1747,32 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .menu-qr { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d6dbe4; background: #fff; border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
 .menu-qr:disabled { opacity: .55; cursor: not-allowed; }
 .menu-hint-line { margin: 6px 0 0; font-size: 12px; color: #6b7686; }
+
+/* نافذة طلب الطاولة: طلب واحد في المرة، فوق شاشة الكاشير، وبإجراء واحد واضح. */
+.table-order-overlay{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:120}
+.table-order-panel{width:min(560px,94vw);max-height:88vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(15,23,42,.35);padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.table-order-panel header{display:flex;flex-direction:column;gap:6px;border-bottom:1px solid #e2e8f0;padding-bottom:10px}
+.table-order-title{display:flex;align-items:center;gap:8px;font-size:18px}
+.table-order-meta{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#475569}
+.table-order-meta span{display:inline-flex;align-items:center;gap:4px}
+.table-order-expiring{color:#b91c1c;font-weight:700}
+.table-order-pending{background:#eef2ff;color:#3730a3;border-radius:999px;padding:1px 8px;font-weight:700}
+.table-order-lines{display:flex;flex-direction:column;gap:6px}
+.table-order-line{display:grid;grid-template-columns:44px 1fr auto;gap:8px;align-items:baseline;font-size:14px}
+.table-order-line .qty{font-weight:700;color:#0f172a}
+.table-order-line .price{font-variant-numeric:tabular-nums;color:#0f172a}
+.table-order-empty{color:#b91c1c;font-size:13px}
+.table-order-note{margin:0;background:#fef9c3;border-radius:8px;padding:8px 10px;font-size:13px}
+.table-order-total{display:flex;align-items:center;gap:8px;justify-content:flex-end;font-size:15px;border-top:1px solid #e2e8f0;padding-top:10px}
+.table-order-error{background:#fee2e2;color:#991b1b;border-radius:8px;padding:8px 10px;font-size:13px}
+.table-order-actions{display:flex;gap:8px;justify-content:flex-end}
+.table-order-actions button{border-radius:10px;padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer;border:1px solid transparent}
+.table-order-actions .primary-btn{background:#0f766e;color:#fff}
+.table-order-refuse{background:#fff;border-color:#fecaca;color:#b91c1c}
+.table-order-later{background:#fff;border-color:#cbd5e1;color:#334155;display:inline-flex;align-items:center;gap:4px}
+.table-order-refuse-box{display:flex;flex-direction:column;gap:8px}
+.table-order-refuse-box p{margin:0;font-size:13px;color:#475569}
+.table-order-refuse-list{display:flex;flex-direction:column;gap:6px}
+.table-order-refuse-list button{display:flex;flex-direction:column;gap:2px;text-align:right;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;cursor:pointer}
+.table-order-refuse-list button:hover{border-color:#b91c1c}
+.table-order-refuse-list small{color:#64748b;font-size:12px}

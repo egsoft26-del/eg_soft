@@ -179,6 +179,11 @@ export type MachineBinding = { foreign: boolean; currentMachine: string; storedM
 let binding: MachineBinding = { foreign: false, currentMachine: '', storedMachine: '' }
 
 export const readMachineBinding = () => binding
+// بصمة الجهاز الحالي، بتروح مع كل نداء للوحة (المشروع بيرفض أي جهاز غير المعتمد).
+export const currentMachineId = async (): Promise<string> => {
+  const state = await refreshMachineBinding()
+  return state.currentMachine
+}
 
 export const refreshMachineBinding = async (): Promise<MachineBinding> => {
   const bridge = window.egsoft
@@ -527,6 +532,8 @@ export const ingestHour = async (bucket: Date, config = readSyncConfig(), busine
     p_ingest_key: config.ingestKey,
     p_bucket_hour: bucket.toISOString(),
     p_payload: toContractPayload(payload),
+    // الجهاز لازم يبعت بصمته: المشروع بيرفض أي جهاز غير المعتمد بكود DVC01.
+    p_machine_id: await currentMachineId(),
   }, config)
   return { ok: result.ok, message: result.ok ? '' : result.message }
 }
@@ -548,6 +555,7 @@ export const ingestAttendance = async (workDate: string, config = readSyncConfig
     p_branch_id: config.branchId,
     p_ingest_key: config.ingestKey,
     p_work_date: workDate,
+    p_machine_id: await currentMachineId(),
     p_staff: staffRows.map(row => ({ name: String(row.name || ''), role: String(row.job_title || row.employee_type || '') })),
     p_attendance: ((attendance.data || []) as Record<string, unknown>[]).map(row => ({
       name: nameOf.get(String(row.employee_id)) || roleOf.get(String(row.employee_id)) || '',

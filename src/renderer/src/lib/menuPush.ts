@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
-import { readSyncConfig, readSyncState } from './branchSync'
+import { currentMachineId, readSyncConfig, readSyncState } from './branchSync'
 
 // رفع المنيو للوحة: المنيو كله بيتستبدل مرة واحدة مع كل حفظ، عشان الموقع ما يبقاش فيه
 // صنف قديم ناسيه. الحفظ المحلي بيخلص الأول دايمًا، والرفع بيتبعه؛ ولو الرفع فشل
@@ -84,7 +84,7 @@ export const pushMenu = async (): Promise<{ ok: boolean; message: string }> => {
   try { payload = await buildMenuPayload() } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
   if (!payload) return { ok: false, message: 'مش قادر أجهّز المنيو.' }
   try {
-    const result = await supabase.rpc('push_menu', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_menu: payload })
+    const result = await supabase.rpc('push_menu', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_menu: payload, p_machine_id: await currentMachineId() })
     if (result.error) return { ok: false, message: describeDbError(result.error, 'تعذر رفع المنيو') }
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
