@@ -6,7 +6,7 @@ export default function BillingSettingsPage({ onBack, onOpenMenu, canOpen }: Pro
   return <div className="billing-settings-page" dir="rtl">
     <header className="billing-settings-header">
       <button onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
-      <div><h1><Calculator size={22}/> إعدادات الحسابات</h1><p>إعدادات الحسابات</p></div>
+      <div><h1><Calculator size={22}/> إعدادات الحسابات</h1><p>الخدمة والضريبة في مكان واحد</p></div>
     </header>
     <main className="billing-settings-panel">
       <p className="billing-settings-intro">تم توحيد إعدادات الخدمة والضريبة في مكان واحد لمنع تعارض النسب. التحكم في النسب وقواعد تطبيقها أصبح من إدارة المنيو.</p>

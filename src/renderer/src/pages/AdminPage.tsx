@@ -10,6 +10,8 @@ export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpen
   // اسم المطعم والفرع من قاعدة البيانات، مش مكتوبين في الكود.
   const [restaurantName, setRestaurantName] = useState('')
   const [branchName, setBranchName] = useState('')
+  // اسم المستخدم اللي داخل بالفعل، بدل ما الشاشة تقول "مدير النظام" لأي حد بيدخل.
+  const [currentUser, setCurrentUser] = useState<{ displayName: string; username: string }>({ displayName: '', username: '' })
   useEffect(() => {
     const loadNames = async () => {
       if (!supabase) return
@@ -20,7 +22,25 @@ export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpen
       setRestaurantName(String((restaurant.data as { name?: string | null } | null)?.name || ''))
       setBranchName(String((branch.data as { name?: string | null } | null)?.name || ''))
     }
+    const loadCurrentUser = async () => {
+      if (!supabase) return
+      const { data } = await supabase.auth.getUser()
+      const user = data?.user
+      if (!user) return
+      const meta = (user.user_metadata || {}) as { display_name?: string; username?: string }
+      let displayName = String(meta.display_name || '').trim()
+      let username = String(meta.username || '').trim()
+      if (!displayName) {
+        const profile = await supabase.from('app_users').select('display_name,username').eq('id', user.id).maybeSingle()
+        if (profile.data) {
+          displayName = String((profile.data as { display_name?: string | null }).display_name || '').trim()
+          username = username || String((profile.data as { username?: string | null }).username || '').trim()
+        }
+      }
+      setCurrentUser({ displayName, username })
+    }
     void loadNames()
+    void loadCurrentUser()
   }, [])
   return <div className="admin-shell" dir="rtl">
     <aside className="admin-sidebar">
@@ -43,7 +63,7 @@ export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpen
       <div className="admin-sidebar-footer"><ShieldCheck size={16}/> لوحة تحكم الإدارة</div>
     </aside>
     <main className="admin-main">
-      <header className="admin-topbar"><div><b>لوحة التحكم</b><small>مرحباً بك في نظام EG SOFT لإدارة المطاعم</small></div><div className="admin-user"><span>م</span><div><b>مدير النظام</b><small>Administrator</small></div><button className="admin-logout" onClick={onLogout}><LogOut size={15}/> تسجيل الخروج</button></div></header>
+      <header className="admin-topbar"><div><b>لوحة التحكم</b><small>مرحباً بك في نظام EG SOFT لإدارة المطاعم</small></div><div className="admin-user"><span>{(currentUser.displayName || 'م').trim().charAt(0)}</span><div><b>{currentUser.displayName || 'مدير النظام'}</b><small dir="ltr">{currentUser.username ? '@' + currentUser.username : 'Administrator'}</small></div><button className="admin-logout" onClick={onLogout}><LogOut size={15}/> تسجيل الخروج</button></div></header>
       <section className="admin-welcome"><div className="admin-welcome-copy"><span className="admin-eyebrow">EG SOFT · RESTAURANT POS</span><h1>الإدارة الشاملة</h1><p>من هنا تقدر تدخل على نظام تشغيل المطعم وتتابع إدارة الطلبات والصالة والدليفري والتيك أواي.</p>{canOpen("pos.view") && <button onClick={onOpenPos}>فتح شاشة POS <ChevronLeft size={17}/></button>}</div><div className="admin-welcome-art"><div className="admin-art-circle"><LayoutDashboard size={64}/></div><span>POS MANAGEMENT</span></div></section>
       <section className="admin-shortcuts">
         {canOpen("pos.view") && <button className="admin-shortcut primary" onClick={onOpenPos}><span className="admin-shortcut-icon"><LayoutDashboard size={23}/></span><span><b>الإدارة الشاملة</b><small>فتح شاشة نقاط البيع POS</small></span><ChevronLeft size={18}/></button>}
