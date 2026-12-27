@@ -66,6 +66,73 @@ jobs:
           npx electron-vite build
           npx electron-builder --win --x64 --publish never
 
+      # The database layer is the part that has never run on a real machine, and
+      # every install failure so far came from it. This actually starts it on
+      # Windows and fails the build if any of it does not work.
+      - name: Prove the database layer runs on Windows
+        shell: pwsh
+        run: |
+          $backend = "dist\win-unpacked\resources\backend"
+          $pg = Join-Path $backend "pgsql\bin"
+          $bin = Join-Path $backend "bin"
+
+          if (-not (Test-Path (Join-Path $bin "libpq.dll"))) { throw "libpq.dll is not next to postgrest.exe" }
+          if (-not (Test-Path (Join-Path $bin "postgrest.exe"))) { throw "postgrest.exe is missing" }
+          if (-not (Test-Path (Join-Path $pg "initdb.exe"))) { throw "initdb.exe is missing" }
+
+          Write-Host "postgrest --version"
+          & (Join-Path $bin "postgrest.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "postgrest.exe did not run, exit $LASTEXITCODE (missing library)" }
+
+          Write-Host "postgres --version"
+          & (Join-Path $pg "postgres.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "postgres.exe did not run, exit $LASTEXITCODE" }
+
+          $root = Join-Path $env:RUNNER_TEMP "pgsmoke"
+          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $data = Join-Path $root "data"
+
+          Write-Host "initdb"
+          & (Join-Path $pg "initdb.exe") -D $data -U postgres -A trust -E UTF8 --no-locale | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "initdb failed, exit $LASTEXITCODE" }
+
+          Write-Host "starting postgres on 5599"
+          & (Join-Path $pg "pg_ctl.exe") -D $data -o "-p 5599" -l (Join-Path $root "pg.log") -w start
+          if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $root "pg.log") -Tail 40; throw "postgres did not start" }
+
+          $conf = Join-Path $root "postgrest.conf"
+          @(
+            "db-uri = `"postgres://postgres@127.0.0.1:5599/postgres`"",
+            "db-schemas = `"public`"",
+            "db-anon-role = `"postgres`"",
+            "jwt-secret = `"smoke-test-secret`"",
+            "server-host = `"127.0.0.1`"",
+            "server-port = 5598"
+          ) | Set-Content -Encoding utf8 $conf
+
+          Write-Host "starting postgrest on 5598"
+          $proc = Start-Process -FilePath (Join-Path $bin "postgrest.exe") -ArgumentList $conf -PassThru -RedirectStandardError (Join-Path $root "postgrest.err") -RedirectStandardOutput (Join-Path $root "postgrest.out")
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 500
+            try {
+              $r = Invoke-WebRequest -Uri "http://127.0.0.1:5598/" -UseBasicParsing -TimeoutSec 2
+              $ok = $true
+              break
+            } catch {
+              if ($proc.HasExited) { break }
+            }
+          }
+          if (-not $ok) {
+            Write-Host "--- postgrest stderr"; Get-Content (Join-Path $root "postgrest.err") -Tail 40
+            & (Join-Path $pg "pg_ctl.exe") -D $data -m immediate stop | Out-Null
+            throw "postgrest did not answer on 5598"
+          }
+          Write-Host "database layer answered on 5598"
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          & (Join-Path $pg "pg_ctl.exe") -D $data -m immediate stop | Out-Null
+
       - name: Show what was built
         shell: pwsh
         run: Get-ChildItem dist -File | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize
