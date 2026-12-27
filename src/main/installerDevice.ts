@@ -84,11 +84,14 @@ export const parseConnectLink = (value: string): { url: string; key: string; bra
   }
 }
 
-// العملات اللي المثبّت بيسأل عنها، وأي حاجة تانية بترجع فاضية عشان البرنامج يستخدم الافتراضي.
-export const INSTALLER_CURRENCIES = ['EGP', 'SAR']
+// كود العملة بقى أي كود بيكتبه المستخدم في خانة المثبّت، مش اختيار بين EGP و SAR.
+// بنشيل المسافات وبنحوّل الحروف لكبيرة، وبنقبل الحروف الإنجليزية بس (من 2 لـ 8 حروف):
+// أي حاجة تانية بترجع فاضية عشان البرنامج يستخدم الافتراضي EGP. الكود المقبول بيتعرض
+// جنب الأرقام كنص، فمفيش حاجة بتعتمد عليه في تنسيق ممكن يكسر لو الكود مش معروف.
+const CURRENCY_CODE = /^[A-Z]{2,8}$/
 const normalizeCurrency = (value: string | null): string => {
   const currency = String(value || '').trim().toUpperCase()
-  return INSTALLER_CURRENCIES.includes(currency) ? currency : ''
+  return CURRENCY_CODE.test(currency) ? currency : ''
 }
 
 // علامة الدور اللي البرنامج بيكتبها كل تشغيل. المثبّت بيقراها لما يكون الجهاز اتنصب قبل

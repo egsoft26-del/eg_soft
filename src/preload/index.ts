@@ -25,6 +25,7 @@ type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: s
 // دور الجهاز وعنوانه ومفتاحه بيتحددوا وقت التثبيت (build/installer.nsh).
 // بنقراهم من العملية الرئيسية قبل أي كود في الواجهة، وبنحطّهم في المكان اللي البرنامج بيقرا منه،
 // فأي قيمة قديمة على الجهاز بتتبدّل باللي في المثبّت. مفيش شاشة في البرنامج بتكتب فيهم.
+// اسم الفرع وعملته بيوصلوا للواجهة كمان: المثبّت بيسأل عنهم على الجهاز الرئيسي، والفرعي بياخدهم من كود الاتصال.
 const installerDevice = ((): InstallerDevice | null => {
   try { return (ipcRenderer.sendSync('egsoft:installer-device') as InstallerDevice | null) || null } catch { return null }
 })()

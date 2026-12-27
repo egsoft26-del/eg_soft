@@ -3,7 +3,7 @@
 ;
 ; المثبّت بيسأل مرة واحدة: الجهاز ده رئيسي ولا فرعي؟
 ;   رئيسي: زي ما هو، قاعدة البيانات والخدمة بيتثبتوا على الجهاز ده، وبيسأل كمان عن اسم الفرع
-;          وعملته (جنيه أو ريال) عشان أول تشغيل يرفع بيانات الفرع من غير ما حد يكتبهم تاني.
+;          وعملته (أي كود عملة بيكتبه، زي EGP أو AED) عشان أول تشغيل يرفع بيانات الفرع من غير ما حد يكتبهم تاني.
 ;   فرعي: بناخد كود الاتصال من الجهاز الرئيسي (egsoft://connect?url=...&key=...&branch=...&currency=...)،
 ;          واسم الفرع والعملة بييجوا جوه الكود نفسه، وبعد نسخ الملفات بنشيل مجلد قاعدة البيانات
 ;          من مجلد التثبيت، فالجهاز يبقى خفيف ومفيش عليه postgres ولا postgrest خالص.
@@ -67,6 +67,99 @@ Function EgsoftRoleChanged
   ${EndIf}
 FunctionEnd
 
+; كود العملة بقى خانة كتابة مش اختيار من قائمة، فبنطبّعه قبل ما يتخزن:
+; بنشيل المسافات من الطرفين، وبنحوّل الحروف الإنجليزية لكبيرة، والفاضي يبقى EGP.
+; نفس اللي البرنامج بيعمله في src/main/installerDevice.ts، عشان اللي يتكتب هنا
+; يتقرا هناك بنفس الشكل (والبرنامج بيستخدم EGP لو الكود مش حروف إنجليزي).
+Function EgsoftCurrencyNormalize
+  ${Do}
+    StrCpy $6 $EgsoftCurrency 1
+    ${If} $6 == " "
+      StrCpy $EgsoftCurrency $EgsoftCurrency "" 1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${Do}
+    StrCpy $6 $EgsoftCurrency "" -1
+    ${If} $6 == " "
+      StrCpy $EgsoftCurrency $EgsoftCurrency -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+
+  ; NSIS ما عندوش دالة تحويل لحروف كبيرة، فبنحوّل الحروف واحد واحد.
+  StrCpy $7 ""
+  StrCpy $8 0
+  egsoft_currency_upper_loop:
+    StrCpy $6 $EgsoftCurrency 1 $8
+    ${If} $6 == ""
+      Goto egsoft_currency_upper_done
+    ${EndIf}
+    ${If} $6 == "a"
+      StrCpy $6 "A"
+    ${ElseIf} $6 == "b"
+      StrCpy $6 "B"
+    ${ElseIf} $6 == "c"
+      StrCpy $6 "C"
+    ${ElseIf} $6 == "d"
+      StrCpy $6 "D"
+    ${ElseIf} $6 == "e"
+      StrCpy $6 "E"
+    ${ElseIf} $6 == "f"
+      StrCpy $6 "F"
+    ${ElseIf} $6 == "g"
+      StrCpy $6 "G"
+    ${ElseIf} $6 == "h"
+      StrCpy $6 "H"
+    ${ElseIf} $6 == "i"
+      StrCpy $6 "I"
+    ${ElseIf} $6 == "j"
+      StrCpy $6 "J"
+    ${ElseIf} $6 == "k"
+      StrCpy $6 "K"
+    ${ElseIf} $6 == "l"
+      StrCpy $6 "L"
+    ${ElseIf} $6 == "m"
+      StrCpy $6 "M"
+    ${ElseIf} $6 == "n"
+      StrCpy $6 "N"
+    ${ElseIf} $6 == "o"
+      StrCpy $6 "O"
+    ${ElseIf} $6 == "p"
+      StrCpy $6 "P"
+    ${ElseIf} $6 == "q"
+      StrCpy $6 "Q"
+    ${ElseIf} $6 == "r"
+      StrCpy $6 "R"
+    ${ElseIf} $6 == "s"
+      StrCpy $6 "S"
+    ${ElseIf} $6 == "t"
+      StrCpy $6 "T"
+    ${ElseIf} $6 == "u"
+      StrCpy $6 "U"
+    ${ElseIf} $6 == "v"
+      StrCpy $6 "V"
+    ${ElseIf} $6 == "w"
+      StrCpy $6 "W"
+    ${ElseIf} $6 == "x"
+      StrCpy $6 "X"
+    ${ElseIf} $6 == "y"
+      StrCpy $6 "Y"
+    ${ElseIf} $6 == "z"
+      StrCpy $6 "Z"
+    ${EndIf}
+    StrCpy $7 "$7$6"
+    IntOp $8 $8 + 1
+    Goto egsoft_currency_upper_loop
+  egsoft_currency_upper_done:
+    StrCpy $EgsoftCurrency "$7"
+    ${If} $EgsoftCurrency == ""
+      StrCpy $EgsoftCurrency "EGP"
+    ${EndIf}
+FunctionEnd
+
 Function EgsoftDevicePageCreate
   Call EgsoftDataDirInit
   ; لو الجهاز متثبت قبل كده، بنقرا اختياره القديم: الترقية ما تغيّرش دور الجهاز من غير قصد.
@@ -89,6 +182,8 @@ Function EgsoftDevicePageCreate
       StrCpy $EgsoftCurrency $1
     ${EndIf}
   ${EndIf}
+  ; الكود المحفوظ من تثبيت قديم بيتطبّع بنفس طريقة الخانة: حروف كبيرة، من غير مسافات.
+  Call EgsoftCurrencyNormalize
 
   nsDialogs::Create 1018
   Pop $0
@@ -124,17 +219,34 @@ Function EgsoftDevicePageCreate
   Pop $0
   ${NSD_CreateText} 0 66u 100% 12u "$EgsoftBranch"
   Pop $EgsoftBranchInput
-  ${NSD_CreateDropList} 0 82u 100% 60u
+  ${NSD_CreateLabel} 0 80u 100% 8u "كود العملة (اكتب أي كود، والفاضي EGP):"
+  Pop $0
+  ; قائمة قابلة للكتابة (CBS_DROPDOWN): فيها الأكواد الشائعة، والمستخدم بيكتب أي كود تاني بنفسه.
+  ${NSD_CreateComboBox} 0 88u 100% 90u
   Pop $EgsoftCurrencyInput
   ${NSD_CB_AddString} $EgsoftCurrencyInput "EGP"
   ${NSD_CB_AddString} $EgsoftCurrencyInput "SAR"
-  ${NSD_CB_SelectString} $EgsoftCurrencyInput "$EgsoftCurrency"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "AED"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "USD"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "EUR"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "KWD"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "QAR"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "JOD"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "MAD"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "DZD"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "TND"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "LYD"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "IQD"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "OMR"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "BHD"
+  ; بنكتب الكود المحفوظ في الخانة زي ما هو، حتى لو مش من الأكواد اللي في القائمة.
+  ${NSD_SetText} $EgsoftCurrencyInput "$EgsoftCurrency"
 
-  ${NSD_CreateLabel} 0 100u 100% 10u "كود الاتصال من الجهاز الرئيسي (للجهاز الفرعي بس):"
+  ${NSD_CreateLabel} 0 104u 100% 10u "كود الاتصال من الجهاز الرئيسي (للجهاز الفرعي بس):"
   Pop $0
-  ${NSD_CreateText} 0 110u 100% 12u "$EgsoftLink"
+  ${NSD_CreateText} 0 114u 100% 12u "$EgsoftLink"
   Pop $EgsoftLinkInput
-  ${NSD_CreateLabel} 0 124u 100% 26u "الكود بتلاقيه في شاشة «إعدادات الجهاز ده» على الجهاز الرئيسي، وشكله: egsoft://connect?url=http://192.168.1.20:8000&key=... — وفيه اسم الفرع وعملته كمان."
+  ${NSD_CreateLabel} 0 128u 100% 26u "الكود بتلاقيه في شاشة «إعدادات الجهاز ده» على الجهاز الرئيسي، وشكله: egsoft://connect?url=http://192.168.1.20:8000&key=... — وفيه اسم الفرع وعملته كمان."
   Pop $0
 
   ${NSD_OnClick} $EgsoftRoleMain EgsoftRoleChanged
@@ -246,10 +358,9 @@ Function EgsoftDevicePageLeave
       Abort
     ${EndIf}
 
+    ; الخانة قابلة للكتابة: بنشيل المسافات وبنحوّل الحروف لكبيرة، والفاضي يبقى EGP.
     ${NSD_GetText} $EgsoftCurrencyInput $EgsoftCurrency
-    ${If} $EgsoftCurrency == ""
-      StrCpy $EgsoftCurrency "EGP"
-    ${EndIf}
+    Call EgsoftCurrencyNormalize
   ${EndIf}
 FunctionEnd
 

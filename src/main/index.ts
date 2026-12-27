@@ -284,7 +284,7 @@ ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
 ipcMain.handle('egsoft:backend-managed', () => readBackendConfig())
 ipcMain.on('egsoft:installer-device', (event) => {
   event.returnValue = installerDevice
-    ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, problem: installerDevice.problem }
+    ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, branchName: installerDevice.branchName, currency: installerDevice.currency, problem: installerDevice.problem }
     : null
 })
 ipcMain.handle('egsoft:backend-state', () => backendState())

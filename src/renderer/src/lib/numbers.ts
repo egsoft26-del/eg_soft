@@ -24,3 +24,19 @@ export const toNumber = (value: unknown, fallback = 0) => {
   const parsed = Number(normalizeDigits(value).replace(/[^\d.-]/g, ''))
   return Number.isFinite(parsed) ? parsed : fallback
 }
+
+// العملة بقت أي كود بيكتبه المستخدم وقت التثبيت (مش EGP و SAR بس)، فمينفعش نمرّر الكود
+// لـ Intl.NumberFormat على العميان: أي كود Intl مايعرفهوش بيرمي RangeError وبيقفل الشاشة.
+// بنعرض الكود كنص جنب الرقم زي ما كان، وأي حاجة شكلها مش كود عملة بترجع للافتراضي ج.م.
+const CURRENCY_CODE = /^[A-Za-z]{2,8}$/
+
+export const currencyLabel = (currency: unknown): string => {
+  const code = String(currency ?? '').trim().toUpperCase()
+  return CURRENCY_CODE.test(code) ? code : 'ج.م'
+}
+
+export const formatMoney = (value: number, currency?: unknown): string => {
+  const amount = Number(value)
+  return new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .format(Number.isFinite(amount) ? amount : 0) + ' ' + currencyLabel(currency)
+}

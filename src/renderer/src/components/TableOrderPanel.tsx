@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Bell, Clock, Utensils, X } from 'lucide-react'
 import { REFUSE_CODES, releaseTableOrder, type TableOrder } from '../lib/tableOrders'
+import { formatMoney } from '../lib/numbers'
 
 // نافذة طلب الطاولة للكاشير: طلب واحد في المرة، بترتيب الوصول، وفيه الطاولة والأصناف والإجمالي
 // والوقت. ما بتقفلش الطلب من غير قرار: يا قبول، يا رفض بسبب، يا «لاحقًا» بيرجّعه للطابور.
-const money = (value: number, currency: string) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ' + (currency || 'ج.م')
 const timeOf = (iso: string) => { try { return new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) } catch { return '' } }
 
 export default function TableOrderPanel({ order, pending, busy, error, onAccept, onRefuse, onLater }: {
@@ -46,11 +46,11 @@ export default function TableOrderPanel({ order, pending, busy, error, onAccept,
         {order.items.length ? order.items.map((line, index) => <div className="table-order-line" key={line.item_id + '-' + index}>
           <span className="qty">{line.qty}×</span>
           <span className="name">{line.name}{line.variant_name ? ' — ' + line.variant_name : ''}</span>
-          <span className="price">{money(line.line_total, order.currency)}</span>
+          <span className="price">{formatMoney(line.line_total, order.currency)}</span>
         </div>) : <div className="table-order-empty">الطلب وصل من غير أصناف.</div>}
       </div>
       {order.note && <p className="table-order-note">ملاحظة العميل: {order.note}</p>}
-      <div className="table-order-total"><Utensils size={16}/> الإجمالي <b>{money(order.total, order.currency)}</b> · {order.units_count || 0} وحدة</div>
+      <div className="table-order-total"><Utensils size={16}/> الإجمالي <b>{formatMoney(order.total, order.currency)}</b> · {order.units_count || 0} وحدة</div>
       {error && <div className="table-order-error">{error}</div>}
       {!refusing ? <div className="table-order-actions">
         {onAccept && <button type="button" className="primary-btn" onClick={() => onAccept(order)} disabled={busy}>{busy ? 'جارٍ...' : 'قبول الطلب'}</button>}
