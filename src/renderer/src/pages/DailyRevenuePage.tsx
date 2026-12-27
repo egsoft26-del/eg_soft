@@ -491,8 +491,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setError('')
   }
 
+  // نفس حماية الإقفال: دبل كليك على تصفية الطيار كان بيبعت تصفيتين ويسجل المبلغ مرتين.
+  const settlingRef = useRef(false)
   const saveDriverSettlement = async () => {
-    if (!supabase || !businessDay || !settlingDriver || savingDriverSettlement) return
+    if (!supabase || !businessDay || !settlingDriver || settlingRef.current) return
     const wallet = Number(driverPaymentAmounts.wallet || 0)
     const cash = Number(driverPaymentAmounts.cash || 0)
     const card = Number(driverPaymentAmounts.card || 0)
@@ -505,7 +507,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       setError('مجموع المحفظة والنقدي والفيزا مينفعش يكون أقل من المتبقي على الطيار: ' + money(due)); return
     }
     if (!window.confirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
+    settlingRef.current = true
     setSavingDriverSettlement(true); setError('')
+    try {
     const result = await supabase.rpc('settle_delivery_driver', {
       p_business_day_id: businessDay.id,
       p_driver_id: settlingDriver.id,
@@ -515,13 +519,16 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     })
     if (result.error) {
       setError('تعذر تصفية حساب الطيار: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
-      setSavingDriverSettlement(false); return
+      return
     }
     const closedCount = Number((result.data as { orders_closed?: number } | null)?.orders_closed || 0)
     setSettlingDriver(null)
-    setSavingDriverSettlement(false)
     await load()
     window.alert('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.')
+    } finally {
+      settlingRef.current = false
+      setSavingDriverSettlement(false)
+    }
   }
 
   const buildDriverSettlementHtml = (driver: DriverSettlement) => {
