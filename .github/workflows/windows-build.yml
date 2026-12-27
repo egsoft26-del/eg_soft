@@ -56,6 +56,10 @@ jobs:
             resources/backend/bin
           key: pg-17.12.2-postgrest-12.2.12
 
+      # فحص أمني ثابت: أي جدول جديد من غير RLS أو أي صلاحية متدية لـ anon تفشّل البناء.
+      - name: Check the schema for missing row-level security
+        run: node scripts/check-schema.mjs
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer
