@@ -1305,6 +1305,10 @@ body:has(.pos-fixed-layout){overflow:hidden}
 .receipt-design-message{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:7px;font-size:11px}
 .receipt-design-message.error{background:#fff1f1;color:#b33}
 .receipt-design-message.success{background:#edf9f1;color:#16734f}
+.receipt-design-message.loading{background:#f4f8fd;border:1px solid #e2ecf8;color:#3b6ea5}
+.receipt-design-message.loading svg{animation:receipt-spin 1s linear infinite}
+@keyframes receipt-spin{to{transform:rotate(360deg)}}
+.receipt-design-retry{margin-inline-start:auto;display:inline-flex;align-items:center;gap:5px;border:1px solid currentColor;background:#fff;color:inherit;border-radius:6px;padding:4px 9px;font:inherit;font-size:10px;cursor:pointer}
 @media(max-width:900px){.receipt-design-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.receipt-design-code{grid-template-columns:1fr}.receipt-design-wide{grid-column:span 2}}
 
 

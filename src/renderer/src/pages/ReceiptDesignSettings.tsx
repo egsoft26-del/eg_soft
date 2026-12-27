@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { CheckCircle2, Save, Plus, Trash2, Eye } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { CheckCircle2, Save, Plus, Trash2, Eye, Loader2, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { qrSvg } from '../lib/qr'
@@ -18,6 +18,8 @@ const defaultLayout: LayoutSection[] = [
   {id:'footer',label:'التذييل والأكواد',enabled:true,font_size:12,align:'center',bold:false},
 ]
 const emptyCustomer: Customer = { layout_sections: defaultLayout, place_number:'',place_name:'',branch_name:'',address:'',phone:'',tax_number:'',footer_lines:['شكراً لزيارتكم'],qr_enabled:false,qr_value:'',barcode_enabled:false,barcode_value:'' }
+// أقصى وقت الشاشة تستناه للتحميل الأول قبل ما تعلن إنها فشلت وتعرض إعادة المحاولة.
+const LOAD_TIMEOUT_MS = 15000
 
 export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permission: string) => boolean }) {
   const [restaurantId,setRestaurantId]=useState('')
@@ -28,25 +30,52 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
   const [error,setError]=useState('')
-  useEffect(()=>{ void (async()=>{
-    if(!supabase){setError('قاعدة البيانات غير متصلة');return}
-    const rest=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
-    if(rest.error||!rest.data){setError(describeDbError(rest.error, 'بيانات المطعم غير متاحة'));return}
-    setRestaurantId(rest.data.id)
-    const [saved,ps,parts]=await Promise.all([
-      supabase.from('receipt_print_settings').select('customer_settings,department_settings').eq('restaurant_id',rest.data.id).maybeSingle(),
-      supabase.from('printers').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('name'),
-      supabase.from('menu_partitions').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('sort_order')
-    ])
-    if(saved.error)setError(describeDbError(saved.error, 'تعذر تنفيذ العملية'))
-    if(saved.data){
-      setCustomer({...emptyCustomer,...(saved.data.customer_settings as Partial<Customer>),layout_sections:Array.isArray((saved.data.customer_settings as Customer)?.layout_sections)?(saved.data.customer_settings as Customer).layout_sections:defaultLayout,footer_lines:Array.isArray((saved.data.customer_settings as Customer)?.footer_lines)?(saved.data.customer_settings as Customer).footer_lines:emptyCustomer.footer_lines})
-      setDepartments(Array.isArray(saved.data.department_settings)?saved.data.department_settings as Department[]:[])
-    }
-    if(ps.error)setError(describeDbError(ps.error, 'تعذر تنفيذ العملية'));else setPrinters(ps.data||[])
-    if(parts.error)setError(describeDbError(parts.error, 'تعذر تنفيذ العملية'));else setPartitions(parts.data||[])
-  })() },[])
-  const setField=(key:keyof Customer,value:string|boolean)=>setCustomer(old=>({...old,[key]:value}))
+  // التحميل الأول: الشاشة ما تفضلش فاضية من غير ما تقول إنها بتستنى، وما تفضلش مستنية للأبد.
+  const [loading,setLoading]=useState(true)
+  const [loadFailed,setLoadFailed]=useState(false)
+  const [reloadToken,setReloadToken]=useState(0)
+  // اللي المستخدم كتبه بنفسه قبل ما البيانات توصل ما ينفعش يتشال لما الرد المتأخر يوصل.
+  const editedRef=useRef<Set<string>>(new Set())
+  useEffect(()=>{
+    let alive=true
+    setLoading(true); setLoadFailed(false)
+    // سقف انتظار للتحميل: لو البيانات ما وصلتش في الوقت ده، الشاشة تقول إنها فشلت وتسمح بإعادة المحاولة
+    // بدل ما تفضل فاضية ومحدش يعرف هي بتستنى ولا واقفة.
+    const watchdog=window.setTimeout(()=>{ if(alive){ setLoading(false); setLoadFailed(true) } }, LOAD_TIMEOUT_MS)
+    const finish=()=>{ if(alive){ window.clearTimeout(watchdog); setLoading(false); setLoadFailed(false) } }
+    void (async()=>{
+      try{
+        if(!supabase){setError('قاعدة البيانات غير متصلة');return}
+        const rest=await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
+        if(!alive)return
+        if(rest.error||!rest.data){setError(describeDbError(rest.error, 'بيانات المطعم غير متاحة'));return}
+        setRestaurantId(rest.data.id)
+        const [saved,ps,parts]=await Promise.all([
+          supabase.from('receipt_print_settings').select('customer_settings,department_settings').eq('restaurant_id',rest.data.id).maybeSingle(),
+          supabase.from('printers').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('name'),
+          supabase.from('menu_partitions').select('id,name').eq('restaurant_id',rest.data.id).eq('is_active',true).order('sort_order')
+        ])
+        if(!alive)return
+        if(saved.error)setError(describeDbError(saved.error, 'تعذر تنفيذ العملية'))
+        if(saved.data){
+          const raw=(saved.data.customer_settings||{}) as Partial<Customer>
+          setCustomer(old=>{
+            const merged:Customer={...emptyCustomer,...raw,layout_sections:Array.isArray(raw.layout_sections)?raw.layout_sections:defaultLayout,footer_lines:Array.isArray(raw.footer_lines)?raw.footer_lines:emptyCustomer.footer_lines}
+            // خانة المستخدم كتب فيها بنفسه قبل ما الرد يوصل بتفضل زي ما هو، مهما اتأخر الرد.
+            const kept:Record<string,unknown>={}
+            for(const key of editedRef.current) kept[key]=(old as unknown as Record<string,unknown>)[key]
+            return {...merged,...kept} as Customer
+          })
+          if(!editedRef.current.has('departments')) setDepartments(Array.isArray(saved.data.department_settings)?saved.data.department_settings as Department[]:[])
+        }
+        if(ps.error)setError(describeDbError(ps.error, 'تعذر تنفيذ العملية'));else setPrinters(ps.data||[])
+        if(parts.error)setError(describeDbError(parts.error, 'تعذر تنفيذ العملية'));else setPartitions(parts.data||[])
+      } finally { finish() }
+    })()
+    return ()=>{ alive=false; window.clearTimeout(watchdog) }
+  },[reloadToken])
+  const markEdited=(key:keyof Customer)=>editedRef.current.add(String(key))
+  const setField=(key:keyof Customer,value:string|boolean)=>{markEdited(key);setCustomer(old=>({...old,[key]:value}))}
   // الجملة اللي الفاتورة الجاية هتطبعها: واحدة بس بالترتيب، والموضع محفوظ مع إعدادات الطباعة.
   const footerLines = customer.footer_lines.filter(Boolean)
   const nextFooterIndex = footerLines.length ? Math.min(Math.max(Number(customer.footer_rotation_index) || 0, 0), footerLines.length - 1) : 0
@@ -59,8 +88,8 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
     else setMessage('تم حفظ إعدادات الإيصالات بنجاح')
     setBusy(false)
   }
-  const moveLayout=(from:number,to:number)=>setCustomer(old=>{const next=[...old.layout_sections];if(to<0||to>=next.length)return old;const [item]=next.splice(from,1);next.splice(to,0,item);return {...old,layout_sections:next}})
-  const updateLayout=(id:string,patch:Partial<LayoutSection>)=>setCustomer(old=>({...old,layout_sections:old.layout_sections.map(s=>s.id===id?{...s,...patch}:s)}))
+  const moveLayout=(from:number,to:number)=>{markEdited('layout_sections');setCustomer(old=>{const next=[...old.layout_sections];if(to<0||to>=next.length)return old;const [item]=next.splice(from,1);next.splice(to,0,item);return {...old,layout_sections:next}})}
+  const updateLayout=(id:string,patch:Partial<LayoutSection>)=>{markEdited('layout_sections');setCustomer(old=>({...old,layout_sections:old.layout_sections.map(s=>s.id===id?{...s,...patch}:s)}))}
   const [draggedSection,setDraggedSection]=useState<number|null>(null)
   const [testPrinting,setTestPrinting]=useState(false)
   const testPrint=async()=>{
@@ -87,10 +116,13 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
     }catch(err){setError(err instanceof Error?err.message:'تعذرت طباعة الفاتورة التجريبية')}
     finally{setTestPrinting(false)}
   }
-  const addDepartment=()=>setDepartments(old=>[...old,{id:crypto.randomUUID(),name:'قسم جديد',number:'',printer_id:'',copies:'1',footer:''}])
-  const updateDepartment=(id:string,key:keyof Department,value:string)=>setDepartments(old=>old.map(d=>d.id===id?{...d,[key]:value}:d))
+  const addDepartment=()=>{markEdited('departments');setDepartments(old=>[...old,{id:crypto.randomUUID(),name:'قسم جديد',number:'',printer_id:'',copies:'1',footer:''}])}
+  const updateDepartment=(id:string,key:keyof Department,value:string)=>{markEdited('departments');setDepartments(old=>old.map(d=>d.id===id?{...d,[key]:value}:d))}
+  const retryLoad=()=>{setError('');setLoadFailed(false);setReloadToken(token=>token+1)}
   return <section className="receipt-design-page" dir="rtl">
-    <header className="receipt-design-heading"><div><h2>إدارة تصميم الإيصالات</h2><p>إعداد بيانات إيصال العميل وإيصالات أقسام التشغيل.</p></div><button onClick={()=>void save()} disabled={busy || !canOpen('printers.manage')}><Save size={16}/>{busy?'جاري الحفظ...':'حفظ الإعدادات'}</button></header>
+    <header className="receipt-design-heading"><div><h2>إدارة تصميم الإيصالات</h2><p>إعداد بيانات إيصال العميل وإيصالات أقسام التشغيل.</p></div><button onClick={()=>void save()} disabled={busy || loading || !canOpen('printers.manage')}><Save size={16}/>{busy?'جاري الحفظ...':'حفظ الإعدادات'}</button></header>
+    {loading&&<div className="receipt-design-message loading" role="status"><Loader2 size={15}/>جارٍ تحميل إعدادات الإيصالات من قاعدة البيانات...</div>}
+    {loadFailed&&<div className="receipt-design-message error" role="alert">تعذر تحميل إعدادات الإيصالات في الوقت المتوقع. تقدر تكتب عادي وإعادة المحاولة لما تحب.<button type="button" className="receipt-design-retry" onClick={retryLoad}><RefreshCw size={13}/>إعادة المحاولة</button></div>}
     {error&&<div className="receipt-design-message error">{error}</div>}
     {message&&<div className="receipt-design-message success"><CheckCircle2 size={16}/>{message}</div>}
     <section className="receipt-design-card">
@@ -110,9 +142,9 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
         <label><input type="checkbox" checked={customer.barcode_enabled} onChange={e=>setField('barcode_enabled',e.target.checked)}/> تفعيل Barcode</label>
         <input value={customer.barcode_value} onChange={e=>setField('barcode_value',e.target.value)} placeholder="القيمة المراد ترميزها" disabled={!customer.barcode_enabled}/>
       </div>
-      <div className="receipt-design-subhead"><b>الجمل أسفل إيصال العميل</b><button onClick={()=>setCustomer(old=>({...old,footer_lines:[...old.footer_lines,'']}))}><Plus size={14}/> إضافة جملة</button></div>
+      <div className="receipt-design-subhead"><b>الجمل أسفل إيصال العميل</b><button onClick={()=>{markEdited('footer_lines');setCustomer(old=>({...old,footer_lines:[...old.footer_lines,'']}))}}><Plus size={14}/> إضافة جملة</button></div>
       <p className="receipt-design-hint">{footerLines.length > 1 ? `الفاتورة الجاية هتطبع: «${nextFooterLine}» (الجملة ${nextFooterIndex + 1} من ${footerLines.length})، وبعدها اللي بعدها بالترتيب، وبعد آخر جملة يرجع للأولى.` : footerLines.length === 1 ? 'جملة واحدة محفوظة، فهي اللي بتطبع على كل فاتورة.' : 'لسه مفيش جمل محفوظة.'}</p>
-      {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input value={line} onChange={e=>setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/><button onClick={()=>setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))} title="حذف"><Trash2 size={15}/></button></div>)}
+      {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input value={line} onChange={e=>{markEdited('footer_lines');setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))}} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/><button onClick={()=>{markEdited('footer_lines');setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))}} title="حذف"><Trash2 size={15}/></button></div>)}
       <div className="receipt-layout-editor">
         <div className="receipt-design-subhead"><div><b>مصمم ترتيب الفاتورة</b><small>اسحب الأقسام بالماوس لتغيير ترتيب ظهورها في الطباعة.</small></div></div>
         {customer.layout_sections.map((section,index)=><div className={"receipt-layout-row "+(draggedSection===index?"dragging":"")} key={section.id} draggable onDragStart={()=>setDraggedSection(index)} onDragOver={e=>e.preventDefault()} onDrop={()=>{if(draggedSection!==null)moveLayout(draggedSection,index);setDraggedSection(null)}} onDragEnd={()=>setDraggedSection(null)}>
