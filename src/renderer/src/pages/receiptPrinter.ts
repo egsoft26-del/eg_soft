@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { readLocalReceiptPrinter } from '../lib/devicePrinter'
 import { qrSvg } from '../lib/qr'
 
 const money = (n: number) =>
@@ -148,19 +149,24 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     throw new Error(restaurant.error ? describeDbError(restaurant.error, 'بيانات المطعم غير متاحة') : 'بيانات المطعم غير متاحة')
   }
 
+  // طابعة فاتورة العميل: إعداد الجهاز ده الأول. لو الجهاز لسه ماتظبطش، بنرجع لطابعة الكاشير المشتركة
+  // زي ما كان بيحصل قبل كده، فالمحل اللي على جهاز واحد شغال زي ما هو.
+  const localPrinter = readLocalReceiptPrinter()
   const [printer, order, items, payments, branch, receiptSettings, wifiSessions] = await Promise.all([
-    supabase
-      .from('printers')
-      .select('ip_address,port,paper_width,copies')
-      .eq('restaurant_id', restaurant.data.id)
-      .eq('printer_type', 'cashier')
-      .eq('is_active', true)
-      // آخر طابعة اتعدّلت هي اللي تطبع: قبل كده كان بياخد الأقدم، فتغيير عنوان IP مكانش بيسري
-      // والفاتورة تفضل رايحة على العنوان القديم وتفشل.
-      .order('updated_at', { ascending: false })
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+    localPrinter
+      ? Promise.resolve({ data: null as { ip_address: string; port: number; paper_width: number; copies: number } | null, error: null as { message?: string; code?: string; details?: string } | null })
+      : supabase
+          .from('printers')
+          .select('ip_address,port,paper_width,copies')
+          .eq('restaurant_id', restaurant.data.id)
+          .eq('printer_type', 'cashier')
+          .eq('is_active', true)
+          // آخر طابعة اتعدّلت هي اللي تطبع: قبل كده كان بياخد الأقدم، فتغيير عنوان IP مكانش بيسري
+          // والفاتورة تفضل رايحة على العنوان القديم وتفشل.
+          .order('updated_at', { ascending: false })
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
     supabase
       .from('orders')
       .select(
@@ -183,7 +189,12 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     supabase.from('wifi_sessions').select('id,status,started_at,ended_at,charged_amount').eq('order_id', orderId).order('started_at'),
   ])
 
-  if (printer.error || !printer.data) throw new Error(printer.error ? describeDbError(printer.error, 'مفيش طابعة كاشير مفعّلة.') : 'مفيش طابعة كاشير مفعّلة.')
+  const printerEndpoint = localPrinter
+    ? { ip_address: localPrinter.ip_address, port: localPrinter.port, paper_width: localPrinter.paper_width, copies: localPrinter.copies }
+    : printer.data
+      ? { ip_address: printer.data.ip_address, port: printer.data.port, paper_width: Number(printer.data.paper_width), copies: Number(printer.data.copies) }
+      : null
+  if (!printerEndpoint) throw new Error(printer.error ? describeDbError(printer.error, 'مفيش طابعة كاشير مفعّلة.') : 'مفيش طابعة كاشير مفعّلة.')
   if (order.error || !order.data) throw new Error(order.error ? describeDbError(order.error, 'بيانات الفاتورة مش متاحة.') : 'بيانات الفاتورة مش متاحة.')
   if (items.error) throw new Error(describeDbError(items.error, 'تعذر قراءة أصناف الفاتورة.'))
   if (payments.error) throw new Error(describeDbError(payments.error, 'تعذر قراءة مدفوعات الفاتورة.'))
@@ -204,7 +215,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     if (!cashier.error) cashierName = cashier.data?.display_name || ''
   }
   const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string; layout_sections?: {id:string;enabled:boolean;font_size:number;align:'right'|'center'|'left';bold:boolean}[] }
-  const is58 = Number(printer.data.paper_width) === 58
+  const is58 = Number(printerEndpoint.paper_width) === 58
   const width = is58 ? 384 : 512
   const pad = Math.round(width * 4 / 80)
 
@@ -444,10 +455,10 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 
   const result = await window.egsoft.printReceipt({
     html,
-    ipAddress: printer.data.ip_address,
-    port: printer.data.port,
-    paperWidth: Number(printer.data.paper_width),
-    copies: Number(printer.data.copies),
+    ipAddress: printerEndpoint.ip_address,
+    port: printerEndpoint.port,
+    paperWidth: Number(printerEndpoint.paper_width),
+    copies: Number(printerEndpoint.copies),
   })
 
   if (!result.ok) throw new Error(result.message)

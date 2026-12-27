@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Monitor, RefreshCw, Save, Server, Wifi } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Monitor, Printer, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
+import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
@@ -49,6 +50,13 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [backupBusy, setBackupBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  // طابعة فاتورة العميل على الجهاز ده: بتتحفظ على الجهاز نفسه، مش في قاعدة البيانات المشتركة.
+  const [devicePrinter, setDevicePrinter] = useState<LocalReceiptPrinter | null>(() => readLocalReceiptPrinter())
+  const [printerName, setPrinterName] = useState(() => readLocalReceiptPrinter()?.name || '')
+  const [printerIp, setPrinterIp] = useState(() => readLocalReceiptPrinter()?.ip_address || '')
+  const [printerPort, setPrinterPort] = useState(() => String(readLocalReceiptPrinter()?.port ?? 9100))
+  const [printerWidth, setPrinterWidth] = useState(() => String(readLocalReceiptPrinter()?.paper_width ?? 80))
+  const [printerTesting, setPrinterTesting] = useState(false)
 
   useEffect(() => {
     const load = async () => {
@@ -117,6 +125,44 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     else window.location.reload()
   }
 
+  const saveDevicePrinter = () => {
+    setError(''); setNotice('')
+    const ip = printerIp.trim()
+    const port = Number(printerPort)
+    if (!ip) { setError('اكتب عنوان IP لطابعة الجهاز ده.'); return }
+    if (!Number.isInteger(port) || port < 1 || port > 65535) { setError('المنفذ لازم يكون رقم من 1 إلى 65535.'); return }
+    const next: LocalReceiptPrinter = { name: printerName.trim() || 'طابعة الجهاز', ip_address: ip, port, paper_width: Number(printerWidth) === 58 ? 58 : 80, copies: 1 }
+    saveLocalReceiptPrinter(next)
+    setDevicePrinter(next)
+    setPrinterName(next.name)
+    setNotice('اتحفظت طابعة الجهاز ده: ' + next.ip_address + ':' + next.port + '. فاتورة العميل من الجهاز ده هتطبع عليها.')
+  }
+
+  const clearDevicePrinter = () => {
+    setError(''); setNotice('')
+    clearLocalReceiptPrinter()
+    setDevicePrinter(null)
+    setPrinterName(''); setPrinterIp(''); setPrinterPort('9100'); setPrinterWidth('80')
+    setNotice('اتمسح إعداد الجهاز ده. فاتورة العميل هترجع لطابعة الكاشير المشتركة.')
+  }
+
+  const testDevicePrinter = async () => {
+    setError(''); setNotice('')
+    const bridge = window.egsoft
+    if (!bridge?.testPrinter) { setError('اختبار الطباعة متاح في التطبيق المثبت بس.'); return }
+    const ip = printerIp.trim()
+    const port = Number(printerPort)
+    if (!ip || !Number.isInteger(port) || port < 1 || port > 65535) { setError('اكتب عنوان IP ومنفذ صحيحين الأول.'); return }
+    setPrinterTesting(true)
+    try {
+      const result = await bridge.testPrinter({ ipAddress: ip, port, paperWidth: Number(printerWidth) === 58 ? 58 : 80 })
+      if (result?.ok) setNotice(result.message || 'تم إرسال ورقة الاختبار للطابعة.')
+      else setError(result?.message || 'الطابعة مردتش. اتأكد إنها على نفس الشبكة ومفعّلة.')
+    } catch (error) {
+      setError('مش قادر أبعت للطابعة: ' + (error instanceof Error ? error.message : String(error)))
+    } finally { setPrinterTesting(false) }
+  }
+
   const toggleAutostart = async (next: boolean) => {
     const bridge = window.egsoft
     if (!bridge?.setAutostart) { setError('فتح مع الويندوز متاح في النسخة المثبتة بس.'); return }
@@ -149,6 +195,29 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       <div className="devices-actions">
         <button type="button" className="printer-test" onClick={() => void testConnection()} disabled={busy}>اختبار الاتصال</button>
         <button type="button" className="primary-btn" onClick={() => void save()} disabled={busy}><Save size={16}/> حفظ وإعادة التشغيل</button>
+      </div>
+    </section>
+
+    <section className="panel devices-card devices-printer-card">
+      <h2><Printer size={17}/> طابعة فاتورة العميل على الجهاز ده</h2>
+      <p className="devices-hint">كل جهاز بيطبع فاتورة العميل على طابعته هو، عشان جهازين في نفس المحل ما يطبعوش على ورق بعض. الإعداد ده بيتحفظ على الجهاز ده بس، ومش بيتشارك مع الأجهزة التانية. طابعات المطبخ والبار بتفضل مشتركة من إعدادات الطابعات.</p>
+      {devicePrinter ? (
+        <div className="devices-summary">
+          <div><small>الطابعة المستخدمة على الجهاز ده</small><b>{devicePrinter.name}</b></div>
+          <div><small>العنوان</small><b dir="ltr">{devicePrinter.ip_address}:{devicePrinter.port}</b></div>
+          <div><small>عرض الورق</small><b>{devicePrinter.paper_width} مم</b></div>
+        </div>
+      ) : (
+        <p className="devices-hint">الجهاز ده لسه ماتظبطش، ففاتورة العميل بتطبع على طابعة الكاشير المشتركة من إعدادات الطابعات.</p>
+      )}
+      <div className="devices-field"><label>اسم الطابعة</label><input value={printerName} onChange={e => setPrinterName(e.target.value)} placeholder="مثال: طابعة كاشير 1"/></div>
+      <div className="devices-field"><label>عنوان IP للطابعة</label><input dir="ltr" value={printerIp} onChange={e => setPrinterIp(e.target.value)} placeholder="192.168.1.150"/></div>
+      <div className="devices-field"><label>Port / منفذ RAW</label><input dir="ltr" inputMode="numeric" value={printerPort} onChange={e => setPrinterPort(e.target.value.replace(/[^0-9]/g, ''))} placeholder="9100"/></div>
+      <div className="devices-field"><label>عرض الورق</label><select value={printerWidth} onChange={e => setPrinterWidth(e.target.value)}><option value="80">80 مم (عريض)</option><option value="58">58 مم (صغير)</option></select></div>
+      <div className="devices-actions">
+        <button type="button" className="printer-test" onClick={() => void testDevicePrinter()} disabled={printerTesting}>{printerTesting ? 'جاري الاختبار' : 'اختبار الطباعة'}</button>
+        <button type="button" className="primary-btn" onClick={saveDevicePrinter}><Save size={16}/> حفظ على الجهاز ده</button>
+        {devicePrinter && <button type="button" className="printer-cancel" onClick={clearDevicePrinter}>امسح إعداد الجهاز</button>}
       </div>
     </section>
 
