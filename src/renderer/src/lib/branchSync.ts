@@ -760,6 +760,9 @@ export const repostBusinessDay = async (businessDayId: string): Promise<{ ok: bo
 }
 
 export const startBranchSync = () => {
+  // الجهاز الفرعي ما بيعملش أي اتصال بموقع المالك: الرفع والسؤال عن الطلبات شغل الرئيسي بس،
+  // والفرعي بياخد كل حاجة من قاعدة الرئيسي.
+  if (!isMainDevice()) return () => {}
   const timers: number[] = []
   let stopped = false
   const safe = (task: () => Promise<unknown>) => { void task().catch(() => { /* الفشل بيتسجل في الحالة */ }) }

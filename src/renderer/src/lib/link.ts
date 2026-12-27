@@ -1,4 +1,5 @@
 import { syncEndpoint, syncKey, syncRegistered } from './branchSync'
+import { isMainDevice } from './deviceRole'
 
 // حالة الوصلة للوحة: النت ممكن يكون شغال والوصلة للمشروع مقطوعة، والعكس.
 // عشان كده بنقيس الوصول للمشروع نفسه بطلب رخيص، مش بنسأل الجهاز لو فيه كابل.
@@ -37,6 +38,8 @@ const classify = (status: number): 'ok' | 'refused' | 'network' => {
 }
 
 export const probeLink = async (): Promise<LinkKind> => {
+  // الجهاز الفرعي مالوش أي طلب على موقع المالك: الوصلة اللي بنقيسها دي بتاعة الرئيسي.
+  if (!isMainDevice()) return snapshot.kind
   // الفرع اللي ما اتسجلش على اللوحة أصلًا مالوش وصلة نقيسها.
   if (!syncRegistered()) return snapshot.kind
   const url = syncEndpoint()
@@ -71,8 +74,9 @@ export const probeLink = async (): Promise<LinkKind> => {
 }
 
 // نبض دوري: بيفحص الوصلة كل ٢٠ ثانية (أو أقل في الاختبار)، وبيسكت لما الشاشة مش ظاهرة،
-// وبيفحص على طول لما الجهاز يقول إن النت رجع أو قطع.
+// وبيفحص على طول لما الجهاز يقول إن النت رجع أو قطع. الفرعي ما بيشغّلش النبض ده أصلاً.
 export const startLinkWatch = () => {
+  if (!isMainDevice()) return () => {}
   let stopped = false
   const tick = () => { if (!stopped && document.visibilityState !== 'hidden') void probeLink().catch(() => { /* الحالة اتسجلت */ }) }
   const timer = window.setInterval(tick, intervalMs())

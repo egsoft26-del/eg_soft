@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CloudOff, RefreshCw, Wifi } from 'lucide-react'
 import type { LinkSnapshot } from '../lib/link'
+import { isMainDevice } from '../lib/deviceRole'
 
 // شريط حالة الوصلة للوحة: بيظهر في كل شاشة، وبيقول بصراحة إن طلبات الطاولات واقفة
 // لما الوصلة تقطع، وبيقول إنها رجعت لما ترجع. مش بيعتمد على كابل الشبكة، وبياخد
@@ -11,7 +12,6 @@ export default function LinkBanner({ snapshot, onRetry }: { snapshot: LinkSnapsh
   const [showBack, setShowBack] = useState(false)
   // كان في انقطاع قبل كده؟ في ref مش في state، عشان إخفاء رسالة الرجوع ما يلغيش المؤقت بتاعه.
   const wasDown = useRef(false)
-
   useEffect(() => {
     if (snapshot.kind === 'down' || snapshot.kind === 'refused') { wasDown.current = true; setShowBack(false); return }
     if (snapshot.kind === 'ok' && wasDown.current) {
@@ -21,6 +21,9 @@ export default function LinkBanner({ snapshot, onRetry }: { snapshot: LinkSnapsh
       return () => window.clearTimeout(timer)
     }
   }, [snapshot.kind, snapshot.recoveredAt])
+
+  // الفرعي مالوش وصلة بموقع المالك، فما يعرضش أي بانر بيقول إن النت واقع بسببه.
+  if (!isMainDevice()) return null
 
   if (snapshot.kind === 'down') return <div className="link-banner link-banner-down" role="alert">
     <CloudOff size={16}/>
