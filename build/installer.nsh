@@ -393,3 +393,31 @@ FunctionEnd
 !macroend
 
 !endif
+
+; ---------------------------------------------------------------------------------------------
+; قاعدة البيانات بتفضل شغالة بعد ما البرنامج يقفل، فملفاتها (postgres.exe و postgrest.exe)
+; بتكون مقفولة على ويندوز. قبل ما المثبّت يستبدل الملفات، بنقفل الخدمة إغلاق نظيف.
+; البيانات نفسها مش بتتمسح: القاعدة بتقوم تاني لوحدها مع الويندوز أو مع أول فتحة للبرنامج.
+; ---------------------------------------------------------------------------------------------
+!macro customInit
+  ReadEnvStr $0 "PROGRAMDATA"
+  ${If} $0 == ""
+    StrCpy $0 "C:\ProgramData"
+  ${EndIf}
+  nsExec::ExecToLog '"$INSTDIR\resources\backend\pgsql\bin\pg_ctl.exe" -D "$0\EGSOFT\backend\pgdata" -m fast -w -t 30 stop'
+  nsExec::ExecToLog 'taskkill /IM postgrest.exe /F'
+!macroend
+
+; ---------------------------------------------------------------------------------------------
+; إلغاء التثبيت: بنشيل مهمة تشغيل قاعدة البيانات مع الويندوز، وبنقفل بوستجريس اللي سايبينه شغال.
+; بيانات المحل نفسها (مجلد pgdata في ProgramData) مش بتتمسح: بتفضل زي ما هي لو البرنامج رجع اتثبت.
+; ---------------------------------------------------------------------------------------------
+!macro customUnInstall
+  ReadEnvStr $0 "PROGRAMDATA"
+  ${If} $0 == ""
+    StrCpy $0 "C:\ProgramData"
+  ${EndIf}
+  nsExec::ExecToLog 'schtasks /Delete /TN "EGSOFT Database" /F'
+  nsExec::ExecToLog 'taskkill /IM postgrest.exe /F'
+  nsExec::ExecToLog '"$INSTDIR\resources\backend\pgsql\bin\pg_ctl.exe" -D "$0\EGSOFT\backend\pgdata" -m fast -w -t 30 stop'
+!macroend

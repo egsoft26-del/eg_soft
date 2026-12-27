@@ -63,7 +63,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
   backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
   installerDevice,
-  backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-state'),
+  backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
   backupNow: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-now'),
   // نسخة عند إقفال يوم التشغيل: بترجع النتيجة والملف عشان الشاشة تعرضهم على طول.
@@ -72,7 +72,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   backupQuitReport: (): Promise<QuitBackupReport | null> => ipcRenderer.invoke('egsoft:backup-quit-report'),
   backupQuitAck: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:backup-quit-ack'),
   openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),
-  backendStart: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-start'),
+  backendStart: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-start'),
   onBackendProgress: (callback: (state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => void) => {
     const listener = (_event: unknown, state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => callback(state)
     ipcRenderer.on('egsoft:backend-progress', listener)
@@ -114,7 +114,7 @@ export type EgsoftBridge = {
 }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; errorDetail?: string; path?: string; timedOut?: boolean; enabled: boolean }
 type QuitBackupReport = { id: string; at: string; ok: boolean; path: string; error: string; timedOut: boolean }
-type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }
+type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }
 
 declare global {
   interface Window {

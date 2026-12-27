@@ -1,5 +1,5 @@
 import { app, BrowserWindow } from 'electron'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, chmodSync, rmSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { copyFileSync } from 'node:fs'
@@ -7,13 +7,28 @@ import crypto from 'node:crypto'
 import Module from 'node:module'
 import { randomBytes } from 'node:crypto'
 import net from 'node:net'
+import {
+  bringUpDatabase,
+  clearStalePidFile,
+  errorMessage,
+  looksLikeOurInstall,
+  runWithRetries,
+  sleep,
+  StartupError,
+  type RetryInfo
+} from './startup'
+import { registerDatabaseAutostart } from './autostart-db'
 
 // مشرف الحزمة المحلية: بيشغّل Postgres و PostgREST والبوابة جوه التطبيق، من غير Docker ولا تيرمنال.
 // أول تشغيل بيعمل مجلد البيانات ويشغّل ملفات الـSQL بالترتيب، وبعدها بيشغّل الخدمات
 // ويستنى لحد ما البوابة ترد قبل شاشة الدخول.
+//
+// قاعدة البيانات بتفضل شغالة بعد ما البرنامج يقفل، وبتقوم مع الويندوز نفسه (autostart-db.ts)،
+// فالبرنامج بيلاقيها جاهزة في الفتحة اللي بعدها. ولو مش شغالة لأي سبب، البرنامج بيعيد المحاولة
+// لوحده قبل ما يعرض أي شاشة فشل.
 
 export type BackendPhase = 'idle' | 'starting' | 'ready' | 'failed'
-export type BackendState = { phase: BackendPhase; step: string; progress: number; message: string; apiUrl: string; apiKey: string; detail?: string; dataRoot?: string; reason?: string; ownerPassword?: string }
+export type BackendState = { phase: BackendPhase; step: string; progress: number; message: string; apiUrl: string; apiKey: string; detail?: string; dataRoot?: string; reason?: string; ownerPassword?: string; attempt?: number; attempts?: number }
 
 const PORTS = { pg: 54329, postgrest: 3001, gateway: 8000 }
 const DB = { name: 'egsoft' }
@@ -26,10 +41,19 @@ const SQL_OWNER_PASSWORD = '__OWNER_PASSWORD__'
 const SQL_API_PASSWORD = '__API_PASSWORD__'
 const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql', '07-business-day-date.sql']
 
+// 5 محاولات بفواصل متزايدة في حدود دقيقة وربع: الشاشة بتفضل على «بنشغّل قاعدة البيانات»
+// لحد ما كل المحاولات تخلص، ومفيش أي ضغطة من الكاشير في النص.
+const START_RETRY_DELAYS_MS = [2000, 4000, 8000, 15000]
+const START_DEADLINE_MS = 75000
+// أقصى استنى لمحاولة واحدة: بعد كده بنعيد المحاولة بدل ما نعلّق.
+const POSTGRES_READY_TIMEOUT_MS = 25000
+
 type Secrets = { jwtSecret: string; authenticatorPassword: string; apiPassword: string; ownerPassword?: string }
 
 const state: BackendState = { phase: 'idle', step: '', progress: 0, message: '', apiUrl: '', apiKey: '' }
 const children: ChildProcess[] = []
+// الخدمات اللي شغّلناها إحنا في التشغيلة دي: بنعرف منها إن الدايمون شغال فعلاً قبل ما نشغّله تاني.
+const daemons = new Map<string, { child: ChildProcess; running: boolean }>()
 
 const backendRoot = () => (app.isPackaged ? join(process.resourcesPath, 'backend') : join(__dirname, '../../resources/backend'))
 const dataRoot = () => join(app.getPath('userData'), 'backend')
@@ -55,12 +79,6 @@ const log = (line: string) => {
     mkdirSync(dataRoot(), { recursive: true })
     appendFileSync(logFile(), new Date().toISOString() + ' ' + line + '\n')
   } catch (error) { console.warn('[backend] log', error) }
-}
-
-// خطأ في خطوة معروفة: بنحفظ اسم الخطوة عشان الشاشة تقول للمستخدم فين وقف بالظبط.
-class StepError extends Error {
-  step: string
-  constructor(step: string, message: string) { super(message); this.step = step }
 }
 
 // مخرجات بوستجريس بتيجي بترميز كونسول ويندوز مش UTF-8، فكانت الحروف العربية بتطلع علامات استفهام.
@@ -138,8 +156,6 @@ const anonKeyFor = (secrets: Secrets) => signToken({
   exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 3650
 }, secrets.jwtSecret)
 
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-
 const portOpen = async (port: number) => {
   try {
     await fetch('http://127.0.0.1:' + port + '/', { method: 'GET' })
@@ -157,20 +173,20 @@ const tcpOpen = (port: number) => new Promise<boolean>((resolve) => {
   socket.once('error', () => done(false))
 })
 
-const waitForTcp = async (port: number, timeoutMs: number) => {
-  const started = Date.now()
-  while (Date.now() - started < timeoutMs) {
-    if (await tcpOpen(port)) return true
-    await sleep(400)
-  }
-  return false
-}
-
 const waitForPort = async (port: number, timeoutMs: number) => {
   const started = Date.now()
   while (Date.now() - started < timeoutMs) {
     if (await portOpen(port)) return true
     await sleep(400)
+  }
+  return false
+}
+
+const waitForPortClosed = async (port: number, timeoutMs: number) => {
+  const started = Date.now()
+  while (Date.now() - started < timeoutMs) {
+    if (!await tcpOpen(port)) return true
+    await sleep(300)
   }
   return false
 }
@@ -187,6 +203,8 @@ const runToEnd = (command: string, args: string[], extraEnv?: NodeJS.ProcessEnv)
 const startDaemon = (label: string, command: string, args: string[], extraEnv?: NodeJS.ProcessEnv) => {
   // بنقرا مخرجات الخدمة بدل ما نرميها: من غيرها السبب الحقيقي للفشل ماكانش بيوصل لا للشاشة ولا للوج.
   const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...extraEnv } })
+  const entry = { child, running: true }
+  daemons.set(label, entry)
   const collect = (chunk: Buffer) => {
     const text = decodeOutput(Buffer.from(chunk))
     daemonOutput.set(label, ((daemonOutput.get(label) || '') + text).slice(-4000))
@@ -194,26 +212,125 @@ const startDaemon = (label: string, command: string, args: string[], extraEnv?: 
   }
   child.stdout?.on('data', collect)
   child.stderr?.on('data', collect)
-  child.on('error', error => { log('spawn error ' + label + ': ' + String(error)); daemonOutput.set(label, (daemonOutput.get(label) || '') + '\nspawn error: ' + String(error)) })
-  child.on('exit', code => { log(label + ' exited with ' + code); daemonOutput.set(label, (daemonOutput.get(label) || '') + '\n' + label + ' exited with ' + code) })
+  child.on('error', error => {
+    entry.running = false
+    log('spawn error ' + label + ': ' + String(error))
+    daemonOutput.set(label, (daemonOutput.get(label) || '') + '\nspawn error: ' + String(error))
+  })
+  child.on('exit', code => {
+    entry.running = false
+    log(label + ' exited with ' + code)
+    daemonOutput.set(label, (daemonOutput.get(label) || '') + '\n' + label + ' exited with ' + code)
+  })
   children.push(child)
   return child
 }
 
-const psql = (sql: string, file?: string, database = DB.name) => runToEnd(winExe('psql'), [
+const isDaemonRunning = (label: string) => Boolean(daemons.get(label)?.running)
+
+const psql = (sql: string, file?: string, database = DB.name, flags: string[] = []) => runToEnd(winExe('psql'), [
   '-h', '127.0.0.1', '-p', String(PORTS.pg), '-U', 'postgres', '-d', database,
-  '-v', 'ON_ERROR_STOP=1', ...(file ? ['-f', file] : ['-c', sql])
+  '-v', 'ON_ERROR_STOP=1', ...flags, ...(file ? ['-f', file] : ['-c', sql])
 ])
 
+// قيمة واحدة بس من psql، من غير عناوين ولا «(1 row)».
+const psqlValue = async (sql: string) => {
+  const result = await psql(sql, undefined, 'postgres', ['-t', '-A'])
+  if (result.code !== 0) return ''
+  return result.output.split(/\r?\n/).map(line => line.trim()).filter(Boolean)[0] || ''
+}
+
+// مكان بيانات السيرفر اللي سامع على المنفذ. فاضي لو مردّش (لسه بيقوم أو مش بوستجريس).
+const serverDataDir = async () => (await psqlValue('show data_directory')) || null
+
+// بوستجريس بيفتح المنفذ قبل ما يبقى جاهز للاستعلامات، فأول محاولة كانت بتفشل بـ«النظام بيقوم».
+// pg_isready بيرجع صفر بس لما السيرفر يقبل اتصال فعلي.
+const postgresReady = async () => {
+  const ready = winExe('pg_isready')
+  if (existsSync(ready)) {
+    const result = await runToEnd(ready, ['-h', '127.0.0.1', '-p', String(PORTS.pg), '-q', '-t', '2'])
+    return result.code === 0
+  }
+  return (await psql('select 1')).code === 0
+}
+
+// اسم برنامج صاحب رقم العملية. فاضي يعني الرقم مش مستخدم.
+const processImageName = (pid: number) => {
+  if (!isWindows) return ''
+  try {
+    const output = execFileSync('tasklist', ['/FI', 'PID eq ' + pid, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true, timeout: 5000 })
+    const match = /^"([^"]+)"/.exec(output.trim())
+    return match ? match[1].toLowerCase() : ''
+  } catch { return '' }
+}
+
+const pidAlive = (pid: number) => {
+  if (!isWindows) {
+    try { process.kill(pid, 0); return true } catch { return false }
+  }
+  return processImageName(pid) !== ''
+}
+
+// على غير ويندوز مابنقدرش نتأكد من اسم البرنامج، فبنفترض إنه هو أحسن من إننا نمسح ملف pid صح.
+const pidIsPostgres = (pid: number) => (isWindows ? processImageName(pid) === 'postgres.exe' : true)
+
+// قاعدة قديمة من تنصيب سابق ماسكة المنفذ: بنقفلها إغلاق نظيف (fast shutdown بيرجع أي معاملة مفتوحة)
+// وبعدها بنستنى المنفذ يفضى. مفيش أي ملف بيانات بيتمسح.
+const stopPreviousInstall = async (foreignDataDir: string) => {
+  if (!existsSync(join(foreignDataDir, 'postmaster.pid'))) {
+    throw new StartupError('تشغيل قاعدة البيانات', 'the database at ' + foreignDataDir + ' has no pid file to stop it with', {
+      retryable: false,
+      code: 'previous-install-stuck'
+    })
+  }
+  log('stopping a database left running by an earlier install at ' + foreignDataDir)
+  const stop = await runToEnd(winExe('pg_ctl'), ['-D', foreignDataDir, '-m', 'fast', '-w', '-t', '30', 'stop'])
+  log('earlier install stop: code ' + stop.code + ' ' + stop.output.slice(-300))
+}
+
+// إعدادات المنفذ في ملف الإعدادات بتاع القاعدة، عشان تشغيلها من الويندوز (Task Scheduler)
+// يبقى بنفس الإعدادات من غير أي وسيط.
+const CONF_MARKER = '# EG SOFT: إعدادات البرنامج (ما تمسحهاش)'
+const ensurePostgresConf = (dataDir: string) => {
+  const file = join(dataDir, 'postgresql.conf')
+  try {
+    const current = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    if (current.includes(CONF_MARKER)) return
+    const block = [
+      '',
+      CONF_MARKER,
+      'port = ' + PORTS.pg,
+      "listen_addresses = '127.0.0.1'",
+      'logging_collector = on',
+      "log_directory = 'log'",
+      "log_filename = 'postgres-%Y-%m-%d.log'",
+      "log_rotation_age = '1d'",
+      ''
+    ].join('\n')
+    appendFileSync(file, block)
+    log('wrote the local port settings into postgresql.conf')
+  } catch (error) { log('could not write postgresql.conf: ' + errorMessage(error)) }
+}
+
 const ensureDatabase = async () => {
-  const exists = await psql('select 1 from pg_database where datname = \'' + DB.name + '\'', undefined, 'postgres')
+  const sql = 'select 1 from pg_database where datname = \'' + DB.name + '\''
+  let exists = await psql(sql, undefined, 'postgres')
+  // الاستعلام بيتم بعد ما السيرفر قال إنه جاهز، وبرضه بنعيد المحاولة: أول اتصال ممكن يتلاقى
+  // السيرفر لسه بيقفل آخر خطوة من التشغيل.
+  for (let attempt = 0; exists.code !== 0 && attempt < 3; attempt++) {
+    log('first database connection failed, retrying: ' + exists.output.slice(-200))
+    await sleep(700 * (attempt + 1))
+    exists = await psql(sql, undefined, 'postgres')
+  }
   if (exists.code !== 0) {
     // المنفذ مفتوح بس مش قاعدة بياناتنا: يا إما برنامج تاني واخد المنفذ، يا إما القاعدة مقفولة علينا.
-    throw new StepError('الاتصال بقاعدة البيانات', 'مش قادر أدخل على قاعدة البيانات على المنفذ ' + PORTS.pg + '. ممكن يكون المنفذ مستخدم ببرنامج تاني أو البرنامج مش قادر يكتب في مجلد البيانات.\n' + exists.output.slice(-300))
+    throw new StartupError('الاتصال بقاعدة البيانات', 'could not reach the database on port ' + PORTS.pg + '\n' + exists.output.slice(-300), {
+      retryable: true
+    })
   }
   if (!exists.output.includes('1 row')) {
     const created = await psql('create database ' + DB.name, undefined, 'postgres')
-    if (created.code !== 0) throw new StepError('إنشاء قاعدة البيانات', 'create database failed: ' + created.output.slice(-300))
+    if (created.code !== 0) throw new StartupError('إنشاء قاعدة البيانات', 'create database failed: ' + created.output.slice(-300))
   }
 }
 
@@ -228,30 +345,62 @@ const initCluster = async (dataDir: string) => {
   const staging = dataDir + '.init-' + randomBytes(4).toString('hex')
   try {
     const init = await runToEnd(winExe('initdb'), ['-D', staging, '-U', 'postgres', '--auth=trust', '-E', 'UTF8', '--locale=C'])
-    if (init.code !== 0) throw new StepError('تهيئة قاعدة البيانات (initdb)', init.output.slice(-400))
+    if (init.code !== 0) throw new StartupError('تهيئة قاعدة البيانات (initdb)', init.output.slice(-400))
     renameSync(staging, dataDir)
   } catch (error) {
     // مفيش نص قاعدة بيانات بيفضل ورا المحاولة الفاشلة.
     try { rmSync(staging, { recursive: true, force: true }) } catch { /* ignore */ }
-    if (error instanceof StepError) throw error
-    throw new StepError('تهيئة قاعدة البيانات', 'مش قادر أجهّز مجلد البيانات في ' + dataDir + '\n' + String(error))
+    if (error instanceof StartupError) throw error
+    throw new StartupError('تهيئة قاعدة البيانات', 'could not prepare the data folder at ' + dataDir + '\n' + String(error))
   }
 }
 
-const prepareDatabase = async () => {
+const prepareDatabase = async (remainingMs: number) => {
   const dataDir = join(dataRoot(), 'pgdata')
   mkdirSync(dataRoot(), { recursive: true })
   if (!existsSync(join(dataDir, 'PG_VERSION'))) {
     setState({ step: 'تهيئة قاعدة البيانات', progress: 20, message: 'بنجهّز قاعدة البيانات لأول مرة...' })
     await initCluster(dataDir)
   }
-  setState({ step: 'تشغيل قاعدة البيانات', progress: 30, message: 'بنشغّل قاعدة البيانات...' })
-  if (!await tcpOpen(PORTS.pg)) {
-    startDaemon('postgres', winExe('postgres'), ['-D', dataDir, '-p', String(PORTS.pg), '-c', 'listen_addresses=127.0.0.1'])
-    if (!await waitForTcp(PORTS.pg, 45000)) {
-      throw new StepError('تشغيل قاعدة البيانات', 'قاعدة البيانات مافتحتش المنفذ ' + PORTS.pg + ' في الوقت المتوقع.\n' + daemonTail('postgres'))
+  ensurePostgresConf(dataDir)
+  setState({ step: 'تشغيل قاعدة البيانات', progress: 30, message: 'بنستنى قاعدة البيانات تقوم...' })
+  // لو الدايمون اللي شغّلناه إحنا وقع، مفيش فايدة من الاستنى: بنفشل بسرعة ونعيد المحاولة.
+  let startedHere = false
+  const up = await bringUpDatabase({
+    dataDir,
+    isListening: () => tcpOpen(PORTS.pg),
+    readServerDataDir: serverDataDir,
+    stopPreviousInstall,
+    clearStalePidFile: () => {
+      clearStalePidFile({ dataDir, isAlive: pidAlive, isPostgresProcess: pidIsPostgres, log })
+    },
+    startDaemon: () => {
+      log('starting the database on port ' + PORTS.pg)
+      startedHere = true
+      startDaemon('postgres', winExe('postgres'), ['-D', dataDir, '-p', String(PORTS.pg), '-c', 'listen_addresses=127.0.0.1'])
+    },
+    isDaemonRunning: () => isDaemonRunning('postgres'),
+    stopDaemon: () => {
+      const entry = daemons.get('postgres')
+      if (!entry) return
+      try { entry.child.kill() } catch (error) { log('could not stop the database process: ' + errorMessage(error)) }
+      entry.running = false
+    },
+    abortWait: () => startedHere && !isDaemonRunning('postgres'),
+    isReady: postgresReady,
+    waitForPortClosed: (timeoutMs: number) => waitForPortClosed(PORTS.pg, timeoutMs),
+    log,
+    looksLikeOurInstall,
+    readyTimeoutMs: Math.max(5000, Math.min(POSTGRES_READY_TIMEOUT_MS, remainingMs)),
+    onWaiting: elapsedMs => {
+      // الشاشة بتفضل حية أثناء الانتظار بدل ما تتجمد على رقم واحد.
+      const progress = Math.min(38, 30 + Math.floor(elapsedMs / 1000))
+      if (progress !== state.progress) setState({ progress })
     }
-  }
+  })
+  log('database accepted connections after ' + up.waitedMs + 'ms (stopped an earlier install: ' + up.stoppedPreviousInstall + ', started here: ' + up.startedDaemon + ')')
+
+  setState({ step: 'تجهيز قاعدة البيانات', progress: 38, message: 'بنوصّل قاعدة البيانات بالبرنامج...' })
   await ensureDatabase()
 
   const marker = join(dataRoot(), 'schema-version.txt')
@@ -260,7 +409,7 @@ const prepareDatabase = async () => {
   for (const file of MIGRATIONS) {
     if (applied && file <= applied) continue
     const source = join(backendRoot(), 'sql', file)
-    if (!existsSync(source)) throw new StepError('تجهيز قاعدة البيانات', 'missing sql file ' + file)
+    if (!existsSync(source)) throw new StartupError('تجهيز قاعدة البيانات', 'missing sql file ' + file, { retryable: false })
     // بنستبدل باسوردات الأدوار بباسوردات الجهاز قبل التنفيذ.
     const sqlDir = join(dataRoot(), 'sql')
     mkdirSync(sqlDir, { recursive: true })
@@ -274,7 +423,8 @@ const prepareDatabase = async () => {
     const progress = file.startsWith('01') ? 40 : file.startsWith('02') ? 55 : file.startsWith('03') ? 68 : 78
     setState({ step: file.startsWith('02') ? 'تجهيز الجداول' : file.startsWith('03') ? 'تحميل البيانات' : 'تجهيز الصلاحيات', progress, message: 'بنجهّز قاعدة البيانات...' })
     const result = await psql('', path)
-    if (result.code !== 0) throw new StepError('تجهيز قاعدة البيانات (' + file + ')', 'migration ' + file + ' failed: ' + result.output.slice(-400))
+    // ترحيل فشل مش بيصلح نفسه بمحاولة تانية، فبنوقفه على طول بدل ما نضيّع دقيقة في إعادة المحاولة.
+    if (result.code !== 0) throw new StartupError('تجهيز قاعدة البيانات (' + file + ')', 'migration ' + file + ' failed: ' + result.output.slice(-400), { retryable: false })
     writeFileSync(marker, file)
     log('applied ' + file)
   }
@@ -326,8 +476,9 @@ const startServices = async (secrets: Secrets) => {
   const postgrestConf = writeConfigs(secrets)
   setState({ step: 'تشغيل خدمة الاتصال', progress: 85, message: 'بنشغّل خدمة الاتصال...' })
   if (!await portOpen(PORTS.postgrest)) {
-    startDaemon('postgrest', join(backendRoot(), 'bin', 'postgrest.exe'), [postgrestConf])
-    if (!await waitForPort(PORTS.postgrest, 30000)) throw new StepError('تشغيل خدمة الاتصال', 'postgrest did not open port ' + PORTS.postgrest + '\n' + daemonTail('postgrest'))
+    // خدمة الاتصال بتفضل شغالة بعد ما البرنامج يقفل، فبنشغّلها بس لو مش موجودة.
+    if (!isDaemonRunning('postgrest')) startDaemon('postgrest', join(backendRoot(), 'bin', 'postgrest.exe'), [postgrestConf])
+    if (!await waitForPort(PORTS.postgrest, 30000)) throw new StartupError('تشغيل خدمة الاتصال', 'postgrest did not open port ' + PORTS.postgrest + '\n' + daemonTail('postgrest'))
   }
   setState({ step: 'تشغيل البوابة', progress: 92, message: 'بنشغّل بوابة التطبيق...' })
   if (!await portOpen(PORTS.gateway)) {
@@ -336,47 +487,82 @@ const startServices = async (secrets: Secrets) => {
     process.env.NODE_PATH = join(app.getAppPath(), 'node_modules')
     try { (Module as unknown as { _initPaths?: () => void })._initPaths?.() } catch (error) { log('node path init ' + String(error)) }
     require(gatewayFile)
-    if (!await waitForPort(PORTS.gateway, 30000)) throw new StepError('تشغيل البوابة', 'gateway did not open port ' + PORTS.gateway + '\n' + daemonTail('gateway'))
+    if (!await waitForPort(PORTS.gateway, 30000)) throw new StartupError('تشغيل البوابة', 'gateway did not open port ' + PORTS.gateway + '\n' + daemonTail('gateway'))
   }
 }
 
-// اقتراح واحد واضح للمستخدم على حسب الخطوة اللي وقفت، بدل ما يفضل قدامه رسالة مقفولة.
+// اقتراح للمسؤول، بيتحط في «تفاصيل للمسؤول» بس.
 const hintFor = (step: string) => {
-  if (/initdb|تهيئة/.test(step)) return 'الاقتراح: اتأكد إن البرنامج مسموح له يكتب في مجلد البيانات (ممكن antivirus يمنع)، وبعدها اضغط «إعادة المحاولة».'
-  if (/تشغيل قاعدة البيانات/.test(step)) return 'الاقتراح: اقفل أي نسخة تانية من البرنامج شغالة، وبعدها اضغط «إعادة المحاولة».'
-  if (/الاتصال|إنشاء/.test(step)) return 'الاقتراح: فيه برنامج تاني ممكن يكون واخد منفذ قاعدة البيانات (54329). اقفله وجرّب تاني.'
-  if (/خدمة الاتصال|البوابة/.test(step)) return 'الاقتراح: اقفل البرنامج وافتحه تاني. لو كررت، ابعت ملف اللوج للمسؤول.'
-  return 'الاقتراح: اضغط «إعادة المحاولة». لو كررت، ابعت ملف اللوج للمطور.'
+  if (/initdb|تهيئة/.test(step)) return 'الاقتراح: اتأكد إن البرنامج مسموح له يكتب في مجلد البيانات (ممكن antivirus يمنع).'
+  if (/تشغيل قاعدة البيانات/.test(step)) return 'الاقتراح: اتأكد إن مفيش نسخة تانية من البرنامج بتحاول تشغّل القاعدة، وإن المنفذ 54329 مش واخده برنامج تاني.'
+  if (/الاتصال|إنشاء/.test(step)) return 'الاقتراح: فيه برنامج تاني ممكن يكون واخد منفذ قاعدة البيانات (54329).'
+  if (/خدمة الاتصال|البوابة/.test(step)) return 'الاقتراح: اقفل البرنامج وافتحه تاني، ولو كررت ابعت اللوج للمطور.'
+  return 'الاقتراح: ابعت اللوج للمطور.'
+}
+
+// اللي الكاشير بيشوفه لما كل المحاولات تخلص: جملة واحدة بلغة عادية، من غير أسماء خطوات ولا منافذ.
+const failureReasonFor = (error: unknown) => {
+  const code = error instanceof StartupError ? error.code : 'not-ready'
+  if (code === 'port-in-use') return 'في برنامج تاني على الجهاز ده واخد مكان قاعدة البيانات. اقفله (أو اقفل أي نسخة تانية من البرنامج) واضغط «إعادة المحاولة».'
+  if (code === 'previous-install-stuck') return 'قاعدة بيانات قديمة من نسخة سابقة لسه شغالة. اقفل البرنامج كله وافتحه تاني، ولو حصل تاني ابعت التفاصيل للمسؤول.'
+  return 'قاعدة البيانات ماقامتش في الوقت المتوقع. البرنامج جرّب لوحده كذا مرة. اضغط «إعادة المحاولة»، ولو حصل تاني ابعت التفاصيل للمسؤول.'
 }
 
 export const backendState = () => ({ ...state })
 
 export const startBackend = async (): Promise<BackendState> => {
   if (state.phase === 'starting' || state.phase === 'ready') return backendState()
-  setState({ phase: 'starting', step: 'البداية', progress: 10, message: 'بنبدأ تشغيل قاعدة البيانات...', apiUrl: 'http://127.0.0.1:' + PORTS.gateway, apiKey: '', detail: '', reason: '', dataRoot: dataRoot() })
+  setState({
+    phase: 'starting', step: 'البداية', progress: 10, message: 'بنبدأ تشغيل قاعدة البيانات...',
+    apiUrl: 'http://127.0.0.1:' + PORTS.gateway, apiKey: '', detail: '', reason: '', dataRoot: dataRoot(),
+    attempt: 1, attempts: START_RETRY_DELAYS_MS.length + 1
+  })
   try {
-    if (!isWindows) throw new StepError('تشغيل قاعدة البيانات', 'local stack is Windows only')
-    if (!existsSync(winExe('postgres'))) throw new StepError('تشغيل قاعدة البيانات', 'missing Postgres at ' + join(backendRoot(), 'pgsql', 'bin'))
+    if (!isWindows) throw new StartupError('تشغيل قاعدة البيانات', 'local stack is Windows only', { retryable: false })
+    if (!existsSync(winExe('postgres'))) throw new StartupError('تشغيل قاعدة البيانات', 'missing Postgres at ' + join(backendRoot(), 'pgsql', 'bin'), { retryable: false })
     const secrets = loadSecrets()
-    await prepareDatabase()
-    await startServices(secrets)
+    // المحاولات كلها بتحصل هنا قبل أي شاشة فشل: الكاشير مش بيدوس حاجة.
+    await runWithRetries({
+      delaysMs: START_RETRY_DELAYS_MS,
+      deadlineMs: START_DEADLINE_MS,
+      isRetryable: error => !(error instanceof StartupError) || error.retryable,
+      onRetry: ({ attempt, attempts, error, waitMs }: RetryInfo & { error: unknown; waitMs: number }) => {
+        log('start attempt ' + attempt + ' of ' + attempts + ' failed: ' + errorMessage(error) + ' - next attempt in ' + waitMs + 'ms')
+        setState({
+          message: 'قاعدة البيانات لسه بتقوم، بنحاول تاني...',
+          step: 'تشغيل قاعدة البيانات',
+          progress: Math.min(25, 10 + attempt * 3),
+          attempt: Math.min(attempts, attempt + 1),
+          attempts
+        })
+      },
+      task: async ({ attempt, attempts, remainingMs }: RetryInfo) => {
+        setState({ attempt, attempts })
+        await prepareDatabase(remainingMs)
+        await startServices(secrets)
+      }
+    })
     setState({
       phase: 'ready', step: 'تم', progress: 100, message: 'قاعدة البيانات جاهزة.',
       apiUrl: 'http://127.0.0.1:' + PORTS.gateway, apiKey: anonKeyFor(secrets),
+      attempt: undefined, attempts: undefined,
       // باسورد المالك الأول بيتعرض في شاشة التشغيل لحد ما صاحب المحل يدخل ويغيّره،
       // عشان لو قفل البرنامج قبل ما يكتبه ما يقفلش نفسه برّه محله.
       ownerPassword: ownerPasswordPending() ? (secrets.ownerPassword || '') : ''
     })
+    // القاعدة بقت شغالة ومظبوطة: بنسجّلها مع الويندوز عشان تبقى قايمة قبل البرنامج في الفتحة الجاية.
+    void registerDatabaseAutostart()
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    const step = error instanceof StepError ? error.step : ''
+    const message = errorMessage(error)
+    const step = error instanceof StartupError ? error.step : ''
     log('start failed at ' + (step || 'unknown step') + ': ' + message)
     setState({
       phase: 'failed',
-      step: step || 'فشل',
+      // الشاشة بتاعة الفشل مافيهاش أسماء خطوات ولا منافذ: التفاصيل التقنية كلها تحت زر «تفاصيل للمسؤول».
+      step: '',
       progress: 0,
       message: 'مش قادر أشغّل قاعدة البيانات على الجهاز ده.',
-      reason: step ? 'الخطوة اللي وقفت: ' + step : 'وقفت قبل ما أعرف الخطوة.',
+      reason: failureReasonFor(error),
       detail: [
         step ? 'الخطوة: ' + step : '',
         'مجلد البيانات: ' + dataRoot(),
@@ -389,10 +575,23 @@ export const startBackend = async (): Promise<BackendState> => {
   return backendState()
 }
 
+// البرنامج مابقاش يقفل قاعدة البيانات لما يقفل هو: postgres و postgrest بيفضلوا شغالين في الخلفية،
+// فأول ما البرنامج يتفتح تاني القاعدة تكون جاهزة ومفيش استنى ولا إعادة محاولة.
+// بنفصل الأبناء بس من غير ما نقتلهم.
+export const detachBackend = () => {
+  children.length = 0
+  daemons.clear()
+}
+
+// إيقاف حقيقي للخدمات. بيتنادى بس لما يكون مطلوب صراحة (إلغاء التثبيت مثلاً)،
+// مش وقت إقفال البرنامج العادي.
 export const stopBackend = () => {
   for (const child of children) { try { child.kill() } catch (error) { console.warn('[backend] kill', error) } }
   children.length = 0
+  daemons.clear()
   if (isWindows) {
-    try { spawn(winExe('pg_ctl'), ['-D', join(dataRoot(), 'pgdata'), '-m', 'fast', 'stop'], { windowsHide: true, stdio: 'ignore' }) } catch (error) { console.warn('[backend] stop', error) }
+    try {
+      spawn(winExe('pg_ctl'), ['-D', join(dataRoot(), 'pgdata'), '-m', 'fast', 'stop'], { windowsHide: true, stdio: 'ignore' })
+    } catch (error) { console.warn('[backend] stop', error) }
   }
 }

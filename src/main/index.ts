@@ -3,7 +3,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, dataRootPath, markOwnerPasswordChanged, startBackend, stopBackend } from './backend'
+import { backendState, dataRootPath, detachBackend, markOwnerPasswordChanged, startBackend } from './backend'
 import { backupStatus, backupsDir, clearQuitBackupReport, lastBackupPath, QUIT_BACKUP_MS, readQuitBackupReport, runBackup, runQuitBackup, startDailyBackup } from './backup'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
@@ -494,19 +494,21 @@ app.whenReady().then(() => {
   })
 })
 
-// عند القفل: بنعمل نسخة احتياطية بعد ما النوافذ تتقفل، وبعدها بنقفل قاعدة البيانات.
+// عند القفل: بنعمل نسخة احتياطية بعد ما النوافذ تتقفل، وقاعدة البيانات بتفضل شغالة.
 // النسخة ليها ثواني معدودة بس: البرنامج بيقفل على أي حال، والنتيجة بتتكتب على الجهاز
 // عشان تتعرض للكاشير أول ما البرنامج يفتح تاني.
+// قاعدة البيانات وخدمة الاتصال مابقوش بيتقفلوا مع البرنامج: بيفضلوا شغالين في الخلفية،
+// فأول ما البرنامج يتفتح تاني بيلاقيهم جاهزين من غير استنى ولا إعادة محاولة.
 let quitting = false
 app.on('before-quit', (event) => {
   if (quitting) return
   const managed = readBackendConfig().managed
-  if (!managed) { stopBackend(); return }
+  if (!managed) { detachBackend(); return }
   event.preventDefault()
   quitting = true
   void runQuitBackup(QUIT_BACKUP_MS)
     .catch(error => console.warn('[backup] quit', error))
-    .finally(() => { stopBackend(); app.quit() })
+    .finally(() => { detachBackend(); app.quit() })
 })
 
 app.on('window-all-closed', () => {
