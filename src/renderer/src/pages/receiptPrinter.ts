@@ -228,6 +228,8 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   const footerIndex = footerLines.length ? clampIndex(Number.isInteger(rememberedFooter) ? rememberedFooter : Number(receiptConfig.footer_rotation_index) || 0) : 0
   const footerLine = footerLines.length ? footerLines[footerIndex] : ''
   const isReprint = Number.isInteger(rememberedFooter)
+  // الرقم الضريبي بيتطبع تحت اسم المكان والعنوان في أول الفاتورة، ولو الخانة فاضية ما بيتطبعش خالص.
+  const taxNumber = String(receiptConfig.tax_number || '').trim()
 
   const is58 = Number(printerEndpoint.paper_width) === 58
   const width = is58 ? 384 : 512
@@ -301,12 +303,12 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   ]
   const layout = Array.isArray(receiptConfig.layout_sections) ? receiptConfig.layout_sections : defaultLayout
   const sections: Record<string,string> = {
-    header: `<header class="head"><strong>${esc(receiptConfig.place_name || restaurant.data.name || 'المطعم')}</strong>${receiptConfig.place_number ? `<div>${esc(receiptConfig.place_number)}</div>` : ''}${(receiptConfig.branch_name || branch.data?.name) ? `<div>${esc(receiptConfig.branch_name || branch.data?.name)}</div>` : ''}${(receiptConfig.address || branch.data?.address) ? `<div class="small">${esc(receiptConfig.address || branch.data?.address)}</div>` : ''}${(receiptConfig.phone || branch.data?.phone) ? `<div class="small">${esc(receiptConfig.phone || branch.data?.phone)}</div>` : ''}</header><div class="rule"></div>`,
+    header: `<header class="head"><strong>${esc(receiptConfig.place_name || restaurant.data.name || 'المطعم')}</strong>${receiptConfig.place_number ? `<div>${esc(receiptConfig.place_number)}</div>` : ''}${(receiptConfig.branch_name || branch.data?.name) ? `<div>${esc(receiptConfig.branch_name || branch.data?.name)}</div>` : ''}${(receiptConfig.address || branch.data?.address) ? `<div class="small">${esc(receiptConfig.address || branch.data?.address)}</div>` : ''}${(receiptConfig.phone || branch.data?.phone) ? `<div class="small">${esc(receiptConfig.phone || branch.data?.phone)}</div>` : ''}${taxNumber ? `<div class="small tax">الرقم الضريبي: <span class="tax-num">${esc(taxNumber)}</span></div>` : ''}</header><div class="rule"></div>`,
     order: `<section>${meta('نوع الطلب', type)}${o.order_type === 'delivery' && deliveryDriverName ? meta('اسم الطيار', deliveryDriverName) : ''}${o.order_type === 'delivery' && deliveryDriverPhone ? meta('رقم الطيار', deliveryDriverPhone) : ''}${tableLabel ? meta('الطاولة', tableLabel) : ''}${meta('رقم الفاتورة', 'SH' + o.invoice_number)}${meta('رقم الطلب', o.order_number)}${meta('التاريخ', createdAt.toLocaleDateString('ar-EG'))}${meta('الوقت', createdAt.toLocaleTimeString('ar-EG'))}${meta('الكاشير', cashierName || '—')}${o.customer_name ? meta('العميل', o.customer_name) : ''}${o.customer_phone ? meta('الهاتف', o.customer_phone) : ''}${o.customer_address ? meta('العنوان', o.customer_address) : ''}</section><div class="rule"></div>`,
     items: `<table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>`,
     totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}${(Number(o.wifi_amount) > 0 || hasWifiSession) ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''}${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
     payment: `<section>${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}${meta('المدفوع', money(paid), true)}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
-    footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${footerLine ? `<div class="small">${esc(footerLine)}</div>` : ''}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="qr">${qrSvg(receiptConfig.qr_value, is58 ? 88 : 112) || `<div class="small">${esc(receiptConfig.qr_value)}</div>`}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? (barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46) ? `<div class="barcode">${barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)}</div>` : `<div class="small">${esc(receiptConfig.barcode_value)}</div>`) : ''}</footer>`
+    footer: `<footer class="footer">شكراً لزيارتكم${footerLine ? `<div class="small">${esc(footerLine)}</div>` : ''}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="qr">${qrSvg(receiptConfig.qr_value, is58 ? 88 : 112) || `<div class="small">${esc(receiptConfig.qr_value)}</div>`}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? (barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46) ? `<div class="barcode">${barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)}</div>` : `<div class="small">${esc(receiptConfig.barcode_value)}</div>`) : ''}</footer>`
   }
   const fontScale = is58 ? 1.3 : 1.6
   const renderedSections = layout.filter(section => section.enabled && sections[section.id]).map(section => `<div style="font-size:${Math.round(Math.max(8,Math.min(24,Number(section.font_size)||12)) * fontScale)}px;text-align:${section.align};font-weight:${section.bold?'900':'700'}">${sections[section.id]}</div>`).join('')
@@ -352,6 +354,16 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       font-size: 0.85em;
       overflow-wrap: break-word;
       word-break: normal;
+    }
+    .head .tax {
+      margin-top: 3px;
+    }
+    .tax-num {
+      direction: ltr;
+      unicode-bidi: isolate;
+      font-family: Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
     }
     .meta {
       display: flex;
