@@ -15,7 +15,17 @@ type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 const backendConfigPath = () => join(app.getPath('userData'), 'backend-config.json')
 const readBackendConfig = (): { managed: boolean } => {
   try {
-    if (!existsSync(backendConfigPath())) return { managed: false }
+    if (!existsSync(backendConfigPath())) {
+      // نسخة مسطّبة على جهاز محل بتدير قاعدة بياناتها بنفسها من أول تشغيل.
+      // كان الافتراضي «مقفول»، فالتطبيق كان بيفتح على شاشة دخول وقاعدة بيانات
+      // مش موجودة، ومحدش بيكتب الملف ده غير لو حد فتح إعدادات الأجهزة.
+      // أي نسخة بتتوجّه لسيرفر برّه بتكتب الملف ده بقيمة false، فمش بتتأثر.
+      if (app.isPackaged) {
+        writeFileSync(backendConfigPath(), JSON.stringify({ managed: true }, null, 2))
+        return { managed: true }
+      }
+      return { managed: false }
+    }
     const parsed = JSON.parse(readFileSync(backendConfigPath(), 'utf8')) as { managed?: boolean }
     return { managed: parsed.managed === true }
   } catch { return { managed: false } }
