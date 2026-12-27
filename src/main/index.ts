@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
+import { execFileSync } from 'node:child_process'
 import { backendState, startBackend, stopBackend } from './backend'
 import { backupStatus, backupsDir, runBackup, startDailyBackup } from './backup'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -261,6 +262,45 @@ ipcMain.handle('egsoft:backend-managed-set', (_event, managed: boolean) => {
 })
 ipcMain.handle('egsoft:backend-state', () => backendState())
 ipcMain.handle('egsoft:backend-start', () => startBackend())
+
+// هوية الجهاز: كود الفرع بيتولد مرة واحدة وبيتخزن في ملف جوه مجلد بيانات البرنامج (مش في التطبيق نفسه)،
+// فإعادة التثبيت فوق نفس الجهاز بتحتفظ بنفس الكود، والتثبيت على جهاز تاني بياخد كود جديد.
+const identityPath = () => join(app.getPath('userData'), 'device-identity.json')
+// بصمة الجهاز: معرّف ويندوز الثابت (MachineGuid) ولو مش مقروء بنستخدم اسم الجهاز.
+// الغرض إن كود الفرع يبقى مشتق من حاجة خاصة بالجهاز، مش من عدّاد ولا من المحل.
+const machineFingerprint = () => {
+  try {
+    if (process.platform === 'win32') {
+      const output = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { encoding: 'utf8', windowsHide: true })
+      const match = /MachineGuid\s+REG_SZ\s+([0-9a-fA-F-]+)/.exec(output)
+      if (match) return match[1]
+    }
+  } catch { /* مش مقروء: بنكمل باسم الجهاز */ }
+  try { return hostname() } catch { return '' }
+}
+ipcMain.handle('egsoft:identity-read', () => {
+  try {
+    if (!existsSync(identityPath())) return { ok: true, machineId: machineFingerprint(), identity: null }
+    const parsed = JSON.parse(readFileSync(identityPath(), 'utf8')) as { deviceId?: string; branchCode?: string; createdAt?: string }
+    if (!parsed || typeof parsed !== 'object') return { ok: true, identity: null }
+    return { ok: true, machineId: machineFingerprint(), identity: { deviceId: String(parsed.deviceId || ''), branchCode: String(parsed.branchCode || ''), createdAt: String(parsed.createdAt || '') } }
+  } catch (error) { return { ok: false, machineId: machineFingerprint(), identity: null, message: String(error) } }
+})
+ipcMain.handle('egsoft:identity-write', (_event, identity: { deviceId?: string; branchCode?: string }) => {
+  try {
+    const file = identityPath()
+    const existing = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as { deviceId?: string; branchCode?: string; createdAt?: string } : {}
+    const next = {
+      // الكود القائم ما بيتغيّرش أبدًا: الكتابة بتكمّل الناقص بس.
+      deviceId: String(existing.deviceId || identity?.deviceId || ''),
+      branchCode: String(existing.branchCode || identity?.branchCode || ''),
+      createdAt: String(existing.createdAt || new Date().toISOString()),
+      updatedAt: new Date().toISOString(),
+    }
+    writeFileSync(file, JSON.stringify(next, null, 2))
+    return { ok: true, identity: next }
+  } catch (error) { return { ok: false, identity: null, message: String(error) } }
+})
 
 ipcMain.handle('egsoft:device-info', () => {
   const addresses: { name: string; address: string }[] = []

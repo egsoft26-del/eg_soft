@@ -51,6 +51,73 @@ const readJson = <T,>(key: string): T | null => {
 }
 const writeJson = (key: string, value: unknown) => { try { window.localStorage.setItem(key, JSON.stringify(value)) } catch { /* مساحة ممتلئة */ } }
 
+// هوية الجهاز: كود الفرع بيتولد مرة واحدة عند أول تشغيل وبيتخزن في ملف جوه مجلد بيانات البرنامج
+// (عن طريق الـmain)، ومعه نسخة في إعدادات الجهاز. إعادة التثبيت فوق نفس الجهاز بتحتفظ بالكود،
+// والتثبيت على جهاز تاني بياخد كود جديد. بعد التسجيل الكود ثابت ومش بيتغيّر.
+const IDENTITY_KEY = 'egsoft.identity'
+
+type Identity = { deviceId: string; branchCode: string; createdAt: string }
+
+// كود الفرع = جزء مشتق من بصمة الجهاز + جزء عشوائي.
+// مش من عدّاد ومش من كود المحل، فجهازين مختلفين بنفس الملف مش بياخدوا نفس الكود بالتصميم.
+// الجزء العشوائي هو اللي بيمنع التصادم فعليًا، والقيد الفريد على اللوحة + إعادة المحاولة بيقفلوا الباقي.
+const fingerprintPart = (machineId: string) => {
+  if (!machineId) return ''
+  let hash = 5381
+  for (const character of machineId) hash = ((hash * 33) ^ character.charCodeAt(0)) >>> 0
+  return hash.toString(36).toUpperCase().padStart(4, '0').slice(-4)
+}
+
+const randomPart = (length: number) => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
+  let out = ''
+  for (let index = 0; index < length; index += 1) out += alphabet[Math.floor(Math.random() * alphabet.length)]
+  return out
+}
+
+const newBranchCode = (machineId = '') => 'BR-' + fingerprintPart(machineId) + randomPart(machineId ? 6 : 8)
+
+const readIdentity = async (): Promise<{ identity: Identity | null; machineId: string }> => {
+  const bridge = window.egsoft
+  if (bridge?.identityRead) {
+    try {
+      const result = await bridge.identityRead()
+      return { identity: result?.ok && result.identity?.branchCode ? (result.identity as Identity) : null, machineId: String(result?.machineId || '') }
+    } catch { /* الملف مش مقروء: بنكمل بالنسخة المحلية */ }
+  }
+  const local = readJson<Identity>(IDENTITY_KEY)
+  return { identity: local && local.branchCode ? local : null, machineId: '' }
+}
+
+const writeIdentity = async (identity: Identity) => {
+  writeJson(IDENTITY_KEY, identity)
+  const bridge = window.egsoft
+  if (bridge?.identityWrite) {
+    try { await bridge.identityWrite({ deviceId: identity.deviceId, branchCode: identity.branchCode }) } catch { /* الملف هيتكتب في المحاولة الجاية */ }
+  }
+}
+
+// بيتأكد إن للجهاز كود فرع ثابت، وبيولّد واحد لو مفيش. بيرجع الإعدادات بعد التثبيت.
+export const ensureBranchIdentity = async (): Promise<SyncConfig> => {
+  const config = readSyncConfig()
+  const { identity: existing, machineId } = await readIdentity()
+  if (config.branchCode) {
+    // الإعدادات فيها كود بالفعل: بنثبته في ملف الهوية لو الملف فاضي (مش بنغيّر كود موجود).
+    if (!existing) await writeIdentity({ deviceId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), branchCode: config.branchCode, createdAt: new Date().toISOString() })
+    return config
+  }
+  // لو مش قادرين نقرا بصمة الجهاز، بنكمل بالجزء العشوائي لوحده بدل ما نفشل الإعداد.
+  const branchCode = existing?.branchCode || newBranchCode(machineId)
+  const identity: Identity = { deviceId: existing?.deviceId || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), branchCode, createdAt: existing?.createdAt || new Date().toISOString() }
+  await writeIdentity(identity)
+  const next = { ...config, branchCode }
+  saveSyncConfig(next)
+  return next
+}
+
+// بعد التسجيل: كود المحل وكود الفرع ثابتين ومش بيتغيروا من الشاشة.
+export const syncRegistered = (config = readSyncConfig()) => Boolean(config.branchId && config.ingestKey)
+
 export const readSyncConfig = (): SyncConfig => {
   const saved = readJson<Partial<SyncConfig>>(CONFIG_KEY) || {}
   return {
@@ -128,6 +195,8 @@ const rpc = async (fn: string, body: Record<string, unknown>, config = readSyncC
 // تسجيل الفرع مرة واحدة: بيرجع branch_id و ingest_key وبيتحفظوا في إعدادات الجهاز.
 // نفس الاسم بيرجع نفس الفرع ونفس المفتاح، فالتكرار آمن.
 export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  config = await ensureBranchIdentity()
+  const { machineId } = await readIdentity()
   if (!syncConfigured(config)) return { ok: false, message: 'كمّل كود المحل الأول.' }
   if (config.branchId && config.ingestKey) return { ok: true, message: 'الفرع متسجل بالفعل.' }
   const branch = await supabase?.from('branches').select('name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
@@ -135,18 +204,28 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   const branchName = config.branchName || String(branch?.data?.name || restaurant?.data?.name || 'الفرع الرئيسي')
   const currency = config.currency || String(restaurant?.data?.currency_code || 'EGP')
   // كود الفرع بيتولّد هنا لو مش موجود: صاحب المحل ما بيكتبش أكواد تقنية.
-  const branchCode = config.branchCode || 'BR-' + Math.random().toString(36).slice(2, 8).toUpperCase()
-  const result = await rpc('register_branch', {
+  const branchCode = config.branchCode
+  const attempt = async (code: string) => rpc('register_branch', {
     p_shop_code: config.shopCode,
     p_branch_name: branchName,
-    p_branch_code: branchCode,
+    p_branch_code: code,
     p_currency: currency,
     p_timezone: config.timezone,
   }, config)
+  let result = await attempt(branchCode)
+  let usedCode = branchCode
+  // لو اللوحة رفضت لأن الكود مستخدم عند فرع تاني، بنولّد كود جديد ونجرب مرة واحدة لوحدنا.
+  const duplicate = !result.ok && (/duplicate|unique|already exists|مسجل/i.test(result.message) || result.status === 409)
+  if (duplicate) {
+    usedCode = newBranchCode(machineId)
+    const { identity: current } = await readIdentity()
+    await writeIdentity({ deviceId: current?.deviceId || String(Date.now()), branchCode: usedCode, createdAt: current?.createdAt || new Date().toISOString() })
+    result = await attempt(usedCode)
+  }
   if (!result.ok) return { ok: false, message: result.message }
   const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string } | null
   if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
-  saveSyncConfig({ ...config, branchName, currency, branchCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key) })
+  saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key) })
   writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
   return { ok: true, message: 'تم تسجيل الفرع.' }
 }

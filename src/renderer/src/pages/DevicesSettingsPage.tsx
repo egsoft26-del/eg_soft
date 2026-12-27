@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Monitor, Printer, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
-import { readSyncConfig, readSyncState, registerBranch, saveSyncConfig, syncNow, syncConfigured } from '../lib/branchSync'
+import { ensureBranchIdentity, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
@@ -63,6 +63,9 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [syncState, setSyncState] = useState(() => readSyncState())
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncAdvanced, setSyncAdvanced] = useState(false)
+
+  // كود الفرع بيتثبت عند أول تشغيل، وبعد التسجيل بيبقى للقراءة بس.
+  useEffect(() => { void ensureBranchIdentity().then(next => setSync(next)) }, [])
 
   useEffect(() => {
     const load = async () => {
@@ -235,18 +238,34 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     <section className="panel devices-card devices-sync-card">
       <h2><Database size={17}/> رفع بيانات الفرع للوحة المالك</h2>
       <p className="devices-hint">البرنامج بيرفع ملخص الفرع (المبيعات، الفواتير، الأصناف، الحضور) للوحة المالك كل ربع ساعة، ومرة على طول لما تقفل يوم التشغيل، ولما اللوحة تطلب تحديث. لو النت قطع، الرفع بيستنى ويرفع آخر حالة لما يرجع، ومش بيوقف الكاشير أبدًا.</p>
-      <div className="devices-field"><label>كود المحل</label><input dir="ltr" value={sync.shopCode} onChange={e => setSync(old => ({ ...old, shopCode: e.target.value }))} placeholder="EE0819800E"/></div>
-      <div className="devices-field"><label>اسم الفرع</label><input value={sync.branchName} onChange={e => setSync(old => ({ ...old, branchName: e.target.value }))} placeholder="الفرع الرئيسي"/></div>
-      <div className="devices-field"><label>عملة الفرع</label><select value={sync.currency} onChange={e => setSync(old => ({ ...old, currency: e.target.value }))}><option value="EGP">جنيه مصري (EGP)</option><option value="SAR">ريال سعودي (SAR)</option><option value="AED">درهم إماراتي (AED)</option><option value="USD">دولار أمريكي (USD)</option></select></div>
+      {syncRegistered(sync) ? (
+        <>
+          <div className="devices-summary">
+            <div><small>كود المحل</small><b dir="ltr">{sync.shopCode}</b></div>
+            <div><small>كود الفرع</small><b dir="ltr">{sync.branchCode}</b></div>
+            <div><small>الفرع</small><b>{sync.branchName || '—'} · {sync.currency}</b></div>
+          </div>
+          <small className="devices-hint">كود المحل وكود الفرع ثابتين للجهاز ده ومش بيتغيّروا بعد التسجيل، عشان بيانات الفرع ما تتلخبطش مع فرع تاني. لو محتاج تنقل الفرع لجهاز تاني، ده بيتعمل من لوحة المالك.</small>
+        </>
+      ) : (
+        <>
+          <div className="devices-field"><label>كود المحل</label><input dir="ltr" value={sync.shopCode} onChange={e => setSync(old => ({ ...old, shopCode: e.target.value }))} placeholder="EE0819800E"/></div>
+          <div className="devices-field"><label>اسم الفرع</label><input value={sync.branchName} onChange={e => setSync(old => ({ ...old, branchName: e.target.value }))} placeholder="الفرع الرئيسي"/></div>
+          <div className="devices-field"><label>عملة الفرع</label><select value={sync.currency} onChange={e => setSync(old => ({ ...old, currency: e.target.value }))}><option value="EGP">جنيه مصري (EGP)</option><option value="SAR">ريال سعودي (SAR)</option><option value="AED">درهم إماراتي (AED)</option><option value="USD">دولار أمريكي (USD)</option></select></div>
+          <small className="devices-hint">كود الفرع لسه بيتثبت. بعد ما تسجّل، الكودين بيفضلوا ثابتين على الجهاز ده.</small>
+        </>
+      )}
       {/* الإعدادات التقنية مخفية: صاحب المحل مش المفروض يشوف عنوان قاعدة بيانات ولا مفتاح. */}
       <button type="button" className="devices-advanced-toggle" onClick={() => setSyncAdvanced(value => !value)}>{syncAdvanced ? 'إخفاء الإعدادات المتقدمة' : 'إعدادات متقدمة'}</button>
       {syncAdvanced && <>
         <div className="devices-field"><label>عنوان اللوحة (URL)</label><input dir="ltr" value={sync.urlOverride} onChange={e => setSync(old => ({ ...old, urlOverride: e.target.value }))} placeholder="https://xxxx.supabase.co"/></div>
         <div className="devices-field"><label>المفتاح المنشور (publishable)</label><input dir="ltr" value={sync.keyOverride} onChange={e => setSync(old => ({ ...old, keyOverride: e.target.value }))} placeholder="المفتاح المنشور للمشروع"/></div>
         <small className="devices-hint">العنوان والمفتاح بيتحطوا وقت بناء النسخة، والرفع ما بيشتغلش غير لو موجودين. مفتاح الخدمة (service) مش موجود في التطبيق ومش المفروض يتكتب هنا.</small>
-        <div className="devices-field"><label>الفرع اتعمل على الموقع بالفعل؟ اكتب كود الفرع هنا</label><input dir="ltr" value={sync.branchCode} onChange={e => setSync(old => ({ ...old, branchCode: e.target.value }))} placeholder="اتركه فاضي لو بتسجّل الفرع من هنا"/></div>
-        <div className="devices-field"><label>مفتاح الرفع (ingest key) من الموقع</label><input dir="ltr" value={sync.ingestKey} onChange={e => setSync(old => ({ ...old, ingestKey: e.target.value }))} placeholder="لو الفرع اتعمل على الموقع، الصق المفتاح هنا"/></div>
-        <small className="devices-hint">لو الفرع جديد، سيب الخانتين دول فاضيين: البرنامج هيسجّله ويجيب المفتاح لوحده.</small>
+        {syncRegistered(sync) ? null : <>
+          <div className="devices-field"><label>الفرع اتعمل على الموقع بالفعل؟ اكتب كود الفرع هنا</label><input dir="ltr" value={sync.branchCode} onChange={e => setSync(old => ({ ...old, branchCode: e.target.value }))} placeholder="اتركه فاضي لو بتسجّل الفرع من هنا"/></div>
+          <div className="devices-field"><label>مفتاح الرفع (ingest key) من الموقع</label><input dir="ltr" value={sync.ingestKey} onChange={e => setSync(old => ({ ...old, ingestKey: e.target.value }))} placeholder="لو الفرع اتعمل على الموقع، الصق المفتاح هنا"/></div>
+          <small className="devices-hint">لو الفرع جديد، سيب الخانتين دول فاضيين: البرنامج هيسجّله ويجيب المفتاح لوحده، وكود الفرع بيتولّد ويتثبت على الجهاز.</small>
+        </>}
       </>}
       <div className="devices-summary">
         <div><small>آخر رفع ناجح</small><b>{syncState.lastSuccessAt ? new Date(syncState.lastSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'لسه مفيش رفع'}</b></div>
