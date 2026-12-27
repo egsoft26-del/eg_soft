@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
@@ -263,13 +263,20 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     }
     setBusy(false)
   }
+  // حارس كتابة للمخزن: دبل كليك على الاستلام أو اعتماد الجرد كان بيبعت الطلب مرتين.
+  const writeGuardRef = useRef(false)
   const receiveOrder = async (order: PurchaseOrder) => {
-    if (!supabase || !window.confirm('تأكيد استلام الطلبية وإضافة كمياتها لرصيد المخزن؟')) return
+    if (!supabase || writeGuardRef.current || !window.confirm('تأكيد استلام الطلبية وإضافة كمياتها لرصيد المخزن؟')) return
+    writeGuardRef.current = true
     setBusy(true); setError(''); setNotice('')
-    const result = await supabase.rpc('receive_purchase_order', { p_order_id: order.id })
-    if (result.error) setError('تعذر تسجيل الوارد: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
-    else { setNotice('تمت إضافة الكميات لرصيد المخزن'); await load() }
-    setBusy(false)
+    try {
+      const result = await supabase.rpc('receive_purchase_order', { p_order_id: order.id })
+      if (result.error) setError('تعذر تسجيل الوارد: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
+      else { setNotice('تمت إضافة الكميات لرصيد المخزن'); await load() }
+    } finally {
+      writeGuardRef.current = false
+      setBusy(false)
+    }
   }
   const createStocktake = async () => {
     if (!supabase || !restaurantId) return
@@ -334,11 +341,13 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   }
 
   const saveStocktake = async (stocktakeId: string, finalize: boolean) => {
-    if (!supabase) return
+    if (!supabase || writeGuardRef.current) return
     if (stocktakeLines.some(line => line.actual_quantity === null || String(line.actual_quantity).trim() === '' || !Number.isFinite(Number(line.actual_quantity)) || Number(line.actual_quantity) < 0)) {
       setError('أدخل كمية فعلية صحيحة لكل الأصناف قبل الحفظ والاعتماد.'); return
     }
+    writeGuardRef.current = true
     setBusy(true); setError(''); setNotice('')
+    try {
     const db = supabase
     const updates = await Promise.all(stocktakeLines.map(line =>
       db.from('inventory_stocktake_items').update({ actual_quantity: Number(line.actual_quantity) }).eq('id', line.id)
@@ -355,7 +364,10 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       setNotice('تم حفظ كميات الجرد كمسودة. يمكنك إكماله واعتماده لاحقًا.')
       await load()
     }
-    setBusy(false)
+    } finally {
+      writeGuardRef.current = false
+      setBusy(false)
+    }
   }
 
   const cancelStocktake = async (stocktake: Stocktake) => {

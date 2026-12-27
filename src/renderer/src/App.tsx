@@ -67,7 +67,10 @@ export default function App() {
   useEffect(() => {
     const onPrintFailed = (event: Event) => {
       const detail = (event as CustomEvent<{ label?: string; message?: string }>).detail || {}
-      setPrintNotice('الطباعة ماحصلتش: ' + (detail.message || 'الطابعة مش متاحة.'))
+      const raw = String(detail.message || '')
+      // خطأ الشبكة بييجي بالإنجليزي (ECONNREFUSED وغيره)، فبنستبدله بجملة مفهومة.
+      const message = /[\u0600-\u06FF]/.test(raw) ? raw : 'الطابعة مش متاحة. اتأكد إنها متوصلة بالكهرباء والشبكة.'
+      setPrintNotice('الطباعة ماحصلتش: ' + message)
     }
     window.addEventListener('egsoft:print-failed', onPrintFailed as EventListener)
     return () => window.removeEventListener('egsoft:print-failed', onPrintFailed as EventListener)

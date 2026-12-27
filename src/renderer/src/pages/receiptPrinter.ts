@@ -132,7 +132,8 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
       paperWidth,
       copies: Number(printer.copies || 1),
     })
-    if (!result.ok) failures.push('فشل الطباعة على ' + printer.name + ': ' + result.message)
+    // رسالة الطابعة ممكن تيجي من الشبكة بالإنجليزي؛ بنعرض اللي بالعربي بس.
+    if (!result.ok) failures.push('فشل الطباعة على ' + printer.name + (/[\u0600-\u06FF]/.test(String(result.message || '')) ? ': ' + result.message : ''))
     else printedCount += 1
   }
   if (failures.length && !printedCount) throw new Error(failures.join(' | '))
