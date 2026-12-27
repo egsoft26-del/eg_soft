@@ -45,6 +45,14 @@ if (Test-Path $postgresExe) {
     Stop-Build 'the downloaded PostgreSQL archive does not contain pgsql\bin\postgres.exe'
   }
   Copy-Item -Path $inner -Destination $backend -Recurse -Force
+  # الأدوات اللي البرنامج مش بيستخدمها بتتشال: pgAdmin لوحده 780 ميجا، والبرنامج
+  # بينده initdb و postgres و pg_ctl بس (وبيحتاج lib و share عشان initdb).
+  # من غير الشيل ده المثبّت بيطلع أكبر من اللازم بمرتين.
+  $notNeeded = @('pgAdmin 4', 'doc', 'include', 'StackBuilder', 'pgAdmin_3rd_party_licenses.txt')
+  foreach ($item in $notNeeded) {
+    $path = Join-Path $pgTarget $item
+    if (Test-Path $path) { Remove-Item -Path $path -Recurse -Force -ErrorAction SilentlyContinue }
+  }
   Write-Host 'PostgreSQL 17 is ready in resources\backend\pgsql.'
 }
 
@@ -79,5 +87,6 @@ Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path $postgresExe)) { Stop-Build 'PostgreSQL is still missing after the download step' }
 if (-not (Test-Path $postgrestExe)) { Stop-Build 'PostgREST is still missing after the download step' }
 
+$sizeMb = [math]::Round(((Get-ChildItem -Path $backend -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1MB), 0)
 Write-Host ''
-Write-Host 'All backend files are in place. You can build the installer now.'
+Write-Host "Backend files ready in resources\backend ($sizeMb MB). You can build the installer now."
