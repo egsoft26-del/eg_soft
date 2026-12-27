@@ -1,4 +1,4 @@
-﻿# Downloads the binaries the app needs to run its own database, and puts them in place.
+# Downloads the binaries the app needs to run its own database, and puts them in place.
 # Run it once (or let `npm run dist:win` run it for you). It skips anything already there.
 param(
   [string]$PostgresUrl = 'https://get.enterprisedb.com/postgresql/postgresql-17.12-2-windows-x64-binaries.zip',
@@ -81,6 +81,23 @@ if (Test-Path $postgrestExe) {
   Copy-Item $found.FullName $postgrestExe -Force
   Write-Host 'PostgREST 12.2.12 is ready in resources\backend\bin.'
 }
+
+
+# postgrest.exe بيستورد LIBPQ.dll (اتأكدت من جدول الاستيراد في الملف نفسه)، وبيقفل
+# بـ 0xC0000135 «مكتبة مش موجودة» لو مش لاقيها. مكتبات بوستجريس لازم تبقى جنبه في bin،
+# والخطوة دي بتشتغل كل مرة حتى لو الملفين كانوا متحمّلين قبل كده أو جايين من الكاش.
+$pgBinDir = Join-Path $pgTarget 'bin'
+if (-not (Test-Path $pgBinDir)) { Stop-Build 'the PostgreSQL client libraries folder is missing, PostgREST cannot start without it' }
+$dllCount = 0
+Get-ChildItem -Path $pgBinDir -Filter '*.dll' -File | ForEach-Object {
+  $target = Join-Path $binTarget $_.Name
+  if (-not (Test-Path $target) -or (Get-Item $target).Length -ne $_.Length) {
+    Copy-Item $_.FullName $target -Force
+  }
+  $dllCount++
+}
+Write-Host ("Copied {0} database client libraries next to PostgREST." -f $dllCount)
+if (-not (Test-Path (Join-Path $binTarget 'libpq.dll'))) { Stop-Build 'libpq.dll is still missing next to PostgREST' }
 
 Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 
