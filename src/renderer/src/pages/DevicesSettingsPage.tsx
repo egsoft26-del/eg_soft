@@ -336,7 +336,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
 
     {role === 'server' && <section className="panel devices-card">
       <h2><HardDriveDownload size={17}/> النسخ الاحتياطية</h2>
-      <p className="devices-hint">البرنامج بيعمل نسخة من قاعدة البيانات لوحده كل مرة تقفل البرنامج، ومرة كل يوم لو سايبه فاتح. بيحتفظ بآخر 14 نسخة ويمسح الأقدم.</p>
+      <p className="devices-hint">البرنامج بيعمل نسخة من قاعدة البيانات لوحده كل مرة تقفل يوم التشغيل، وكل مرة تقفل البرنامج، ومرة كل يوم لو سايبه فاتح. بيحتفظ بآخر 14 نسخة ويمسح الأقدم.</p>
       <div className="devices-summary devices-backup-summary">
         <div><span>آخر نسخة</span><b>{backup ? backupTime(backup.lastBackupAt) : '...'}</b></div>
         <div><span>حجمها</span><b>{backup ? backupSize(backup.lastBackupSize) : '...'}</b></div>

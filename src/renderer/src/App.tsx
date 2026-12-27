@@ -7,6 +7,7 @@ import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LicenceBanner from './components/LicenceBanner'
+import BackupNotice from './components/BackupNotice'
 import { licenceExpired, licenceMessage } from './lib/licence'
 import LinkBanner from './components/LinkBanner'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
@@ -287,6 +288,7 @@ export default function App() {
 
   return <div className="app-shell" dir="rtl">
     <LicenceBanner />
+    <BackupNotice />
     <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>

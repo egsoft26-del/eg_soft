@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { backendState, dataRootPath, markOwnerPasswordChanged, startBackend, stopBackend } from './backend'
-import { backupStatus, backupsDir, lastBackupPath, runBackup, startDailyBackup } from './backup'
+import { backupStatus, backupsDir, clearQuitBackupReport, lastBackupPath, QUIT_BACKUP_MS, readQuitBackupReport, runBackup, runQuitBackup, startDailyBackup } from './backup'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
@@ -516,6 +516,18 @@ ipcMain.handle('egsoft:backup-now', async () => {
   if (!readBackendConfig().managed) return { ...backupStatus(), enabled: false }
   return { ...(await runBackup('manual')), enabled: true }
 })
+// نسخة عند إقفال يوم التشغيل: الشاشة بتستنى النتيجة عشان تقول للكاشير إنها اتعملت وفين.
+ipcMain.handle('egsoft:backup-shift-close', async () => {
+  if (!readBackendConfig().managed) return { ...backupStatus(), enabled: false }
+  // لو فيه نسخة شغالة (يدوية أو يومية) بنستناها تخلص بدل ما نعرض نتيجتها على إنها نسخة الإقفال.
+  for (let waited = 0; waited < 60000 && backupStatus().running; waited += 500) {
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  return { ...(await runBackup('shift-close')), enabled: true }
+})
+// نسخة القفل: نتيجتها بتتكتب على الجهاز، والشاشة بتقراها أول ما البرنامج يفتح تاني.
+ipcMain.handle('egsoft:backup-quit-report', async () => readQuitBackupReport())
+ipcMain.handle('egsoft:backup-quit-ack', async () => { clearQuitBackupReport(); return { ok: true } })
 ipcMain.handle('egsoft:backup-open-folder', async () => {
   try {
     const { shell } = await import('electron')
@@ -543,7 +555,8 @@ app.whenReady().then(() => {
 })
 
 // عند القفل: بنعمل نسخة احتياطية بعد ما النوافذ تتقفل، وبعدها بنقفل قاعدة البيانات.
-// لو النسخة خدت وقت، بنقفل على أي حال بعد ما تخلص أو بعد مهلة الأداة نفسها.
+// النسخة ليها ثواني معدودة بس: البرنامج بيقفل على أي حال، والنتيجة بتتكتب على الجهاز
+// عشان تتعرض للكاشير أول ما البرنامج يفتح تاني.
 let quitting = false
 app.on('before-quit', (event) => {
   if (quitting) return
@@ -551,7 +564,7 @@ app.on('before-quit', (event) => {
   if (!managed) { stopBackend(); return }
   event.preventDefault()
   quitting = true
-  void runBackup('quit')
+  void runQuitBackup(QUIT_BACKUP_MS)
     .catch(error => console.warn('[backup] quit', error))
     .finally(() => { stopBackend(); app.quit() })
 })

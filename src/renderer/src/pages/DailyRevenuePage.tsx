@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
+import ShiftCloseDialog, { type ShiftCloseBackup } from '../components/ShiftCloseDialog'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
@@ -66,6 +67,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [cancelledPaymentsTotal, setCancelledPaymentsTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
+  // إقفال يوم التشغيل بينتهي بشاشة قصيرة بتقول للكاشير إن النسخة الاحتياطية اتعملت وفين.
+  const [shiftClosed, setShiftClosed] = useState<{ dayNumber: string; backup: ShiftCloseBackup } | null>(null)
   const [error, setError] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
   // اسم المطعم من قاعدة البيانات، عشان التقارير تتغير مع تغيير الاسم.
@@ -686,7 +689,18 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setClosing(false)
     // اليوم المقفول بيترفع للوحة المالك على طول، مش مستني رفعة الساعة.
     window.dispatchEvent(new CustomEvent('egsoft:sync-now', { detail: { reason: 'close', businessDayId: businessDay.id } }))
-    window.alert('تم إقفال يوم التشغيل وبدء يوم جديد.')
+    // النسخة الاحتياطية بتبدأ على طول بعد الإقفال، والشاشة بتعرض نتيجتها (وقتها ومكانها) للكاشير.
+    setShiftClosed({ dayNumber: String(businessDay.business_day_number ?? '—'), backup: { state: 'running' } })
+    try {
+      const result = await window.egsoft?.backupShiftClose?.()
+      const backup: ShiftCloseBackup = !result || result.enabled === false
+        ? { state: 'off' }
+        : { state: 'done', ok: !result.error, at: result.lastBackupAt || new Date().toISOString(), path: result.path || '', error: result.error || '', errorDetail: result.errorDetail || '' }
+      setShiftClosed(previous => previous ? { ...previous, backup } : previous)
+    } catch (failure) {
+      const backup: ShiftCloseBackup = { state: 'done', ok: false, at: new Date().toISOString(), path: '', error: 'النسخة الاحتياطية ما اتعملتش.', errorDetail: String(failure) }
+      setShiftClosed(previous => previous ? { ...previous, backup } : previous)
+    }
     } finally {
       closingRef.current = false
     }
@@ -872,5 +886,6 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       </section>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>
+    {shiftClosed && <ShiftCloseDialog dayNumber={shiftClosed.dayNumber} backup={shiftClosed.backup} onClose={() => setShiftClosed(null)} />}
   </div>
 }

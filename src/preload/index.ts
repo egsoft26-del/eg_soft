@@ -72,6 +72,11 @@ contextBridge.exposeInMainWorld('egsoft', {
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
   backupNow: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-now'),
+  // نسخة عند إقفال يوم التشغيل: بترجع النتيجة والملف عشان الشاشة تعرضهم على طول.
+  backupShiftClose: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-shift-close'),
+  // نسخة القفل: الشاشة بتقراها في أول فتحة، وبعد ما الكاشير يقراها بنمسحها.
+  backupQuitReport: (): Promise<QuitBackupReport | null> => ipcRenderer.invoke('egsoft:backup-quit-report'),
+  backupQuitAck: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:backup-quit-ack'),
   openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),
   backendStart: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }> => ipcRenderer.invoke('egsoft:backend-start'),
   onBackendProgress: (callback: (state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => void) => {
@@ -112,9 +117,13 @@ export type EgsoftBridge = {
   onBackendProgress: (callback: (state: BackendSnapshot) => void) => () => void
   backupStatus: () => Promise<BackupSnapshot>
   backupNow: () => Promise<BackupSnapshot>
+  backupShiftClose: () => Promise<BackupSnapshot>
+  backupQuitReport: () => Promise<QuitBackupReport | null>
+  backupQuitAck: () => Promise<{ ok: boolean }>
   openBackupsFolder: () => Promise<{ ok: boolean; message?: string }>
 }
-type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
+type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; errorDetail?: string; path?: string; timedOut?: boolean; enabled: boolean }
+type QuitBackupReport = { id: string; at: string; ok: boolean; path: string; error: string; timedOut: boolean }
 type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }
 
 declare global {
