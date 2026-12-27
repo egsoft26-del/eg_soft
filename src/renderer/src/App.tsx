@@ -5,8 +5,9 @@ import PosPage from './pages/PosPage'
 import NewOrderPage from './pages/NewOrderPage'
 import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
-import SubscriptionPage from './pages/SubscriptionPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
+import LicenceBanner from './components/LicenceBanner'
+import { licenceExpired, licenceMessage } from './lib/licence'
 import LinkBanner from './components/LinkBanner'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
 import StartupGate from './pages/StartupGate'
@@ -28,8 +29,8 @@ import { describeDbError } from './lib/dbErrors'
 import { decideTableOrder, releaseTableOrder } from './lib/tableOrders'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
-type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices' | 'subscription'
-const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen', 'devices', 'subscription']
+type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices'
+const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen', 'devices']
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -265,7 +266,6 @@ export default function App() {
   if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
   // شاشة إعدادات الأجهزة بتتفتح قبل تسجيل الدخول كمان، عشان جهاز جديد يتوصل بالرئيسي الأول.
   if (page === 'devices') return <DevicesSettingsPage onBack={() => setPage('admin')} />
-  if (page === 'subscription') return <SubscriptionPage onBack={() => setPage('admin')} />
   // قاعدة البيانات لسه بتقوم: بنعرض التقدم بدل شاشة الدخول.
   // وشاشة التشغيل بتفضل كمان لو فيها كلمة سر المالك الأول، لحد ما يضغط «كتبتها»:
   // كلمة السر دي بتتعرض مرة واحدة، وما ينفعش تفلت منه وهو مش واخد باله.
@@ -280,6 +280,7 @@ export default function App() {
   if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">
+    <LicenceBanner />
     <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
@@ -297,8 +298,8 @@ export default function App() {
       : page === 'menu' ? (canOpen('menu.view') ? <MenuManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح إدارة المنيو.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : page === 'kds' ? (canOpen('kds.manage') ? <KdsManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة شاشات التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'kds-screen' ? ((canOpen('kds.view') || canOpen('kds.manage')) ? <KdsScreenPage stationId={stationId} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح شاشة التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
-    : page === 'admin' ? <AdminPage onOpenDevices={() => setPage('devices')} onOpenSubscription={() => setPage('subscription')} onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
-      : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} onAcceptTableOrder={(tableId, draft) => { setNewOrderType('صالة'); setNewOrderTableId(tableId); setExistingOrderId(''); setTableOrderDraft(draft); setPage('new-order') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'admin' ? <AdminPage onOpenDevices={() => setPage('devices')} onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
+      : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { if (licenceExpired()) { setGlobalError(licenceMessage()); return } setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} onAcceptTableOrder={(tableId, draft) => { if (licenceExpired()) { setGlobalError(licenceMessage()); return } setNewOrderType('صالة'); setNewOrderTableId(tableId); setExistingOrderId(''); setTableOrderDraft(draft); setPage('new-order') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} initialItems={tableOrderDraft?.items || []} tableOrderId={tableOrderDraft?.orderId || ''} onTableOrderDecided={async (result) => {
                     const draft = tableOrderDraft
                     setTableOrderDraft(null)

@@ -3,7 +3,7 @@
 
 export const BRANCH_IDENTITY_KEYS = [
   'egsoft.sync.config', 'egsoft.sync.state', 'egsoft.sync.subscription',
-  'egsoft.sync.moveRequest', 'egsoft.identity', 'egsoft.license', 'egsoft.license.lastSeenAt',
+  'egsoft.sync.moveRequest', 'egsoft.identity',
   'egsoft.menu.slug', 'egsoft.menu.url',
 ]
 

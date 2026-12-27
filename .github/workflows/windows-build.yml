@@ -1,6 +1,6 @@
 # بناء مثبّت الويندوز على GitHub: كل مرة بتشتغل، بتطلّع ملف .exe جاهز للتحميل.
 # الأسرار (بيئة البناء) بتتحط في Settings → Secrets and variables → Actions:
-#   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_EGSOFT_LICENSE_SECRET
+#   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
 # ومفيش أي سر في المستودع.
 name: Windows build
 
@@ -32,21 +32,19 @@ jobs:
           Remove-Item node_modules -Recurse -Force -ErrorAction SilentlyContinue
           npm install --no-audit --no-fund
 
-      # البرنامج بياخد عنوان المشروع ومفتاحه وسر الترخيص من بيئة البناء وقت البناء نفسه.
+      # البرنامج بياخد عنوان المشروع ومفتاحه من بيئة البناء وقت البناء نفسه.
       - name: Write the build environment
         shell: pwsh
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_EGSOFT_LICENSE_SECRET: ${{ secrets.VITE_EGSOFT_LICENSE_SECRET }}
         run: |
-          if (-not $env:VITE_SUPABASE_URL -or -not $env:VITE_SUPABASE_PUBLISHABLE_KEY -or -not $env:VITE_EGSOFT_LICENSE_SECRET) {
-            Write-Host 'A build secret is missing. Add VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY and VITE_EGSOFT_LICENSE_SECRET in Settings -> Secrets -> Actions.'
+          if (-not $env:VITE_SUPABASE_URL -or -not $env:VITE_SUPABASE_PUBLISHABLE_KEY) {
+            Write-Host 'A build secret is missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in Settings -> Secrets -> Actions.'
             exit 1
           }
           "VITE_SUPABASE_URL=$env:VITE_SUPABASE_URL" | Set-Content -Encoding utf8 .env
           "VITE_SUPABASE_PUBLISHABLE_KEY=$env:VITE_SUPABASE_PUBLISHABLE_KEY" | Add-Content -Encoding utf8 .env
-          "VITE_EGSOFT_LICENSE_SECRET=$env:VITE_EGSOFT_LICENSE_SECRET" | Add-Content -Encoding utf8 .env
 
       # The database binaries do not change between builds, so keep them: the
       # download is 386 MB and takes minutes.

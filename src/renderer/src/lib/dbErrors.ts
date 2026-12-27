@@ -3,6 +3,10 @@ type DbErrorLike = { message?: string | null; code?: string | null; details?: st
 
 const textOf = (error: DbErrorLike) => [error?.message, error?.details].filter(Boolean).join(' ')
 
+// كود الترخيص المنتهي: القاعدة بترفض الأوردر وبتكتب الرسالة العربية بنفسها،
+// فبنعرضها للكاشير زي ما هي بدل ما نستبدلها برسالة عامة.
+const LICENCE_CODE = 'LIC01'
+
 export const isUniqueViolation = (error: DbErrorLike) => {
   const message = textOf(error)
   return error?.code === '23505' || /duplicate key|unique constraint|already exists/i.test(message)
@@ -10,6 +14,7 @@ export const isUniqueViolation = (error: DbErrorLike) => {
 
 export const describeDbError = (error: DbErrorLike, fallback: string) => {
   const message = textOf(error)
+  if (error?.code === LICENCE_CODE) return String(error?.message || '').trim() || 'انتهت صلاحية ترخيص البرنامج، فالأوردرات موقوفة.'
   if (!message) return fallback
   if (/orders_one_open_per_table/i.test(message)) return 'الطاولة دي فيها أوردر مفتوح بالفعل.'
   if (isUniqueViolation(error)) return 'فيه سجل بنفس البيانات موجود بالفعل. راجع البيانات وجرب تاني.'

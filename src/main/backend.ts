@@ -24,7 +24,7 @@ const SQL_AUTHENTICATOR_PASSWORD = '__AUTHENTICATOR_PASSWORD__'
 // علامة مكان باسورد المالك في ملف الترحيل؛ بتتبدل بباسورد الجهاز قبل التنفيذ.
 const SQL_OWNER_PASSWORD = '__OWNER_PASSWORD__'
 const SQL_API_PASSWORD = '__API_PASSWORD__'
-const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql']
+const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql']
 
 type Secrets = { jwtSecret: string; authenticatorPassword: string; apiPassword: string; ownerPassword?: string }
 

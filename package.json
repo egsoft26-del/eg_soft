@@ -54,6 +54,12 @@
         "to": "backend"
       }
     ],
+    "extraFiles": [
+      {
+        "from": "resources/licence.bat",
+        "to": "licence.bat"
+      }
+    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
