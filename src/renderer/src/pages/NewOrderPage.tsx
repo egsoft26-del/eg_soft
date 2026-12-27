@@ -6,7 +6,11 @@ import { LiveClock } from '../components/LiveClock'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/numbers'
 
-type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean }
+type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean
+  // طلب طاولة جاي من QR: أصنافه بتتملا في السلة، والقرار بيرجع بعد الحفظ أو التراجع.
+  initialItems?: { productId: string; variantId?: string | null; qty: number }[]
+  tableOrderId?: string
+  onTableOrderDecided?: (result: { saved: boolean; invoiceNumber?: number }) => void }
 
 type Category = { id: string; name: string; is_active: boolean; sort_order: number }
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number; printer_id: string | null }
@@ -22,7 +26,7 @@ type WifiSettings = { id:string; is_enabled:boolean; charging_mode:'free'|'paid'
 type WifiSession = { id:string; started_at:string; ended_at:string|null; device_count:number; billing_scope:'table'|'device'; status:string }
 type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
 
-export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId: initialExistingOrderId = '', canOpen }: Props) {
+export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId: initialExistingOrderId = '', canOpen, initialItems = [], tableOrderId = '', onTableOrderDecided }: Props) {
   const [autoOrderId, setAutoOrderId] = useState('')
   const existingOrderId = initialExistingOrderId || autoOrderId
   const [categories, setCategories] = useState<Category[]>([])
@@ -483,6 +487,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const selectedTax = useMemo(() => selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0), [selected, chargeRules, products, categoryPartitionIds, orderTypeKey])
   const pendingVariants = useMemo(() => pending ? variants.filter(v=>v.product_id===pending.id) : [], [pending, variants])
   const pendingSelectedVariant = pendingVariants.find(v=>v.id===pendingVariantId)
+  // أصناف طلب الطاولة: بنحوّل اللي جاي من الموقع لأصناف عندنا بالسعر اللي على الصنف
+  // نفسه (سعر الموقع ممكن يكون قديم)، وبنحطها مرة واحدة بس عشان إعادة التحميل ما تكررهاش.
+  const prefilled = useRef(false)
+  useEffect(() => {
+    if (prefilled.current || !tableOrderId || !initialItems.length || !products.length) return
+    prefilled.current = true
+    const lines = initialItems.map(item => {
+      const product = products.find(row => row.id === item.productId)
+      const variant = item.variantId ? variants.find(row => row.id === item.variantId) : undefined
+      if (!product) return null
+      const price = variant ? Number(variant.price_override ?? (product.base_price + Number(variant.price_delta || 0))) : Number(product.base_price)
+      return { uid: crypto.randomUUID(), productId: product.id, variantId: variant?.id, variantName: variant?.name, name: product.name, price, qty: Math.max(1, Number(item.qty) || 1), notes: '' }
+    }).filter(Boolean) as typeof selected
+    if (lines.length) setSelected(old => old.length ? old : lines)
+  }, [products, variants, initialItems, tableOrderId])
+
   const add = (p: { id: string; name: string; price: number; variantId?: string; variantName?: string }) => setSelected(old => {
     const amount = Math.max(1, Number(quantity) || 1)
     const foundIndex = separateNextItem ? -1 : old.findIndex(item => item.productId === p.id && item.variantId === p.variantId && !item.notes)
@@ -560,7 +580,9 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setCommentTarget(null); setItemComment(''); setSeparateNextItem(false)
     setDeliveryFeeDraft('0'); setDeliveryFeeConfirmed(false)
   }
-  const confirmCancelOrder = () => { resetNewOrderDraft(); onBack() }
+  // التراجع من غير حفظ = إرجاع الطلب للطابور، مش رفض: العميل مستني والطلب مش اتقبلش.
+  const leaveTableOrder = () => { if (tableOrderId && onTableOrderDecided) onTableOrderDecided({ saved: false }); onBack() }
+  const confirmCancelOrder = () => { resetNewOrderDraft(); leaveTableOrder() }
 
   const saveOrder = async (confirmedWithoutMissing = false, confirmedDeliveryFee?: number) => {
     if (saving) return
@@ -714,6 +736,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     if (canOpen('orders.print') && (savedOrderType === 'takeaway' || savedOrderType === 'delivery')) {
       printModernReceiptInBackground(orderId, undefined, 400)
+    }
+    // طلب الطاولة: القرار بيتاخد بعد ما الأوردر المحلي اتحفظ فعلًا، وبرقم الفاتورة.
+    if (tableOrderId && onTableOrderDecided) {
+      const invoice = await supabase.from('orders').select('invoice_number').eq('id', orderId).single()
+      onTableOrderDecided({ saved: true, invoiceNumber: Number(invoice.data?.invoice_number || 0) })
     }
     window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
     onBack()

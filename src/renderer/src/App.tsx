@@ -25,6 +25,7 @@ import KdsScreenPage from './pages/KdsScreenPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
+import { decideTableOrder, releaseTableOrder } from './lib/tableOrders'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices' | 'subscription'
@@ -39,6 +40,8 @@ export default function App() {
   const [newOrderType, setNewOrderType] = useState<'صالة' | 'تيك أواي' | 'دليفري'>('دليفري')
   const [newOrderTableId, setNewOrderTableId] = useState('')
   const [existingOrderId, setExistingOrderId] = useState('')
+  // طلب طاولة جاي من QR: بنفتح شاشة الطلب الجديد مليانة بأصنافه، والقرار بيتاخد بعد الحفظ.
+  const [tableOrderDraft, setTableOrderDraft] = useState<{ orderId: string; tableLabel: string; items: { productId: string; variantId?: string | null; qty: number }[] } | null>(null)
   const [globalError, setGlobalError] = useState('')
   // الاتصال بجهاز الكاشير الرئيسي: لو ضاع، بنحاول لوحدنا لحد ما يرجع وبنحمّل الشاشة تاني.
   const [offline, setOffline] = useState(false)
@@ -295,8 +298,14 @@ export default function App() {
       : page === 'kds' ? (canOpen('kds.manage') ? <KdsManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة شاشات التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'kds-screen' ? ((canOpen('kds.view') || canOpen('kds.manage')) ? <KdsScreenPage stationId={stationId} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح شاشة التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'admin' ? <AdminPage onOpenDevices={() => setPage('devices')} onOpenSubscription={() => setPage('subscription')} onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenBilling={() => setPage('billing')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
-      : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
-      : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
+      : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} onAcceptTableOrder={(tableId, draft) => { setNewOrderType('صالة'); setNewOrderTableId(tableId); setExistingOrderId(''); setTableOrderDraft(draft); setPage('new-order') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+      : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} initialItems={tableOrderDraft?.items || []} tableOrderId={tableOrderDraft?.orderId || ''} onTableOrderDecided={async (result) => {
+                    const draft = tableOrderDraft
+                    setTableOrderDraft(null)
+                    if (!draft) return
+                    if (result.saved) await decideTableOrder({ orderId: draft.orderId, accept: true, appOrderNo: String(result.invoiceNumber || '') })
+                    else await releaseTableOrder(draft.orderId)
+                  }} onBack={() => { setExistingOrderId(''); setTableOrderDraft(null); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
     {printNotice && <div className="print-failed-notice" dir="rtl" role="status"><span>{printNotice}</span><button onClick={() => setPrintNotice('')}>إخفاء</button></div>}
   </div>
 }

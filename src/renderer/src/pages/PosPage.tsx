@@ -1,9 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid,
-  ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark,
-  UserRound, ChevronDown, Filter, CalendarDays
-} from 'lucide-react'
+import { Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid, ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark, UserRound, ChevronDown, Filter, CalendarDays, QrCode } from 'lucide-react'
 import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
@@ -16,6 +12,7 @@ import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
+import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 
 type Props = {
   section: PosSection
@@ -24,6 +21,8 @@ type Props = {
   onBackToAdmin: () => void
   onOpenInventory: () => void
   canOpen: (permission: string) => boolean
+  // طلب طاولة مقبول: شاشة الطلب الجديد بتتفتح بأصنافه، والقرار بيروح بعد الحفظ.
+  onAcceptTableOrder: (tableId: string, draft: { orderId: string; tableLabel: string; items: { productId: string; variantId?: string | null; qty: number }[] }) => void
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
@@ -74,7 +73,7 @@ const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel,
 type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
 const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
 
-export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
+export default function PosPage({ onAcceptTableOrder, section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
   const [selectedTable, setSelectedTable] = useState('')
   const [diningLoading, setDiningLoading] = useState(false)
@@ -1128,7 +1127,27 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [section, visibleTabIds])
   if (!tabs.length) return <div className="access-denied" dir="rtl">ليس لديك صلاحية لأي تابة في شاشة نقاط البيع.</div>
 
-                // رفض الطلب: بيتسجل السبب عندنا وعند الموقع، والعميل بيشوف الجملة المكتوبة جنبه.
+                // قبول الطلب: بنفتح شاشة الطلب الجديد بأصنافه على طاولته، والكاشير بيراجع ويحفظ.
+  // القرار بيروح للموقع بعد الحفظ بس، وبعد ما يبقى فيه أوردر محلي ورقم فاتورة.
+  const acceptTableOrder = (order: TableOrder) => {
+    const table = diningTables.find(row => String(row.number) === String(order.table_label).trim() || String(row.name || '').trim() === String(order.table_label).trim())
+    if (!table) { setTableOrderError('مفيش طاولة بالرقم ده عندنا: ' + order.table_label + '. اظبط الطاولات في الفرع الأول.'); return }
+    setTableOrderError('')
+    onAcceptTableOrder(table.id, { orderId: order.id, tableLabel: order.table_label, items: order.items.map(item => ({ productId: item.item_id, variantId: item.variant_id, qty: Math.max(1, Math.round(item.qty)) })) })
+  }
+
+  // جدول أكواد QR للطاولات: الأرقام من الفرع، والروابط من اللوحة (كل طاولة ليها توكن).
+  const printTableQrSheet = async () => {
+    setTableOrderError('')
+    const labels = diningTables.map(table => String(table.number))
+    const result = await fetchTableQrRows(labels)
+    if (!result.ok) { setTableOrderError(result.message || 'تعذر جلب أكواد الطاولات.'); return }
+    if (!result.rows.length) { setTableOrderError('مفيش طاولات لسه، فمفيش أكواد تتطبع.'); return }
+    const printed = await window.egsoft.printDocument(buildTableQrSheetHtml({ shopName: restaurantName || 'الفرع', rows: result.rows }))
+    if (!printed.ok && !printed.canceled) setTableOrderError(printed.message || 'تعذر فتح الطباعة.')
+  }
+
+  // رفض الطلب: بيتسجل السبب عندنا وعند الموقع، والعميل بيشوف الجملة المكتوبة جنبه.
   const refuseTableOrder = async (order: TableOrder, code: string, reason: string) => {
     setTableOrderBusy(true); setTableOrderError('')
     try {
@@ -1348,13 +1367,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         {canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
+        <button className="rail-action" onClick={() => void printTableQrSheet()}><QrCode/> أكواد QR للطاولات</button>
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
         <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}>الشركة المصنعة</button>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
       )}
       <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
-      {tableOrder && <TableOrderPanel order={tableOrder} pending={tableOrderPending} busy={tableOrderBusy} error={tableOrderError} onRefuse={refuseTableOrder} onLater={postponeTableOrder} />}
+      {tableOrder && <TableOrderPanel order={tableOrder} pending={tableOrderPending} busy={tableOrderBusy} error={tableOrderError} onAccept={acceptTableOrder} onRefuse={refuseTableOrder} onLater={postponeTableOrder} />}
     </div>
   )
 }

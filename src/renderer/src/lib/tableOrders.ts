@@ -87,6 +87,9 @@ export const decideTableOrder = async (input: { orderId: string; accept: boolean
       p_refuse_reason: input.accept ? null : String(input.refuseReason || ''),
     })
     if (result.error) return { ok: false, message: result.error.message || 'تعذر إرسال القرار.' }
+    // الموقع ممكن يرد بكائن ok:false (مش استثناء) — ما بنعتبرهوش نجاح.
+    const body = (result.data || {}) as Record<string, unknown>
+    if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض القرار.') }
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
 }
@@ -97,6 +100,8 @@ export const releaseTableOrder = async (orderId: string): Promise<{ ok: boolean;
   try {
     const result = await supabase.rpc('release_table_order', { ...(await params()), p_order_id: orderId })
     if (result.error) return { ok: false, message: result.error.message || 'تعذر إرجاع الطلب.' }
+    const body = (result.data || {}) as Record<string, unknown>
+    if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض الإرجاع.') }
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
 }
