@@ -19,10 +19,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
+      # The lockfile is generated on Linux, and npm will not then install the
+      # Windows build of rollup, which the build needs. Start clean instead.
       - name: Install dependencies
-        run: npm ci
+        shell: pwsh
+        run: |
+          Remove-Item package-lock.json -ErrorAction SilentlyContinue
+          Remove-Item node_modules -Recurse -Force -ErrorAction SilentlyContinue
+          npm install --no-audit --no-fund
 
       # البرنامج بياخد عنوان المشروع ومفتاحه وسر الترخيص من بيئة البناء وقت البناء نفسه.
       - name: Write the build environment
