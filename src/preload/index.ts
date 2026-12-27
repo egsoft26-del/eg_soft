@@ -20,7 +20,7 @@ type PrinterTestResult = { ok: boolean; message: string }
 type PrintResult = { ok: boolean; message: string; canceled?: boolean }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
 type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
-type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; problem: string }
+type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; branchName: string; currency: string; problem: string }
 
 // دور الجهاز وعنوانه ومفتاحه بيتحددوا وقت التثبيت (build/installer.nsh).
 // بنقراهم من العملية الرئيسية قبل أي كود في الواجهة، وبنحطّهم في المكان اللي البرنامج بيقرا منه،

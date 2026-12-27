@@ -25,7 +25,11 @@ const backupSize = (bytes: number) => {
   return (bytes / (1024 * 1024)).toFixed(1) + ' ميجابايت'
 }
 
-const buildLink = (url: string, key: string) => 'egsoft://connect?url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(key)
+// كود الاتصال بيشيل معاه اسم الفرع وعملته، فالجهاز الفرعي بياخدهم من غير ما حد يكتبهم.
+const buildLink = (url: string, key: string, branchName: string, currency: string) =>
+  'egsoft://connect?url=' + encodeURIComponent(url) + '&key=' + encodeURIComponent(key)
+  + (branchName ? '&branch=' + encodeURIComponent(branchName) : '')
+  + (currency ? '&currency=' + encodeURIComponent(currency) : '')
 
 export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) {
   // الموقع ممكن يرد إن الفرع محتاج كود تنصيب: بنطلّع الخانة فوق وقتها مع السبب.
@@ -76,7 +80,9 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
 
   const lanAddress = info?.addresses.find(entry => /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(entry.address))?.address || ''
   const parentUrl = lanAddress ? 'http://' + lanAddress + ':8000' : ''
-  const parentLink = parentUrl && saved.key ? buildLink(parentUrl, saved.key) : ''
+  const branchName = installed?.branchName || sync.branchName
+  const branchCurrency = installed?.currency || sync.currency
+  const parentLink = parentUrl && saved.key ? buildLink(parentUrl, saved.key, branchName, branchCurrency) : ''
 
   const copy = async (value: string, label: string) => {
     try { await navigator.clipboard.writeText(value); setNotice('تم نسخ ' + label + '.') }
@@ -227,16 +233,18 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
           <div className="devices-summary">
             <div><small>كود المحل</small><b dir="ltr">{sync.shopCode}</b></div>
             <div><small>كود الفرع</small><b dir="ltr">{sync.branchCode}</b></div>
-            <div><small>الفرع</small><b>{sync.branchName || '—'} · {sync.currency}</b></div>
+            <div><small>الفرع</small><b>{branchName || '—'} · {branchCurrency}</b></div>
           </div>
           <small className="devices-hint">كود المحل وكود الفرع ثابتين للجهاز ده ومش بيتغيّروا بعد التسجيل، عشان بيانات الفرع ما تتلخبطش مع فرع تاني. لو محتاج تنقل الفرع لجهاز تاني، ده بيتعمل من لوحة المالك.</small>
         </>
       ) : (
         <>
-          <div className="devices-field"><label>كود المحل</label><input dir="ltr" value={sync.shopCode} onChange={e => setSync(old => ({ ...old, shopCode: e.target.value }))} placeholder="EE0819800E"/></div>
-          <div className="devices-field"><label>اسم الفرع</label><input value={sync.branchName} onChange={e => setSync(old => ({ ...old, branchName: e.target.value }))} placeholder="الفرع الرئيسي"/></div>
-          <div className="devices-field"><label>عملة الفرع</label><select value={sync.currency} onChange={e => setSync(old => ({ ...old, currency: e.target.value }))}><option value="EGP">جنيه مصري (EGP)</option><option value="SAR">ريال سعودي (SAR)</option><option value="AED">درهم إماراتي (AED)</option><option value="USD">دولار أمريكي (USD)</option></select></div>
-          <small className="devices-hint">كود الفرع لسه بيتثبت. بعد ما تسجّل، الكودين بيفضلوا ثابتين على الجهاز ده.</small>
+          <div className="devices-summary">
+            <div><small>كود المحل</small><b dir="ltr">{sync.shopCode}</b></div>
+            <div><small>الفرع</small><b>{branchName || '—'} · {branchCurrency}</b></div>
+            <div><small>كود الفرع</small><b dir="ltr">{sync.branchCode || 'بيتثبت...'}</b></div>
+          </div>
+          <small className="devices-hint">كود المحل واسم الفرع وعملته جايين مع تثبيت البرنامج، وكود الفرع بيتولّد على الجهاز ده أول تشغيل. بعد ما تسجّل، الكودين بيفضلوا ثابتين على الجهاز ده.</small>
         </>
       )}
       {installRequired && !syncRegistered(sync) && <div className="devices-install-required">

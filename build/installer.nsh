@@ -1,14 +1,16 @@
 ; ---------------------------------------------------------------------------------------------
-; اختيار دور الجهاز وقت التثبيت.
+; اختيار دور الجهاز وقت التثبيت، وبيانات الفرع.
 ;
 ; المثبّت بيسأل مرة واحدة: الجهاز ده رئيسي ولا فرعي؟
-;   رئيسي: زي ما هو، قاعدة البيانات والخدمة بيتثبتوا على الجهاز ده.
-;   فرعي: بناخد كود الاتصال من الجهاز الرئيسي (egsoft://connect?url=...&key=...)،
-;          وبعد نسخ الملفات بنشيل مجلد قاعدة البيانات من مجلد التثبيت، فالجهاز يبقى خفيف
-;          ومفيش عليه postgres ولا postgrest خالص.
+;   رئيسي: زي ما هو، قاعدة البيانات والخدمة بيتثبتوا على الجهاز ده، وبيسأل كمان عن اسم الفرع
+;          وعملته (جنيه أو ريال) عشان أول تشغيل يرفع بيانات الفرع من غير ما حد يكتبهم تاني.
+;   فرعي: بناخد كود الاتصال من الجهاز الرئيسي (egsoft://connect?url=...&key=...&branch=...&currency=...)،
+;          واسم الفرع والعملة بييجوا جوه الكود نفسه، وبعد نسخ الملفات بنشيل مجلد قاعدة البيانات
+;          من مجلد التثبيت، فالجهاز يبقى خفيف ومفيش عليه postgres ولا postgrest خالص.
 ;
 ; الاختيار بيتكتب في C:\ProgramData\EGSOFT\installer-device.ini، والبرنامج بيقراه أول تشغيل
-; (src/main/installerDevice.ts). مفيش شاشة جوه البرنامج بتغيّر الدور ولا العنوان ولا المفتاح.
+; (src/main/installerDevice.ts). مفيش شاشة جوه البرنامج بتغيّر الدور ولا العنوان ولا المفتاح
+; ولا اسم الفرع ولا عملته.
 ;
 ; الملف ده بيتضمن قبل MUI2 في السكربت اللي electron-builder بيبنيه، فمفيش أي ماكرو من MUI
 ; مستخدم هنا: عنوان الصفحة بيتكتب مباشرة في كنترولات الهيدر (1037 و 1038).
@@ -26,18 +28,35 @@
 Var EgsoftRoleMain
 Var EgsoftRoleSub
 Var EgsoftLinkInput
+Var EgsoftBranchInput
+Var EgsoftCurrencyInput
 Var EgsoftRole
 Var EgsoftLink
+Var EgsoftBranch
+Var EgsoftCurrency
 
 ; صفحة بعد اختيار مجلد التثبيت.
 !macro customPageAfterChangeDir
   Page custom EgsoftDevicePageCreate EgsoftDevicePageLeave
 !macroend
 
+Function EgsoftRoleChanged
+  ${NSD_GetState} $EgsoftRoleSub $0
+  ${If} $0 == ${BST_CHECKED}
+    EnableWindow $EgsoftBranchInput 0
+    EnableWindow $EgsoftCurrencyInput 0
+  ${Else}
+    EnableWindow $EgsoftBranchInput 1
+    EnableWindow $EgsoftCurrencyInput 1
+  ${EndIf}
+FunctionEnd
+
 Function EgsoftDevicePageCreate
   ; لو الجهاز متثبت قبل كده، بنقرا اختياره القديم: الترقية ما تغيّرش دور الجهاز من غير قصد.
   StrCpy $EgsoftRole "main"
   StrCpy $EgsoftLink ""
+  StrCpy $EgsoftBranch ""
+  StrCpy $EgsoftCurrency "EGP"
   ReadINIStr $0 "${EGSOFT_DEVICE_INI}" "device" "role"
   ${If} $0 == ""
     ; نسخة اتنصبت قبل التغيير ده: بناخد الدور اللي البرنامج شغال بيه دلوقتي.
@@ -46,6 +65,12 @@ Function EgsoftDevicePageCreate
   ${If} $0 == "sub"
     StrCpy $EgsoftRole "sub"
     ReadINIStr $EgsoftLink "${EGSOFT_DEVICE_INI}" "device" "link"
+  ${Else}
+    ReadINIStr $EgsoftBranch "${EGSOFT_DEVICE_INI}" "device" "branchName"
+    ReadINIStr $1 "${EGSOFT_DEVICE_INI}" "device" "currency"
+    ${If} $1 != ""
+      StrCpy $EgsoftCurrency $1
+    ${EndIf}
   ${EndIf}
 
   nsDialogs::Create 1018
@@ -60,16 +85,16 @@ Function EgsoftDevicePageCreate
   GetDlgItem $0 $HWNDPARENT 1038
   SendMessage $0 ${WM_SETTEXT} 0 "STR:الجهاز ده رئيسي ولا فرعي؟ الاختيار ده بيتحفظ في البرنامج ومش بيتغيّر من جواه بعد كده."
 
-  StrCpy $6 "الجهاز ده رئيسي ولا فرعي؟ الاختيار بيتحدد هنا وقت التثبيت، عشان أي مستخدم للبرنامج ما يقدرش يغيّر نظام المحل من جواه."
+  StrCpy $2 "الجهاز ده رئيسي ولا فرعي؟ الاختيار بيتحدد هنا وقت التثبيت، عشان أي مستخدم للبرنامج ما يقدرش يغيّر نظام المحل من جواه."
   ${If} ${FileExists} "$INSTDIR\resources\app.asar"
-    StrCpy $6 "$6 (ده تحديث لنسخة متثبتة قبل كده: راجع نوع الجهاز قبل ما تكمّل.)"
+    StrCpy $2 "$2 (ده تحديث لنسخة متثبتة قبل كده: راجع نوع الجهاز قبل ما تكمّل.)"
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 26u "$6"
+  ${NSD_CreateLabel} 0 0 100% 22u "$2"
   Pop $0
 
-  ${NSD_CreateRadioButton} 0 32u 100% 14u "جهاز رئيسي (Main): قاعدة البيانات بتتثبت على الجهاز ده"
+  ${NSD_CreateRadioButton} 0 24u 100% 12u "جهاز رئيسي (Main): قاعدة البيانات بتتثبت على الجهاز ده"
   Pop $EgsoftRoleMain
-  ${NSD_CreateRadioButton} 0 50u 100% 14u "جهاز فرعي (Sub): بيتصل بالجهاز الرئيسي، ومن غير قاعدة بيانات على الجهاز ده"
+  ${NSD_CreateRadioButton} 0 38u 100% 12u "جهاز فرعي (Sub): بيتصل بالجهاز الرئيسي، ومن غير قاعدة بيانات على الجهاز ده"
   Pop $EgsoftRoleSub
 
   ${If} $EgsoftRole == "sub"
@@ -78,12 +103,26 @@ Function EgsoftDevicePageCreate
     ${NSD_Check} $EgsoftRoleMain
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 76u 100% 12u "كود الاتصال من الجهاز الرئيسي (للجهاز الفرعي بس):"
+  ${NSD_CreateLabel} 0 56u 100% 10u "بيانات الفرع (للجهاز الرئيسي):"
   Pop $0
-  ${NSD_CreateText} 0 90u 100% 14u "$EgsoftLink"
+  ${NSD_CreateText} 0 66u 100% 12u "$EgsoftBranch"
+  Pop $EgsoftBranchInput
+  ${NSD_CreateDropList} 0 82u 100% 60u
+  Pop $EgsoftCurrencyInput
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "EGP"
+  ${NSD_CB_AddString} $EgsoftCurrencyInput "SAR"
+  ${NSD_CB_SelectString} $EgsoftCurrencyInput "$EgsoftCurrency"
+
+  ${NSD_CreateLabel} 0 100u 100% 10u "كود الاتصال من الجهاز الرئيسي (للجهاز الفرعي بس):"
+  Pop $0
+  ${NSD_CreateText} 0 110u 100% 12u "$EgsoftLink"
   Pop $EgsoftLinkInput
-  ${NSD_CreateLabel} 0 108u 100% 30u "بتلاقيه في شاشة «إعدادات الجهاز ده» على الجهاز الرئيسي، وشكله: egsoft://connect?url=http://192.168.1.20:8000&key=..."
+  ${NSD_CreateLabel} 0 124u 100% 26u "الكود بتلاقيه في شاشة «إعدادات الجهاز ده» على الجهاز الرئيسي، وشكله: egsoft://connect?url=http://192.168.1.20:8000&key=... — وفيه اسم الفرع وعملته كمان."
   Pop $0
+
+  ${NSD_OnClick} $EgsoftRoleMain EgsoftRoleChanged
+  ${NSD_OnClick} $EgsoftRoleSub EgsoftRoleChanged
+  Call EgsoftRoleChanged
 
   nsDialogs::Show
 FunctionEnd
@@ -93,6 +132,8 @@ Function EgsoftDevicePageLeave
   ${If} $0 == ${BST_CHECKED}
     StrCpy $EgsoftRole "sub"
     ${NSD_GetText} $EgsoftLinkInput $EgsoftLink
+    StrCpy $EgsoftBranch ""
+    StrCpy $EgsoftCurrency ""
 
     ; بنشيل المسافات اللي بتيجي مع اللصق.
     ${Do}
@@ -164,17 +205,56 @@ Function EgsoftDevicePageLeave
   ${Else}
     StrCpy $EgsoftRole "main"
     StrCpy $EgsoftLink ""
+
+    ; اسم الفرع مطلوب على الجهاز الرئيسي: الرفع للوحة بيستخدمه، والبرنامج مش هيسأل عنه تاني.
+    ${NSD_GetText} $EgsoftBranchInput $EgsoftBranch
+    ${Do}
+      StrCpy $1 $EgsoftBranch 1
+      ${If} $1 == " "
+        StrCpy $EgsoftBranch $EgsoftBranch "" 1
+      ${Else}
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+    ${Do}
+      StrCpy $1 $EgsoftBranch "" -1
+      ${If} $1 == " "
+        StrCpy $EgsoftBranch $EgsoftBranch -1
+      ${Else}
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+    ${If} $EgsoftBranch == ""
+      MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب اسم الفرع (زي «الفرع الرئيسي»). الاسم ده بيظهر على لوحة المالك، ومش هيتسأل تاني من جوه البرنامج."
+      Abort
+    ${EndIf}
+
+    ${NSD_GetText} $EgsoftCurrencyInput $EgsoftCurrency
+    ${If} $EgsoftCurrency == ""
+      StrCpy $EgsoftCurrency "EGP"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
 !macro customInstall
   ; اختيار المثبّت بيتكتب في المكان اللي البرنامج بيقراه منه أول تشغيل.
+  ; الملف UTF-16LE مع BOM، عشان اسم الفرع بالعربي يتقرا صح، وReadINIStr بيقراه عادي في الترقية.
   CreateDirectory "$COMMONPROGRAMDATA\EGSOFT"
   ClearErrors
-  WriteINIStr "${EGSOFT_DEVICE_INI}" "device" "role" "$EgsoftRole"
-  WriteINIStr "${EGSOFT_DEVICE_INI}" "device" "link" "$EgsoftLink"
-  IfErrors 0 +2
+  FileOpen $0 "${EGSOFT_DEVICE_INI}" w
+  IfErrors egsoft_ini_failed
+  FileWriteByte $0 255
+  FileWriteByte $0 254
+  FileWriteUTF16LE $0 "[device]$\r$\n"
+  FileWriteUTF16LE $0 "role=$EgsoftRole$\r$\n"
+  FileWriteUTF16LE $0 "link=$EgsoftLink$\r$\n"
+  FileWriteUTF16LE $0 "branchName=$EgsoftBranch$\r$\n"
+  FileWriteUTF16LE $0 "currency=$EgsoftCurrency$\r$\n"
+  FileClose $0
+  Goto egsoft_ini_done
+  egsoft_ini_failed:
     MessageBox MB_ICONEXCLAMATION|MB_OK "مش قادر أكتب اختيار الجهاز في C:\ProgramData\EGSOFT. شغّل التسطيب كمسؤول أو ظبط صلاحيات المجلد وبعدها أعد التسطيب — من غير الملف ده البرنامج مش هيعرف إذا كان الجهاز رئيسي ولا فرعي."
+  egsoft_ini_done:
 
   ; جهاز فرعي: مفيش قاعدة بيانات على الجهاز خالص. بنشيل مجلد الباك اند اللي اتنسخ مع الملفات،
   ; فالجهاز بيبقى خفيف ومفيش عليه postgres ولا postgrest.

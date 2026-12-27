@@ -6,14 +6,16 @@ import { join } from 'node:path'
 // وبيعمل ملف صغير في مجلد بيانات البرنامج. البرنامج بيقرا الملف ده عند كل تشغيل، وهو المصدر
 // الوحيد للدور والعنوان والمفتاح. مفيش شاشة جوه البرنامج بتكتب فيهم.
 //
-// شكل الملف (المثبّت بيكتبه بـ WriteINIStr):
+// شكل الملف (المثبّت بيكتبه UTF-16LE مع BOM عشان الأسماء العربية تتحفظ صح):
 //   [device]
 //   role=main
 //   link=
+//   branchName=الفرع الرئيسي
+//   currency=EGP
 // أو
 //   [device]
 //   role=sub
-//   link=egsoft://connect?url=http://192.168.1.20:8000&key=...
+//   link=egsoft://connect?url=http://192.168.1.20:8000&key=...&branch=...&currency=EGP
 
 export type InstallerDeviceRole = 'main' | 'sub'
 
@@ -22,6 +24,9 @@ export type InstallerDevice = {
   url: string
   key: string
   link: string
+  // بيانات الفرع: الجهاز الرئيسي بيتسأل عنها وقت التثبيت، والفرعي بياخدها من كود الاتصال.
+  branchName: string
+  currency: string
   // رسالة للمستخدم لو الكود اللي اتقرا وقت التثبيت مش مفهوم. فاضية لو كل حاجة تمام.
   problem: string
   // مسار الملف اللي الاختيار اتقرا منه.
@@ -38,9 +43,17 @@ export const installerDevicePaths = (dataRoot: string): string[] => {
   return paths.filter((value, index) => paths.indexOf(value) === index)
 }
 
+// المثبّت بيكتب الملف UTF-16LE مع BOM (عشان العربي)، والبرنامج بيكتب علامة الدور ASCII.
+// بنقرا الاتنين.
+const decodeIni = (raw: Buffer): string => {
+  if (raw.length >= 2 && raw[0] === 0xff && raw[1] === 0xfe) return raw.subarray(2).toString('utf16le')
+  if (raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf) return raw.subarray(3).toString('utf8')
+  return raw.toString('utf8')
+}
+
 const readIni = (file: string): Record<string, string> => {
   const values: Record<string, string> = {}
-  const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
+  const text = decodeIni(readFileSync(file)).replace(/^\uFEFF/, '')
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line || line.startsWith(';') || line.startsWith('[')) continue
@@ -52,8 +65,9 @@ const readIni = (file: string): Record<string, string> => {
 }
 
 // نفس كود الاتصال اللي الجهاز الرئيسي بيبنيه: egsoft://connect?url=http://HOST:8000&key=...
-// العنوان بيتقبل http أو https، والمفتاح لازم يكون موجود.
-export const parseConnectLink = (value: string): { url: string; key: string } | null => {
+// العنوان بيتقبل http أو https، والمفتاح لازم يكون موجود. اسم الفرع والعملة اختياريين:
+// الجهاز الرئيسي بيحطّهم في الكود عشان الفرعي ياخدهم من غير ما حد يكتبهم تاني.
+export const parseConnectLink = (value: string): { url: string; key: string; branchName: string; currency: string } | null => {
   const text = String(value || '').trim()
   if (!/^egsoft:\/\/connect\?/i.test(text)) return null
   let parsed: URL
@@ -62,7 +76,19 @@ export const parseConnectLink = (value: string): { url: string; key: string } | 
   const key = String(parsed.searchParams.get('key') || '').trim()
   if (!/^https?:\/\/[A-Za-z0-9.\-]+(:\d{1,5})?$/i.test(url)) return null
   if (!key) return null
-  return { url, key }
+  return {
+    url,
+    key,
+    branchName: String(parsed.searchParams.get('branch') || '').trim(),
+    currency: normalizeCurrency(parsed.searchParams.get('currency'))
+  }
+}
+
+// العملات اللي المثبّت بيسأل عنها، وأي حاجة تانية بترجع فاضية عشان البرنامج يستخدم الافتراضي.
+export const INSTALLER_CURRENCIES = ['EGP', 'SAR']
+const normalizeCurrency = (value: string | null): string => {
+  const currency = String(value || '').trim().toUpperCase()
+  return INSTALLER_CURRENCIES.includes(currency) ? currency : ''
 }
 
 // علامة الدور اللي البرنامج بيكتبها كل تشغيل. المثبّت بيقراها لما يكون الجهاز اتنصب قبل
@@ -83,7 +109,18 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
     let values: Record<string, string>
     try { values = readIni(file) } catch { continue }
     const role: InstallerDeviceRole = values.role === 'sub' ? 'sub' : 'main'
-    if (role === 'main') return { role, url: '', key: '', link: '', problem: '', source: file }
+    if (role === 'main') {
+      return {
+        role,
+        url: '',
+        key: '',
+        link: '',
+        branchName: String(values.branchname || '').trim(),
+        currency: normalizeCurrency(values.currency || null),
+        problem: '',
+        source: file
+      }
+    }
     const link = values.link || ''
     const parsed = parseConnectLink(link)
     return {
@@ -91,6 +128,8 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
       url: parsed?.url || '',
       key: parsed?.key || '',
       link,
+      branchName: parsed?.branchName || '',
+      currency: parsed?.currency || '',
       problem: parsed ? '' : 'كود الاتصال اللي اتقرا وقت التثبيت مش مفهوم. أعد التثبيت بكود الجهاز الرئيسي.',
       source: file
     }

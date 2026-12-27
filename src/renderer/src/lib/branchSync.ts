@@ -131,11 +131,14 @@ export const syncRegistered = (config = readSyncConfig()) => Boolean(config.bran
 
 export const readSyncConfig = (): SyncConfig => {
   const saved = readJson<Partial<SyncConfig>>(CONFIG_KEY) || {}
+  // اسم الفرع وعملته بييجوا من المثبّت: الجهاز الرئيسي بيتسأل عنهم وقت التثبيت، والفرعي بياخدهم
+  // من كود الاتصال. البرنامج ما بيسألش عنهم تاني، وأي قيمة قديمة على الجهاز بتتبدّل.
+  const installed = typeof window === 'undefined' ? null : window.egsoft?.installerDevice
   return {
     shopCode: String(saved.shopCode || DEFAULT_SHOP_CODE).trim(),
     installCode: String(saved.installCode || '').trim().toUpperCase(),
-    branchName: String(saved.branchName || '').trim(),
-    currency: String(saved.currency || 'EGP').trim(),
+    branchName: String(installed?.branchName || saved.branchName || '').trim(),
+    currency: String(installed?.currency || saved.currency || 'EGP').trim(),
     branchCode: String(saved.branchCode || '').trim(),
     serverBranchCode: String(saved.serverBranchCode || '').trim(),
     branchId: String(saved.branchId || '').trim(),
