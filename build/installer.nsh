@@ -20,14 +20,19 @@
 !include "LogicLib.nsh"
 !include "WinMessages.nsh"
 
-; مجلد البيانات المشترك. NSIS 3.0.4 (اللي electron-builder بيستخدمه) ماعندهوش ثابت ليه،
-; فبنقراه من متغير البيئة — وهو نفس المجلد اللي البرنامج بيقراه (dataPath.ts).
-Var EgsoftDataDir
 !define EGSOFT_DIR "$EgsoftDataDir\EGSOFT"
 !define EGSOFT_DEVICE_INI "$EgsoftDataDir\EGSOFT\installer-device.ini"
 ; علامة بيكتبها البرنامج نفسه كل تشغيل بالدور اللي شغال بيه، عشان الترقية تعرف تختار نفس الدور
 ; على الأجهزة اللي اتنصبت قبل ما يكون فيه ملف اختيار.
 !define EGSOFT_ROLE_MARKER "$EgsoftDataDir\EGSOFT\device-role.ini"
+
+; الصفحة ومتغيّراتها ودوالها بتتبني في مثبّت البرنامج بس. بناء إلغاء التثبيت بيستخدم نفس الملف
+; من غير ما يركّب الصفحة، فأي حاجة هنا بتتبقى كود ميت وNSIS بيحذّر منها (6010 و6001).
+!ifndef BUILD_UNINSTALLER
+
+; مجلد البيانات المشترك. NSIS 3.0.4 (اللي electron-builder بيستخدمه) ماعندهوش ثابت ليه،
+; فبنقراه من متغير البيئة — وهو نفس المجلد اللي البرنامج بيقراه (dataPath.ts).
+Var EgsoftDataDir
 
 Function EgsoftDataDirInit
   ReadEnvStr $EgsoftDataDir "PROGRAMDATA"
@@ -275,3 +280,5 @@ FunctionEnd
     RMDir /r "$INSTDIR\resources\backend"
   ${EndIf}
 !macroend
+
+!endif
