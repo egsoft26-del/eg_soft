@@ -43,8 +43,11 @@ FunctionEnd
 
 Var EgsoftRoleMain
 Var EgsoftRoleSub
+Var EgsoftLinkLabel
 Var EgsoftLinkInput
+Var EgsoftBranchLabel
 Var EgsoftBranchInput
+Var EgsoftCurrencyLabel
 Var EgsoftCurrencyInput
 Var EgsoftRole
 Var EgsoftLink
@@ -56,14 +59,24 @@ Var EgsoftCurrency
   Page custom EgsoftDevicePageCreate EgsoftDevicePageLeave
 !macroend
 
+; كل دور بيشوف خاناته هو بس، والباقي بيتشال من الصفحة خالص (مش بيتعطّل):
+; الرئيسي: اسم الفرع وكود العملة. الفرعي: كود الاتصال. عشان الصفحة تفضل قصيرة ومفيش حاجة زيادة.
 Function EgsoftRoleChanged
   ${NSD_GetState} $EgsoftRoleSub $0
   ${If} $0 == ${BST_CHECKED}
-    EnableWindow $EgsoftBranchInput 0
-    EnableWindow $EgsoftCurrencyInput 0
+    ShowWindow $EgsoftBranchLabel ${SW_HIDE}
+    ShowWindow $EgsoftBranchInput ${SW_HIDE}
+    ShowWindow $EgsoftCurrencyLabel ${SW_HIDE}
+    ShowWindow $EgsoftCurrencyInput ${SW_HIDE}
+    ShowWindow $EgsoftLinkLabel ${SW_SHOW}
+    ShowWindow $EgsoftLinkInput ${SW_SHOW}
   ${Else}
-    EnableWindow $EgsoftBranchInput 1
-    EnableWindow $EgsoftCurrencyInput 1
+    ShowWindow $EgsoftBranchLabel ${SW_SHOW}
+    ShowWindow $EgsoftBranchInput ${SW_SHOW}
+    ShowWindow $EgsoftCurrencyLabel ${SW_SHOW}
+    ShowWindow $EgsoftCurrencyInput ${SW_SHOW}
+    ShowWindow $EgsoftLinkLabel ${SW_HIDE}
+    ShowWindow $EgsoftLinkInput ${SW_HIDE}
   ${EndIf}
 FunctionEnd
 
@@ -191,22 +204,15 @@ Function EgsoftDevicePageCreate
     Abort
   ${EndIf}
 
-  ; عنوان الصفحة في شريط الهيدر.
+  ; عنوان الصفحة في شريط الهيدر، والسؤال نفسه تحته مباشرة. مفيش شرح زيادة على الصفحة.
   GetDlgItem $0 $HWNDPARENT 1037
   SendMessage $0 ${WM_SETTEXT} 0 "STR:نوع الجهاز"
   GetDlgItem $0 $HWNDPARENT 1038
-  SendMessage $0 ${WM_SETTEXT} 0 "STR:الجهاز ده رئيسي ولا فرعي؟ الاختيار ده بيتحفظ في البرنامج ومش بيتغيّر من جواه بعد كده."
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:الجهاز ده رئيسي ولا فرعي؟"
 
-  StrCpy $2 "الجهاز ده رئيسي ولا فرعي؟ الاختيار بيتحدد هنا وقت التثبيت، عشان أي مستخدم للبرنامج ما يقدرش يغيّر نظام المحل من جواه."
-  ${If} ${FileExists} "$INSTDIR\resources\app.asar"
-    StrCpy $2 "$2 (ده تحديث لنسخة متثبتة قبل كده: راجع نوع الجهاز قبل ما تكمّل.)"
-  ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 22u "$2"
-  Pop $0
-
-  ${NSD_CreateRadioButton} 0 24u 100% 12u "جهاز رئيسي (Main): قاعدة البيانات بتتثبت على الجهاز ده"
+  ${NSD_CreateRadioButton} 0 0 100% 12u "جهاز رئيسي (Main)"
   Pop $EgsoftRoleMain
-  ${NSD_CreateRadioButton} 0 38u 100% 12u "جهاز فرعي (Sub): بيتصل بالجهاز الرئيسي، ومن غير قاعدة بيانات على الجهاز ده"
+  ${NSD_CreateRadioButton} 0 16u 100% 12u "جهاز فرعي (Sub)"
   Pop $EgsoftRoleSub
 
   ${If} $EgsoftRole == "sub"
@@ -215,14 +221,15 @@ Function EgsoftDevicePageCreate
     ${NSD_Check} $EgsoftRoleMain
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 56u 100% 10u "بيانات الفرع (للجهاز الرئيسي):"
-  Pop $0
-  ${NSD_CreateText} 0 66u 100% 12u "$EgsoftBranch"
+  ; خانات الجهاز الرئيسي. نفس المكان اللي فيه خانة الاتصال، فأي دور بياخد نفس المساحة من غير فراغ.
+  ${NSD_CreateLabel} 0 40u 100% 10u "اسم الفرع"
+  Pop $EgsoftBranchLabel
+  ${NSD_CreateText} 0 50u 100% 12u "$EgsoftBranch"
   Pop $EgsoftBranchInput
-  ${NSD_CreateLabel} 0 80u 100% 8u "كود العملة (اكتب أي كود، والفاضي EGP):"
-  Pop $0
+  ${NSD_CreateLabel} 0 68u 100% 10u "كود العملة"
+  Pop $EgsoftCurrencyLabel
   ; قائمة قابلة للكتابة (CBS_DROPDOWN): فيها الأكواد الشائعة، والمستخدم بيكتب أي كود تاني بنفسه.
-  ${NSD_CreateComboBox} 0 88u 100% 90u
+  ${NSD_CreateComboBox} 0 78u 100% 90u
   Pop $EgsoftCurrencyInput
   ${NSD_CB_AddString} $EgsoftCurrencyInput "EGP"
   ${NSD_CB_AddString} $EgsoftCurrencyInput "SAR"
@@ -242,12 +249,11 @@ Function EgsoftDevicePageCreate
   ; بنكتب الكود المحفوظ في الخانة زي ما هو، حتى لو مش من الأكواد اللي في القائمة.
   ${NSD_SetText} $EgsoftCurrencyInput "$EgsoftCurrency"
 
-  ${NSD_CreateLabel} 0 104u 100% 10u "كود الاتصال من الجهاز الرئيسي (للجهاز الفرعي بس):"
-  Pop $0
-  ${NSD_CreateText} 0 114u 100% 12u "$EgsoftLink"
+  ; خانة الجهاز الفرعي بس: كود الاتصال من الجهاز الرئيسي.
+  ${NSD_CreateLabel} 0 40u 100% 10u "كود الاتصال من الجهاز الرئيسي"
+  Pop $EgsoftLinkLabel
+  ${NSD_CreateText} 0 50u 100% 12u "$EgsoftLink"
   Pop $EgsoftLinkInput
-  ${NSD_CreateLabel} 0 128u 100% 26u "الكود بتلاقيه في شاشة «إعدادات الجهاز ده» على الجهاز الرئيسي، وشكله: egsoft://connect?url=http://192.168.1.20:8000&key=... — وفيه اسم الفرع وعملته كمان."
-  Pop $0
 
   ${NSD_OnClick} $EgsoftRoleMain EgsoftRoleChanged
   ${NSD_OnClick} $EgsoftRoleSub EgsoftRoleChanged
