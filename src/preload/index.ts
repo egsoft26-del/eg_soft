@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   identityRead: (): Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-read'),
   identityWrite: (identity: { deviceId?: string; branchCode?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
+  // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
+  ownerPasswordChanged: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:owner-password-changed'),
   reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
   backendManaged: (): Promise<{ managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed'),
   setBackendManaged: (managed: boolean): Promise<{ ok: boolean; managed: boolean }> => ipcRenderer.invoke('egsoft:backend-managed-set', managed),
@@ -70,6 +72,7 @@ export type EgsoftBridge = {
   identityRead: () => Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   identityWrite: (identity: { deviceId?: string; branchCode?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
+  ownerPasswordChanged: () => Promise<{ ok: boolean }>
   reloadApp: () => Promise<{ ok: boolean }>
   backendManaged: () => Promise<{ managed: boolean }>
   setBackendManaged: (managed: boolean) => Promise<{ ok: boolean; managed: boolean }>

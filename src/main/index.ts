@@ -3,7 +3,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, startBackend, stopBackend } from './backend'
+import { backendState, markOwnerPasswordChanged, startBackend, stopBackend } from './backend'
 import { backupStatus, backupsDir, runBackup, startDailyBackup } from './backup'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
@@ -278,6 +278,9 @@ const machineFingerprint = () => {
   } catch { /* مش مقروء: بنكمل باسم الجهاز */ }
   try { return hostname() } catch { return '' }
 }
+ipcMain.handle('egsoft:owner-password-changed', () => {
+  try { markOwnerPasswordChanged(); return { ok: true } } catch (error) { return { ok: false, message: String(error) } }
+})
 ipcMain.handle('egsoft:identity-read', () => {
   try {
     if (!existsSync(identityPath())) return { ok: true, machineId: machineFingerprint(), identity: null }

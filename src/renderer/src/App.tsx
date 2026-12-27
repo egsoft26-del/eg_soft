@@ -6,6 +6,7 @@ import NewOrderPage from './pages/NewOrderPage'
 import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
 import SubscriptionPage from './pages/SubscriptionPage'
+import ChangePasswordPage from './pages/ChangePasswordPage'
 import StartupGate from './pages/StartupGate'
 import { startBranchSync } from './lib/branchSync'
 import MenuManagementPage from './pages/MenuManagementPage'
@@ -46,6 +47,26 @@ export default function App() {
   const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string; ownerPassword?: string } | null>(null)
   // شاشة التشغيل بتفضل ظاهرة بكلمة سر المالك لحد ما يقر إنه كتبها.
   const [ownerPasswordSeen, setOwnerPasswordSeen] = useState(false)
+  // أول دخول بعد التنصيب: لازم يتغيّر الباسورد قبل أي شاشة تانية.
+  // لو السؤال نفسه فشل (نسخة قديمة من غير الدالة) بنكمّل عادي: ما بنقفلش المحل بسبب خطأ.
+  const [mustChangePassword, setMustChangePassword] = useState(false)
+  useEffect(() => {
+    let alive = true
+    const db = supabase
+    if (!session || !db) { setMustChangePassword(false); return }
+    const ask = async () => {
+      try {
+        const result = await db.rpc('my_password_state')
+        if (!alive) return
+        const body = (result.data || {}) as { ok?: boolean; must_change_password?: boolean }
+        // أي فشل في السؤال معناه «مفيش طلب تغيير»: البرنامج بيكمّل بدل ما يقفل الشاشة على صاحب المحل.
+        setMustChangePassword(Boolean(result.error) ? false : Boolean(body?.ok && body?.must_change_password))
+      } catch { if (alive) setMustChangePassword(false) }
+    }
+    void ask()
+    return () => { alive = false }
+  }, [session])
+
   useEffect(() => {
     const bridge = window.egsoft
     if (!bridge?.backendManaged) return
@@ -237,6 +258,12 @@ export default function App() {
   // كلمة السر دي بتتعرض مرة واحدة، وما ينفعش تفلت منه وهو مش واخد باله.
   if (backend && (backend.phase !== 'ready' || (backend.ownerPassword && !ownerPasswordSeen))) return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} onOwnerPasswordSeen={() => setOwnerPasswordSeen(true)} />
   if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} initialError={globalError} onConsumeInitialError={() => setGlobalError('')} />
+  // الباسورد الأول لازم يتغيّر قبل أي شاشة. الفشل في التغيير بيسيب المستخدم داخل ومش بيقفله.
+  if (mustChangePassword) return <ChangePasswordPage
+    userName={String((session.user.user_metadata as { display_name?: string } | undefined)?.display_name || '')}
+    onDone={() => setMustChangePassword(false)}
+    onLogout={() => void logout()}
+  />
   if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">
