@@ -635,6 +635,8 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
   }
 }
 
+export const syncBusy = () => running
+
 export const syncBackoffMs = () => Math.min(REPOST_EVERY, 15000 * Math.pow(2, Math.min(failureCount, 5)))
 
 // يوم التشغيل اللي بنشتغل عليه دلوقتي: المفتوح، ولو مفيش (بعد الإقفال) آخر يوم.

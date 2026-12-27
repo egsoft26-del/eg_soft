@@ -1,11 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { isIP, Socket } from 'node:net'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, markOwnerPasswordChanged, startBackend, stopBackend } from './backend'
-import { backupStatus, backupsDir, runBackup, startDailyBackup } from './backup'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { backendState, dataRootPath, markOwnerPasswordChanged, startBackend, stopBackend } from './backend'
+import { backupStatus, backupsDir, lastBackupPath, runBackup, startDailyBackup } from './backup'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
@@ -278,6 +278,39 @@ const machineFingerprint = () => {
   } catch { /* مش مقروء: بنكمل باسم الجهاز */ }
   try { return hostname() } catch { return '' }
 }
+// نقل الجهاز لمحل تاني: نسخة احتياطية إجبارية في مجلد بيختاره هو، وبعدها بنأرشف مجلد بيانات
+// المحل القديم (بنعيد تسميته) وبنسيب البرنامج يبدأ بقاعدة جديدة. مفيش حذف: البيانات القديمة بتفضل على الجهاز.
+ipcMain.handle('egsoft:choose-folder', async () => {
+  try {
+    const result = await dialog.showOpenDialog({ title: 'اختار مجلد النسخة الاحتياطية', properties: ['openDirectory', 'createDirectory'] })
+    if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true }
+    return { ok: true, path: result.filePaths[0] }
+  } catch (error) { return { ok: false, message: String(error) } }
+})
+
+ipcMain.handle('egsoft:branch-reset', async (_event, options: { folder?: string; confirmShopName?: string; shopName?: string }) => {
+  try {
+    const folder = String(options?.folder || '')
+    const confirm = String(options?.confirmShopName || '').trim()
+    const shopName = String(options?.shopName || '').trim()
+    if (!folder) return { ok: false, message: 'اختار مجلد النسخة الاحتياطية الأول.' }
+    if (!shopName || confirm !== shopName) return { ok: false, message: 'اسم المحل اللي كتبته مش مطابق. اكتبه زي ما هو عشان نتأكد.' }
+    // 1) نسخة احتياطية إجبارية قبل أي حاجة، وبنروح بيها للمجلد اللي اختاره.
+    await runBackup('before-branch-reset')
+    const latest = lastBackupPath()
+    if (!latest || !existsSync(latest)) return { ok: false, message: 'النسخة الاحتياطية ما اتعملتش، فما اتعملش أي حاجة.' }
+    mkdirSync(folder, { recursive: true })
+    const target = join(folder, basename(latest))
+    copyFileSync(latest, target)
+    if (!existsSync(target) || statSync(target).size < 1024) return { ok: false, message: 'نسخة المجلد اللي اخترته ما اتحفظتش كاملة، فما اتعملش أي حاجة.' }
+    // 2) بنوقف قاعدة البيانات، وبعدها بنأرشف مجلد بيانات المحل القديم بالكامل.
+    await stopBackend()
+    const source = dataRootPath()
+    const archived = source + '-archived-' + new Date().toISOString().replace(/[:.]/g, '-')
+    renameSync(source, archived)
+    return { ok: true, backupPath: target, archivedTo: archived }
+  } catch (error) { return { ok: false, message: String(error) } }
+})
 ipcMain.handle('egsoft:owner-password-changed', () => {
   try { markOwnerPasswordChanged(); return { ok: true } } catch (error) { return { ok: false, message: String(error) } }
 })

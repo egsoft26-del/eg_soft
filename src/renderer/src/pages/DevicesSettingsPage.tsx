@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Monitor, Printer, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
+import DeviceMoveCard from './DeviceMoveCard'
 import { ensureBranchIdentity, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
@@ -415,5 +416,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       <div><span>عنوان الاتصال</span><b dir="ltr">{saved.url || '—'}</b></div>
       <div><span>النسخة</span><b>{info?.isPackaged ? 'مثبتة' : 'تشغيل تطوير'}</b></div>
     </section>
+
+    <DeviceMoveCard shopName={sync.branchName || sync.shopCode} onDone={() => { setNotice('الجهاز اتنقل لمحل جديد. سجّل الفرع الجديد من نفس الشاشة.') }} />
   </div>
 }

@@ -60,6 +60,8 @@ export const listBackups = () => {
   }
 }
 
+export const lastBackupPath = () => { try { const files = listBackups(); return files.length ? join(backupsDir(), files[0].name) : '' } catch { return '' } }
+
 export const backupStatus = (): BackupStatus => {
   const backups = listBackups()
   const newest = backups[0]

@@ -66,3 +66,27 @@ $$;
 
 grant execute on function public.my_password_state() to anon, authenticated, service_role;
 grant execute on function public.change_own_password(text, text) to anon, authenticated, service_role;
+
+-- التحقق من باسورد المستخدم الحالي من غير تغييره (بيستخدم قبل الخطوات الخطيرة، زي نقل الجهاز لمحل تاني).
+create or replace function public.verify_own_password(p_password text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, private, auth, extensions
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_hash text;
+begin
+  if v_user is null then
+    return jsonb_build_object('ok', false, 'error', 'مش مسجل دخول.');
+  end if;
+  select password_hash into v_hash from private.app_credentials where user_id = v_user;
+  if v_hash is null then
+    return jsonb_build_object('ok', false, 'error', 'مفيش باسورد مسجل للمستخدم ده.');
+  end if;
+  return jsonb_build_object('ok', true, 'valid', extensions.crypt(coalesce(p_password, ''), v_hash) = v_hash);
+end
+$$;
+
+grant execute on function public.verify_own_password(text) to anon, authenticated, service_role;
