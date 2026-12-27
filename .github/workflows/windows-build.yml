@@ -1,0 +1,69 @@
+# بناء مثبّت الويندوز على GitHub: كل مرة بتشتغل، بتطلّع ملف .exe جاهز للتحميل.
+# الأسرار (بيئة البناء) بتتحط في Settings → Secrets and variables → Actions:
+#   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_EGSOFT_LICENSE_SECRET
+# ومفيش أي سر في المستودع.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [local-stack]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # البرنامج بياخد عنوان المشروع ومفتاحه وسر الترخيص من بيئة البناء وقت البناء نفسه.
+      - name: Write the build environment
+        shell: pwsh
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_EGSOFT_LICENSE_SECRET: ${{ secrets.VITE_EGSOFT_LICENSE_SECRET }}
+        run: |
+          if (-not $env:VITE_SUPABASE_URL -or -not $env:VITE_SUPABASE_PUBLISHABLE_KEY -or -not $env:VITE_EGSOFT_LICENSE_SECRET) {
+            Write-Host 'A build secret is missing. Add VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY and VITE_EGSOFT_LICENSE_SECRET in Settings -> Secrets -> Actions.'
+            exit 1
+          }
+          "VITE_SUPABASE_URL=$env:VITE_SUPABASE_URL" | Set-Content -Encoding utf8 .env
+          "VITE_SUPABASE_PUBLISHABLE_KEY=$env:VITE_SUPABASE_PUBLISHABLE_KEY" | Add-Content -Encoding utf8 .env
+          "VITE_EGSOFT_LICENSE_SECRET=$env:VITE_EGSOFT_LICENSE_SECRET" | Add-Content -Encoding utf8 .env
+
+      # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
+      # وبعدها electron-vite build، وبعدها electron-builder.
+      - name: Build the Windows installer
+        run: npm run dist:win
+
+      - name: Show what was built
+        shell: pwsh
+        run: Get-ChildItem dist -File | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: egsoft-pos-windows
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+          if-no-files-found: error
+
+      # A permanent, public download link: the newest build is always at
+      # https://github.com/<owner>/<repo>/releases/latest
+      - name: Publish the installer
+        if: github.ref == 'refs/heads/local-stack'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'build-' + (Get-Date -Format 'yyyyMMdd-HHmm')
+          gh release create $tag (Get-ChildItem dist/*.exe | ForEach-Object FullName) (Get-ChildItem dist/*.blockmap -ErrorAction SilentlyContinue | ForEach-Object FullName) --title "EG SOFT POS $tag" --notes "Windows installer, built from the latest push." --latest
