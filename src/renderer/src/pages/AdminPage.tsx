@@ -2,13 +2,25 @@ import { useEffect, useState } from 'react'
 import { MakerContactDialog } from '../components/MakerContact'
 import LicenceCard from '../components/LicenceCard'
 import { supabase } from '../lib/supabase'
-import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor, Laptop, BadgeCheck } from 'lucide-react'
+import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor, Laptop, BadgeCheck, MessageSquareWarning } from 'lucide-react'
+import { fetchUnreadComplaints } from '../lib/complaints'
 import { useShopScreens } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
 
-type Props = { onOpenDevices: () => void; onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
+type Props = { onOpenDevices: () => void; onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenComplaints: () => void; isOwner: boolean; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
 
-export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onOpenEmployees, onOpenAttendance, onOpenRevenue, onOpenUsers, onOpenKds, onOpenInNewWindow, onLogout, canOpen }: Props) {
+export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpenPrinters, onOpenInventory, onOpenEmployees, onOpenAttendance, onOpenRevenue, onOpenUsers, onOpenKds, onOpenComplaints, isOwner, onOpenInNewWindow, onLogout, canOpen }: Props) {
+  // عدد الشكاوى الجديدة: بيتسأل كل دقيقة، عشان صاحب المحل يشوف إن فيه رسالة مستنية
+  // من غير ما يفتح الشاشة.
+  const [unreadComplaints, setUnreadComplaints] = useState(0)
+  useEffect(() => {
+    if (!isOwner) return
+    let alive = true
+    const ask = () => { void fetchUnreadComplaints().then((count) => { if (alive) setUnreadComplaints(count) }) }
+    ask()
+    const timer = window.setInterval(ask, 60 * 1000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [isOwner])
   const [makerOpen, setMakerOpen] = useState(false)
   // الشاشات اللي المحل قفلها من الإعدادات: بختفي مدخلها من القايمة ومن الاختصارات.
   const screens = useShopScreens()
@@ -56,6 +68,7 @@ export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpen
       {canOpen("pos.view") && <div className="admin-menu-row"><button className="admin-menu-item active" onClick={onOpenPos}><LayoutDashboard size={19}/><span>الإدارة الشاملة</span><ChevronLeft size={16} className="admin-menu-arrow"/></button><button className="admin-open-window" type="button" title="فتح الإدارة الشاملة في نافذة جديدة" aria-label="فتح الإدارة الشاملة في نافذة جديدة" onClick={() => onOpenInNewWindow('pos')}><ExternalLink size={15}/></button></div>}
       <div className="admin-menu-title admin-menu-title-spaced">الاستخدام اليومي</div>
       {screens.inventory && canOpen("inventory.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenInventory}><Warehouse size={18}/><span>إدارة المخزن</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح إدارة المخزن في نافذة جديدة" aria-label="فتح إدارة المخزن في نافذة جديدة" onClick={() => onOpenInNewWindow('inventory')}><ExternalLink size={15}/></button></div>}
+      {isOwner && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenComplaints}><MessageSquareWarning size={18}/><span>شكاوى العملاء</span>{unreadComplaints ? <b className="admin-menu-badge">{unreadComplaints}</b> : null}<ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح الشكاوى في نافذة جديدة" aria-label="فتح الشكاوى في نافذة جديدة" onClick={() => onOpenInNewWindow('complaints')}><ExternalLink size={15}/></button></div>}
       {canOpen("menu.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenMenu}><Package size={18}/><span>إدارة المنيو</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح إدارة المنيو في نافذة جديدة" aria-label="فتح إدارة المنيو في نافذة جديدة" onClick={() => onOpenInNewWindow('menu')}><ExternalLink size={15}/></button></div>}
       {canOpen("revenue.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenRevenue}><Wallet size={18}/><span>الإيراد اليومي</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح الإيراد اليومي في نافذة جديدة" aria-label="فتح الإيراد اليومي في نافذة جديدة" onClick={() => onOpenInNewWindow('revenue')}><ExternalLink size={15}/></button></div>}
       {canOpen("employees.view") && <div className="admin-menu-row"><button className="admin-menu-static admin-menu-clickable" onClick={onOpenEmployees}><Users size={18}/><span>إدارة الموظفين</span><ChevronLeft size={15}/></button><button className="admin-open-window" type="button" title="فتح إدارة الموظفين في نافذة جديدة" aria-label="فتح إدارة الموظفين في نافذة جديدة" onClick={() => onOpenInNewWindow('employees')}><ExternalLink size={15}/></button></div>}
@@ -79,6 +92,7 @@ export default function AdminPage({ onOpenDevices, onOpenPos, onOpenMenu, onOpen
         {kdsOn && canOpen("kds.manage") && <button className="admin-shortcut primary" onClick={onOpenKds}><span className="admin-shortcut-icon"><Monitor size={23}/></span><span><b>إدارة شاشات التشغيل</b><small>إضافة شاشات المطبخ والبار والريسيبشن</small></span><ChevronLeft size={18}/></button>}
         <button className="admin-shortcut primary" onClick={onOpenDevices}><span className="admin-shortcut-icon"><Laptop size={23}/></span><span><b>إعدادات الجهاز ده</b><small>طابعة الجهاز، رفع الفرع، النسخ الاحتياطية، والفتح مع الويندوز</small></span><ChevronLeft size={18}/></button>
         {screens.inventory && canOpen("inventory.view") && <button className="admin-shortcut primary" onClick={onOpenInventory}><span className="admin-shortcut-icon"><Warehouse size={23}/></span><span><b>إدارة المخزن</b><small>أرصدة الخامات والطلبيات والطباعة</small></span><ChevronLeft size={18}/></button>}
+        {isOwner && <button className="admin-shortcut primary" onClick={onOpenComplaints}><span className="admin-shortcut-icon"><MessageSquareWarning size={23}/></span><span><b>شكاوى العملاء{unreadComplaints ? ` (${unreadComplaints})` : ''}</b><small>الشكاوى اللي العملاء بيبعتها من الكود اللي على الفاتورة</small></span><ChevronLeft size={18}/></button>}
         {canOpen("revenue.view") && <button className="admin-shortcut primary" onClick={onOpenRevenue}><span className="admin-shortcut-icon"><Wallet size={23}/></span><span><b>الإيراد اليومي</b><small>إجمالي المبيعات والكاش والفيزا وإيراد كل بارتشن</small></span><ChevronLeft size={18}/></button>}
         {canOpen("employees.view") && <button className="admin-shortcut primary" onClick={onOpenEmployees}><span className="admin-shortcut-icon"><Users size={23}/></span><span><b>إدارة الموظفين</b><small>بيانات الموظفين والرواتب والحضور</small></span><ChevronLeft size={18}/></button>}
         {canOpen("attendance.view") && <button className="admin-shortcut primary" onClick={onOpenAttendance}><span className="admin-shortcut-icon"><Clock3 size={23}/></span><span><b>الحضور والانصراف</b><small>تسجيل حركات الموظفين ومراجعتها</small></span><ChevronLeft size={18}/></button>}

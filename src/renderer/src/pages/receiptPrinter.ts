@@ -1,8 +1,8 @@
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { readLocalReceiptPrinter } from '../lib/devicePrinter'
-import { barcodeSvg } from '../lib/barcode'
-import { qrSvg } from '../lib/qr'
+import { readSyncConfig } from '../lib/branchSync'
+import { buildCustomerReceiptHtml, type CustomerReceiptSettings } from './receiptHtml'
 
 const money = (n: number) =>
   Number(n || 0).toLocaleString('en-US', {
@@ -217,7 +217,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     const cashier = await supabase.from('app_users').select('display_name').eq('id', currentUser.data.user.id).maybeSingle()
     if (!cashier.error) cashierName = cashier.data?.display_name || ''
   }
-  const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string; footer_rotation_index?: number; footer_rotation_orders?: Record<string, number>; layout_sections?: {id:string;enabled:boolean;font_size:number;align:'right'|'center'|'left';bold:boolean}[] }
+  const receiptConfig = (receiptSettings.data?.customer_settings || {}) as CustomerReceiptSettings
   // جمل أسفل الفاتورة بتطبع بالترتيب اللي اتحفظت بيه: فاتورة أول جملة، اللي بعدها تانية...
   // الموضع محفوظ مع إعدادات الطباعة في الدورة، وبيتقدم مرة واحدة مع كل فاتورة عميل بتطبع فعلاً.
   // إعادة طباعة نفس الأوردر مش بتاخد موضع جديد وبتطبع نفس الجملة اللي طبعت قبل كده.
@@ -228,19 +228,6 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   const footerIndex = footerLines.length ? clampIndex(Number.isInteger(rememberedFooter) ? rememberedFooter : Number(receiptConfig.footer_rotation_index) || 0) : 0
   const footerLine = footerLines.length ? footerLines[footerIndex] : ''
   const isReprint = Number.isInteger(rememberedFooter)
-  // الرقم الضريبي بيتطبع تحت اسم المكان والعنوان في أول الفاتورة، ولو الخانة فاضية ما بيتطبعش خالص.
-  const taxNumber = String(receiptConfig.tax_number || '').trim()
-
-  const is58 = Number(printerEndpoint.paper_width) === 58
-  const width = is58 ? 384 : 512
-  const pad = Math.round(width * 4 / 80)
-
-  const type =
-    o.order_type === 'dine_in' ? 'صالة' : o.order_type === 'takeaway' ? 'تيك أواي' : 'دليفري'
-
-  const paid = Number(o.paid_amount || 0)
-  const total = Number(o.total || 0)
-  const hasWifiSession = !wifiSessions.error && (wifiSessions.data || []).length > 0
 
   const methodMap: Record<string, string> = {
     cash: 'كاش',
@@ -251,233 +238,49 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   }
   const methods = [...new Set((payments.data || []).map((p) => methodMap[p.payment_method] || p.payment_method))]
 
-  const qtyWidth = is58 ? 34 : 48
-  const unitWidth = is58 ? 62 : 88
-  const totalWidth = is58 ? 72 : 100
+  // كود QR على الفاتورة بقى رابط صفحة الشكوى بتاعة الفرع. الرابط بييجي من لوحة المالك
+  // وبيتحفظ على الجهاز، فلو النت قطع الفاتورة بتطبع بآخر رابط معروف.
+  const complaintUrl = readSyncConfig().complaintUrl
+  const hasWifiSession = !wifiSessions.error && (wifiSessions.data || []).length > 0
 
-  const rows = (items.data || [])
-    .map((i) => {
-      const nameHtml = `${esc(i.product_name)}${i.variant_name ? ' - ' + esc(i.variant_name) : ''}${
-        i.notes ? `<small>ملاحظة: ${esc(i.notes)}</small>` : ''
-      }`
-
-      if (is58) {
-        return `
-          <tr class="item-name-row">
-            <td class="item" colspan="4">${nameHtml}</td>
-          </tr>
-          <tr class="numbers-row">
-            <td></td>
-            <td class="num">${esc(i.quantity)}</td>
-            <td class="num">${money(Number(i.unit_price))}</td>
-            <td class="num">${money(Number(i.line_total))}</td>
-          </tr>
-        `
-      }
-
-      return `
-        <tr>
-          <td class="item">${nameHtml}</td>
-          <td class="num">${esc(i.quantity)}</td>
-          <td class="num">${money(Number(i.unit_price))}</td>
-          <td class="num">${money(Number(i.line_total))}</td>
-        </tr>
-      `
-    })
-    .join('')
-
-  const meta = (label: string, value: unknown, numeric = false, extraClass = '') =>
-    `<div class="meta ${extraClass}">
-      <span class="label">${label}</span>
-      <b class="value ${numeric ? 'num' : ''}">${esc(value ?? '—')}</b>
-    </div>`
-
-  const createdAt = new Date(o.created_at)
-  const defaultLayout = [
-    {id:'header',enabled:true,font_size:14,align:'center' as const,bold:true},
-    {id:'order',enabled:true,font_size:12,align:'right' as const,bold:false},
-    {id:'items',enabled:true,font_size:12,align:'right' as const,bold:false},
-    {id:'totals',enabled:true,font_size:13,align:'right' as const,bold:false},
-    {id:'payment',enabled:true,font_size:12,align:'right' as const,bold:false},
-    {id:'footer',enabled:true,font_size:12,align:'center' as const,bold:false},
-  ]
-  const layout = Array.isArray(receiptConfig.layout_sections) ? receiptConfig.layout_sections : defaultLayout
-  const sections: Record<string,string> = {
-    header: `<header class="head"><strong>${esc(receiptConfig.place_name || restaurant.data.name || 'المطعم')}</strong>${receiptConfig.place_number ? `<div>${esc(receiptConfig.place_number)}</div>` : ''}${(receiptConfig.branch_name || branch.data?.name) ? `<div>${esc(receiptConfig.branch_name || branch.data?.name)}</div>` : ''}${(receiptConfig.address || branch.data?.address) ? `<div class="small">${esc(receiptConfig.address || branch.data?.address)}</div>` : ''}${(receiptConfig.phone || branch.data?.phone) ? `<div class="small">${esc(receiptConfig.phone || branch.data?.phone)}</div>` : ''}${taxNumber ? `<div class="small tax">الرقم الضريبي: <span class="tax-num">${esc(taxNumber)}</span></div>` : ''}</header><div class="rule"></div>`,
-    order: `<section>${meta('نوع الطلب', type)}${o.order_type === 'delivery' && deliveryDriverName ? meta('اسم الطيار', deliveryDriverName) : ''}${o.order_type === 'delivery' && deliveryDriverPhone ? meta('رقم الطيار', deliveryDriverPhone) : ''}${tableLabel ? meta('الطاولة', tableLabel) : ''}${meta('رقم الفاتورة', 'SH' + o.invoice_number)}${meta('رقم الطلب', o.order_number)}${meta('التاريخ', createdAt.toLocaleDateString('ar-EG'))}${meta('الوقت', createdAt.toLocaleTimeString('ar-EG'))}${meta('الكاشير', cashierName || '—')}${o.customer_name ? meta('العميل', o.customer_name) : ''}${o.customer_phone ? meta('الهاتف', o.customer_phone) : ''}${o.customer_address ? meta('العنوان', o.customer_address) : ''}</section><div class="rule"></div>`,
-    items: `<table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>`,
-    totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}${(Number(o.wifi_amount) > 0 || hasWifiSession) ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''}${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
-    payment: `<section>${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}${meta('المدفوع', money(paid), true)}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
-    footer: `<footer class="footer">شكراً لزيارتكم${footerLine ? `<div class="small">${esc(footerLine)}</div>` : ''}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="qr">${qrSvg(receiptConfig.qr_value, is58 ? 88 : 112) || `<div class="small">${esc(receiptConfig.qr_value)}</div>`}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? (barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46) ? `<div class="barcode">${barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)}</div>` : `<div class="small">${esc(receiptConfig.barcode_value)}</div>`) : ''}</footer>`
-  }
-  const fontScale = is58 ? 1.3 : 1.6
-  const renderedSections = layout.filter(section => section.enabled && sections[section.id]).map(section => `<div style="font-size:${Math.round(Math.max(8,Math.min(24,Number(section.font_size)||12)) * fontScale)}px;text-align:${section.align};font-weight:${section.bold?'900':'700'}">${sections[section.id]}</div>`).join('')
-
-  const html = `<!doctype html>
-<html lang="ar" dir="rtl">
-<head>
-  <meta charset="utf-8">
-  <style>
-    @page { size: ${is58 ? '58mm' : '80mm'} auto; margin: 0; }
-    * { box-sizing: border-box; }
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: ${width}px;
-      min-width: ${width}px;
-      max-width: ${width}px;
-      background: #fff;
-      color: #000;
-      font-family: Tahoma, Arial, sans-serif;
-      direction: rtl;
-      font-weight: 700;
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
-    }
-    .receipt {
-      width: ${width}px;
-      max-width: ${width}px;
-      padding: 14px ${pad}px 20px;
-      font-size: ${is58 ? 15 : 21}px;
-      line-height: 1.5;
-      font-weight: 700;
-    }
-    .head {
-      text-align: center;
-      margin-bottom: 8px;
-    }
-    .head strong {
-      display: block;
-      font-size: 1.4em;
-    }
-    .small {
-      font-size: 0.85em;
-      overflow-wrap: break-word;
-      word-break: normal;
-    }
-    .head .tax {
-      margin-top: 3px;
-    }
-    .tax-num {
-      direction: ltr;
-      unicode-bidi: isolate;
-      font-family: Consolas, monospace;
-      font-variant-numeric: tabular-nums;
-      overflow-wrap: anywhere;
-    }
-    .meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8px;
-      margin: 4px 0;
-      width: 100%;
-    }
-    .label {
-      flex: 1 1 auto;
-      min-width: 0;
-      text-align: right;
-      overflow-wrap: break-word;
-      word-break: normal;
-    }
-    .value {
-      flex: 0 0 auto;
-      max-width: 62%;
-      text-align: left;
-      overflow-wrap: break-word;
-      word-break: normal;
-      font-weight: bold;
-    }
-    .num {
-      direction: ltr;
-      unicode-bidi: isolate;
-      text-align: left;
-      white-space: nowrap;
-      font-family: Consolas, monospace;
-      font-variant-numeric: tabular-nums;
-      font-size: 0.92em;
-    }
-    .rule {
-      border-top: 1px dashed #000;
-      margin: 9px 0;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
-      direction: rtl;
-    }
-    th, td {
-      padding: 5px 3px;
-      vertical-align: top;
-      border-bottom: 1px solid #777;
-    }
-    th {
-      font-size: 0.85em;
-      text-align: center;
-    }
-    th:first-child { text-align: right; }
-    .item {
-      text-align: right;
-      font-weight: bold;
-      overflow-wrap: break-word;
-      word-break: normal;
-    }
-    .item small {
-      display: block;
-      font-size: 0.8em;
-      font-weight: normal;
-      padding-right: 6px;
-      margin-top: 2px;
-    }
-    .item-name-row td {
-      border-bottom: none;
-      padding-bottom: 2px;
-    }
-    .numbers-row td:first-child {
-      border-bottom: 1px solid #777;
-    }
-    .totals {
-      width: 100%;
-      border: 1px solid #000;
-      padding: 7px;
-      margin-top: 9px;
-    }
-    .grand {
-      font-size: 1.25em;
-      font-weight: bold;
-      border-top: 2px solid #000;
-      margin-top: 7px;
-      padding-top: 7px;
-    }
-    .footer {
-      text-align: center;
-      margin-top: 12px;
-      font-size: 0.95em;
-    }
-    .qr {
-      width: 24mm;
-      min-height: 24mm;
-      border: 1px solid #000;
-      margin: 8px auto 0;
-      padding: 2px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .qr svg {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-  </style>
-</head>
-<body>
-  <main class="receipt">
-    ${renderedSections}
-  </main>
-</body>
-</html>`
+  const html = buildCustomerReceiptHtml({
+    paperWidth: Number(printerEndpoint.paper_width),
+    settings: receiptConfig,
+    restaurantName: String(restaurant.data.name || ''),
+    branch: branch.data ?? null,
+    order: {
+      invoice_number: o.invoice_number,
+      order_number: o.order_number,
+      order_type: o.order_type,
+      created_at: o.created_at,
+      subtotal: Number(o.subtotal),
+      delivery_fee: Number(o.delivery_fee),
+      wifi_amount: Number(o.wifi_amount),
+      service_amount: Number(o.service_amount),
+      tax_amount: Number(o.tax_amount),
+      discount: Number(o.discount),
+      total: Number(o.total),
+      paid_amount: Number(o.paid_amount),
+      customer_name: o.customer_name,
+      customer_phone: o.customer_phone,
+      customer_address: o.customer_address,
+    },
+    items: (items.data || []).map((item) => ({
+      product_name: item.product_name,
+      variant_name: item.variant_name,
+      quantity: Number(item.quantity),
+      unit_price: Number(item.unit_price),
+      line_total: Number(item.line_total),
+      notes: item.notes,
+    })),
+    paymentMethods: methods,
+    cashierName,
+    tableLabel,
+    driver: deliveryDriverName || deliveryDriverPhone ? { name: deliveryDriverName, phone: deliveryDriverPhone } : null,
+    hasWifiSession,
+    complaintUrl,
+    footerLine,
+  })
 
   const result = await window.egsoft.printReceipt({
     html,

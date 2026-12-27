@@ -45,6 +45,9 @@ export type SyncConfig = {
   // البرنامج ما بيكوّنش العنوان بنفسه أبدًا.
   menuSlug: string
   menuUrl: string
+  // رابط صفحة الشكوى بتاعة الفرع ده: بييجي من اللوحة (زي رابط المنيو)، وهو اللي بيتطبع
+  // في كود QR على الفاتورة. البرنامج ما بيكوّنش الرابط بنفسه أبدًا.
+  complaintUrl: string
 }
 
 export type SyncState = {
@@ -165,6 +168,7 @@ export const readSyncConfig = (): SyncConfig => {
     keyOverride: String(saved.keyOverride || '').trim(),
     menuSlug: String(saved.menuSlug || '').trim(),
     menuUrl: String(saved.menuUrl || '').trim(),
+    complaintUrl: String(saved.complaintUrl || '').trim(),
   }
 }
 
@@ -333,6 +337,9 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   if (row && row.ok === false) return { ok: false, message: String(row.error || 'اللوحة رفضت تسجيل الفرع.') }
   if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
   saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || ''), menuSlug: String(row.menu_slug || config.menuSlug || ''), menuUrl: String(row.menu_url || config.menuUrl || '') })
+  // رابط الشكوى بيتجاب مرة واحدة بعد التسجيل، وبيفضل محفوظ على الجهاز عشان الفاتورة تطبع
+  // حتى لو النت قطع. فشله ما بيوقفش التسجيل.
+  void refreshComplaintLink()
   writeSyncState({
     registeredAt: new Date().toISOString(),
     lastStatus: 'idle',
@@ -622,6 +629,20 @@ const readServerSubscriptionValue = (row: Record<string, unknown> | null): Serve
 
 export const readServerSubscription = (): ServerSubscription | null => readJson<ServerSubscription>(SERVER_SUBSCRIPTION_KEY)
 
+// رابط الشكوى بيتجاب من اللوحة بمفتاح الفرع، واللوحة هي اللي بتولّد التوكن أول مرة.
+// بنسأل عنه لما يكون ناقص بس: الرابط ثابت، ولو النت قطع الفاتورة بتطبع بآخر رابط معروف.
+export const refreshComplaintLink = async (config = readSyncConfig()): Promise<string> => {
+  if (!config.branchId || !config.ingestKey) return ''
+  const result = await rpc('branch_complaint_link', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey }, config)
+  if (!result.ok) return ''
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { ok?: boolean; url?: string } | null
+  const url = String(row?.url || '').trim()
+  if (!row?.ok || !url) return ''
+  const current = readSyncConfig()
+  if (url !== current.complaintUrl) saveSyncConfig({ ...current, complaintUrl: url })
+  return url
+}
+
 export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string }> => {
   if (!config.branchId || !config.ingestKey) return { requested: false, message: '' }
   const result = await rpc('claim_sync_request', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey }, config)
@@ -638,6 +659,8 @@ export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ req
       saveSyncConfig({ ...current, menuSlug: menuSlug || current.menuSlug, menuUrl: menuUrl || current.menuUrl })
     }
   }
+  // رابط الشكوى: بنسأل عنه مع نفس السؤال الدوري لحد ما يوصل مرة واحدة، وبعدها بنسيبه.
+  if (!readSyncConfig().complaintUrl) void refreshComplaintLink(config)
   return { requested: Boolean(row?.requested), message: '' }
 }
 

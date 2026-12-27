@@ -5,10 +5,15 @@ import { describeDbError } from '../lib/dbErrors'
 import { qrSvg } from '../lib/qr'
 import { barcodeSvg } from '../lib/barcode'
 import { normalizeIntegerInput } from '../lib/numbers'
+import { readSyncConfig, refreshComplaintLink } from '../lib/branchSync'
+import { buildCustomerReceiptHtml, type SocialAccount } from './receiptHtml'
 
 type Department = { id: string; name: string; number: string; printer_id: string; copies: string; footer: string }
 type LayoutSection = { id: string; label: string; enabled: boolean; font_size: number; align: 'right' | 'center' | 'left'; bold: boolean }
-type Customer = { layout_sections: LayoutSection[]; place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; qr_enabled: boolean; qr_value: string; barcode_enabled: boolean; barcode_value: string; footer_rotation_index?: number }
+// كود QR على الفاتورة بقى صفحة الشكوى بتاعة الفرع، مش محتوى حر بيكتبه المستخدم:
+// الرابط بييجي من لوحة المالك، والتوكن بتاع الفرع هو اللي بيتحط في الكود.
+// حسابات التواصل بتطبع أسماء بس تحت الكود، بالترتيب اللي المستخدم بيكتبه.
+type Customer = { layout_sections: LayoutSection[]; place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; complaint_qr_enabled: boolean; social_accounts: SocialAccount[]; barcode_enabled: boolean; barcode_value: string; footer_rotation_index?: number }
 const defaultLayout: LayoutSection[] = [
   {id:'header',label:'بيانات المطعم',enabled:true,font_size:14,align:'center',bold:true},
   {id:'order',label:'بيانات الطلب والعميل',enabled:true,font_size:12,align:'right',bold:false},
@@ -17,7 +22,7 @@ const defaultLayout: LayoutSection[] = [
   {id:'payment',label:'بيانات الدفع',enabled:true,font_size:12,align:'right',bold:false},
   {id:'footer',label:'التذييل والأكواد',enabled:true,font_size:12,align:'center',bold:false},
 ]
-const emptyCustomer: Customer = { layout_sections: defaultLayout, place_number:'',place_name:'',branch_name:'',address:'',phone:'',tax_number:'',footer_lines:['شكراً لزيارتكم'],qr_enabled:false,qr_value:'',barcode_enabled:false,barcode_value:'' }
+const emptyCustomer: Customer = { layout_sections: defaultLayout, place_number:'',place_name:'',branch_name:'',address:'',phone:'',tax_number:'',footer_lines:['شكراً لزيارتكم'],complaint_qr_enabled:true,social_accounts:[],barcode_enabled:false,barcode_value:'' }
 // أقصى وقت الشاشة تستناه للتحميل الأول قبل ما تعلن إنها فشلت وتعرض إعادة المحاولة.
 const LOAD_TIMEOUT_MS = 15000
 
@@ -34,6 +39,14 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
   const [loading,setLoading]=useState(true)
   const [loadFailed,setLoadFailed]=useState(false)
   const [reloadToken,setReloadToken]=useState(0)
+  // رابط الشكوى اللي بيتطبع في الكود: بيتقرا من إعدادات الجهاز، ولو لسه ما وصلش بنسأل اللوحة مرة.
+  const [complaintUrl,setComplaintUrl]=useState(()=>readSyncConfig().complaintUrl)
+  useEffect(()=>{
+    if(complaintUrl)return
+    let alive=true
+    void refreshComplaintLink().then(url=>{ if(alive&&url)setComplaintUrl(url) })
+    return ()=>{ alive=false }
+  },[complaintUrl])
   // اللي المستخدم كتبه بنفسه قبل ما البيانات توصل ما ينفعش يتشال لما الرد المتأخر يوصل.
   const editedRef=useRef<Set<string>>(new Set())
   useEffect(()=>{
@@ -98,18 +111,23 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
     try{
       const printer=await supabase.from('printers').select('ip_address,port,paper_width,copies').eq('restaurant_id',restaurantId).eq('printer_type','cashier').eq('is_active',true).order('updated_at',{ascending:false}).order('created_at',{ascending:false}).limit(1).maybeSingle()
       if(printer.error||!printer.data)throw new Error(printer.error?describeDbError(printer.error,'لا توجد طابعة كاشير مفعلة'):'لا توجد طابعة كاشير مفعلة')
-      const width=Number(printer.data.paper_width)===58?360:576
-      const safe=(value:unknown)=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]||ch))
-      const content:Record<string,string>={
-        header:`<header style="text-align:center"><b style="font-size:1.4em">${safe(customer.place_name||'اسم المطعم')}</b><div>${safe(customer.place_number)}</div><div>${safe(customer.branch_name)}</div><div>${safe(customer.address)}</div><div>${safe(customer.phone)}</div>${customer.tax_number?`<div>الرقم الضريبي: ${safe(customer.tax_number)}</div>`:''}</header><hr>`,
-        order:`<div>نوع الطلب: صالة</div><div>رقم الفاتورة: TEST-001</div><div>التاريخ: ${new Date().toLocaleDateString('ar-EG')}</div><div>الوقت: ${new Date().toLocaleTimeString('ar-EG')}</div><hr>`,
-        items:`<table style="width:100%;border-collapse:collapse"><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></table><hr>`,
-        totals:`<div>المجموع: 115.00</div><div>الخصم: 0.00</div><div style="font-size:1.2em;font-weight:bold;border-top:1px solid;padding-top:5px">الإجمالي: 115.00 ج.م</div><hr>`,
-        payment:`<div>طريقة الدفع: كاش</div><div>المدفوع: 115.00</div><div>الباقي: 0.00</div>`,
-        footer:`<footer style="text-align:center;margin-top:12px">شكراً لزيارتكم${nextFooterLine?`<div>${safe(nextFooterLine)}</div>`:''}${customer.qr_enabled&&customer.qr_value?`<div style="text-align:center">${qrSvg(customer.qr_value,96)||safe(customer.qr_value)}</div>`:''}${customer.barcode_enabled&&customer.barcode_value?(barcodeSvg(customer.barcode_value,436,44)?`<div style="text-align:center">${barcodeSvg(customer.barcode_value,436,44)}</div>`:`<div>${safe(customer.barcode_value)}</div>`):''}</footer>`
-      }
-      const sections=customer.layout_sections.filter(section=>section.enabled&&content[section.id]).map(section=>`<div style="font-size:${Math.max(8,Math.min(24,section.font_size))}px;text-align:${section.align};font-weight:${section.bold?'bold':'normal'}">${content[section.id]}</div>`).join('')
-      const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>@page{size:${Number(printer.data.paper_width)===58?'58mm':'80mm'} auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl}.receipt{width:${width}px;padding:14px ${Math.round(width*4/80)}px 20px;line-height:1.45}table{direction:rtl}th,td{padding:5px 3px;border-bottom:1px solid #777;text-align:center}th:first-child,td:first-child{text-align:right}hr{border:0;border-top:1px dashed #000;margin:9px 0}</style></head><body><main class="receipt">${sections}</main></body></html>`
+      // الفاتورة التجريبية بتتبني بنفس الكود اللي بيبني فاتورة العميل،
+      // فالمعاينة والطباعة التجريبية ما يختلفوش عن اللي بيطلع للعميل فعلاً.
+      const html=buildCustomerReceiptHtml({
+        paperWidth:Number(printer.data.paper_width),
+        settings:customer,
+        restaurantName:customer.place_name||'اسم المطعم',
+        branch:{name:customer.branch_name,address:customer.address,phone:customer.phone},
+        order:{invoice_number:'TEST-001',order_number:'1024',order_type:'dine_in',created_at:new Date().toISOString(),subtotal:115,delivery_fee:0,wifi_amount:0,service_amount:0,tax_amount:0,discount:0,total:115,paid_amount:115},
+        items:[
+          {product_name:'فطيرة كرسبي',variant_name:null,quantity:1,unit_price:85,line_total:85,notes:null},
+          {product_name:'مشروب',variant_name:null,quantity:2,unit_price:15,line_total:30,notes:null},
+        ],
+        paymentMethods:['كاش'],
+        cashierName:'الكاشير',
+        complaintUrl,
+        footerLine:nextFooterLine,
+      })
       const result=await window.egsoft.printReceipt({html,ipAddress:printer.data.ip_address,port:printer.data.port,paperWidth:Number(printer.data.paper_width),copies:1})
       if(!result.ok)throw new Error(result.message)
       setMessage('تم إرسال الفاتورة التجريبية للطابعة بنجاح')
@@ -133,16 +151,28 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
         <label>اسم الفرع<input value={customer.branch_name} onChange={e=>setField('branch_name',e.target.value)}/></label>
         <label>العنوان<input value={customer.address} onChange={e=>setField('address',e.target.value)}/></label>
         <label>رقم الهاتف<input value={customer.phone} onChange={e=>setField('phone',e.target.value)}/></label>
-        <label>الرقم الضريبي<input value={customer.tax_number} onChange={e=>setField('tax_number',e.target.value)} placeholder="رقم التسجيل الضريبي"/></label>
+        <label>الرقم الضريبي<input value={customer.tax_number} onChange={e=>setField('tax_number',e.target.value)}/></label>
       </div>
-      <p className="receipt-design-hint">الرقم الضريبي بيطبع تحت اسم المكان والعنوان على الفاتورة (صالة، تيك أواي، دليفري). لو الخانة فاضية مش بيطبع أي سطر ضريبي.</p>
       <div className="receipt-design-subhead"><b>الأكواد على الفاتورة</b><small>كل نوع مستقل ويمكن إيقافه تماماً.</small></div>
       <div className="receipt-design-code">
-        <label><input type="checkbox" checked={customer.qr_enabled} onChange={e=>setField('qr_enabled',e.target.checked)}/> تفعيل QR Code</label>
-        <input value={customer.qr_value} onChange={e=>setField('qr_value',e.target.value)} placeholder="محتوى أو رابط QR Code" disabled={!customer.qr_enabled}/>
+        <label><input type="checkbox" checked={customer.complaint_qr_enabled} onChange={e=>setField('complaint_qr_enabled',e.target.checked)}/> كود QR للشكاوى على الفاتورة</label>
+        <div className="receipt-design-link">
+          <b>رابط صفحة الشكوى</b>
+          <code dir="ltr">{complaintUrl || 'لسه ما وصلش من موقع المالك'}</code>
+          <small>{complaintUrl ? 'ده اللي بيتحول لكود QR. العميل بيمسحه بموبايله ويفتح صفحة الشكوى باسم المكان.' : 'الرابط بيتجاب لوحده أول ما الفرع يرفع على الموقع. لحدها الفاتورة بتطبع من غير كود.'}</small>
+        </div>
         <label><input type="checkbox" checked={customer.barcode_enabled} onChange={e=>setField('barcode_enabled',e.target.checked)}/> تفعيل Barcode</label>
         <input value={customer.barcode_value} onChange={e=>setField('barcode_value',e.target.value)} placeholder="القيمة المراد ترميزها" disabled={!customer.barcode_enabled}/>
       </div>
+      <div className="receipt-design-subhead"><div><b>حسابات التواصل على الفاتورة</b><small>اسم الحساب والمنصة بس، من غير روابط: «فيسبوك: Arkan Egypt». بتطبع تحت الكود بالترتيب اللي مكتوب هنا، وكود QR واحد بس على الفاتورة عشان ورق 58 مم يفضل مقروء.</small></div><button type="button" onClick={()=>{markEdited('social_accounts');setCustomer(old=>({...old,social_accounts:[...old.social_accounts,{platform:'فيسبوك',name:''}]}))}}><Plus size={14}/> إضافة حساب</button></div>
+      {customer.social_accounts.length ? customer.social_accounts.map((row,index)=>(
+        <div className="receipt-design-social" key={index}>
+          <input value={row.platform} onChange={e=>{markEdited('social_accounts');setCustomer(old=>({...old,social_accounts:old.social_accounts.map((v,i)=>i===index?{...v,platform:e.target.value}:v)}))}} placeholder="المنصة، مثال: فيسبوك" list="egsoft-social-platforms"/>
+          <input value={row.name} onChange={e=>{markEdited('social_accounts');setCustomer(old=>({...old,social_accounts:old.social_accounts.map((v,i)=>i===index?{...v,name:e.target.value}:v)}))}} placeholder="اسم الحساب، مثال: Arkan Egypt"/>
+          <button type="button" title="حذف" onClick={()=>{markEdited('social_accounts');setCustomer(old=>({...old,social_accounts:old.social_accounts.filter((_,i)=>i!==index)}))}}><Trash2 size={15}/></button>
+        </div>
+      )) : <p className="receipt-design-hint">مفيش حسابات. اللي تضيفه هنا بيطبع تحت الكود باسمه ومنصته.</p>}
+      <datalist id="egsoft-social-platforms"><option value="فيسبوك"/><option value="تليجرام"/><option value="إنستجرام"/><option value="تيك توك"/><option value="واتساب"/><option value="الموقع"/></datalist>
       <div className="receipt-design-subhead"><b>الجمل أسفل إيصال العميل</b><button onClick={()=>{markEdited('footer_lines');setCustomer(old=>({...old,footer_lines:[...old.footer_lines,'']}))}}><Plus size={14}/> إضافة جملة</button></div>
       <p className="receipt-design-hint">{footerLines.length > 1 ? `الفاتورة الجاية هتطبع: «${nextFooterLine}» (الجملة ${nextFooterIndex + 1} من ${footerLines.length})، وبعدها اللي بعدها بالترتيب، وبعد آخر جملة يرجع للأولى.` : footerLines.length === 1 ? 'جملة واحدة محفوظة، فهي اللي بتطبع على كل فاتورة.' : 'لسه مفيش جمل محفوظة.'}</p>
       {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input value={line} onChange={e=>{markEdited('footer_lines');setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))}} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/><button onClick={()=>{markEdited('footer_lines');setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))}} title="حذف"><Trash2 size={15}/></button></div>)}
@@ -166,11 +196,11 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
             {s.id==='items'&&<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></tbody></table>}
             {s.id==='totals'&&<div className="receipt-live-meta"><div>المجموع <b>115.00</b></div><div>الخصم <b>0.00</b></div><div className="receipt-live-grand">الإجمالي <b>115.00 ج.م</b></div></div>}
             {s.id==='payment'&&<div className="receipt-live-meta"><div>طريقة الدفع <b>كاش</b></div><div>المدفوع <b>115.00</b></div><div>الباقي <b>0.00</b></div></div>}
-            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{nextFooterLine&&<div>{nextFooterLine}</div>}{customer.qr_enabled&&customer.qr_value&&<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(customer.qr_value, 72) || customer.qr_value}}/>}{customer.barcode_enabled&&customer.barcode_value&&<div className="receipt-live-barcode" dangerouslySetInnerHTML={{__html: barcodeSvg(customer.barcode_value, 250, 30) || customer.barcode_value}}/>}</div>}
+            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{nextFooterLine&&<div>{nextFooterLine}</div>}{customer.complaint_qr_enabled&&complaintUrl&&<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(complaintUrl, 72) || complaintUrl}}/>}{customer.social_accounts.filter(row=>row.name.trim()).map((row,index)=><div key={index}>{row.platform.trim()?row.platform.trim()+': ':''}{row.name}</div>)}{customer.barcode_enabled&&customer.barcode_value&&<div className="receipt-live-barcode" dangerouslySetInnerHTML={{__html: barcodeSvg(customer.barcode_value, 250, 30) || customer.barcode_value}}/>}</div>}
           </div>)}
         </div>
       </div>
-      <div className="receipt-design-preview"><Eye size={16}/><div><b>{customer.place_name||'اسم المكان'} {customer.place_number&&' - '+customer.place_number}</b><span>{customer.branch_name}</span><span>{customer.address}</span><span>{customer.phone}</span><span>{customer.tax_number&&'الرقم الضريبي: '+customer.tax_number}</span>{customer.footer_lines.filter(Boolean).map((line,i)=><span key={i}>{line}</span>)}<small>{customer.qr_enabled?'QR مفعّل · ':''}{customer.barcode_enabled?'Barcode مفعّل':''}</small></div></div>
+      <div className="receipt-design-preview"><Eye size={16}/><div><b>{customer.place_name||'اسم المكان'} {customer.place_number&&' - '+customer.place_number}</b><span>{customer.branch_name}</span><span>{customer.address}</span><span>{customer.phone}</span><span>{customer.tax_number&&'الرقم الضريبي: '+customer.tax_number}</span>{customer.footer_lines.filter(Boolean).map((line,i)=><span key={i}>{line}</span>)}<small>{customer.complaint_qr_enabled?'QR الشكاوى مفعّل · ':''}{customer.social_accounts.length?`${customer.social_accounts.length} حساب تواصل · `:''}{customer.barcode_enabled?'Barcode مفعّل':''}</small></div></div>
     </section>
     <section className="receipt-design-card">
       <div className="receipt-design-subhead"><div><h3>إدارة إيصالات الأقسام</h3><small>كل قسم له اسم ورقم وطابعة وعدد نسخ ونص أسفل الإيصال.</small></div><button onClick={addDepartment}><Plus size={15}/> إضافة قسم</button></div>
