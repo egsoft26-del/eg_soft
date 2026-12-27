@@ -169,6 +169,15 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) =>
   }
 })
 
+ipcMain.handle('egsoft:set-restaurant-name', async (_event, name: unknown) => {
+  const clean = String(name || '').trim()
+  // عنوان النافذة الرئيسية بس: اسم المطعم اللي صاحب المحل كتبه، من غير أي اسم مكتوب في الكود.
+  for (const win of BrowserWindow.getAllWindows()) {
+    try { win.setTitle(clean ? clean + ' | EG SOFT POS' : 'EG SOFT POS') } catch (error) { console.warn('[title] set', error) }
+  }
+  return { ok: true }
+})
+
 ipcMain.handle('egsoft:print', async (_event, html: string) => {
   if (typeof html !== 'string' || !html.trim()) {
     return { ok: false, message: 'مفيش بيانات جاهزة للطباعة.' }
@@ -471,7 +480,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     minWidth: Math.min(1100, winWidth),
     minHeight: Math.min(720, winHeight),
     backgroundColor: '#f5f7fb',
-    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الجهاز' }[page]) : 'مطعم النخيل | EG SOFT POS',
+    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الجهاز' }[page]) : 'EG SOFT POS',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

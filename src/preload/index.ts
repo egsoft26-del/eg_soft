@@ -49,6 +49,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
+  // عنوان النافذة بياخد اسم المطعم من الشاشة، فالتغيير بيبان على طول من غير إعادة تشغيل.
+  setRestaurantName: (name: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-restaurant-name', name),
   exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName),
   exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName),
   deviceInfo: (): Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }> => ipcRenderer.invoke('egsoft:device-info'),
@@ -90,6 +92,7 @@ export type EgsoftBridge = {
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
   printDocument: (html: string) => Promise<PrintResult>
+  setRestaurantName: (name: string) => Promise<{ ok: boolean }>
   exportPdf: (html: string, fileName: string) => Promise<PdfResult>,
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
   deviceInfo: () => Promise<{ hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }>

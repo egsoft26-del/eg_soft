@@ -27,6 +27,7 @@ import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
 import { decideTableOrder, releaseTableOrder } from './lib/tableOrders'
+import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices'
@@ -58,6 +59,11 @@ export default function App() {
   const [mustChangePassword, setMustChangePassword] = useState(false)
   // وصلة اللوحة: بتتقاس بطلب رخيص على المشروع نفسه، وبتظهر في كل شاشة الكاشير بيشتغل عليها.
   const [link, setLink] = useState<LinkSnapshot>(() => readLink())
+  // اسم المطعم لعنوان النافذة: بيتقرا مرة عند الفتح، وبيتغيّر من الإعدادات على طول.
+  useEffect(() => {
+    void (async () => { const restaurant = await readRestaurant(); if (restaurant) applyWindowTitle(restaurant.name) })()
+  }, [])
+
   useEffect(() => {
     const unsubscribe = subscribeLink(setLink)
     const stop = startLinkWatch()

@@ -21,7 +21,7 @@ SET row_security = off;
 INSERT INTO "public"."app_users" ("id", "username", "display_name", "is_owner", "is_active", "created_at", "updated_at") VALUES
 ('666d3c50-3784-4493-adeb-cad2f6641e84', 'owner', 'مدير النظام', 't', 't', '2026-12-21 20:19:52.845895+00', '2026-12-21 20:19:52.845895+00');
 INSERT INTO "public"."restaurants" ("id", "name", "logo_url", "phone", "address", "currency_code", "is_active", "created_at", "updated_at", "attendance_cutoff_hour") VALUES
-('11925e75-7099-45dc-a2a0-a8fca6bce86c', 'مطعم النخيل', NULL, NULL, 'كفر الشيخ، مصر', 'EGP', 't', '2026-12-17 11:59:24.027317+00', '2026-12-20 09:30:52.357255+00', '6');
+('11925e75-7099-45dc-a2a0-a8fca6bce86c', 'مطعمي', NULL, NULL, 'كفر الشيخ، مصر', 'EGP', 't', '2026-12-17 11:59:24.027317+00', '2026-12-20 09:30:52.357255+00', '6');
 
 
 
