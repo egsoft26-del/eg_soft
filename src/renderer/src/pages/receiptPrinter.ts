@@ -204,7 +204,9 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   let deliveryDriverName = ''
   let deliveryDriverPhone = ''
   if (o.delivery_driver_id) {
-    const driver = await supabase.from('employees').select('name,phone').eq('id', o.delivery_driver_id).maybeSingle()
+    // نفس السبب: جدول الموظفين مش بيدي القراءة لكل الأعمدة، فالاسم والتليفون
+    // بيقروا من واجهة الطيارين اللي بتتفتح لمن معاه صلاحية تعيين طيار.
+    const driver = await supabase.from('employee_driver_assignment_directory').select('name,phone').eq('id', o.delivery_driver_id).maybeSingle()
     if (driver.error) throw new Error(describeDbError(driver.error, 'تعذر قراءة بيانات الطيار.'))
     deliveryDriverName = driver.data?.name || ''
     deliveryDriverPhone = driver.data?.phone || ''

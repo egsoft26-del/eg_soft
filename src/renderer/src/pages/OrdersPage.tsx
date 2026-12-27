@@ -103,7 +103,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     // الطيارين ويوم التشغيل بيتقروا مع بعض، والفواتير بتترسم أول ما توصل.
     const [drivers, openDay] = await Promise.all([
       kind === 'دليفري'
-        ? supabase.from('employees').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).in('employee_type', ['driver','external_driver']).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
+        ? supabase.from('employee_driver_assignment_directory').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).in('employee_type', ['driver','external_driver']).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
         : Promise.resolve({ data: [], error: null }),
       supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     ])
