@@ -18,6 +18,9 @@ export const DEFAULT_SHOP_CODE = 'EE0819800E'
 
 export type SyncConfig = {
   shopCode: string
+  // كود التنصيب اللي الموقع بيديه لصاحب المحل لما يضيف الفرع. اختياري: بيتحفظ على الجهاز
+  // وبيتبعت مع التسجيل بس لو اتكتب، والفرع اللي ما بيطلبهوش بيتسجل بكود المحل زي الأول.
+  installCode: string
   branchName: string
   currency: string
   branchCode: string
@@ -77,7 +80,9 @@ const randomPart = (length: number) => {
   return out
 }
 
-const newBranchCode = (machineId = '') => 'BR-' + fingerprintPart(machineId) + randomPart(machineId ? 6 : 8)
+// كود الفرع: BR- وبعده 8 حروف (11 بالشرطة). الجزء الأول من بصمة الجهاز والباقي عشوائي،
+// فجهازين مختلفين بنفس الملف ما بياخدوش نفس الكود بالتصميم.
+const newBranchCode = (machineId = '') => 'BR-' + fingerprintPart(machineId) + randomPart(machineId ? 4 : 8)
 
 const readIdentity = async (): Promise<{ identity: Identity | null; machineId: string }> => {
   const bridge = window.egsoft
@@ -124,6 +129,7 @@ export const readSyncConfig = (): SyncConfig => {
   const saved = readJson<Partial<SyncConfig>>(CONFIG_KEY) || {}
   return {
     shopCode: String(saved.shopCode || DEFAULT_SHOP_CODE).trim(),
+    installCode: String(saved.installCode || '').trim().toUpperCase(),
     branchName: String(saved.branchName || '').trim(),
     currency: String(saved.currency || 'EGP').trim(),
     branchCode: String(saved.branchCode || '').trim(),
@@ -221,6 +227,8 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
     p_branch_code: code,
     p_currency: currency,
     p_timezone: config.timezone,
+    // كود التنصيب بيتبعت بس لو اتكتب: الفرع اللي ما بيطلبهوش بيتسجل زي الأول بالظبط.
+    ...(config.installCode ? { [INSTALL_CODE_PARAM]: config.installCode } : {}),
   }, config)
   let result = await attempt(branchCode)
   let usedCode = branchCode
@@ -233,12 +241,18 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
     result = await attempt(usedCode)
   }
   if (!result.ok) return { ok: false, message: result.message }
-  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string; branch_code?: string } | null
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string; branch_code?: string; ok?: boolean; error?: string; install_code_required?: boolean } | null
+  // الرفض بيرجع 200 وجواه ok:false و error بالعربي (كود تنصيب مطلوب، كود غلط، اتستخدم قبل كده،
+  // الفرع مش متسجل). بنعرض نص اللوحة زي ما هو بدل ما نقول «رد مش مفهوم».
+  if (row && row.ok === false) return { ok: false, message: String(row.error || 'اللوحة رفضت تسجيل الفرع.') }
   if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
   saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || '') })
   writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
   return { ok: true, message: 'تم تسجيل الفرع.' }
 }
+
+// اسم بارامتر كود التنصيب في عقد register_branch. لو اللوحة سمّته غير كده، التغيير هنا وبس.
+export const INSTALL_CODE_PARAM = 'p_install_code'
 
 // ---- تجهيز بيانات الساعة
 
@@ -478,11 +492,36 @@ export const ingestAttendance = async (workDate: string, config = readSyncConfig
 }
 
 // اللوحة بتطلب تحديث: سؤال رخيص كل دقيقة، والرد بيقفل الطلب بعد الرفع.
+// حالة الاشتراك زي ما الموقع شايفها: { active, expires_on, period_month, branch_code }
+export type ServerSubscription = { active: boolean; expiresOn: string; periodMonth: string; branchCode: string; seenAt: string }
+const SERVER_SUBSCRIPTION_KEY = 'egsoft.sync.subscription'
+
+// اللوحة بترجّع كائن subscription مع كل رد على سؤال التحديث. للعرض بس:
+// ما بيمنعش أي حاجة، والقرار لسه عند صاحب المحل.
+const readServerSubscriptionValue = (row: Record<string, unknown> | null): ServerSubscription | null => {
+  if (!row) return null
+  const raw = row.subscription
+  if (!raw || typeof raw !== 'object') return null
+  const source = raw as Record<string, unknown>
+  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+  return {
+    active: source.active === true,
+    expiresOn: text(source.expires_on),
+    periodMonth: text(source.period_month),
+    branchCode: text(source.branch_code),
+    seenAt: new Date().toISOString(),
+  }
+}
+
+export const readServerSubscription = (): ServerSubscription | null => readJson<ServerSubscription>(SERVER_SUBSCRIPTION_KEY)
+
 export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string }> => {
   if (!config.branchId || !config.ingestKey) return { requested: false, message: '' }
   const result = await rpc('claim_sync_request', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey }, config)
   if (!result.ok) return { requested: false, message: result.message }
-  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { requested?: boolean } | null
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as Record<string, unknown> | null
+  const subscription = readServerSubscriptionValue(row)
+  if (subscription) writeJson(SERVER_SUBSCRIPTION_KEY, subscription)
   return { requested: Boolean(row?.requested), message: '' }
 }
 

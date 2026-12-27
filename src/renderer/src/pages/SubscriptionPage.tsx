@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, BadgeCheck, CalendarClock, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react'
-import { ensureBranchIdentity, readSyncConfig } from '../lib/branchSync'
-import { applyLicenseCode, LICENSE_ENFORCEMENT, licenseBlocks, licenseState, readLicense, type LicenseState } from '../lib/license'
+import { ensureBranchIdentity, readServerSubscription, readSyncConfig, type ServerSubscription } from '../lib/branchSync'
+import { applyLicenseCode, LICENSE_ENFORCEMENT, licenseBlocks, licenseCanVerify, licenseState, readLicense, type LicenseState } from '../lib/license'
 
 // شاشة الاشتراك: حالة الاشتراك، لحد إمتى، وخانة الكود اللي بتتفعل على الجهاز من غير إنترنت.
 // مفيش أي حاجة هنا بتمنع الكاشير: الحسم بيتحدد بمفتاح واحد في lib/license.ts.
@@ -19,6 +19,8 @@ export default function SubscriptionPage({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  // حالة الاشتراك زي ما الموقع شايفها، لو اللوحة بعتتها مع طلب التحديث. للعرض بس: ما بتمنعش حاجة.
+  const [server, setServer] = useState<ServerSubscription | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -27,11 +29,12 @@ export default function SubscriptionPage({ onBack }: { onBack: () => void }) {
       if (!alive) return
       setBranchCode(config.branchCode || readSyncConfig().branchCode || '')
       setState(licenseState(config.branchCode || ''))
+      setServer(readServerSubscription())
     })()
     return () => { alive = false }
   }, [])
 
-  const refresh = () => { const next = licenseState(branchCode); setState(next); return next }
+  const refresh = () => { const next = licenseState(branchCode); setState(next); setServer(readServerSubscription()); return next }
 
   const apply = async () => {
     if (busy) return
@@ -73,13 +76,25 @@ export default function SubscriptionPage({ onBack }: { onBack: () => void }) {
       <h2><KeyRound size={17}/> تفعيل كود</h2>
       <p className="license-hint">الصق الكود زي ما وصلك (بشرطات أو مسافات، مش مشكلة). الكود بيشتغل على الفرع المسجل على الجهاز بس، وكل كود بيفتح شهره.</p>
       <textarea className="license-input" dir="ltr" rows={3} value={code} onChange={event => setCode(event.target.value)} placeholder="EGS-XXXXX-XXXXX-..." />
+      {!licenseCanVerify() && <p className="license-error"><ShieldAlert size={15}/> النسخة دي اتبنت من غير مفتاح التحقق، فمش هتقدر تفعّل أي كود. اتصل بصاحب البرنامج.</p>}
       <div className="license-actions">
-        <button className="primary-btn" onClick={() => void apply()} disabled={busy || !code.trim()}>{busy ? 'جارٍ التحقق...' : 'تفعيل الاشتراك'}</button>
+        <button className="primary-btn" onClick={() => void apply()} disabled={busy || !code.trim() || !licenseCanVerify()}>{busy ? 'جارٍ التحقق...' : 'تفعيل الاشتراك'}</button>
         {code.trim() && <span className="license-preview" dir="ltr">{code.trim().toUpperCase().slice(0, 28)}…</span>}
       </div>
       {message && <p className="license-success">{message}</p>}
       {error && <p className="license-error"><ShieldAlert size={15}/> {error}</p>}
       {record && <p className="license-stored">آخر كود اتفعّل: <span dir="ltr">{record.code.slice(0, 22)}…</span> · {dateLabel(record.appliedAt)}</p>}
+    </section>
+
+    <section className="panel devices-card license-card">
+      <h2><RefreshCw size={17}/> زي ما الموقع شايفها</h2>
+      {server ? <div className="license-facts">
+        <div><small>حالة الاشتراك عند الموقع</small><b>{server.active ? 'مفعّل' : 'مش مفعّل'}</b></div>
+        <div><small>ساري لحد (عند الموقع)</small><b>{server.expiresOn ? dateLabel(server.expiresOn) : '—'}</b></div>
+        <div><small>شهر الاشتراك عند الموقع</small><b>{server.periodMonth || '—'}</b></div>
+        <div><small>آخر مرة الموقع بعت</small><b>{dateLabel(server.seenAt)}</b></div>
+      </div> : <p className="license-hint">الموقع لسه ما بعتش حالة الاشتراك. السطر ده بيتحدّث لوحده أول ما يبعت مع طلب التحديث، وهو للعرض بس.</p>}
+      <p className="license-stored">ده رقم جاي من موقع المالك، مش من الجهاز، ومش بيمنع أي حاجة لوحده.</p>
     </section>
 
     <section className="panel devices-card license-card">

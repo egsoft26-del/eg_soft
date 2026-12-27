@@ -11,11 +11,14 @@
 // التاريخ في الكود هو آخر يوم صلاحية، وبيتقفل آخر اليوم بتوقيت القاهرة.
 
 export const LICENSE_VERSION = 'EGS1'
-// السر المشترك. بيتغيّر قبل البيع، ولازم يتغيّر في نفس اللحظة على السيرفر.
-// ممكن يتحط وقت البناء من غير ما يبقى في المستودع: VITE_EGSOFT_LICENSE_SECRET
-const SHIPPED_SECRET = 'C0AFEC8C4968ACE6BC8B2B13966D156A043107979A37630A47E8402FC3041053'
-const buildSecret = (() => { try { return String((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_EGSOFT_LICENSE_SECRET || '') } catch { return '' } })()
-export const LICENSE_SECRET = buildSecret || SHIPPED_SECRET
+// السر المشترك بييجي من بيئة البناء بس: VITE_EGSOFT_LICENSE_SECRET.
+// مفيش أي قيمة احتياطية في المستودع: المستودع ده عام، وأي سر مكتوب فيه بيبقى سر علني.
+// لو النسخة اتبنت من غير السر، التحقق بيرفض كل الأكواد ويقول كده بصراحة - ما بيقبلش أي حاجة بالغلط.
+const buildSecret = (() => {
+  try { return String((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_EGSOFT_LICENSE_SECRET || '').trim() } catch { return '' }
+})()
+export const LICENSE_SECRET = buildSecret
+export const licenseCanVerify = () => LICENSE_SECRET.length >= 16
 
 // مفتاح الحسم الوحيد: 'off' مفيش أي منع خالص، 'warn' تنبيه بس، 'block' منع الشاشات.
 // لحد ما صاحب المحل يختار اللي يحصل بعد انتهاء الشهر، القيمة 'off' ومفيش أي حاجة بتتمنع.
@@ -160,6 +163,8 @@ const splitCode = (code: string): { signature: string; day: string; branches: st
 
 export const verifyLicenseCode = async (code: string, branchCode: string): Promise<LicenseCheck> => {
   const raw = String(code || '').trim()
+  // نسخة مبنية من غير السر ما بتحققش من أي كود، وبتقول السبب. الرفض هو التصرف الآمن هنا.
+  if (!licenseCanVerify()) return { ok: false, message: 'النسخة دي اتبنت من غير مفتاح التحقق، فمش قادرة تتأكد من الأكواد. اتصل بصاحب البرنامج.' }
   if (!raw) return { ok: false, message: 'اكتب كود الاشتراك الأول.' }
   if (!String(branchCode || '').trim()) return { ok: false, message: 'الفرع لسه مش متسجل على الجهاز، سجّله الأول وبعدها فعّل الاشتراك.' }
   const parsed = splitCode(raw)

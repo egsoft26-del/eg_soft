@@ -38,6 +38,8 @@ const parseLink = (value: string) => {
 }
 
 export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) {
+  // الموقع ممكن يرد إن الفرع محتاج كود تنصيب: بنطلّع الخانة فوق وقتها مع السبب.
+  const [installRequired, setInstallRequired] = useState('')
   const saved = readDeviceConfig()
   const [role, setRole] = useState<'server' | 'client'>(saved.role === 'client' ? 'client' : 'server')
   const [serverUrl, setServerUrl] = useState(saved.url || '')
@@ -149,8 +151,13 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     setSync(readSyncConfig())
     setSyncState(readSyncState())
     setSyncBusy(false)
-    if (registered.ok) setNotice('اتحفظ واتسجل الفرع على اللوحة.')
-    else setError('اتحفظ، بس تسجيل الفرع مافيش نجحش: ' + registered.message)
+    if (registered.ok) { setInstallRequired(''); setNotice('اتحفظ واتسجل الفرع على اللوحة.') }
+    else {
+      // لو الرفض سببه كود التنصيب، بنطلّع الخانة فوق بالسبب بدل ما نخبيه في الإعدادات المتقدمة.
+      const needsInstall = /install|تنصيب|تثبيت|تركيب|كود الفرع مطلوب/i.test(registered.message)
+      setInstallRequired(needsInstall ? registered.message : '')
+      setError('اتحفظ، بس تسجيل الفرع مافيش نجحش: ' + registered.message)
+    }
   }
 
   const uploadNow = async () => {
@@ -274,11 +281,16 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
           <small className="devices-hint">كود الفرع لسه بيتثبت. بعد ما تسجّل، الكودين بيفضلوا ثابتين على الجهاز ده.</small>
         </>
       )}
+      {installRequired && !syncRegistered(sync) && <div className="devices-install-required">
+        <div className="devices-field"><label>كود التنصيب مطلوب للفرع ده</label><input dir="ltr" value={sync.installCode} onChange={e => setSync(old => ({ ...old, installCode: e.target.value.toUpperCase() }))} placeholder="الكود اللي الموقع بيديه"/></div>
+        <small className="devices-hint">الموقع رفض التسجيل لأنه محتاج كود تنصيب. الكود ده بتجيبه من موقع المالك لما تضيف الفرع، وبيتحط هنا مرة واحدة. سبب الرفع: {installRequired}</small>
+      </div>}
       {/* الإعدادات التقنية مخفية: صاحب المحل مش المفروض يشوف عنوان قاعدة بيانات ولا مفتاح. */}
       <button type="button" className="devices-advanced-toggle" onClick={() => setSyncAdvanced(value => !value)}>{syncAdvanced ? 'إخفاء الإعدادات المتقدمة' : 'إعدادات متقدمة'}</button>
       {syncAdvanced && <>
         <div className="devices-field"><label>عنوان اللوحة (URL)</label><input dir="ltr" value={sync.urlOverride} onChange={e => setSync(old => ({ ...old, urlOverride: e.target.value }))} placeholder="https://xxxx.supabase.co"/></div>
         <div className="devices-field"><label>المفتاح المنشور (publishable)</label><input dir="ltr" value={sync.keyOverride} onChange={e => setSync(old => ({ ...old, keyOverride: e.target.value }))} placeholder="المفتاح المنشور للمشروع"/></div>
+        {syncRegistered(sync) ? null : <div className="devices-field"><label>كود التنصيب (لو الموقع طلبه)</label><input dir="ltr" value={sync.installCode} onChange={e => setSync(old => ({ ...old, installCode: e.target.value.toUpperCase() }))} placeholder="اتركه فاضي لو مش معاك"/><small className="devices-hint">الموقع بيديك الكود ده لما تضيف الفرع عليه. لو الفرع مش محتاج كود، سيبه فاضي.</small></div>}
         <small className="devices-hint">العنوان والمفتاح بيتحطوا وقت بناء النسخة، والرفع ما بيشتغلش غير لو موجودين. مفتاح الخدمة (service) مش موجود في التطبيق ومش المفروض يتكتب هنا.</small>
         {syncRegistered(sync) ? null : <>
           <div className="devices-field"><label>الفرع اتعمل على الموقع بالفعل؟ اكتب كود الفرع هنا</label><input dir="ltr" value={sync.branchCode} onChange={e => setSync(old => ({ ...old, branchCode: e.target.value }))} placeholder="اتركه فاضي لو بتسجّل الفرع من هنا"/></div>
