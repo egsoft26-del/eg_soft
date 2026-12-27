@@ -12,6 +12,7 @@
     "check:business-day": "node --no-warnings scripts/business-day-check.mjs",
     "test:startup": "node --experimental-strip-types --test scripts/startup.test.mjs",
     "test:owner-password": "node --experimental-strip-types --test scripts/owner-site-password.test.mjs",
+    "test:owner-account": "node --experimental-strip-types --test scripts/owner-account.test.mjs",
     "test:table-orders": "node --experimental-strip-types --test scripts/table-order-poll.test.mjs",
     "test:device-network": "node --experimental-strip-types --test scripts/device-role-network.test.mjs",
     "test:owner-reset": "node --experimental-strip-types --test scripts/owner-password-reset.test.mjs",

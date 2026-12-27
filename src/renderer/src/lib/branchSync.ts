@@ -29,6 +29,15 @@ export type SyncConfig = {
   serverBranchCode: string
   branchId: string
   ingestKey: string
+  // اسم مستخدم حساب المالك على الموقع (الإيميل أو اسم المستخدم اللي بيدخل بيه). مش سر،
+  // فبيتحفظ مع كود الفرع على الجهاز زي ما هو، وبيتبعت مع التسجيل ومع كل رفع عشان الموقع
+  // يربط الفرع بالحساب الصح. كلمة السر مالهاش أي نسخة على الجهاز.
+  ownerUsername: string
+  // اسم الفرع زي ما هيظهر على موقع المالك. المثبّت بيسأل عن اسم الفرع، والخانة دي بتصحّحه
+  // لو صاحب المحل عايز اسم تاني على الموقع. فاضية معناها إننا نستخدم اسم المثبّت.
+  siteBranchName: string
+  // الفرع ده بيتضاف على حساب مالك موجود على الموقع (صح) ولا هو أول فرع والحساب هيتعمل (غلط).
+  ownerAccountExists: boolean
   timezone: string
   urlOverride: string
   keyOverride: string
@@ -48,6 +57,9 @@ export type SyncState = {
   firstSuccessAt: string
   firstSuccessBranch: string
   passwordSetAt: string
+  // اسم المستخدم اللي الموقع قبله مع تسجيل الفرع. بنقارنه باللي في الإعدادات عشان الشاشة
+  // تعرف تقول «متسجل» ولا «هيتبعت مع الرفع الجاي» بدل ما تدّعي حاجة مش متأكدين منها.
+  ownerUsernameSent: string
 }
 
 const CONFIG_KEY = 'egsoft.sync.config'
@@ -145,6 +157,9 @@ export const readSyncConfig = (): SyncConfig => {
     serverBranchCode: String(saved.serverBranchCode || '').trim(),
     branchId: String(saved.branchId || '').trim(),
     ingestKey: String(saved.ingestKey || '').trim(),
+    ownerUsername: String(saved.ownerUsername || '').trim(),
+    siteBranchName: String(saved.siteBranchName || '').trim(),
+    ownerAccountExists: saved.ownerAccountExists === true,
     timezone: String(saved.timezone || 'Africa/Cairo'),
     urlOverride: String(saved.urlOverride || '').trim(),
     keyOverride: String(saved.keyOverride || '').trim(),
@@ -154,7 +169,30 @@ export const readSyncConfig = (): SyncConfig => {
 }
 
 export const saveSyncConfig = (config: SyncConfig) => {
-  writeJson(CONFIG_KEY, { ...config, shopCode: config.shopCode.trim(), branchCode: config.branchCode.trim() })
+  writeJson(CONFIG_KEY, { ...config, shopCode: config.shopCode.trim(), branchCode: config.branchCode.trim(), ownerUsername: String(config.ownerUsername || '').trim(), siteBranchName: String(config.siteBranchName || '').trim() })
+}
+
+// اسم مستخدم حساب المالك: بيتحقق منه هنا عشان الشاشة والعملية الرئيسية يتفقوا على نفس القواعد.
+// مش سر ومفيش أي تشفير ليه، بس لازم يبقى اسم واحد مفهوم عشان الموقع يربط الفرعين بحساب واحد.
+export const ownerUsernameProblem = (username: string): string => {
+  const value = String(username || '').trim()
+  if (!value) return 'اكتب اسم المستخدم اللي بتدخل بيه على موقع المالك (الإيميل أو اسم المستخدم).'
+  if (/\s/.test(value)) return 'اسم المستخدم من غير مسافات.'
+  if (value.length < 3) return 'اسم المستخدم قصير جدًا.'
+  if (value.length > 120) return 'اسم المستخدم طويل جدًا.'
+  return ''
+}
+
+// كود الفرع اللي بيتكتب في الشاشة قبل التسجيل: بيتحفظ في الإعدادات وفي ملف الهوية مع بعض،
+// عشان النسخة اللي على الجهاز تفضل بتقول نفس الكود بعد أي تصحيح.
+export const saveBranchCode = async (code: string): Promise<SyncConfig> => {
+  const next = { ...readSyncConfig(), branchCode: String(code || '').trim().toUpperCase() }
+  saveSyncConfig(next)
+  if (next.branchCode) {
+    const { identity } = await readIdentity()
+    await writeIdentity({ deviceId: identity?.deviceId || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), branchCode: next.branchCode, createdAt: identity?.createdAt || new Date().toISOString() })
+  }
+  return readSyncConfig()
 }
 
 export const syncEndpoint = (config = readSyncConfig()) => (config.urlOverride || SYNC_DEFAULTS.url || '').replace(/\/+$/, '')
@@ -173,6 +211,7 @@ export const readSyncState = (): SyncState => {
     firstSuccessAt: String(saved.firstSuccessAt || ''),
     firstSuccessBranch: String(saved.firstSuccessBranch || ''),
     passwordSetAt: String(saved.passwordSetAt || ''),
+    ownerUsernameSent: String(saved.ownerUsernameSent || ''),
   }
 }
 const writeSyncState = (patch: Partial<SyncState>) => writeJson(STATE_KEY, { ...readSyncState(), ...patch })
@@ -255,7 +294,8 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   if (config.branchId && config.ingestKey) return { ok: true, message: 'الفرع متسجل بالفعل.' }
   const branch = await supabase?.from('branches').select('name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
   const restaurant = await supabase?.from('restaurants').select('name,currency_code').order('is_active', { ascending: false }).limit(1).maybeSingle()
-  const branchName = config.branchName || String(branch?.data?.name || restaurant?.data?.name || 'الفرع الرئيسي')
+  // اسم الفرع على الموقع: اللي اتكتب في خانة حساب المالك، ولو فاضية اسم المثبّت.
+  const branchName = config.siteBranchName || config.branchName || String(branch?.data?.name || restaurant?.data?.name || 'الفرع الرئيسي')
   const currency = config.currency || String(restaurant?.data?.currency_code || 'EGP')
   // كود الفرع بيتولّد هنا لو مش موجود: صاحب المحل ما بيكتبش أكواد تقنية.
   const branchCode = config.branchCode
@@ -267,6 +307,14 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
     p_timezone: config.timezone,
     // كود التنصيب بيتبعت بس لو اتكتب: الفرع اللي ما بيطلبهوش بيتسجل زي الأول بالظبط.
     ...(config.installCode ? { [INSTALL_CODE_PARAM]: config.installCode } : {}),
+    // اسم مستخدم المالك كمان بيتبعت بس لو اتكتب، عشان التسجيل يفضل شغال للفرع اللي
+    // صاحبه لسه ماكتبهوش. لما يكون مكتوب، الموقع بيربط الفرع بالحساب ده.
+    ...(config.ownerUsername ? {
+      [OWNER_USERNAME_PARAM]: config.ownerUsername,
+      // الحساب بيتعمل أول مرة بس. لما يكون الفرع تابع لحساب موجود، الموقع بيلحقه بالحساب
+      // ده وما بيعملش حساب تاني بنفس اسم المستخدم أبدًا.
+      [OWNER_NEW_ACCOUNT_PARAM]: !config.ownerAccountExists,
+    } : {}),
   }, config)
   let result = await attempt(branchCode)
   let usedCode = branchCode
@@ -285,12 +333,25 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   if (row && row.ok === false) return { ok: false, message: String(row.error || 'اللوحة رفضت تسجيل الفرع.') }
   if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
   saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || ''), menuSlug: String(row.menu_slug || config.menuSlug || ''), menuUrl: String(row.menu_url || config.menuUrl || '') })
-  writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
+  writeSyncState({
+    registeredAt: new Date().toISOString(),
+    lastStatus: 'idle',
+    lastError: '',
+    // الموقع قبل اسم المستخدم مع التسجيل: بنسجله عشان الشاشة تقول «متسجل» وهي متأكدة.
+    ...(config.ownerUsername ? { ownerUsernameSent: config.ownerUsername } : {}),
+  })
   return { ok: true, message: 'تم تسجيل الفرع.' }
 }
 
 // اسم بارامتر كود التنصيب في عقد register_branch. لو اللوحة سمّته غير كده، التغيير هنا وبس.
 export const INSTALL_CODE_PARAM = 'p_install_code'
+
+// اسم بارامتر اسم مستخدم المالك في نفس العقد. بيتشال لو اللوحة سمّته غير كده.
+export const OWNER_USERNAME_PARAM = 'p_owner_username'
+
+// بارامتر «الحساب جديد» في نفس العقد: true معناها إن الفرع ده أول فرع والحساب بيتعمل،
+// وfalse معناها إن الحساب موجود والفرع بيتضاف عليه.
+export const OWNER_NEW_ACCOUNT_PARAM = 'p_owner_new_account'
 
 // ---- تجهيز بيانات الساعة
 
@@ -325,6 +386,12 @@ const hourKey = (date: Date) => date.toISOString().slice(0, 13) + ':00:00Z'
 export type HourPayload = {
   currency: string
   business_date: string
+  // اسم مستخدم حساب المالك اللي الفرع بيتبعه: بيتبعت مع كل ساعة عشان الموقع يعرف يربط
+  // الفرع بالحساب الصح حتى لو الفرع اتسجل قبل ما صاحبه يكتب الاسم.
+  owner_username: string
+  // true معناها إن الفرع ده أول فرع والحساب بيتعمل، وfalse معناها إنه بيتضاف على حساب موجود.
+  // الموقع بيستخدمها وقت ما بتوصل كلمة السر عشان يعمل الحساب أو يلحق الفرع بالحساب.
+  owner_new_account: boolean
   // المسجّل: مجموع قيمة أوردرات الساعة (اللي اتحاسب عليه العميل، مش اللي دخل الدرج).
   sales_total: number
   // نفس رقم sales_total بالاسم الصريح، عشان اللوحة تسميه «المسجّل» وما يتلخبطش مع المحصّل.
@@ -446,9 +513,13 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   const openRows = (openOrders.data || []) as Record<string, unknown>[]
 
   const billed = live.reduce((sum, order) => sum + num(order.total), 0)
+  // حساب المالك بيتقرا مرة واحدة: الاسم والوضع اللي هيتبعتوا مع الساعة.
+  const syncConfig = readSyncConfig()
   return {
     currency: String(restaurant.data?.currency_code || 'EGP'),
     business_date: String(day.data?.business_date || (day.data?.opened_at ? cairoDate(new Date(String(day.data.opened_at))) : cairoDate(bucket))),
+    owner_username: syncConfig.ownerUsername,
+    owner_new_account: !syncConfig.ownerAccountExists,
     sales_total: money2(billed),
     billed_total: money2(billed),
     collected_total: money2(collected),
@@ -692,7 +763,7 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
         lastStatus: 'ok',
         lastBucket: currentKey,
         // أول مرة يوصل الفرع للوحة بنسجلها بالاسم والوقت عشان تبان له في نظرة واحدة.
-        ...(previous.lastSuccessAt ? {} : { firstSuccessAt: new Date().toISOString(), firstSuccessBranch: config.branchName || config.branchCode }),
+        ...(previous.lastSuccessAt ? {} : { firstSuccessAt: new Date().toISOString(), firstSuccessBranch: config.siteBranchName || config.branchName || config.branchCode }),
       })
     } else {
       failureCount += 1
