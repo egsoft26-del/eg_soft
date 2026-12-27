@@ -222,11 +222,17 @@ export const requestMachineMove = async (config = readSyncConfig()): Promise<{ o
 //   ويقوم كأنه تنصيب جديد. المحل القديم ما بيكملش على الجهاز ده.
 // - استبدال (approved من غير start_over): نفس المحل على جهاز جديد. بنسجّل الجهاز الحالي وبنكمل رفع عادي،
 //   مفيش أرشفة ولا مسح ولا إعادة تشغيل.
+const APPLIED_MOVE_KEY = 'egsoft.sync.moveApplied'
 const applyMoveDecision = async (move: { decision: string; startOver: boolean }): Promise<void> => {
   // الموافقة على استبدال جهاز = 'approved' من غير start_over. التسليم = 'handed_over' مع start_over.
   const handover = move.decision === 'handed_over' || (move.decision === 'approved' && move.startOver)
+  // نفس القرار ممكن يرجع مع كل سؤال للوحة. بننفّذه مرة واحدة، وإلا الجهاز كان بيعيد
+  // طلب النقل كل دقيقة وبيقعد يتبنّى نفسه من جديد.
+  const applied = readJson<{ decision?: string; startOver?: boolean }>(APPLIED_MOVE_KEY)
+  if (applied && applied.decision === move.decision && Boolean(applied.startOver) === Boolean(move.startOver)) return
   const replacement = move.decision === 'approved' && !move.startOver
   if (!handover && !replacement) return
+  writeJson(APPLIED_MOVE_KEY, { decision: move.decision, startOver: Boolean(move.startOver), appliedAt: new Date().toISOString() })
   if (handover) {
     const handover = await import('./deviceReset')
     try { await handover.handoverMachine() } catch { /* لو فشل، بنفضل زي ما إحنا: محلي بس */ }

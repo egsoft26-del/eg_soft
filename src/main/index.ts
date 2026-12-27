@@ -17,8 +17,6 @@ const readBackendConfig = (): { managed: boolean } => {
   try {
     if (!existsSync(backendConfigPath())) {
       // نسخة مسطّبة على جهاز محل بتدير قاعدة بياناتها بنفسها من أول تشغيل.
-      // كان الافتراضي «مقفول»، فالتطبيق كان بيفتح على شاشة دخول وقاعدة بيانات
-      // مش موجودة، ومحدش بيكتب الملف ده غير لو حد فتح إعدادات الأجهزة.
       if (app.isPackaged) {
         writeFileSync(backendConfigPath(), JSON.stringify({ managed: true }, null, 2))
         return { managed: true }
