@@ -7,6 +7,8 @@ import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
 import SubscriptionPage from './pages/SubscriptionPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
+import LinkBanner from './components/LinkBanner'
+import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
 import StartupGate from './pages/StartupGate'
 import { startBranchSync } from './lib/branchSync'
 import MenuManagementPage from './pages/MenuManagementPage'
@@ -50,6 +52,14 @@ export default function App() {
   // أول دخول بعد التنصيب: لازم يتغيّر الباسورد قبل أي شاشة تانية.
   // لو السؤال نفسه فشل (نسخة قديمة من غير الدالة) بنكمّل عادي: ما بنقفلش المحل بسبب خطأ.
   const [mustChangePassword, setMustChangePassword] = useState(false)
+  // وصلة اللوحة: بتتقاس بطلب رخيص على المشروع نفسه، وبتظهر في كل شاشة الكاشير بيشتغل عليها.
+  const [link, setLink] = useState<LinkSnapshot>(() => readLink())
+  useEffect(() => {
+    const unsubscribe = subscribeLink(setLink)
+    const stop = startLinkWatch()
+    return () => { unsubscribe(); stop() }
+  }, [])
+
   useEffect(() => {
     let alive = true
     const db = supabase
@@ -267,6 +277,7 @@ export default function App() {
   if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">
+    <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
       <span>بنجرب نوصل تاني لوحدنا كل ٥ ثواني، وأول ما يرجع الشاشة هتحمّل بياناتها من جديد.</span>
