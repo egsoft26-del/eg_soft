@@ -1678,3 +1678,8 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .startup-error{display:flex;align-items:center;justify-content:center;gap:7px;background:#fdecec;color:#c0392b;border-radius:9px;padding:10px 12px;font-size:11px;margin-bottom:14px}
 .startup-detail-btn{background:transparent;color:#8b96a5;font-size:10px;margin-top:10px;text-decoration:underline}
 .startup-detail{text-align:left;direction:ltr;background:#f7f9fc;border:1px solid #e9edf3;border-radius:8px;padding:10px;font-size:10px;color:#5a6675;max-height:140px;overflow:auto;margin-top:8px;white-space:pre-wrap}
+
+/* الاسم الطويل للمطعم أو الفرع كان بيزحف على اللوجو في الهيدر؛ بنخليه يتقص بنقط. */
+.brand{max-width:min(360px,42vw)}
+.brand>div{min-width:0}
+.brand small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

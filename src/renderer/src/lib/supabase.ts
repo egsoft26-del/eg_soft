@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { createFetchWithTimeout } from './fetchTimeout'
 
 // أول نافذة في كل تشغيل للتطبيق بتنسى جلسة الدخول القديمة، فالمستخدم بيسجل دخول من جديد بعد أي إغلاق.
 // النوافذ التانية في نفس التشغيل بتكمل بنفس الجلسة، والإعدادات المحفوظة (زي ارتفاع الشريط) مبتتمسحش.
@@ -39,5 +40,6 @@ const publishableKey = deviceConfig.key
 export const isSupabaseConfigured = Boolean(url && publishableKey)
 
 export const supabase = isSupabaseConfigured
-  ? createClient(url, publishableKey)
+  // كل طلب ليه سقف انتظار، فأي طلب بيعلق بيرجع خطأ اتصال والشاشة بتقول السبب بدل ما تفضل واقفة.
+  ? createClient(url, publishableKey, { global: { fetch: createFetchWithTimeout() } })
   : null
