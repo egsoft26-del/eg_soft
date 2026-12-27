@@ -20,10 +20,21 @@
 !include "LogicLib.nsh"
 !include "WinMessages.nsh"
 
-!define EGSOFT_DEVICE_INI "$COMMONPROGRAMDATA\EGSOFT\installer-device.ini"
+; مجلد البيانات المشترك. NSIS 3.0.4 (اللي electron-builder بيستخدمه) ماعندهوش ثابت ليه،
+; فبنقراه من متغير البيئة — وهو نفس المجلد اللي البرنامج بيقراه (dataPath.ts).
+Var EgsoftDataDir
+!define EGSOFT_DIR "$EgsoftDataDir\EGSOFT"
+!define EGSOFT_DEVICE_INI "$EgsoftDataDir\EGSOFT\installer-device.ini"
 ; علامة بيكتبها البرنامج نفسه كل تشغيل بالدور اللي شغال بيه، عشان الترقية تعرف تختار نفس الدور
 ; على الأجهزة اللي اتنصبت قبل ما يكون فيه ملف اختيار.
-!define EGSOFT_ROLE_MARKER "$COMMONPROGRAMDATA\EGSOFT\device-role.ini"
+!define EGSOFT_ROLE_MARKER "$EgsoftDataDir\EGSOFT\device-role.ini"
+
+Function EgsoftDataDirInit
+  ReadEnvStr $EgsoftDataDir "PROGRAMDATA"
+  ${If} $EgsoftDataDir == ""
+    StrCpy $EgsoftDataDir "C:\ProgramData"
+  ${EndIf}
+FunctionEnd
 
 Var EgsoftRoleMain
 Var EgsoftRoleSub
@@ -52,6 +63,7 @@ Function EgsoftRoleChanged
 FunctionEnd
 
 Function EgsoftDevicePageCreate
+  Call EgsoftDataDirInit
   ; لو الجهاز متثبت قبل كده، بنقرا اختياره القديم: الترقية ما تغيّرش دور الجهاز من غير قصد.
   StrCpy $EgsoftRole "main"
   StrCpy $EgsoftLink ""
@@ -239,7 +251,8 @@ FunctionEnd
 !macro customInstall
   ; اختيار المثبّت بيتكتب في المكان اللي البرنامج بيقراه منه أول تشغيل.
   ; الملف UTF-16LE مع BOM، عشان اسم الفرع بالعربي يتقرا صح، وReadINIStr بيقراه عادي في الترقية.
-  CreateDirectory "$COMMONPROGRAMDATA\EGSOFT"
+  Call EgsoftDataDirInit
+  CreateDirectory "${EGSOFT_DIR}"
   ClearErrors
   FileOpen $0 "${EGSOFT_DEVICE_INI}" w
   IfErrors egsoft_ini_failed
@@ -253,7 +266,7 @@ FunctionEnd
   FileClose $0
   Goto egsoft_ini_done
   egsoft_ini_failed:
-    MessageBox MB_ICONEXCLAMATION|MB_OK "مش قادر أكتب اختيار الجهاز في C:\ProgramData\EGSOFT. شغّل التسطيب كمسؤول أو ظبط صلاحيات المجلد وبعدها أعد التسطيب — من غير الملف ده البرنامج مش هيعرف إذا كان الجهاز رئيسي ولا فرعي."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "مش قادر أكتب اختيار الجهاز في مجلد ProgramData. شغّل التسطيب كمسؤول أو ظبط صلاحيات المجلد وبعدها أعد التسطيب — من غير الملف ده البرنامج مش هيعرف إذا كان الجهاز رئيسي ولا فرعي."
   egsoft_ini_done:
 
   ; جهاز فرعي: مفيش قاعدة بيانات على الجهاز خالص. بنشيل مجلد الباك اند اللي اتنسخ مع الملفات،
