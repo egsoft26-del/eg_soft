@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Monitor, Printer, RefreshCw, Save, Server, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
-import { readSyncConfig, readSyncState, saveSyncConfig, syncNow, syncConfigured } from '../lib/branchSync'
+import { readSyncConfig, readSyncState, registerBranch, saveSyncConfig, syncNow, syncConfigured } from '../lib/branchSync'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
@@ -62,6 +62,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [sync, setSync] = useState(() => readSyncConfig())
   const [syncState, setSyncState] = useState(() => readSyncState())
   const [syncBusy, setSyncBusy] = useState(false)
+  const [syncAdvanced, setSyncAdvanced] = useState(false)
 
   useEffect(() => {
     const load = async () => {
@@ -130,22 +131,31 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
     else window.location.reload()
   }
 
-  const saveSync = () => {
+  const saveSync = async () => {
     setError(''); setNotice('')
     saveSyncConfig(sync)
+    setSync(readSyncConfig())
     setSyncState(readSyncState())
-    setNotice(syncConfigured(sync) ? 'اتحفظت إعدادات الرفع للوحة المالك.' : 'اتحفظت، بس الرفع ما بيشتغلش غير لما المسار والمفتاح وكود الفرع يكونوا مكتوبين.')
+    if (!syncConfigured()) { setError('اكتب كود المحل وكود الفرع الأول.'); return }
+    setSyncBusy(true)
+    const registered = await registerBranch()
+    setSync(readSyncConfig())
+    setSyncState(readSyncState())
+    setSyncBusy(false)
+    if (registered.ok) setNotice('اتحفظ واتسجل الفرع على اللوحة.')
+    else setError('اتحفظ، بس تسجيل الفرع مافيش نجحش: ' + registered.message)
   }
 
   const uploadNow = async () => {
     setError(''); setNotice('')
-    if (!syncConfigured(sync)) { setError('كمّل مسار الرفع والمفتاح وكود الفرع الأول.'); return }
+    if (!syncConfigured()) { setError('اكتب كود المحل وكود الفرع الأول.'); return }
     saveSyncConfig(sync)
     setSyncBusy(true)
     const result = await syncNow('manual')
+    setSync(readSyncConfig())
     setSyncState(readSyncState())
     setSyncBusy(false)
-    if (result.ok) setNotice('تم رفع ملخص الفرع دلوقتي.')
+    if (result.ok) setNotice('تم رفع بيانات الفرع دلوقتي.')
     else setError(result.status === 'offline' ? 'مفيش إنترنت دلوقتي. هنجرب لوحده لما يرجع.' : 'الرفع مافيش نجحش: ' + result.message)
   }
 
@@ -224,19 +234,30 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
 
     <section className="panel devices-card devices-sync-card">
       <h2><Database size={17}/> رفع بيانات الفرع للوحة المالك</h2>
-      <p className="devices-hint">البرنامج بيرفع ملخص الفرع (المبيعات، الأصناف، الفواتير، الطيارين) للوحة المالك كل ساعة، ومرة على طول لما تقفل يوم التشغيل، ولما اللوحة تطلب تحديث. لو النت قطع، الرفع بيستنى ويرفع آخر حالة لما يرجع، ومش بيوقف الكاشير أبدًا.</p>
-      <div className="devices-field"><label>مسار الرفع (URL)</label><input dir="ltr" value={sync.url} onChange={e => setSync(old => ({ ...old, url: e.target.value }))} placeholder="https://xxxx.supabase.co/rest/v1/branch_snapshots"/></div>
-      <div className="devices-field"><label>مفتاح الرفع (apikey)</label><input dir="ltr" value={sync.key} onChange={e => setSync(old => ({ ...old, key: e.target.value }))} placeholder="المفتاح اللي بيديه لك صاحب اللوحة"/></div>
-      <div className="devices-field"><label>كود الفرع</label><input dir="ltr" value={sync.branchCode} onChange={e => setSync(old => ({ ...old, branchCode: e.target.value }))} placeholder="BR-01"/></div>
-      <div className="devices-field"><label>مسار طلبات التحديث (اختياري)</label><input dir="ltr" value={sync.pendingUrl} onChange={e => setSync(old => ({ ...old, pendingUrl: e.target.value }))} placeholder="https://xxxx.supabase.co/rest/v1/branch_sync_requests?select=status"/></div>
+      <p className="devices-hint">البرنامج بيرفع ملخص الفرع (المبيعات، الفواتير، الأصناف، الحضور) للوحة المالك كل ربع ساعة، ومرة على طول لما تقفل يوم التشغيل، ولما اللوحة تطلب تحديث. لو النت قطع، الرفع بيستنى ويرفع آخر حالة لما يرجع، ومش بيوقف الكاشير أبدًا.</p>
+      <div className="devices-field"><label>كود المحل</label><input dir="ltr" value={sync.shopCode} onChange={e => setSync(old => ({ ...old, shopCode: e.target.value }))} placeholder="EE0819800E"/></div>
+      <div className="devices-field"><label>اسم الفرع</label><input value={sync.branchName} onChange={e => setSync(old => ({ ...old, branchName: e.target.value }))} placeholder="الفرع الرئيسي"/></div>
+      <div className="devices-field"><label>عملة الفرع</label><select value={sync.currency} onChange={e => setSync(old => ({ ...old, currency: e.target.value }))}><option value="EGP">جنيه مصري (EGP)</option><option value="SAR">ريال سعودي (SAR)</option><option value="AED">درهم إماراتي (AED)</option><option value="USD">دولار أمريكي (USD)</option></select></div>
+      {/* الإعدادات التقنية مخفية: صاحب المحل مش المفروض يشوف عنوان قاعدة بيانات ولا مفتاح. */}
+      <button type="button" className="devices-advanced-toggle" onClick={() => setSyncAdvanced(value => !value)}>{syncAdvanced ? 'إخفاء الإعدادات المتقدمة' : 'إعدادات متقدمة'}</button>
+      {syncAdvanced && <>
+        <div className="devices-field"><label>عنوان اللوحة (URL)</label><input dir="ltr" value={sync.urlOverride} onChange={e => setSync(old => ({ ...old, urlOverride: e.target.value }))} placeholder="https://xxxx.supabase.co"/></div>
+        <div className="devices-field"><label>المفتاح المنشور (publishable)</label><input dir="ltr" value={sync.keyOverride} onChange={e => setSync(old => ({ ...old, keyOverride: e.target.value }))} placeholder="المفتاح المنشور للمشروع"/></div>
+        <small className="devices-hint">العنوان والمفتاح بيتحطوا وقت بناء النسخة، والرفع ما بيشتغلش غير لو موجودين. مفتاح الخدمة (service) مش موجود في التطبيق ومش المفروض يتكتب هنا.</small>
+        <div className="devices-field"><label>الفرع اتعمل على الموقع بالفعل؟ اكتب كود الفرع هنا</label><input dir="ltr" value={sync.branchCode} onChange={e => setSync(old => ({ ...old, branchCode: e.target.value }))} placeholder="اتركه فاضي لو بتسجّل الفرع من هنا"/></div>
+        <div className="devices-field"><label>مفتاح الرفع (ingest key) من الموقع</label><input dir="ltr" value={sync.ingestKey} onChange={e => setSync(old => ({ ...old, ingestKey: e.target.value }))} placeholder="لو الفرع اتعمل على الموقع، الصق المفتاح هنا"/></div>
+        <small className="devices-hint">لو الفرع جديد، سيب الخانتين دول فاضيين: البرنامج هيسجّله ويجيب المفتاح لوحده.</small>
+      </>}
       <div className="devices-summary">
         <div><small>آخر رفع ناجح</small><b>{syncState.lastSuccessAt ? new Date(syncState.lastSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'لسه مفيش رفع'}</b></div>
         <div><small>آخر محاولة</small><b>{syncState.lastAttemptAt ? new Date(syncState.lastAttemptAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</b></div>
-        <div><small>الحالة</small><b>{syncState.lastStatus === 'ok' ? 'بيترفع تمام' : syncState.lastStatus === 'failed' ? 'فشل آخر رفع' : syncState.lastStatus === 'offline' ? 'مستني النت' : 'لسه مابدأش'}</b></div>
+        <div><small>الحالة</small><b>{syncState.lastStatus === 'ok' ? 'بيترفع تمام' : syncState.lastStatus === 'failed' ? 'فشل آخر رفع' : syncState.lastStatus === 'offline' ? 'مستني النت' : sync.branchId ? 'متسجل وجاهز' : 'لسه ما اتسجلش'}</b></div>
       </div>
+      {/* أول رفع ناجح: بيبان بالاسم والوقت، عشان صاحب المحل يقول بنظرة واحدة إن فرعه وصل للوحة. */}
+      {syncState.firstSuccessAt && <div className="devices-notice"><CheckCircle2 size={16}/> أول مرة يوصل الفرع للوحة: {syncState.firstSuccessBranch || 'الفرع'} — {new Date(syncState.firstSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
       {syncState.lastError && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
       <div className="devices-actions">
-        <button type="button" className="primary-btn" onClick={saveSync}><Save size={16}/> حفظ إعدادات الرفع</button>
+        <button type="button" className="primary-btn" onClick={() => void saveSync()} disabled={syncBusy}><Save size={16}/> {syncBusy ? 'جاري التسجيل...' : 'حفظ وتسجيل الفرع'}</button>
         <button type="button" className="printer-test" onClick={() => void uploadNow()} disabled={syncBusy}>{syncBusy ? 'بيترفع...' : 'ارفع دلوقتي'}</button>
       </div>
     </section>

@@ -1,40 +1,78 @@
-import { describeDbError } from './dbErrors'
 import { supabase } from './supabase'
+import { describeDbError } from './dbErrors'
 
-// رفع ملخص الفرع للوحة المالك على قاعدة البيانات المستضافة.
-// كل حاجة عن العقد (المسار والشكل) متجمعة هنا في مكانين بس: postBranchSummary و toContractPayload،
-// عشان لما العقد النهائي يوصل يتظبط من غير ما نلمس باقي البرنامج.
-// قاعدة مهمة: فشل الرفع ما يوقفش الكاشير أبدًا، والشغل كله في الخلفية.
+// رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
+// العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
+// قواعد ثابتة: مفيش مفتاح service في التطبيق، والتطبيق ما بيقراش جداول مستضافة مباشرة (RPC بس)،
+// وفشل الرفع ما بيوقفش الكاشير أبدًا.
 
-export type SyncConfig = { url: string; key: string; branchCode: string; pendingUrl: string }
-export type SyncState = { lastSuccessAt: string; lastAttemptAt: string; lastError: string; lastReason: string; lastStatus: 'ok' | 'failed' | 'offline' | 'idle' }
-export type SyncReason = 'hourly' | 'close' | 'manual' | 'online' | 'request' | 'start'
+export const SYNC_DEFAULTS = {
+  // عنوان مشروع اللوحة والمفتاح المنشور، بيتحطوا وقت البناء فصاحب المحل ما بيكتبش أي حاجة تقنية.
+  // المفتاح المنشور مش سر (هو نفسه اللي الموقع بيشيله)، والأمان كله على سياسات الحماية على المشروع.
+  url: 'https://xwvkjeplbxwmgecxzhaj.supabase.co',
+  key: 'sb_publishable_8aHsd5DnAks7qAY-aLQfzw_GsNS0f2x',
+}
+
+// كود المحل بتاع صاحب اللوحة، محفوظ كافتراضي عشان أول تثبيت على جهاز من محله يبقى متوجّه ليه من غير كتابة.
+export const DEFAULT_SHOP_CODE = 'EE0819800E'
+
+export type SyncConfig = {
+  shopCode: string
+  branchName: string
+  currency: string
+  branchCode: string
+  branchId: string
+  ingestKey: string
+  timezone: string
+  urlOverride: string
+  keyOverride: string
+}
+
+export type SyncState = {
+  lastSuccessAt: string
+  lastAttemptAt: string
+  lastError: string
+  lastStatus: 'ok' | 'failed' | 'offline' | 'idle' | 'unregistered'
+  lastBucket: string
+  registeredAt: string
+  firstSuccessAt: string
+  firstSuccessBranch: string
+}
 
 const CONFIG_KEY = 'egsoft.sync.config'
 const STATE_KEY = 'egsoft.sync.state'
-const HOUR = 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const REPOST_EVERY = 15 * MINUTE
+const MIN_GAP = 60 * 1000
 const REQUEST_POLL = 60 * 1000
 
 const readJson = <T,>(key: string): T | null => {
-  try {
-    const raw = window.localStorage.getItem(key)
-    return raw ? (JSON.parse(raw) as T) : null
-  } catch { return null }
+  try { const raw = window.localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null } catch { return null }
 }
-const writeJson = (key: string, value: unknown) => {
-  try { window.localStorage.setItem(key, JSON.stringify(value)) } catch { /* مساحة ممتلئة: مفيش داعي نوقف حاجة */ }
-}
+const writeJson = (key: string, value: unknown) => { try { window.localStorage.setItem(key, JSON.stringify(value)) } catch { /* مساحة ممتلئة */ } }
 
 export const readSyncConfig = (): SyncConfig => {
   const saved = readJson<Partial<SyncConfig>>(CONFIG_KEY) || {}
-  return { url: String(saved.url || '').trim(), key: String(saved.key || '').trim(), branchCode: String(saved.branchCode || '').trim(), pendingUrl: String(saved.pendingUrl || '').trim() }
+  return {
+    shopCode: String(saved.shopCode || DEFAULT_SHOP_CODE).trim(),
+    branchName: String(saved.branchName || '').trim(),
+    currency: String(saved.currency || 'EGP').trim(),
+    branchCode: String(saved.branchCode || '').trim(),
+    branchId: String(saved.branchId || '').trim(),
+    ingestKey: String(saved.ingestKey || '').trim(),
+    timezone: String(saved.timezone || 'Africa/Cairo'),
+    urlOverride: String(saved.urlOverride || '').trim(),
+    keyOverride: String(saved.keyOverride || '').trim(),
+  }
 }
 
 export const saveSyncConfig = (config: SyncConfig) => {
-  writeJson(CONFIG_KEY, { url: config.url.trim(), key: config.key.trim(), branchCode: config.branchCode.trim(), pendingUrl: config.pendingUrl.trim() })
+  writeJson(CONFIG_KEY, { ...config, shopCode: config.shopCode.trim(), branchCode: config.branchCode.trim() })
 }
 
-export const syncConfigured = (config = readSyncConfig()) => Boolean(config.url && config.key && config.branchCode)
+export const syncEndpoint = (config = readSyncConfig()) => (config.urlOverride || SYNC_DEFAULTS.url || '').replace(/\/+$/, '')
+export const syncKey = (config = readSyncConfig()) => config.keyOverride || SYNC_DEFAULTS.key || ''
+export const syncConfigured = (config = readSyncConfig()) => Boolean(syncEndpoint(config) && syncKey(config) && config.shopCode)
 
 export const readSyncState = (): SyncState => {
   const saved = readJson<Partial<SyncState>>(STATE_KEY) || {}
@@ -42,271 +80,362 @@ export const readSyncState = (): SyncState => {
     lastSuccessAt: String(saved.lastSuccessAt || ''),
     lastAttemptAt: String(saved.lastAttemptAt || ''),
     lastError: String(saved.lastError || ''),
-    lastReason: String(saved.lastReason || ''),
     lastStatus: (saved.lastStatus as SyncState['lastStatus']) || 'idle',
+    lastBucket: String(saved.lastBucket || ''),
+    registeredAt: String(saved.registeredAt || ''),
+    firstSuccessAt: String(saved.firstSuccessAt || ''),
+    firstSuccessBranch: String(saved.firstSuccessBranch || ''),
   }
 }
-
 const writeSyncState = (patch: Partial<SyncState>) => writeJson(STATE_KEY, { ...readSyncState(), ...patch })
 
-// ---- الملخص اللي بيترفع
+// ---- الاتصال: RPC على PostgREST بمفتاح المشروع المنشور
 
-export type BranchSummary = {
-  branchCode: string
-  branchName: string
-  restaurantName: string
-  currency: string
-  businessDay: { number: number | null; status: string; openedAt: string; closedAt: string }
-  totals: { orders: number; cancelled: number; gross: number; discounts: number; service: number; tax: number; deliveryFees: number; net: number; paid: number }
-  payments: { method: string; count: number; amount: number }[]
-  orderTypes: { type: string; count: number; total: number }[]
-  topItems: { name: string; quantity: number; total: number }[]
-  hourly: { hour: number; orders: number; total: number }[]
-  drivers: { name: string; orders: number; commission: number }[]
-  wifi: { sessions: number; revenue: number }
-  generatedAt: string
+// رد المشروع بلغة مفهومة لصاحب المحل، مش كود حالة لوحده.
+const describeSyncFailure = (status: number, body: string) => {
+  const detail = String(body || '').replace(/\s+/g, ' ').slice(0, 180)
+  if (!status) return detail || 'مش قادر أوصل للوحة. اتأكد من الإنترنت.'
+  if (status === 401 || status === 403) return 'المشروع رفض المفتاح (' + status + '). راجع المفتاح المنشور في الإعدادات المتقدمة.'
+  if (status === 404) return 'اللوحة مردتش على الطلب (404): الدالة مش موجودة على المشروع.' + (detail ? ' رد المشروع: ' + detail : '')
+  if (status === 429) return 'اللوحة بتحد عدد الطلبات (429). هنعيد المحاولة بعد شوية.'
+  if (status >= 500) return 'مشكلة في سيرفر اللوحة (' + status + '). هنعيد المحاولة لوحدنا.' + (detail ? ' رد المشروع: ' + detail : '')
+  return 'المشروع رفض البيانات (' + status + ').' + (detail ? ' رد المشروع: ' + detail : '')
 }
 
-const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0 }
-
-const chunks = <T,>(items: T[], size = 100): T[][] => {
-  const out: T[][] = []
-  for (let index = 0; index < items.length; index += size) out.push(items.slice(index, index + size))
-  return out
-}
-
-export const buildBranchSummary = async (branchCode: string): Promise<BranchSummary | null> => {
-  if (!supabase) return null
-  const branch = await supabase.from('branches').select('id,name,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-  if (branch.error || !branch.data) return null
-  const restaurant = await supabase.from('restaurants').select('id,name,currency_code').eq('id', branch.data.restaurant_id).maybeSingle()
-  const day = await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('business_day_number', { ascending: false }).limit(1).maybeSingle()
-  const dayId = day.data?.id || ''
-  const ordersResult = dayId
-    ? await supabase.from('orders').select('id,order_type,status,total,subtotal,discount,service_amount,tax_amount,delivery_fee,paid_amount,created_at,delivery_driver_id,delivery_driver_commission_amount').eq('business_day_id', dayId).order('created_at')
-    : { data: [], error: null }
-  if ((ordersResult as { error?: { message?: string } }).error) throw new Error(describeDbError((ordersResult as { error?: { message?: string } }).error, 'تعذر قراءة ملخص اليوم'))
-  const orders = ((ordersResult.data || []) as Record<string, unknown>[]).filter(order => order.status !== 'cancelled')
-  const cancelled = ((ordersResult.data || []) as Record<string, unknown>[]).filter(order => order.status === 'cancelled')
-  const orderIds = orders.map(order => String(order.id))
-
-  let items: Record<string, unknown>[] = []
-  for (const part of chunks(orderIds)) {
-    const result = await supabase.from('order_items').select('order_id,product_name,quantity,line_total').in('order_id', part)
-    if (result.error) throw new Error(describeDbError(result.error, 'تعذر قراءة أصناف اليوم'))
-    items = items.concat((result.data || []) as Record<string, unknown>[])
-  }
-  const paymentsResult = orderIds.length
-    ? await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id', orderIds)
-    : { data: [], error: null }
-  const payments = ((paymentsResult.data || []) as Record<string, unknown>[])
-  const wifiResult = orderIds.length
-    ? await supabase.from('wifi_sessions').select('id,charged_amount,order_id').in('order_id', orderIds)
-    : { data: [], error: null }
-  const wifi = ((wifiResult.data || []) as Record<string, unknown>[])
-  const driversResult = await supabase.from('employees').select('id,name').eq('employee_type', 'driver')
-  const drivers = ((driversResult.data || []) as Record<string, unknown>[])
-
-  const zeroTotals = { gross: 0, discounts: 0, service: 0, tax: 0, deliveryFees: 0, net: 0, paid: 0 }
-  const totals = orders.reduce<typeof zeroTotals>((sum, order) => ({
-    gross: sum.gross + num(order.subtotal),
-    discounts: sum.discounts + num(order.discount),
-    service: sum.service + num(order.service_amount),
-    tax: sum.tax + num(order.tax_amount),
-    deliveryFees: sum.deliveryFees + num(order.delivery_fee),
-    net: sum.net + num(order.total),
-    paid: sum.paid + num(order.paid_amount),
-  }), zeroTotals)
-
-  const byPayment = new Map<string, { count: number; amount: number }>()
-  for (const payment of payments) {
-    const method = String(payment.payment_method || 'other')
-    const current = byPayment.get(method) || { count: 0, amount: 0 }
-    byPayment.set(method, { count: current.count + 1, amount: current.amount + num(payment.amount) })
-  }
-  const byType = new Map<string, { count: number; total: number }>()
-  for (const order of orders) {
-    const type = String(order.order_type || 'other')
-    const current = byType.get(type) || { count: 0, total: 0 }
-    byType.set(type, { count: current.count + 1, total: current.total + num(order.total) })
-  }
-  const byItem = new Map<string, { quantity: number; total: number }>()
-  for (const item of items) {
-    const name = String(item.product_name || '—')
-    const current = byItem.get(name) || { quantity: 0, total: 0 }
-    byItem.set(name, { quantity: current.quantity + num(item.quantity), total: current.total + num(item.line_total) })
-  }
-  const byHour = new Map<number, { orders: number; total: number }>()
-  for (const order of orders) {
-    const date = new Date(String(order.created_at))
-    const hour = Number.isNaN(date.getTime()) ? 0 : date.getHours()
-    const current = byHour.get(hour) || { orders: 0, total: 0 }
-    byHour.set(hour, { orders: current.orders + 1, total: current.total + num(order.total) })
-  }
-  const byDriver = new Map<string, { orders: number; commission: number }>()
-  for (const order of orders) {
-    const driverId = String(order.delivery_driver_id || '')
-    if (!driverId) continue
-    const current = byDriver.get(driverId) || { orders: 0, commission: 0 }
-    byDriver.set(driverId, { orders: current.orders + 1, commission: current.commission + num(order.delivery_driver_commission_amount) })
-  }
-
-  return {
-    branchCode,
-    branchName: String(branch.data.name || ''),
-    restaurantName: String(restaurant.data?.name || ''),
-    currency: String(restaurant.data?.currency_code || 'EGP'),
-    businessDay: { number: day.data?.business_day_number ?? null, status: String(day.data?.status || 'open'), openedAt: String(day.data?.opened_at || ''), closedAt: String(day.data?.closed_at || '') },
-    totals: { orders: orders.length, cancelled: cancelled.length, ...totals },
-    payments: [...byPayment].map(([method, value]) => ({ method, ...value })),
-    orderTypes: [...byType].map(([type, value]) => ({ type, ...value })),
-    topItems: [...byItem].map(([name, value]) => ({ name, ...value })).sort((a, b) => b.total - a.total).slice(0, 10),
-    hourly: [...byHour].map(([hour, value]) => ({ hour, ...value })).sort((a, b) => a.hour - b.hour),
-    drivers: [...byDriver].map(([id, value]) => ({ name: String(drivers.find(driver => String(driver.id) === id)?.name || id), ...value })),
-    wifi: { sessions: wifi.length, revenue: wifi.reduce((sum, session) => sum + num(session.charged_amount), 0) },
-    generatedAt: new Date().toISOString(),
-  }
-}
-
-// شكل الحمولة اللي بيتبعت. لما عقد اللوحة يوصل، بيتغيّر هنا وبس.
-export const toContractPayload = (summary: BranchSummary) => ({
-  branch_code: summary.branchCode,
-  branch_name: summary.branchName,
-  restaurant_name: summary.restaurantName,
-  currency: summary.currency,
-  business_day: summary.businessDay,
-  totals: summary.totals,
-  payments: summary.payments,
-  order_types: summary.orderTypes,
-  top_items: summary.topItems,
-  hourly: summary.hourly,
-  drivers: summary.drivers,
-  wifi: summary.wifi,
-  generated_at: summary.generatedAt,
-  source: 'egsoft-pos',
-})
-
-export type SyncResult = { ok: boolean; status: 'ok' | 'failed' | 'offline' | 'skipped'; message: string }
-
-let running = false
-let queued = false
-let failureCount = 0
-let nextAttemptAt = 0
-let finishedAt = 0
-
-const post = async (config: SyncConfig, payload: unknown): Promise<SyncResult> => {
+const rpc = async (fn: string, body: Record<string, unknown>, config = readSyncConfig()): Promise<{ ok: boolean; data: unknown; message: string; status: number }> => {
+  const url = syncEndpoint(config)
+  const key = syncKey(config)
+  if (!url || !key) return { ok: false, data: null, message: 'عنوان اللوحة والمفتاح مش مضبوطين في النسخة دي.', status: 0 }
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 15000)
   try {
-    const response = await fetch(config.url, {
+    const response = await fetch(url + '/rest/v1/rpc/' + fn, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', apikey: config.key, authorization: 'Bearer ' + config.key, prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify(payload),
+      headers: { 'content-type': 'application/json', apikey: key, authorization: 'Bearer ' + key },
+      body: JSON.stringify(body),
       signal: controller.signal,
     })
-    if (!response.ok) {
-      const text = await response.text().catch(() => '')
-      return { ok: false, status: 'failed', message: 'HTTP ' + response.status + ' ' + text.slice(0, 160) }
-    }
-    return { ok: true, status: 'ok', message: 'تم رفع ملخص الفرع.' }
+    const text = await response.text().catch(() => '')
+    let data: unknown = null
+    try { data = text ? JSON.parse(text) : null } catch { data = text }
+    if (!response.ok) return { ok: false, data, message: describeSyncFailure(response.status, text), status: response.status }
+    return { ok: true, data, message: '', status: response.status }
   } catch (error) {
-    const aborted = controller.signal.aborted
-    return { ok: false, status: 'failed', message: aborted ? 'الرفع خد وقت أطول من المتوقع.' : (error instanceof Error ? error.message : String(error)) }
+    return { ok: false, data: null, message: controller.signal.aborted ? 'الرفع خد وقت أطول من المتوقع.' : (error instanceof Error ? error.message : String(error)), status: 0 }
   } finally { window.clearTimeout(timer) }
 }
 
-// رفع واحد بس في أي لحظة. أي طلب بييجي وهو شغال بيتحول لرفعة واحدة بعد ما يخلص (بأحدث بيانات،
-// مش طابور من بيانات قديمة)، فالجهاز اللي كان أوفلاين ساعات مش بيرفع إلا حالة واحدة حالية.
-export const syncNow = async (reason: SyncReason = 'manual'): Promise<SyncResult> => {
-  const config = readSyncConfig()
-  if (!syncConfigured(config)) return { ok: false, status: 'skipped', message: 'مفيش إعدادات رفع للوحة المالك.' }
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    writeSyncState({ lastAttemptAt: new Date().toISOString(), lastStatus: 'offline', lastReason: reason })
-    return { ok: false, status: 'offline', message: 'مفيش إنترنت دلوقتي، هنجرب لما يرجع.' }
+// تسجيل الفرع مرة واحدة: بيرجع branch_id و ingest_key وبيتحفظوا في إعدادات الجهاز.
+// نفس الاسم بيرجع نفس الفرع ونفس المفتاح، فالتكرار آمن.
+export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  if (!syncConfigured(config)) return { ok: false, message: 'كمّل كود المحل الأول.' }
+  if (config.branchId && config.ingestKey) return { ok: true, message: 'الفرع متسجل بالفعل.' }
+  const branch = await supabase?.from('branches').select('name').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+  const restaurant = await supabase?.from('restaurants').select('name,currency_code').order('is_active', { ascending: false }).limit(1).maybeSingle()
+  const branchName = config.branchName || String(branch?.data?.name || restaurant?.data?.name || 'الفرع الرئيسي')
+  const currency = config.currency || String(restaurant?.data?.currency_code || 'EGP')
+  // كود الفرع بيتولّد هنا لو مش موجود: صاحب المحل ما بيكتبش أكواد تقنية.
+  const branchCode = config.branchCode || 'BR-' + Math.random().toString(36).slice(2, 8).toUpperCase()
+  const result = await rpc('register_branch', {
+    p_shop_code: config.shopCode,
+    p_branch_name: branchName,
+    p_branch_code: branchCode,
+    p_currency: currency,
+    p_timezone: config.timezone,
+  }, config)
+  if (!result.ok) return { ok: false, message: result.message }
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { branch_id?: string; ingest_key?: string } | null
+  if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
+  saveSyncConfig({ ...config, branchName, currency, branchCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key) })
+  writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
+  return { ok: true, message: 'تم تسجيل الفرع.' }
+}
+
+// ---- تجهيز بيانات الساعة
+
+const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0 }
+const hourStart = (date = new Date()) => new Date(Math.floor(date.getTime() / 3600000) * 3600000)
+const hourKey = (date: Date) => date.toISOString().slice(0, 13) + ':00:00Z'
+const cairoDate = (date: Date) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date)
+  const pick = (type: string) => parts.find(part => part.type === type)?.value || ''
+  return pick('year') + '-' + pick('month') + '-' + pick('day')
+}
+
+export type HourPayload = {
+  currency: string
+  business_date: string
+  sales_total: number
+  orders_count: number
+  payments: { cash: number; card: number; wallet: number }
+  top_items: { name: string; category: string; quantity: number; revenue: number }[]
+  expenses: { category: string; amount: number }[]
+  expenses_total: number
+  returns_count: number
+  returns_amount: number
+  returns: { kind: string; reference: string; amount: number; reason: string; by: string; at: string }[]
+  cancelled_orders: number
+  cancelled_amount: number
+  open_tables: number
+  running_delivery: number
+}
+
+export const buildHourPayload = async (bucket: Date): Promise<HourPayload | null> => {
+  if (!supabase) return null
+  const restaurant = await supabase.from('restaurants').select('id,name,currency_code').order('is_active', { ascending: false }).limit(1).maybeSingle()
+  const from = bucket.toISOString()
+  const to = new Date(bucket.getTime() + 3600000).toISOString()
+  const ordersResult = await supabase
+    .from('orders')
+    .select('id,invoice_number,order_type,status,total,paid_amount,table_id,created_at')
+    .gte('created_at', from)
+    .lt('created_at', to)
+    .order('created_at')
+  if (ordersResult.error) throw new Error(describeDbError(ordersResult.error, 'تعذر قراءة فواتير الساعة'))
+  const hourOrders = (ordersResult.data || []) as Record<string, unknown>[]
+  const live = hourOrders.filter(order => order.status !== 'cancelled')
+  const cancelled = hourOrders.filter(order => order.status === 'cancelled')
+  const ids = live.map(order => String(order.id))
+
+  let items: Record<string, unknown>[] = []
+  if (ids.length) {
+    const itemsResult = await supabase.from('order_items').select('order_id,product_id,product_name,quantity,line_total').in('order_id', ids)
+    if (itemsResult.error) throw new Error(describeDbError(itemsResult.error, 'تعذر قراءة أصناف الساعة'))
+    items = (itemsResult.data || []) as Record<string, unknown>[]
   }
-  if (running) { queued = true; return { ok: false, status: 'skipped', message: 'فيه رفع شغال، هيتكرر بعد ما يخلص.' } }
-  // أكتر من سبب بيوصلوا في نفس اللحظة (رجوع النت + إقفال اليوم): رفعة واحدة كفاية بالحالة الحالية.
-  if (reason !== 'manual' && finishedAt && Date.now() - finishedAt < 3000) {
-    return { ok: true, status: 'skipped', message: 'اترفع حالًا، مفيش داعي لتكرار.' }
+  const paymentsResult = ids.length
+    ? await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id', ids)
+    : { data: [] as Record<string, unknown>[], error: null }
+  const payments = (paymentsResult.data || []) as Record<string, unknown>[]
+
+  const products = await supabase.from('products').select('id,category_id')
+  const categories = await supabase.from('menu_categories').select('id,name')
+  const productCategory = new Map(((products.data || []) as Record<string, unknown>[]).map(product => [String(product.id), String(product.category_id || '')]))
+  const categoryName = new Map(((categories.data || []) as Record<string, unknown>[]).map(category => [String(category.id), String(category.name || '')]))
+
+  const byItem = new Map<string, { name: string; category: string; quantity: number; revenue: number }>()
+  for (const item of items) {
+    const name = String(item.product_name || '—')
+    const category = categoryName.get(productCategory.get(String(item.product_id || '')) || '') || ''
+    const current = byItem.get(name) || { name, category, quantity: 0, revenue: 0 }
+    byItem.set(name, { ...current, quantity: current.quantity + num(item.quantity), revenue: current.revenue + num(item.line_total) })
   }
-  running = true
-  writeSyncState({ lastAttemptAt: new Date().toISOString(), lastReason: reason })
-  try {
-    const summary = await buildBranchSummary(config.branchCode)
-    if (!summary) return { ok: false, status: 'failed', message: 'مش قادر أجهّز ملخص الفرع.' }
-    const result = await post(config, toContractPayload(summary))
-    if (result.ok) {
-      failureCount = 0
-      nextAttemptAt = 0
-      writeSyncState({ lastSuccessAt: new Date().toISOString(), lastError: '', lastStatus: 'ok', lastReason: reason })
-    } else {
-      failureCount += 1
-      const delay = Math.min(HOUR, 5000 * Math.pow(6, Math.min(failureCount - 1, 4)))
-      nextAttemptAt = Date.now() + delay
-      writeSyncState({ lastError: result.message, lastStatus: 'failed', lastReason: reason })
-    }
-    return result
-  } catch (error) {
-    failureCount += 1
-    const delay = Math.min(HOUR, 5000 * Math.pow(6, Math.min(failureCount - 1, 4)))
-    nextAttemptAt = Date.now() + delay
-    const message = error instanceof Error ? error.message : String(error)
-    writeSyncState({ lastError: message, lastStatus: 'failed', lastReason: reason })
-    return { ok: false, status: 'failed', message }
-  } finally {
-    running = false
-    finishedAt = Date.now()
-    if (queued) {
-      queued = false
-      window.setTimeout(() => { void syncNow('request') }, 0)
-    }
+
+  const totals = { cash: 0, card: 0, wallet: 0 }
+  for (const payment of payments) {
+    const method = String(payment.payment_method || '')
+    const amount = num(payment.amount)
+    if (method === 'cash') totals.cash += amount
+    else if (method === 'card' || method === 'bank_transfer') totals.card += amount
+    else totals.wallet += amount
+  }
+
+  // الحالة اللحظية: طاولات مفتوحة ودليفري شغال (مش محدودة بالساعة).
+  const openOrders = await supabase.from('orders').select('id,order_type,table_id,status').eq('status', 'open')
+  const openRows = (openOrders.data || []) as Record<string, unknown>[]
+
+  return {
+    currency: String(restaurant.data?.currency_code || 'EGP'),
+    business_date: cairoDate(bucket),
+    sales_total: live.reduce((sum, order) => sum + num(order.total), 0),
+    orders_count: live.length,
+    payments: totals,
+    top_items: [...byItem.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 20),
+    expenses: [],
+    expenses_total: 0,
+    returns_count: cancelled.length,
+    returns_amount: cancelled.reduce((sum, order) => sum + num(order.total), 0),
+    returns: cancelled.map(order => ({
+      kind: 'order',
+      reference: String(order.invoice_number || order.id || ''),
+      amount: num(order.total),
+      reason: 'ملغي',
+      by: '',
+      at: String(order.created_at || ''),
+    })),
+    cancelled_orders: cancelled.length,
+    cancelled_amount: cancelled.reduce((sum, order) => sum + num(order.total), 0),
+    open_tables: openRows.filter(row => row.table_id).length,
+    running_delivery: openRows.filter(row => String(row.order_type) === 'delivery').length,
   }
 }
 
-// سؤال اللوحة: فيه طلب تحديث مستني؟ الطلب رخيص جدًا: GET صغير، ولو مفيش عنوان للطلبات
-// (قبل ما العقد يوصل) مفيش أي شبكة خالص.
-export const checkPendingRequest = async (config = readSyncConfig()): Promise<boolean> => {
-  if (!config.pendingUrl) return false
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
-  try {
-    const response = await fetch(config.pendingUrl, { headers: { apikey: config.key, authorization: 'Bearer ' + config.key } })
-    if (!response.ok) return false
-    const body = await response.json().catch(() => null)
-    if (Array.isArray(body)) return body.some(row => row && (row.status === 'pending' || row.requested === true))
-    return Boolean(body && (body.pending === true || body.status === 'pending'))
-  } catch { return false }
+// شكل الحمولة اللي بيتبعت في p_payload. لو العقد اتغيّر، بيتغيّر هنا وبس.
+export const toContractPayload = (payload: HourPayload) => payload
+
+export const ingestHour = async (bucket: Date, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  if (!config.branchId || !config.ingestKey) {
+    const registered = await registerBranch(config)
+    if (!registered.ok) return registered
+    config = readSyncConfig()
+  }
+  const payload = await buildHourPayload(bucket)
+  if (!payload) return { ok: false, message: 'مش قادر أجهّز بيانات الساعة.' }
+  const result = await rpc('ingest_hourly_summary', {
+    p_branch_id: config.branchId,
+    p_ingest_key: config.ingestKey,
+    p_bucket_hour: bucket.toISOString(),
+    p_payload: toContractPayload(payload),
+  }, config)
+  return { ok: result.ok, message: result.ok ? '' : result.message }
 }
+
+// حضور اليوم: مرة واحدة عند إقفال اليوم، وكذلك لما اللوحة تطلب تحديث.
+export const ingestAttendance = async (workDate: string, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
+  if (!config.branchId || !config.ingestKey) {
+    const registered = await registerBranch(config)
+    if (!registered.ok) return registered
+    config = readSyncConfig()
+  }
+  const staff = await supabase.from('employees').select('id,name,job_title,employee_type')
+  const attendance = await supabase.from('employee_attendance').select('employee_id,check_in_at,check_out_at,status,late_minutes,work_date').eq('work_date', workDate)
+  const staffRows = (staff.data || []) as Record<string, unknown>[]
+  const nameOf = new Map(staffRows.map(row => [String(row.id), String(row.name || '')]))
+  const roleOf = new Map(staffRows.map(row => [String(row.id), String(row.job_title || row.employee_type || '')]))
+  const result = await rpc('ingest_attendance', {
+    p_branch_id: config.branchId,
+    p_ingest_key: config.ingestKey,
+    p_work_date: workDate,
+    p_staff: staffRows.map(row => ({ name: String(row.name || ''), role: String(row.job_title || row.employee_type || '') })),
+    p_attendance: ((attendance.data || []) as Record<string, unknown>[]).map(row => ({
+      name: nameOf.get(String(row.employee_id)) || roleOf.get(String(row.employee_id)) || '',
+      check_in_at: row.check_in_at || null,
+      check_out_at: row.check_out_at || null,
+      status: row.status || '',
+      late_minutes: num(row.late_minutes),
+    })),
+  }, config)
+  return { ok: result.ok, message: result.ok ? '' : result.message }
+}
+
+// اللوحة بتطلب تحديث: سؤال رخيص كل دقيقة، والرد بيقفل الطلب بعد الرفع.
+export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string }> => {
+  if (!config.branchId || !config.ingestKey) return { requested: false, message: '' }
+  const result = await rpc('claim_sync_request', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey }, config)
+  if (!result.ok) return { requested: false, message: result.message }
+  const row = (Array.isArray(result.data) ? result.data[0] : result.data) as { requested?: boolean } | null
+  return { requested: Boolean(row?.requested), message: '' }
+}
+
+// ---- الجدولة
+
+let running = false
+let queued = false
+let lastPostAt = 0
+let deferredTimer = 0
+// الفاصل الأدنى بين الرفعات: دقيقة. ممكن يتقصّر للتشخيص من إعدادات الجهاز (بيستخدمه الاختبار).
+const minGapMs = () => {
+  try { const saved = Number(window.localStorage.getItem('egsoft.sync.minGap')); return Number.isFinite(saved) && saved > 0 ? saved : MIN_GAP } catch { return MIN_GAP }
+}
+let lastBucketKey = ''
+let failureCount = 0
+
+export type SyncResult = { ok: boolean; status: 'ok' | 'failed' | 'offline' | 'skipped'; message: string }
+
+// رفعة واحدة بس في أي لحظة، وأبدًا أكتر من رفعة في الدقيقة. أي طلب بييجي وهو شغال بيتحول لرفعة واحدة
+// بعد ما يخلص، فمفيش طابور بيانات قديمة.
+export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close' | 'online' | 'start' = 'manual'): Promise<SyncResult> => {
+  const config = readSyncConfig()
+  if (!syncConfigured(config)) return { ok: false, status: 'skipped', message: 'مفيش كود محل وكود فرع مضبوطين.' }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    writeSyncState({ lastAttemptAt: new Date().toISOString(), lastStatus: 'offline' })
+    return { ok: false, status: 'offline', message: 'مفيش إنترنت دلوقتي، هنجرب لما يرجع.' }
+  }
+  if (running) { queued = true; return { ok: false, status: 'skipped', message: 'فيه رفع شغال، هيتكرر بعد ما يخلص.' } }
+  // قاعدة: مش أكتر من رفعة في الدقيقة. لو اللوحة طلبت تحديث أو اليوم اتقفل في خلال الدقيقة دي،
+  // الطلب بيتأجل لباقي الدقيقة بدل ما يترمي، فيتنفذ من غير ما نكسر القاعدة.
+  const gap = minGapMs()
+  if (reason !== 'manual' && lastPostAt && Date.now() - lastPostAt < gap) {
+    const wait = gap - (Date.now() - lastPostAt) + 50
+    if (reason === 'request' || reason === 'close') {
+      window.clearTimeout(deferredTimer)
+      deferredTimer = window.setTimeout(() => { deferredTimer = 0; void syncNow('request') }, wait)
+      return { ok: true, status: 'skipped', message: 'الرفع هيتنفذ بعد ثواني، في الدقيقة الجاية.' }
+    }
+    return { ok: true, status: 'skipped', message: 'آخر رفعة كانت قريبة، مش هنكرر.' }
+  }
+  running = true
+  writeSyncState({ lastAttemptAt: new Date().toISOString() })
+  try {
+    // الساعة اللي فاتت بتترفع كمان أول مرة بعد ما تقفل، عشان كل ساعة مقفولة تتسجل مرة واحدة على الأقل.
+    const current = hourStart()
+    const currentKey = hourKey(current)
+    if (lastBucketKey && lastBucketKey !== currentKey) {
+      const previous = new Date(current.getTime() - 3600000)
+      await ingestHour(previous)
+    }
+    const result = await ingestHour(current)
+    lastPostAt = Date.now()
+    if (result.ok) {
+      failureCount = 0
+      lastBucketKey = currentKey
+      const previous = readSyncState()
+      writeSyncState({
+        lastSuccessAt: new Date().toISOString(),
+        lastError: '',
+        lastStatus: 'ok',
+        lastBucket: currentKey,
+        // أول مرة يوصل الفرع للوحة بنسجلها بالاسم والوقت عشان تبان له في نظرة واحدة.
+        ...(previous.lastSuccessAt ? {} : { firstSuccessAt: new Date().toISOString(), firstSuccessBranch: config.branchName || config.branchCode }),
+      })
+    } else {
+      failureCount += 1
+      writeSyncState({ lastError: result.message, lastStatus: 'failed' })
+    }
+    return { ok: result.ok, status: result.ok ? 'ok' : 'failed', message: result.message }
+  } catch (error) {
+    failureCount += 1
+    const message = error instanceof Error ? error.message : String(error)
+    writeSyncState({ lastError: message, lastStatus: 'failed' })
+    return { ok: false, status: 'failed', message }
+  } finally {
+    running = false
+    if (queued) { queued = false; window.setTimeout(() => { void syncNow('request') }, 0) }
+  }
+}
+
+export const syncBackoffMs = () => Math.min(REPOST_EVERY, 15000 * Math.pow(2, Math.min(failureCount, 5)))
 
 export const startBranchSync = () => {
   const timers: number[] = []
   let stopped = false
-  const safe = (task: () => Promise<unknown>) => { void task().catch(() => { /* الفشل بيتسجل في الحالة، ومش بيوصل للكاشير */ }) }
+  const safe = (task: () => Promise<unknown>) => { void task().catch(() => { /* الفشل بيتسجل في الحالة */ }) }
 
-  // أول رفعة بعد دقيقة من الفتح، وبعدها كل ساعة.
-  timers.push(window.setTimeout(() => { if (!stopped) safe(() => syncNow('start')) }, 60 * 1000))
+  // أول رفعة بعد دقيقة، وبعدها إعادة رفع الساعة الحالية كل ربع ساعة.
+  timers.push(window.setTimeout(() => { if (!stopped) safe(() => syncNow('start')) }, MINUTE))
   timers.push(window.setInterval(() => {
     if (stopped) return
-    if (nextAttemptAt && Date.now() < nextAttemptAt) return
-    safe(() => syncNow('hourly'))
-  }, HOUR))
+    if (failureCount && Date.now() - lastPostAt < syncBackoffMs()) return
+    safe(() => syncNow('quarter'))
+  }, REPOST_EVERY))
 
-  // طلب فوري من اللوحة: فحص رخيص كل دقيقة.
+  // سؤال اللوحة: كل دقيقة، ولو فيه طلب بنرفع على طول.
   timers.push(window.setInterval(() => {
     if (stopped) return
-    safe(async () => { if (await checkPendingRequest()) await syncNow('request') })
+    safe(async () => {
+      const config = readSyncConfig()
+      if (!config.branchId || !config.ingestKey) return
+      const claim = await claimSyncRequest(config)
+      if (claim.requested) await syncNow('request')
+    })
   }, REQUEST_POLL))
 
-  // رجوع النت: رفعة واحدة بالحالة الحالية.
   const onOnline = () => { if (!stopped) safe(() => syncNow('online')) }
+  const onClose = () => {
+    if (stopped) return
+    safe(async () => {
+      await syncNow('close')
+      await ingestAttendance(cairoDate(new Date()))
+    })
+  }
   window.addEventListener('online', onOnline)
-  // إقفال يوم أو وردية: رفعة فورية عشان اليوم المقفول ما يستناش ساعة.
-  const onSyncNow = () => { if (!stopped) safe(() => syncNow('close')) }
-  window.addEventListener('egsoft:sync-now', onSyncNow)
+  window.addEventListener('egsoft:sync-now', onClose)
 
   return () => {
     stopped = true
     for (const timer of timers) { window.clearTimeout(timer); window.clearInterval(timer) }
     window.removeEventListener('online', onOnline)
-    window.removeEventListener('egsoft:sync-now', onSyncNow)
+    window.removeEventListener('egsoft:sync-now', onClose)
   }
 }
