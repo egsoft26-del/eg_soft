@@ -82,15 +82,17 @@ rem ------------------------------------------------------------
 ::PS
 ::PS# Runs the program with a few lines on its standard input, so no password ever
 ::PS# shows up on a command line where other programs on the machine could read it.
-::PSfunction Invoke-Program([string]$Arguments, [string[]]$InputLines) {
+::PSfunction Invoke-Program([string]$Arguments, [hashtable]$EnvVars) {
 ::PS  $start = New-Object System.Diagnostics.ProcessStartInfo
 ::PS  $start.FileName = $AppExe
 ::PS  $start.Arguments = $Arguments
 ::PS  $start.UseShellExecute = $false
 ::PS  $start.RedirectStandardInput = $true
 ::PS  $start.CreateNoWindow = $true
+::PS  if ($null -ne $EnvVars) {
+::PS    foreach ($name in $EnvVars.Keys) { $start.EnvironmentVariables[$name] = [string]$EnvVars[$name] }
+::PS  }
 ::PS  $process = [System.Diagnostics.Process]::Start($start)
-::PS  foreach ($line in $InputLines) { $process.StandardInput.WriteLine($line) }
 ::PS  $process.StandardInput.Close()
 ::PS  $process.WaitForExit()
 ::PS  return $process.ExitCode
@@ -219,10 +221,14 @@ rem ------------------------------------------------------------
 ::PS
 ::PS  $mode = 'generated'
 ::PS  if ($typed) { $mode = 'owner-chosen' }
-::PS  $code = Invoke-Program '--owner-password-reset' @($LicencePassword, $fresh, $mode)
+::PS  $code = Invoke-Program '--owner-password-reset' @{
+::PS    'EGSOFT_LICENCE_PASSWORD' = $LicencePassword
+::PS    'EGSOFT_ADMIN_PASSWORD' = $fresh
+::PS    'EGSOFT_ADMIN_MODE' = $mode
+::PS  }
 ::PS  if ($code -eq 2) {
 ::PS    Write-Host ''
-::PS    Write-Host '[X] Wrong licence password. Nothing was changed.'
+::PS    Write-Host '[X] The program could not read the password from this window. Nothing was changed.'
 ::PS    return
 ::PS  }
 ::PS  if ($code -ne 0) {
@@ -280,7 +286,14 @@ rem ------------------------------------------------------------
 ::PS  Write-Host 'Cancelled. Nothing was changed.'
 ::PS  exit 1
 ::PS}
-::PSif ((Invoke-Program '--licence-check' @($licencePassword)) -ne 0) {
+::PS$checkCode = Invoke-Program '--licence-check' @{ 'EGSOFT_LICENCE_PASSWORD' = $licencePassword }
+::PSif ($checkCode -eq 2) {
+::PS  Write-Host ''
+::PS  Write-Host '[X] The program could not read the password from this window. Nothing was changed.'
+::PS  Write-Host '    Run the tool again, and if it keeps happening open the program once first.'
+::PS  return
+::PS}
+::PSif ($checkCode -ne 0) {
 ::PS  Write-Host ''
 ::PS  Write-Host '[X] Wrong licence password. Nothing was changed.'
 ::PS  exit 2

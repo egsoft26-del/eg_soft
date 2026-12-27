@@ -26,9 +26,21 @@ const gatewayOnly = process.argv.includes('--gateway-only')
 // تلمس أي حاجة في قاعدة البيانات. الباسورد بييجي على stdin، ومش بيتكتب في أي لوج ولا على
 // الشاشة: النتيجة كلها في كود الخروج (0 = الباسورد صح، 1 = غلط). الوضع ده بيقفل على طول
 // قبل ما أي نافذة تفتح أو قاعدة البيانات تقوم، فمفيش أي أثر ليه في البرنامج.
+// الباسورد بييجي في متغير بيئة من الأداة (مش على سطر الأوامر عشان محدش يقراه من قائمة
+// العمليات)، ولو مش موجود بنقراه من stdin. كود الخروج: 0 صح، 1 غلط، 2 الأداة ماقدرتش
+// توصّل الباسورد أصلاً (مشكلة في النافذة نفسها، مش في الباسورد).
+const secretFromEnv = (name: string): string | null => {
+  const value = process.env[name]
+  return value === undefined || value === '' ? null : value
+}
+const readStdinLines = (): string[] => {
+  try { return readFileSync(0, 'utf8').split(/\r?\n/) } catch { return [] }
+}
+
 if (process.argv.includes('--licence-check')) {
-  let licencePassword = ''
-  try { licencePassword = (readFileSync(0, 'utf8').split(/\r?\n/)[0] || '') } catch { licencePassword = '' }
+  const fromEnv = secretFromEnv('EGSOFT_LICENCE_PASSWORD')
+  const licencePassword = fromEnv ?? (readStdinLines()[0] || '')
+  if (licencePassword === '') process.exit(2)
   process.exit(verifyLicencePassword(licencePassword) ? 0 : 1)
 }
 
@@ -72,10 +84,12 @@ try {
 // الكود اللي بيرجع: 0 تم، 1 فشل، 2 باسورد الترخيص غلط.
 if (process.argv.includes('--owner-password-reset')) {
   void (async () => {
-    let lines: string[] = []
-    try { lines = readFileSync(0, 'utf8').split(/\r?\n/) } catch { lines = [] }
-    const typedByOwner = (lines[2] || '').trim() === 'owner-chosen'
-    const code = await resetOwnerPasswordFromFile(lines[0] || '', lines[1] || '', typedByOwner)
+    const lines = readStdinLines()
+    const licencePassword = secretFromEnv('EGSOFT_LICENCE_PASSWORD') ?? lines[0] ?? ''
+    const freshPassword = secretFromEnv('EGSOFT_ADMIN_PASSWORD') ?? lines[1] ?? ''
+    const typedByOwner = (secretFromEnv('EGSOFT_ADMIN_MODE') ?? lines[2] ?? '').trim() === 'owner-chosen'
+    if (licencePassword === '' || freshPassword === '') process.exit(2)
+    const code = await resetOwnerPasswordFromFile(licencePassword, freshPassword, typedByOwner)
     process.exit(code)
   })()
 }
