@@ -248,7 +248,7 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       {firewall?.applies && !firewall.allowed && <div className="devices-error devices-firewall">
         <ShieldAlert size={16}/>
         <span>{firewall.message}</span>
-        <button type="button" className="printer-test" onClick={() => void allowFirewall()} disabled={firewallBusy}>{firewallBusy ? 'Allowing...' : 'Allow'}</button>
+        <button type="button" className="printer-test" onClick={() => void allowFirewall()} disabled={firewallBusy}>{firewallBusy ? 'بسمح...' : 'اسمح'}</button>
       </div>}
     </section>
 

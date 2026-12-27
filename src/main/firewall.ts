@@ -21,7 +21,7 @@ export type FirewallState = 'ready' | 'missing' | 'declined' | 'failed'
 export type FirewallStatus = { applies: boolean; allowed: boolean; state: FirewallState; message: string }
 
 // سطر واحد بالمعنى لصاحب المحل: الأجهزة الفرعية مش هتوصل غير لما ده يتسمح.
-const BLOCKED_MESSAGE = 'Branch devices cannot reach this device until Windows Firewall allows EG SOFT POS on the local network.'
+const BLOCKED_MESSAGE = 'الأجهزة الفرعية مش هتوصل للجهاز ده لحد ما تسمح للبرنامج في فايروول ويندوز. دوس «اسمح» ووافق على الرسالة اللي هتظهر.'
 
 const allowedStatus = (applies: boolean): FirewallStatus => ({ applies, allowed: true, state: 'ready', message: '' })
 const blockedStatus = (state: FirewallState): FirewallStatus => ({ applies: true, allowed: false, state, message: BLOCKED_MESSAGE })
