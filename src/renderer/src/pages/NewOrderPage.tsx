@@ -824,7 +824,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
               <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'حفظ وتشغيل الواي فاي'}</button>
             </div> : <div className="wifi-order-running">
               <div><small>الوقت المستهلك</small><b>{formatWifiTime(wifiElapsedMinutes)}</b></div>
-              {wifiSession.billing_scope==='device' && <label>عدد الأجهزة<input type="number" min="1" max="50" value={wifiDeviceCount} onChange={e=>void changeWifiDevices(Number(e.target.value))}/></label>}
+              {wifiSession.billing_scope==='device' && <label>عدد الأجهزة<input type="text" inputMode="numeric" value={wifiDeviceCount} onChange={e=>void changeWifiDevices(Number(normalizeIntegerInput(e.target.value))||1)}/></label>}
               <strong>{wifiCharge.toFixed(2)} ج.م</strong>
               {wifiSession.status==='running' && <button type="button" className="wifi-stop-btn" disabled={wifiBusy} onClick={()=>void stopWifi()}>{wifiBusy?'جارٍ الإيقاف...':'إيقاف الخدمة'}</button>}
             </div>}

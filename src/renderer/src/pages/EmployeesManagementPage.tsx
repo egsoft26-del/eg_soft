@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput, normalizeIntegerInput } from '../lib/numbers'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Employee = {
@@ -152,7 +153,22 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   }
   const tabEmployees=useMemo(()=>employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')),[employees,activeTab])
   const visible=useMemo(()=>tabEmployees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active)),[tabEmployees,filter])
-  const field=(label:string,key:keyof EmployeeForm,type='text',required=false)=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
+  // حقول الأرقام بتقبل الأرقام العربية (٠-٩): نوع number بيرفضها من لوحة المفاتيح العربية،
+  // فالراتب أو الـ PIN كان بيترفض من غير ما المستخدم يفهم السبب.
+  const amountFields: (keyof EmployeeForm)[]=['base_salary','delivery_commission_per_order','overtime_hour_rate','shortage_hour_rate']
+  const integerFields: (keyof EmployeeForm)[]=['pin','shift_hours']
+  const field=(label:string,key:keyof EmployeeForm,type='text',required=false)=>{
+    const isAmount=amountFields.includes(key)
+    const isInteger=integerFields.includes(key)
+    // خانة الـ PIN تفضل مخفية (password) زي ما كانت، بس بتقبل الأرقام العربية كمان.
+    const inputType=key==='pin'?'password':isAmount||isInteger?'text':type
+    const inputMode=isAmount?'decimal':isInteger?'numeric':undefined
+    return <label className="employee-field">{label}{required&&<b>*</b>}<input type={inputType} inputMode={inputMode} value={form[key]} onChange={e=>{
+      const raw=e.target.value
+      const value=key==='pin'?normalizeIntegerInput(raw).slice(0,8):isInteger?normalizeIntegerInput(raw):isAmount?normalizeAmountInput(raw):raw
+      setForm(s=>({...s,[key]:value}))
+    }}/></label>
+  }
 
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">

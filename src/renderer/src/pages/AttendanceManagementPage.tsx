@@ -120,7 +120,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
       <h2>تسجيل حركة الموظف</h2>
       <p>اكتب PIN الموظف، والنظام هيحدد تلقائيًا هل الحركة حضور أو انصراف.</p>
       <div className="attendance-pin-row">
-        <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} placeholder="الرقم السري PIN" value={pin} onChange={e=>{setPin(e.target.value.replace(/[^0-9]/g,'').slice(0,8));setPending(null)}} />
+        <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} placeholder="الرقم السري PIN" value={pin} onChange={e=>{setPin(normalizeIntegerInput(e.target.value).slice(0,8));setPending(null)}} />
         <div className="attendance-action-buttons">
           <button onClick={()=>void previewAction(false)} disabled={saving || !canOpen('attendance.manage')}>{saving?'جارٍ التحقق...':'متابعة تسجيل الحركة'}</button>
           <button onClick={()=>void previewAction(true)} disabled={saving || !canOpen('attendance.manage')}>انصراف بدون تسجيل حضور</button>
