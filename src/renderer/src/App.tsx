@@ -43,7 +43,9 @@ export default function App() {
   const [pageKey, setPageKey] = useState(0)
   const [printNotice, setPrintNotice] = useState('')
   // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
-  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string } | null>(null)
+  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string; ownerPassword?: string } | null>(null)
+  // شاشة التشغيل بتفضل ظاهرة بكلمة سر المالك لحد ما يقر إنه كتبها.
+  const [ownerPasswordSeen, setOwnerPasswordSeen] = useState(false)
   useEffect(() => {
     const bridge = window.egsoft
     if (!bridge?.backendManaged) return
@@ -231,7 +233,9 @@ export default function App() {
   if (page === 'devices') return <DevicesSettingsPage onBack={() => setPage('admin')} />
   if (page === 'subscription') return <SubscriptionPage onBack={() => setPage('admin')} />
   // قاعدة البيانات لسه بتقوم: بنعرض التقدم بدل شاشة الدخول.
-  if (backend && backend.phase !== 'ready') return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} />
+  // وشاشة التشغيل بتفضل كمان لو فيها كلمة سر المالك الأول، لحد ما يضغط «كتبتها»:
+  // كلمة السر دي بتتعرض مرة واحدة، وما ينفعش تفلت منه وهو مش واخد باله.
+  if (backend && (backend.phase !== 'ready' || (backend.ownerPassword && !ownerPasswordSeen))) return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} onOwnerPasswordSeen={() => setOwnerPasswordSeen(true)} />
   if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} initialError={globalError} onConsumeInitialError={() => setGlobalError('')} />
   if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 

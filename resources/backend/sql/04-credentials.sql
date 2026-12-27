@@ -34,21 +34,21 @@ revoke all on private.app_credentials from public;
 grant usage on schema private to service_role;
 grant select, insert, update, delete on private.app_credentials to service_role;
 
--- ---------- 3) الباسوردات ----------
--- غيّر الباسوردين دول قبل ما تشغّل الملف. أقل حاجة 8 حروف.
+-- ---------- 3) باسورد المالك ----------
+-- مفيش أي باسورد ثابت في المستودع. البرنامج بيولّد باسورد عشوائي لكل تنصيب، وبيحطه مكان
+-- العلامة اللي تحت وقت تنفيذ الملف، وبيعرضه مرة واحدة على شاشة التشغيل الأولى.
+-- صاحب المحل مطالب يغيّره من أول دخول، ومفيش باسورد قديم بيفضل شغال.
+-- المستخدم التاني مش بيتعمل تلقائيًا: المالك بيعمله من شاشة المستخدمين والصلاحيات.
 do $$
 declare
-  v_owner_password text := 'Owner@2026';
-  v_nader_password text := 'Nader@2026';
+  v_owner_password text := '__OWNER_PASSWORD__';
 begin
-  insert into private.app_credentials (user_id, password_hash)
-  values
-    ('666d3c50-3784-4493-adeb-cad2f6641e84', extensions.crypt(v_owner_password, extensions.gen_salt('bf', 10))),
-    ('4bbbdde1-fe0c-4ff5-b055-679ff06419b8', extensions.crypt(v_nader_password, extensions.gen_salt('bf', 10)))
-  on conflict (user_id) do update
-    set password_hash = excluded.password_hash,
-        must_change_password = false,
-        updated_at = now();
+  if v_owner_password is null or length(v_owner_password) < 8 then
+    raise exception 'owner password was not generated for this install';
+  end if;
+  insert into private.app_credentials (user_id, password_hash, must_change_password)
+  values ('666d3c50-3784-4493-adeb-cad2f6641e84', extensions.crypt(v_owner_password, extensions.gen_salt('bf', 10)), true)
+  on conflict (user_id) do nothing;
 end
 $$;
 

@@ -32,18 +32,18 @@ begin
     create role service_role nologin noinherit bypassrls;
   end if;
   if not exists (select 1 from pg_roles where rolname = 'authenticator') then
-    create role authenticator login noinherit password 'T7Gsz-RgPQa9cqlfWjCae0O9';
+    create role authenticator login noinherit password '__AUTHENTICATOR_PASSWORD__';
   end if;
   -- الدور اللي البوابة بتتصل بيه (مش بيتعرض على الشبكة)
   if not exists (select 1 from pg_roles where rolname = 'egsoft_api') then
-    create role egsoft_api login bypassrls password 'HQpeklt1BivuyPNnx2OTOzhF';
+    create role egsoft_api login bypassrls password '__API_PASSWORD__';
   end if;
 end
 $$;
 
 -- تثبيت الباسورد في كل مرة (لو الدور موجود من قبل)
-alter role authenticator with login noinherit password 'T7Gsz-RgPQa9cqlfWjCae0O9';
-alter role egsoft_api with login bypassrls password 'HQpeklt1BivuyPNnx2OTOzhF';
+alter role authenticator with login noinherit password '__AUTHENTICATOR_PASSWORD__';
+alter role egsoft_api with login bypassrls password '__API_PASSWORD__';
 
 grant anon, authenticated, service_role to authenticator;
 

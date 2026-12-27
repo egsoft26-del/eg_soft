@@ -13,16 +13,20 @@ import net from 'node:net'
 // ويستنى لحد ما البوابة ترد قبل شاشة الدخول.
 
 export type BackendPhase = 'idle' | 'starting' | 'ready' | 'failed'
-export type BackendState = { phase: BackendPhase; step: string; progress: number; message: string; apiUrl: string; apiKey: string; detail?: string; dataRoot?: string; reason?: string }
+export type BackendState = { phase: BackendPhase; step: string; progress: number; message: string; apiUrl: string; apiKey: string; detail?: string; dataRoot?: string; reason?: string; ownerPassword?: string }
 
 const PORTS = { pg: 54329, postgrest: 3001, gateway: 8000 }
 const DB = { name: 'egsoft' }
 // الباسوردات دي اللي جوه ملفات الـSQL، وبتتبدل على أول تشغيل بقيم خاصة بكل جهاز.
-const SQL_AUTHENTICATOR_PASSWORD = 'T7Gsz-RgPQa9cqlfWjCae0O9'
-const SQL_API_PASSWORD = 'HQpeklt1BivuyPNnx2OTOzhF'
+// علامات مكان باسوردات الأدوار في ملفات الترحيل؛ بتتبدل بباسوردات الجهاز قبل التنفيذ.
+// مفيش باسورد حقيقي مكتوب في المستودع.
+const SQL_AUTHENTICATOR_PASSWORD = '__AUTHENTICATOR_PASSWORD__'
+// علامة مكان باسورد المالك في ملف الترحيل؛ بتتبدل بباسورد الجهاز قبل التنفيذ.
+const SQL_OWNER_PASSWORD = '__OWNER_PASSWORD__'
+const SQL_API_PASSWORD = '__API_PASSWORD__'
 const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql']
 
-type Secrets = { jwtSecret: string; authenticatorPassword: string; apiPassword: string }
+type Secrets = { jwtSecret: string; authenticatorPassword: string; apiPassword: string; ownerPassword?: string }
 
 const state: BackendState = { phase: 'idle', step: '', progress: 0, message: '', apiUrl: '', apiKey: '' }
 const children: ChildProcess[] = []
@@ -90,17 +94,38 @@ const loadSecrets = (): Secrets => {
   const file = join(dataRoot(), 'secrets.json')
   if (existsSync(file)) {
     const saved = JSON.parse(readFileSync(file, 'utf8')) as Partial<Secrets>
-    if (saved.jwtSecret && saved.authenticatorPassword && saved.apiPassword) return saved as Secrets
+    if (saved.jwtSecret && saved.authenticatorPassword && saved.apiPassword) {
+      // الأجهزة اللي اتنصبت قبل التغيير ده مفيهاش باسورد مالك متولد، وباسوردها القديم شغال زي ما هو.
+      // بنضيف واحد للملف من غير ما نلمس قاعدة البيانات، وبيستخدم بس لو قاعدة البيانات جديدة.
+      if (!saved.ownerPassword) {
+        const patched: Secrets = { ...(saved as Secrets), ownerPassword: newOwnerPassword() }
+        writeFileSync(file, JSON.stringify(patched, null, 2))
+        try { chmodSync(file, 0o600) } catch (error) { console.warn('[backend] chmod', error) }
+        return patched
+      }
+      return saved as Secrets
+    }
   }
   mkdirSync(dataRoot(), { recursive: true })
   const fresh: Secrets = {
     jwtSecret: randomBytes(32).toString('hex'),
     authenticatorPassword: randomBytes(18).toString('base64url'),
-    apiPassword: randomBytes(18).toString('base64url')
+    apiPassword: randomBytes(18).toString('base64url'),
+    // باسورد المالك بيتولد هنا لكل جهاز، وبينزل قاعدة البيانات مشفّر مرة واحدة أول تنصيب.
+    // مفيش باسورد ثابت في المستودع، وكل محل بياخد باسورد مختلف.
+    ownerPassword: newOwnerPassword()
   }
   writeFileSync(file, JSON.stringify(fresh, null, 2))
   try { chmodSync(file, 0o600) } catch (error) { console.warn('[backend] chmod', error) }
   return fresh
+}
+
+// باسورد أول مرة: 4 مجموعات سهلة القراءة من غير حروف بتتلخبط (0/O و 1/I/l).
+const newOwnerPassword = () => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const bytes = randomBytes(16)
+  const pick = (index: number) => alphabet[bytes[index] % alphabet.length]
+  return [0, 1, 2, 3].map(group => [0, 1, 2, 3].map(offset => pick(group * 4 + offset)).join('')).join('-')
 }
 
 // المفتاح اللي التطبيق بيبعت بيه للـAPI قبل تسجيل الدخول: توكن anon موقّع بنفس سر الجهاز.
@@ -241,6 +266,8 @@ const prepareDatabase = async () => {
     const text = readFileSync(source, 'utf8')
       .split(SQL_AUTHENTICATOR_PASSWORD).join(secrets.authenticatorPassword)
       .split(SQL_API_PASSWORD).join(secrets.apiPassword)
+      // باسورد المالك بيتحط هنا وقت التنفيذ: مفيش باسورد ثابت في المستودع.
+      .split(SQL_OWNER_PASSWORD).join(secrets.ownerPassword || '')
     writeFileSync(path, text)
     const progress = file.startsWith('01') ? 40 : file.startsWith('02') ? 55 : file.startsWith('03') ? 68 : 78
     setState({ step: file.startsWith('02') ? 'تجهيز الجداول' : file.startsWith('03') ? 'تحميل البيانات' : 'تجهيز الصلاحيات', progress, message: 'بنجهّز قاعدة البيانات...' })
@@ -249,6 +276,19 @@ const prepareDatabase = async () => {
     writeFileSync(marker, file)
     log('applied ' + file)
   }
+}
+
+// باسورد المالك الأول لسه شغال؟ (must_change_password = true يعني صاحب المحل ما غيّرش بعد).
+// بنسأل قاعدة البيانات نفسها، فمفيش نسخة من الباسورد بتتخزن بره ملف أسرار الجهاز.
+const ownerPasswordPending = () => {
+  try {
+    const marker = join(dataRoot(), 'owner-password-changed.txt')
+    return !existsSync(marker)
+  } catch { return true }
+}
+
+export const markOwnerPasswordChanged = () => {
+  try { writeFileSync(join(dataRoot(), 'owner-password-changed.txt'), new Date().toISOString()) } catch (error) { console.warn('[backend] owner marker', error) }
 }
 
 const writeConfigs = (secrets: Secrets) => {
@@ -318,7 +358,13 @@ export const startBackend = async (): Promise<BackendState> => {
     const secrets = loadSecrets()
     await prepareDatabase()
     await startServices(secrets)
-    setState({ phase: 'ready', step: 'تم', progress: 100, message: 'قاعدة البيانات جاهزة.', apiUrl: 'http://127.0.0.1:' + PORTS.gateway, apiKey: anonKeyFor(secrets) })
+    setState({
+      phase: 'ready', step: 'تم', progress: 100, message: 'قاعدة البيانات جاهزة.',
+      apiUrl: 'http://127.0.0.1:' + PORTS.gateway, apiKey: anonKeyFor(secrets),
+      // باسورد المالك الأول بيتعرض في شاشة التشغيل لحد ما صاحب المحل يدخل ويغيّره،
+      // عشان لو قفل البرنامج قبل ما يكتبه ما يقفلش نفسه برّه محله.
+      ownerPassword: ownerPasswordPending() ? (secrets.ownerPassword || '') : ''
+    })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const step = error instanceof StepError ? error.step : ''
