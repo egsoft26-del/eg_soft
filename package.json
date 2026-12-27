@@ -32,7 +32,7 @@
     "typescript": "^5.9.3",
     "vite": "^7.2.2"
   },
-  "productName": "مطعم النخيل",
+  "productName": "EG SOFT POS",
   "build": {
     "appId": "com.egsoft.pos",
     "productName": "EG SOFT POS",

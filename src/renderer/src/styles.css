@@ -240,6 +240,10 @@
 /* Supabase authentication */
 /* كارت الدخول بيتوسّط لو فاضي، وبيتنزل بالسكرول لو أطول من الشاشة */
 .auth-page{overflow-y:auto;min-height:100vh;display:flex;justify-content:center;align-items:flex-start;padding:24px;background:linear-gradient(135deg,#eef4fb,#f7f9fc);font-family:inherit}
+.auth-page{position:relative}
+.auth-gear{position:absolute;top:16px;inset-inline-end:16px;display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid #e7edf4;border-radius:9px;background:#ffffffb3;color:#aab3c0;cursor:pointer;transition:color .15s,border-color .15s}
+.auth-gear:hover{color:#1478d4;border-color:#1478d4}
+.auth-gear svg{width:16px;height:16px}
 .auth-card{margin:auto;width:min(430px,100%);padding:34px;background:#fff;border:1px solid #e7edf4;border-radius:18px;box-shadow:0 18px 55px #243b5314;display:flex;flex-direction:column;gap:14px}
 .auth-logo{width:56px;height:56px;border-radius:15px;background:#eaf4ff;color:#1478d4;display:grid;place-items:center;margin-bottom:3px}
 .auth-eyebrow{font-size:9px;letter-spacing:1.1px;color:#8b98a9}

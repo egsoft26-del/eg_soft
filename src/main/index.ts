@@ -5,6 +5,7 @@ import { hostname, networkInterfaces } from 'node:os'
 import { backendState, startBackend, stopBackend } from './backend'
 import { backupStatus, backupsDir, runBackup, startDailyBackup } from './backup'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { prepareDataRoot } from './dataPath'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
@@ -19,11 +20,18 @@ const readBackendConfig = (): { managed: boolean } => {
   } catch { return { managed: false } }
 }
 
-// النسخة المحمولة (portable) بتحتفظ ببياناتها في مجلد جانب الملف التنفيذي،
-// فتقدر تشغل نسختين على نفس الجهاز وكل واحدة بإعداداتها.
-if (process.env.PORTABLE_EXECUTABLE_DIR) {
-  try { app.setPath('userData', join(process.env.PORTABLE_EXECUTABLE_DIR, 'egsoft-data')) } catch (error) { console.warn('[config] portable userData', error) }
-}
+// مجلد البيانات: لازم يكون إنجليزي بالكامل، لأن بوستجريس المدمج بيرفض المسارات اللي فيها حروف عربية
+// وبيقف من أول خطوة (وده اللي كان بيوقف البرنامج على أجهزة المحلات).
+// بنحدد المسار قبل أي حاجة تقرا userData، وبننقل بيانات النسخة القديمة لو كانت موجودة.
+const dataRootChoice = prepareDataRoot({
+  portableDir: process.env.PORTABLE_EXECUTABLE_DIR,
+  programData: process.env.ProgramData || process.env.PROGRAMDATA,
+  legacyUserData: app.getPath('userData')
+})
+try {
+  app.setPath('userData', dataRootChoice.root)
+  console.warn('[config] data root ' + dataRootChoice.root + ' (' + dataRootChoice.source + ')' + (dataRootChoice.migratedFrom ? ', moved from ' + dataRootChoice.migratedFrom : ''))
+} catch (error) { console.warn('[config] userData', error) }
 
 // أيقونة التطبيق: في التطوير بتتقرا من مجلد resources، وبعد التثبيت من موارد التطبيق.
 const appIconPath = () => (app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../resources/icon.png'))

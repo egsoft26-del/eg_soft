@@ -41,7 +41,7 @@ export default function App() {
   const [pageKey, setPageKey] = useState(0)
   const [printNotice, setPrintNotice] = useState('')
   // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
-  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string } | null>(null)
+  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string } | null>(null)
   useEffect(() => {
     const bridge = window.egsoft
     if (!bridge?.backendManaged) return

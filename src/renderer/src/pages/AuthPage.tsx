@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { LockKeyhole, UserRound, Eye, EyeOff, Headset, Laptop } from 'lucide-react'
+import { LockKeyhole, UserRound, Eye, EyeOff, Headset, Settings } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { MakerContactDialog, MAKER_COMPANY, MAKER_VERSION, MAKER_SUPPORT } from '../components/MakerContact'
 
@@ -63,6 +63,9 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
   }
 
   return <main className="auth-page" dir="rtl">
+    {/* إعدادات الجهاز: تروس صغيرة في الكورنر بدل زر ظاهر، عشان مايبانش للكاشير إن فيه إعدادات هنا.
+        اللي بيدوّر عليها بيلاقيها، والباقي مش بيتشد ليها. */}
+    {onOpenDevices && <button type="button" className="auth-gear" onClick={onOpenDevices} aria-label="إعدادات الجهاز" title="إعدادات الجهاز"><Settings size={16}/></button>}
     <form className="auth-card" onSubmit={submit}>
       <div className="auth-logo"><LockKeyhole size={28}/></div>
       <span className="auth-eyebrow">EG SOFT · RESTAURANT MANAGEMENT</span>
@@ -74,8 +77,6 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
       <button className="auth-submit" type="submit" disabled={busy || loadingUsers || !selectedUser || !password}>{busy ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول'}</button>
       {/* بيانات الشركة المصنعة مش ظاهرة على طول: زر صغير بيفتح نفس نافذة التواصل. */}
       <button type="button" className="auth-maker-btn" onClick={() => setMakerOpen(true)}><Headset size={15}/> بيانات الشركة المصنعة</button>
-      {/* إعدادات الأجهزة متاحة قبل الدخول، عشان جهاز جديد يقدر يتوصل بالجهاز الرئيسي من غير كود. */}
-      {onOpenDevices && <button type="button" className="auth-maker-btn" onClick={onOpenDevices}><Laptop size={15}/> إعدادات الأجهزة</button>}
       <div className="auth-page-credit"><span>{MAKER_COMPANY}</span><small>الإصدار {MAKER_VERSION}{MAKER_SUPPORT ? ' · ' + MAKER_SUPPORT : ''}</small></div>
     </form>
     <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
