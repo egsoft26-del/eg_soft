@@ -13,14 +13,16 @@ export default function TableOrderPanel({ order, pending, busy, error, onAccept,
   busy: boolean
   error: string
   onAccept?: (order: TableOrder) => void
-  onRefuse: (order: TableOrder, code: string) => void
+  onRefuse: (order: TableOrder, code: string, reason: string) => void
   onLater: (order: TableOrder) => void
 }) {
   const [refusing, setRefusing] = useState(false)
+  const [reason, setReason] = useState('')
   const [secondsLeft, setSecondsLeft] = useState(0)
 
   useEffect(() => {
     setRefusing(false)
+    setReason('')
     const update = () => {
       const expires = new Date(order.expires_at).getTime()
       setSecondsLeft(Number.isFinite(expires) ? Math.max(0, Math.round((expires - Date.now()) / 1000)) : 0)
@@ -56,8 +58,9 @@ export default function TableOrderPanel({ order, pending, busy, error, onAccept,
         <button type="button" className="table-order-later" onClick={() => onLater(order)} disabled={busy}>لاحقًا</button>
       </div> : <div className="table-order-refuse-box">
         <p>سبب الرفض — العميل هيشوف الجملة اللي جنب السبب:</p>
+        <input className="table-order-reason" value={reason} onChange={event => setReason(event.target.value)} placeholder="سبب بكلماتك (اختياري — مش بيوصل للعميل)" maxLength={200}/>
         <div className="table-order-refuse-list">
-          {REFUSE_CODES.map(option => <button type="button" key={option.code} onClick={() => onRefuse(order, option.code)} disabled={busy}>
+          {REFUSE_CODES.map(option => <button type="button" key={option.code} onClick={() => onRefuse(order, option.code, reason)} disabled={busy}>
             <b>{option.label}</b><small>{option.customer}</small>
           </button>)}
         </div>

@@ -1129,10 +1129,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   if (!tabs.length) return <div className="access-denied" dir="rtl">ليس لديك صلاحية لأي تابة في شاشة نقاط البيع.</div>
 
                 // رفض الطلب: بيتسجل السبب عندنا وعند الموقع، والعميل بيشوف الجملة المكتوبة جنبه.
-  const refuseTableOrder = async (order: TableOrder, code: string) => {
+  const refuseTableOrder = async (order: TableOrder, code: string, reason: string) => {
     setTableOrderBusy(true); setTableOrderError('')
     try {
-      const result = await decideTableOrder({ orderId: order.id, accept: false, refuseCode: code })
+      const result = await decideTableOrder({ orderId: order.id, accept: false, refuseCode: code, refuseReason: reason })
       if (!result.ok) { setTableOrderError(result.message || 'تعذر إرسال الرفض.'); return }
       setTableOrder(null); setTableOrderPending(0)
     } finally { setTableOrderBusy(false) }

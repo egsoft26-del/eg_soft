@@ -1776,3 +1776,4 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .table-order-refuse-list button{display:flex;flex-direction:column;gap:2px;text-align:right;background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;cursor:pointer}
 .table-order-refuse-list button:hover{border-color:#b91c1c}
 .table-order-refuse-list small{color:#64748b;font-size:12px}
+.table-order-reason{border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;font-size:13px;font-family:inherit}

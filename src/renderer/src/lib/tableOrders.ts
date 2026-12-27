@@ -73,7 +73,7 @@ export const REFUSE_CODES = [
   { code: 'other', label: 'سبب تاني', customer: 'الطلب ما اتقبلش. كلّم الكاشير.' },
 ] as const
 
-export const decideTableOrder = async (input: { orderId: string; accept: boolean; appOrderNo?: string; refuseCode?: string }): Promise<{ ok: boolean; message: string }> => {
+export const decideTableOrder = async (input: { orderId: string; accept: boolean; appOrderNo?: string; refuseCode?: string; refuseReason?: string }): Promise<{ ok: boolean; message: string }> => {
   if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
   try {
     const result = await supabase.rpc('decide_table_order', {
@@ -82,7 +82,9 @@ export const decideTableOrder = async (input: { orderId: string; accept: boolean
       p_accept: input.accept,
       // رقم الفاتورة المحلية بيتبعت مع القبول بس، وبعد ما الأوردر يبقى موجود فعلًا.
       p_app_order_no: input.accept ? String(input.appOrderNo || '') : null,
+      // العميل بيشوف جملة الكود بس، والكلام الحر للكاشير بيتخزن ومش بيوصله.
       p_refuse_code: input.accept ? null : String(input.refuseCode || 'other'),
+      p_refuse_reason: input.accept ? null : String(input.refuseReason || ''),
     })
     if (result.error) return { ok: false, message: result.error.message || 'تعذر إرسال القرار.' }
     return { ok: true, message: '' }
