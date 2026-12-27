@@ -1828,3 +1828,8 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .backup-notice button{display:inline-flex;align-items:center;gap:6px;border:1px solid currentColor;background:transparent;color:inherit;border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;flex:none}
 .backup-notice button:disabled{opacity:.6;cursor:not-allowed}
 @media(prefers-reduced-motion:reduce){.shift-close-spinner{animation:none}}
+/* بيانات المطعم في شاشة إعدادات الجهاز */
+.restaurant-name-card{border-top:3px solid #0f766e}
+.restaurant-name-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.restaurant-name-row input{flex:1;min-width:220px;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;font-family:inherit;font-size:14px}
+.rail-notice{background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.6;margin:6px 0}
