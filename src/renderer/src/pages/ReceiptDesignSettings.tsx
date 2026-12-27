@@ -13,7 +13,7 @@ type LayoutSection = { id: string; label: string; enabled: boolean; font_size: n
 // كود QR على الفاتورة بقى صفحة الشكوى بتاعة الفرع، مش محتوى حر بيكتبه المستخدم:
 // الرابط بييجي من لوحة المالك، والتوكن بتاع الفرع هو اللي بيتحط في الكود.
 // حسابات التواصل بتطبع أسماء بس تحت الكود، بالترتيب اللي المستخدم بيكتبه.
-type Customer = { layout_sections: LayoutSection[]; place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; complaint_qr_enabled: boolean; social_accounts: SocialAccount[]; barcode_enabled: boolean; barcode_value: string; footer_rotation_index?: number }
+type Customer = { layout_sections: LayoutSection[]; place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; complaint_qr_enabled: boolean; social_accounts: SocialAccount[]; barcode_enabled: boolean; barcode_value: string; footer_rotation_index?: number; qr_enabled?: boolean; qr_value?: string }
 const defaultLayout: LayoutSection[] = [
   {id:'header',label:'بيانات المطعم',enabled:true,font_size:14,align:'center',bold:true},
   {id:'order',label:'بيانات الطلب والعميل',enabled:true,font_size:12,align:'right',bold:false},
@@ -196,7 +196,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
             {s.id==='items'&&<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></tbody></table>}
             {s.id==='totals'&&<div className="receipt-live-meta"><div>المجموع <b>115.00</b></div><div>الخصم <b>0.00</b></div><div className="receipt-live-grand">الإجمالي <b>115.00 ج.م</b></div></div>}
             {s.id==='payment'&&<div className="receipt-live-meta"><div>طريقة الدفع <b>كاش</b></div><div>المدفوع <b>115.00</b></div><div>الباقي <b>0.00</b></div></div>}
-            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{nextFooterLine&&<div>{nextFooterLine}</div>}{customer.complaint_qr_enabled&&complaintUrl&&<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(complaintUrl, 72) || complaintUrl}}/>}{customer.social_accounts.filter(row=>row.name.trim()).map((row,index)=><div key={index}>{row.platform.trim()?row.platform.trim()+': ':''}{row.name}</div>)}{customer.barcode_enabled&&customer.barcode_value&&<div className="receipt-live-barcode" dangerouslySetInnerHTML={{__html: barcodeSvg(customer.barcode_value, 250, 30) || customer.barcode_value}}/>}</div>}
+            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{nextFooterLine&&<div>{nextFooterLine}</div>}{customer.complaint_qr_enabled&&complaintUrl?<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(complaintUrl, 72) || complaintUrl}}/>:customer.qr_enabled&&customer.qr_value?<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(customer.qr_value, 72) || customer.qr_value}}/>:null}{customer.social_accounts.filter(row=>row.name.trim()).map((row,index)=><div key={index}>{row.platform.trim()?row.platform.trim()+': ':''}{row.name}</div>)}{customer.barcode_enabled&&customer.barcode_value&&<div className="receipt-live-barcode" dangerouslySetInnerHTML={{__html: barcodeSvg(customer.barcode_value, 250, 30) || customer.barcode_value}}/>}</div>}
           </div>)}
         </div>
       </div>

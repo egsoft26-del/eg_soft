@@ -34,6 +34,13 @@ export type CustomerReceiptSettings = {
   footer_rotation_orders?: Record<string, number>
   /** كود QR على الفاتورة: بقى بيفتح صفحة الشكوى بتاعة الفرع. */
   complaint_qr_enabled?: boolean
+  /**
+   * كود QR القديم اللي كان بيتطبع قبل صفحة الشكاوى. الشاشة ما بقتش بتكتبه،
+   * بس القيم اللي متخزنة عند العملاء القدام لسه موجودة، وبنطبعها كبديل
+   * لو الفرع لسه ما جابلوش رابط شكوى — أحسن من فاتورة من غير كود خالص.
+   */
+  qr_enabled?: boolean
+  qr_value?: string
   /** حسابات التواصل اللي بتطبع تحت الكود، بالترتيب اللي اتكتبت بيه. */
   social_accounts?: SocialAccount[]
   barcode_enabled?: boolean
@@ -197,7 +204,12 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   const complaintUrl = String(input.complaintUrl || '').trim()
   // كود QR واحد بس على الفاتورة: صفحة الشكوى. أكتر من كود على ورق 58 مم بيتلخبط،
   // فلينكات السوشيال بتطبع نص تحت الكود.
-  const qrOn = settings.complaint_qr_enabled !== false && Boolean(complaintUrl)
+  // لو الفرع لسه ما جابلوش رابط الشكوى، بنطبع كود الفاتورة القديم اللي في إعدادات
+  // الفاتورة بدل ما نطبع فاتورة من غير كود خالص. مفيش الاتنين = مفيش كود.
+  const fallbackQr = settings.qr_enabled !== false ? String(settings.qr_value || '').trim() : ''
+  const complaintQrOn = settings.complaint_qr_enabled !== false && Boolean(complaintUrl)
+  const qrValue = complaintQrOn ? complaintUrl : fallbackQr
+  const qrOn = Boolean(qrValue)
   const socialAccounts = socialHtml(settings.social_accounts)
 
   const sections: Record<string, string> = {
@@ -250,8 +262,8 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     )}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
     footer: `<footer class="footer">شكراً لزيارتكم${input.footerLine ? `<div class="small">${esc(input.footerLine)}</div>` : ''}${
       qrOn
-        ? `<div class="qr"><div class="qr-note">عندك شكوى؟ امسح الكود</div>${
-            qrSvg(complaintUrl, is58 ? 88 : 112) || ''
+        ? `<div class="qr">${complaintQrOn ? '<div class="qr-note">عندك شكوى؟ امسح الكود</div>' : ''}${
+            qrSvg(qrValue, is58 ? 88 : 112) || ''
           }</div>`
         : ''
     }${socialAccounts}${
