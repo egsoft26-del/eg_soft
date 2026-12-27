@@ -5,7 +5,7 @@ import { MakerContactDialog, MAKER_COMPANY, MAKER_VERSION, MAKER_SUPPORT } from 
 
 type LoginUser = { username: string; display_name: string }
 
-export default function AuthPage({ onOpenDevices }: { onOpenDevices?: () => void } = {}) {
+export default function AuthPage({ onOpenDevices, initialError, onConsumeInitialError }: { onOpenDevices?: () => void; initialError?: string; onConsumeInitialError?: () => void } = {}) {
   const [users, setUsers] = useState<LoginUser[]>([])
   const [selectedUser, setSelectedUser] = useState('')
   const [loadingUsers, setLoadingUsers] = useState(true)
@@ -14,6 +14,13 @@ export default function AuthPage({ onOpenDevices }: { onOpenDevices?: () => void
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [makerOpen, setMakerOpen] = useState(false)
+
+  // لو اتطرد من الشاشة لأن حسابه اتوقف أو مش مسجل، السبب بيظهر هنا بدل ما يرجع لشاشة الدخول من غير كلام.
+  useEffect(() => {
+    if (!initialError) return
+    setError(initialError)
+    onConsumeInitialError?.()
+  }, [initialError, onConsumeInitialError])
 
   useEffect(() => {
     let active = true

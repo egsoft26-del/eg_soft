@@ -175,7 +175,7 @@ export default function App() {
   if (page === 'devices') return <DevicesSettingsPage onBack={() => setPage('admin')} />
   // قاعدة البيانات لسه بتقوم: بنعرض التقدم بدل شاشة الدخول.
   if (backend && backend.phase !== 'ready') return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} />
-  if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} />
+  if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} initialError={globalError} onConsumeInitialError={() => setGlobalError('')} />
   if (accessLoading || accessUserId !== session.user.id) return <div className="auth-loading" dir="rtl">جارٍ تحميل صلاحيات المستخدم...</div>
 
   return <div className="app-shell" dir="rtl">

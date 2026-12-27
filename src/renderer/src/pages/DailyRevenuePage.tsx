@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
@@ -582,11 +582,26 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       setCancelBlockedBusy(false)
     }
   }
+  // قفل بالمرجع مش بالحالة بس: دبل كليك على زرار الإقفال كان بيبعت إقفالين قبل ما الحالة تتحدث.
+  const closingRef = useRef(false)
   const closeDay = async () => {
-    if (!supabase || !businessDay || closing) return
+    if (!supabase || !businessDay || closingRef.current) return
     const db = supabase
     if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
+    closingRef.current = true
     setClosing(true); setError('')
+    try {
+    // بنقرا اليوم من جديد: ممكن يكون اتقفل من شباك تاني والشاشة دي لسه فاتحة.
+    const freshDay = await db.from('business_days').select('status').eq('id', businessDay.id).maybeSingle()
+    if (freshDay.error) {
+      setError('تعذر التحقق من يوم التشغيل قبل الإقفال: ' + describeDbError(freshDay.error, 'تعذر تنفيذ العملية'))
+      return
+    }
+    if (!freshDay.data || freshDay.data.status !== 'open') {
+      setError('يوم التشغيل ده اتقفل بالفعل من مكان تاني، فمفيش إقفال تاني اتسجل.')
+      await load()
+      return
+    }
     const openOrdersResult = await supabase.from('orders')
       .select('id,invoice_number,order_number,total')
       .eq('business_day_id', businessDay.id)
@@ -663,6 +678,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     await load()
     setClosing(false)
     window.alert('تم إقفال يوم التشغيل وبدء يوم جديد.')
+    } finally {
+      closingRef.current = false
+    }
   }
 
   return <div className="daily-revenue-page" dir="rtl">
