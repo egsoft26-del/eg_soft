@@ -8,7 +8,7 @@ import { normalizeIntegerInput } from '../lib/numbers'
 
 type Department = { id: string; name: string; number: string; printer_id: string; copies: string; footer: string }
 type LayoutSection = { id: string; label: string; enabled: boolean; font_size: number; align: 'right' | 'center' | 'left'; bold: boolean }
-type Customer = { layout_sections: LayoutSection[]; place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; qr_enabled: boolean; qr_value: string; barcode_enabled: boolean; barcode_value: string }
+type Customer = { layout_sections: LayoutSection[]; place_number: string; place_name: string; branch_name: string; address: string; phone: string; tax_number: string; footer_lines: string[]; qr_enabled: boolean; qr_value: string; barcode_enabled: boolean; barcode_value: string; footer_rotation_index?: number }
 const defaultLayout: LayoutSection[] = [
   {id:'header',label:'بيانات المطعم',enabled:true,font_size:14,align:'center',bold:true},
   {id:'order',label:'بيانات الطلب والعميل',enabled:true,font_size:12,align:'right',bold:false},
@@ -47,6 +47,10 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
     if(parts.error)setError(describeDbError(parts.error, 'تعذر تنفيذ العملية'));else setPartitions(parts.data||[])
   })() },[])
   const setField=(key:keyof Customer,value:string|boolean)=>setCustomer(old=>({...old,[key]:value}))
+  // الجملة اللي الفاتورة الجاية هتطبعها: واحدة بس بالترتيب، والموضع محفوظ مع إعدادات الطباعة.
+  const footerLines = customer.footer_lines.filter(Boolean)
+  const nextFooterIndex = footerLines.length ? Math.min(Math.max(Number(customer.footer_rotation_index) || 0, 0), footerLines.length - 1) : 0
+  const nextFooterLine = footerLines.length ? footerLines[nextFooterIndex] : ''
   const save=async()=>{
     if(!supabase||!restaurantId)return
     setBusy(true);setError('');setMessage('')
@@ -73,7 +77,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
         items:`<table style="width:100%;border-collapse:collapse"><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></table><hr>`,
         totals:`<div>المجموع: 115.00</div><div>الخصم: 0.00</div><div style="font-size:1.2em;font-weight:bold;border-top:1px solid;padding-top:5px">الإجمالي: 115.00 ج.م</div><hr>`,
         payment:`<div>طريقة الدفع: كاش</div><div>المدفوع: 115.00</div><div>الباقي: 0.00</div>`,
-        footer:`<footer style="text-align:center;margin-top:12px">شكراً لزيارتكم${customer.tax_number?`<div>الرقم الضريبي: ${safe(customer.tax_number)}</div>`:''}${customer.footer_lines.filter(Boolean).map(line=>`<div>${safe(line)}</div>`).join('')}${customer.qr_enabled&&customer.qr_value?`<div style="text-align:center">${qrSvg(customer.qr_value,96)||safe(customer.qr_value)}</div>`:''}${customer.barcode_enabled&&customer.barcode_value?(barcodeSvg(customer.barcode_value,436,44)?`<div style="text-align:center">${barcodeSvg(customer.barcode_value,436,44)}</div>`:`<div>${safe(customer.barcode_value)}</div>`):''}</footer>`
+        footer:`<footer style="text-align:center;margin-top:12px">شكراً لزيارتكم${customer.tax_number?`<div>الرقم الضريبي: ${safe(customer.tax_number)}</div>`:''}${nextFooterLine?`<div>${safe(nextFooterLine)}</div>`:''}${customer.qr_enabled&&customer.qr_value?`<div style="text-align:center">${qrSvg(customer.qr_value,96)||safe(customer.qr_value)}</div>`:''}${customer.barcode_enabled&&customer.barcode_value?(barcodeSvg(customer.barcode_value,436,44)?`<div style="text-align:center">${barcodeSvg(customer.barcode_value,436,44)}</div>`:`<div>${safe(customer.barcode_value)}</div>`):''}</footer>`
       }
       const sections=customer.layout_sections.filter(section=>section.enabled&&content[section.id]).map(section=>`<div style="font-size:${Math.max(8,Math.min(24,section.font_size))}px;text-align:${section.align};font-weight:${section.bold?'bold':'normal'}">${content[section.id]}</div>`).join('')
       const html=`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>@page{size:${Number(printer.data.paper_width)===58?'58mm':'80mm'} auto;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;width:${width}px;max-width:${width}px;background:#fff;color:#000;font-family:Tahoma,Arial,sans-serif;direction:rtl}.receipt{width:${width}px;padding:14px ${Math.round(width*4/80)}px 20px;line-height:1.45}table{direction:rtl}th,td{padding:5px 3px;border-bottom:1px solid #777;text-align:center}th:first-child,td:first-child{text-align:right}hr{border:0;border-top:1px dashed #000;margin:9px 0}</style></head><body><main class="receipt">${sections}</main></body></html>`
@@ -107,6 +111,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
         <input value={customer.barcode_value} onChange={e=>setField('barcode_value',e.target.value)} placeholder="القيمة المراد ترميزها" disabled={!customer.barcode_enabled}/>
       </div>
       <div className="receipt-design-subhead"><b>الجمل أسفل إيصال العميل</b><button onClick={()=>setCustomer(old=>({...old,footer_lines:[...old.footer_lines,'']}))}><Plus size={14}/> إضافة جملة</button></div>
+      <p className="receipt-design-hint">{footerLines.length > 1 ? `الفاتورة الجاية هتطبع: «${nextFooterLine}» (الجملة ${nextFooterIndex + 1} من ${footerLines.length})، وبعدها اللي بعدها بالترتيب، وبعد آخر جملة يرجع للأولى.` : footerLines.length === 1 ? 'جملة واحدة محفوظة، فهي اللي بتطبع على كل فاتورة.' : 'لسه مفيش جمل محفوظة.'}</p>
       {customer.footer_lines.map((line,index)=><div className="receipt-design-footer-line" key={index}><input value={line} onChange={e=>setCustomer(old=>({...old,footer_lines:old.footer_lines.map((v,i)=>i===index?e.target.value:v)}))} placeholder="اكتب الجملة التي تظهر أسفل الفاتورة"/><button onClick={()=>setCustomer(old=>({...old,footer_lines:old.footer_lines.filter((_,i)=>i!==index)}))} title="حذف"><Trash2 size={15}/></button></div>)}
       <div className="receipt-layout-editor">
         <div className="receipt-design-subhead"><div><b>مصمم ترتيب الفاتورة</b><small>اسحب الأقسام بالماوس لتغيير ترتيب ظهورها في الطباعة.</small></div></div>
@@ -128,7 +133,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
             {s.id==='items'&&<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></tbody></table>}
             {s.id==='totals'&&<div className="receipt-live-meta"><div>المجموع <b>115.00</b></div><div>الخصم <b>0.00</b></div><div className="receipt-live-grand">الإجمالي <b>115.00 ج.م</b></div></div>}
             {s.id==='payment'&&<div className="receipt-live-meta"><div>طريقة الدفع <b>كاش</b></div><div>المدفوع <b>115.00</b></div><div>الباقي <b>0.00</b></div></div>}
-            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{customer.tax_number&&<div>الرقم الضريبي: {customer.tax_number}</div>}{customer.footer_lines.filter(Boolean).map((line,i)=><div key={i}>{line}</div>)}{customer.qr_enabled&&customer.qr_value&&<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(customer.qr_value, 72) || customer.qr_value}}/>}{customer.barcode_enabled&&customer.barcode_value&&<div className="receipt-live-barcode" dangerouslySetInnerHTML={{__html: barcodeSvg(customer.barcode_value, 250, 30) || customer.barcode_value}}/>}</div>}
+            {s.id==='footer'&&<div className="receipt-live-footer">شكراً لزيارتكم{customer.tax_number&&<div>الرقم الضريبي: {customer.tax_number}</div>}{nextFooterLine&&<div>{nextFooterLine}</div>}{customer.qr_enabled&&customer.qr_value&&<div className="receipt-live-qr" dangerouslySetInnerHTML={{__html: qrSvg(customer.qr_value, 72) || customer.qr_value}}/>}{customer.barcode_enabled&&customer.barcode_value&&<div className="receipt-live-barcode" dangerouslySetInnerHTML={{__html: barcodeSvg(customer.barcode_value, 250, 30) || customer.barcode_value}}/>}</div>}
           </div>)}
         </div>
       </div>

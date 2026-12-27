@@ -215,7 +215,18 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     const cashier = await supabase.from('app_users').select('display_name').eq('id', currentUser.data.user.id).maybeSingle()
     if (!cashier.error) cashierName = cashier.data?.display_name || ''
   }
-  const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string; layout_sections?: {id:string;enabled:boolean;font_size:number;align:'right'|'center'|'left';bold:boolean}[] }
+  const receiptConfig = (receiptSettings.data?.customer_settings || {}) as { place_number?: string; place_name?: string; branch_name?: string; address?: string; phone?: string; tax_number?: string; footer_lines?: string[]; qr_enabled?: boolean; qr_value?: string; barcode_enabled?: boolean; barcode_value?: string; footer_rotation_index?: number; footer_rotation_orders?: Record<string, number>; layout_sections?: {id:string;enabled:boolean;font_size:number;align:'right'|'center'|'left';bold:boolean}[] }
+  // جمل أسفل الفاتورة بتطبع بالترتيب اللي اتحفظت بيه: فاتورة أول جملة، اللي بعدها تانية...
+  // الموضع محفوظ مع إعدادات الطباعة في الدورة، وبيتقدم مرة واحدة مع كل فاتورة عميل بتطبع فعلاً.
+  // إعادة طباعة نفس الأوردر مش بتاخد موضع جديد وبتطبع نفس الجملة اللي طبعت قبل كده.
+  const footerLines = (receiptConfig.footer_lines || []).filter(Boolean)
+  const footerOrders = (receiptConfig.footer_rotation_orders || {}) as Record<string, number>
+  const rememberedFooter = footerOrders[orderId]
+  const clampIndex = (value: number) => Math.min(Math.max(value, 0), footerLines.length - 1)
+  const footerIndex = footerLines.length ? clampIndex(Number.isInteger(rememberedFooter) ? rememberedFooter : Number(receiptConfig.footer_rotation_index) || 0) : 0
+  const footerLine = footerLines.length ? footerLines[footerIndex] : ''
+  const isReprint = Number.isInteger(rememberedFooter)
+
   const is58 = Number(printerEndpoint.paper_width) === 58
   const width = is58 ? 384 : 512
   const pad = Math.round(width * 4 / 80)
@@ -293,7 +304,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     items: `<table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>`,
     totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''}${(Number(o.wifi_amount) > 0 || hasWifiSession) ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''}${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
     payment: `<section>${meta('طريقة الدفع', methods.join(' + ') || 'غير مسدد')}${meta('المدفوع', money(paid), true)}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
-    footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${(receiptConfig.footer_lines || []).filter(Boolean).map(line => `<div class="small">${esc(line)}</div>`).join('')}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="qr">${qrSvg(receiptConfig.qr_value, is58 ? 88 : 112) || `<div class="small">${esc(receiptConfig.qr_value)}</div>`}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? (barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46) ? `<div class="barcode">${barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)}</div>` : `<div class="small">${esc(receiptConfig.barcode_value)}</div>`) : ''}</footer>`
+    footer: `<footer class="footer">شكراً لزيارتكم${receiptConfig.tax_number ? `<div class="small">الرقم الضريبي: ${esc(receiptConfig.tax_number)}</div>` : ''}${footerLine ? `<div class="small">${esc(footerLine)}</div>` : ''}${receiptConfig.qr_enabled && receiptConfig.qr_value ? `<div class="qr">${qrSvg(receiptConfig.qr_value, is58 ? 88 : 112) || `<div class="small">${esc(receiptConfig.qr_value)}</div>`}</div>` : ''}${receiptConfig.barcode_enabled && receiptConfig.barcode_value ? (barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46) ? `<div class="barcode">${barcodeSvg(receiptConfig.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)}</div>` : `<div class="small">${esc(receiptConfig.barcode_value)}</div>`) : ''}</footer>`
   }
   const fontScale = is58 ? 1.3 : 1.6
   const renderedSections = layout.filter(section => section.enabled && sections[section.id]).map(section => `<div style="font-size:${Math.round(Math.max(8,Math.min(24,Number(section.font_size)||12)) * fontScale)}px;text-align:${section.align};font-weight:${section.bold?'900':'700'}">${sections[section.id]}</div>`).join('')
@@ -468,6 +479,21 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     .from('orders')
     .update({ printed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('id', orderId)
+
+  // الموضع بيتقدم بعد ما الفاتورة تطبع فعلاً. إعادة طباعة أوردر اتطبع قبل كده بتطبع نفس الجملة
+  // ومش بتاخد موضع جديد، عشان ما تزحلقش الترتيب على الفواتير اللي بعدها.
+  if (footerLines.length > 1) {
+    const settingsRow = await supabase.from('receipt_print_settings').select('id,customer_settings').eq('restaurant_id', restaurant.data.id).maybeSingle()
+    if (!settingsRow.error && settingsRow.data?.id) {
+      const current = (settingsRow.data.customer_settings || {}) as Record<string, unknown>
+      const orders = { ...((current.footer_rotation_orders || {}) as Record<string, number>), [orderId]: footerIndex }
+      const keys = Object.keys(orders)
+      for (const stale of keys.slice(0, Math.max(0, keys.length - 50))) delete orders[stale]
+      const nextIndex = isReprint ? Number(current.footer_rotation_index) || 0 : (footerIndex + 1) % footerLines.length
+      const written = await supabase.from('receipt_print_settings').update({ customer_settings: { ...current, footer_rotation_index: nextIndex, footer_rotation_orders: orders } }).eq('id', settingsRow.data.id)
+      if (written.error) console.warn('[print] footer rotation not saved', written.error)
+    }
+  }
 }
 
 // الطباعة بتتنفذ في الخلفية بعد ما العملية اللي طلبتها تخلص، وأي مشكلة في الطابعة بتتكتب في الكونسول بس،
