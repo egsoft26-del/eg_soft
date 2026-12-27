@@ -6,6 +6,7 @@ import NewOrderPage from './pages/NewOrderPage'
 import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
 import StartupGate from './pages/StartupGate'
+import { startBranchSync } from './lib/branchSync'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
 import PrinterManagementPage from './pages/PrinterManagementPage'
@@ -67,6 +68,12 @@ export default function App() {
       return () => { off?.(); offApply?.() }
     })
     return () => { alive = false }
+  }, [])
+
+  // رفع ملخص الفرع للوحة المالك: كل ساعة، وبعد إقفال اليوم، ولما اللوحة تطلب، ولما النت يرجع.
+  useEffect(() => {
+    const stop = startBranchSync()
+    return stop
   }, [])
 
   // أي طلب بيرجع بخطأ شبكة معناه إن الجهاز الرئيسي مش متاح، فبنعلنها مرة واحدة ونبدأ نحاول نوصل تاني.

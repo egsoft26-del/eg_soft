@@ -684,6 +684,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
     await load()
     setClosing(false)
+    // اليوم المقفول بيترفع للوحة المالك على طول، مش مستني رفعة الساعة.
+    window.dispatchEvent(new CustomEvent('egsoft:sync-now', { detail: { reason: 'close' } }))
     window.alert('تم إقفال يوم التشغيل وبدء يوم جديد.')
     } finally {
       closingRef.current = false
