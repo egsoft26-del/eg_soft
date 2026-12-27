@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
+import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
 import ShiftCloseDialog, { type ShiftCloseBackup } from '../components/ShiftCloseDialog'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
@@ -11,7 +12,7 @@ type Payment = { id: string; order_id: string; payment_method: string; amount: n
 type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number; commissionTotal: number }
-type ArchivedDriverSettlement = { dayNumber: number; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
+type ArchivedDriverSettlement = { dayDate: string; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
 type Item = { order_id: string; product_id: string | null; product_name?: string; variant_name?: string | null; quantity?: number | string; unit_price?: number | string; line_total: number | string }
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
@@ -34,7 +35,7 @@ const describeLoadError = (error: { message?: string } | null | undefined) => {
   return message || 'خطأ غير معروف'
 }
 
-type BusinessDay = { id: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
+type BusinessDay = { id: string; business_date: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
 type Totals = { all: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
 
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
@@ -68,7 +69,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
   // إقفال يوم التشغيل بينتهي بشاشة قصيرة بتقول للكاشير إن النسخة الاحتياطية اتعملت وفين.
-  const [shiftClosed, setShiftClosed] = useState<{ dayNumber: string; backup: ShiftCloseBackup } | null>(null)
+  const [shiftClosed, setShiftClosed] = useState<{ dayDate: string; backup: ShiftCloseBackup } | null>(null)
   const [error, setError] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
   // اسم المطعم من قاعدة البيانات، عشان التقارير تتغير مع تغيير الاسم.
@@ -106,11 +107,11 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setRestaurantName(String((restaurantResult.data as { name?: string | null } | null)?.name || ''))
     const activeBranchId = branchResult.data.id as string
     let dayResult = await supabase.from('business_days')
-      .select('id,business_day_number,opened_at,closed_at,status,closing_report')
+      .select('id,business_date,business_day_number,opened_at,closed_at,status,closing_report')
       .eq('branch_id', activeBranchId).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     if (dayResult.error) { setError('تعذر تحميل يوم التشغيل: ' + describeDbError(dayResult.error, 'تعذر تنفيذ العملية')); setLoading(false); return }
     if (!dayResult.data) {
-      const createdDay = await supabase.from('business_days').insert({ branch_id: activeBranchId }).select('id,business_day_number,opened_at,closed_at,status,closing_report').single()
+      const createdDay = await supabase.from('business_days').insert({ branch_id: activeBranchId }).select('id,business_date,business_day_number,opened_at,closed_at,status,closing_report').single()
       if (createdDay.error || !createdDay.data) { setError('تعذر بدء يوم تشغيل جديد: ' + describeDbError(createdDay.error, 'خطأ غير معروف')); setLoading(false); return }
       dayResult = { data: createdDay.data, error: null } as typeof dayResult
     }
@@ -167,13 +168,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setHistoryLoading(true); setError(''); setHistorySearched(false)
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
     if (branchResult.error || !branchResult.data?.id) { setError(describeDbError(branchResult.error, 'لا يوجد فرع نشط')); setHistoryLoading(false); return }
-    const start = new Date(`${fromDate}T00:00:00`).toISOString()
-    const endDate = new Date(`${toDate}T00:00:00`); endDate.setDate(endDate.getDate() + 1)
-    const end = endDate.toISOString()
     const daysResult = await supabase.from('business_days')
-      .select('id,business_day_number,opened_at,closed_at,status,closing_report')
-      .eq('branch_id', branchResult.data.id).gte('opened_at', start).lt('opened_at', end)
-      .order('business_day_number', { ascending: true })
+      .select('id,business_date,business_day_number,opened_at,closed_at,status,closing_report')
+      .eq('branch_id', branchResult.data.id).gte('business_date', fromDate).lte('business_date', toDate)
+      .order('business_date', { ascending: true })
     if (daysResult.error) { setError('تعذر البحث عن أيام التشغيل: ' + describeDbError(daysResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const days = (daysResult.data || []) as BusinessDay[]
     const dayIds = days.map(day => day.id)
@@ -292,7 +290,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const raw = day.closing_report?.driver_settlements
     if (!Array.isArray(raw)) return []
     return raw.map((entry: any) => ({
-      dayNumber: day.business_day_number, openedAt: day.opened_at, driverName: String(entry.driver_name || 'طيار'),
+      dayDate: day.business_date, openedAt: day.opened_at, driverName: String(entry.driver_name || 'طيار'),
       total: Number(entry.total || 0), commissionTotal: Number(entry.commission_total || 0), orders: Array.isArray(entry.orders) ? entry.orders.map((order: any) => ({
         order_number: order.order_number ?? null, received_at: String(order.received_at || day.opened_at),
         customer_name: order.customer_name ?? null, customer_address: order.customer_address ?? null, total: Number(order.total || 0), commission: Number(order.commission || 0), status: String(order.status || 'open')
@@ -457,7 +455,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const driverRows = driverSettlements.map(driver => '<section class="order"><h3>' + escapeHtml(driver.name) + ' — ' + escapeHtml(driver.orders.length) + ' أوردر</h3><table><thead><tr><th>رقم الأوردر</th><th>وقت الاستلام</th><th>العنوان</th><th>القيمة</th><th>العمولة</th></tr></thead><tbody>' + driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + (order.status === 'cancelled' ? ' · ملغي' : '') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.status === 'cancelled' ? 0 : Number(order.total || 0))) + '</td><td>' + escapeHtml(money(Number(order.delivery_driver_commission_amount || 0))) + '</td></tr>').join('') + '</tbody></table><strong>إجمالي الطيار: ' + escapeHtml(money(driver.total)) + ' · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' · المطلوب بعد العمولة: ' + escapeHtml(money(driver.openBalance)) + '</strong></section>').join('')
     return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير إقفال يوم التشغيل</title><style>' +
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1,h2{margin:0 0 12px}h1{text-align:center;font-size:22px}.meta{text-align:center;color:#555;margin-bottom:22px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}.box{border:1px solid #bbb;padding:10px;border-radius:6px}.box b{display:block;font-size:16px;margin-top:6px}table{width:100%;border-collapse:collapse;margin:8px 0 18px}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
-      '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + '</h2>' +
+      '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل ' + escapeHtml(formatBusinessDate(businessDay?.business_date)) + '</h2>' +
       '<div class="meta">بداية اليوم: ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '—') +
       ' | تاريخ إصدار التقرير: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
       '<div class="summary"><div class="box">إجمالي المبيعات<b>' + escapeHtml(money(report.totals.all)) + '</b></div><div class="box">عمولات الدليفري<b>' + escapeHtml(money(deliveryCommissionTotal)) + '</b></div><div class="box">صافي المبيعات بعد العمولة<b>' + escapeHtml(money(report.totals.all-deliveryCommissionTotal)) +
@@ -482,7 +480,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }
 
   const exportClosingPdf = async () => {
-    const fileName = 'EGSOFT-Closing-Day-' + (businessDay?.business_day_number ?? 'Report')
+    const fileName = 'EGSOFT-Closing-Day-' + (businessDay?.business_date ?? 'Report')
     const result = await window.egsoft.exportPdf(buildClosingHtml(), fileName)
     if (!result.ok && !result.canceled) setError(result.message)
     else if (result.ok) window.alert('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
@@ -537,7 +535,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const buildDriverSettlementHtml = (driver: DriverSettlement) => {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char] || char)
     const rows = driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + (order.status === 'cancelled' ? ' · ملغي' : '') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_name || '—') + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.status === 'cancelled' ? 0 : Number(order.total || 0))) + '</td><td>' + escapeHtml(money(Number(order.delivery_driver_commission_amount || 0))) + '</td></tr>').join('')
-    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:16px}.meta{text-align:center;color:#555;margin:12px 0 20px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(driver.name) + '</h2><div class="meta">يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + ' · ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '') + '</div><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>قيمة الأوردر</th><th>العمولة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(driver.total)) + ' ج.م · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' ج.م · المطلوب من الطيار: ' + escapeHtml(money(driver.openBalance)) + ' ج.م</div></body></html>'
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:16px}.meta{text-align:center;color:#555;margin:12px 0 20px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(driver.name) + '</h2><div class="meta">يوم التشغيل ' + escapeHtml(formatBusinessDate(businessDay?.business_date)) + ' · ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '') + '</div><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>قيمة الأوردر</th><th>العمولة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(driver.total)) + ' ج.م · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' ج.م · المطلوب من الطيار: ' + escapeHtml(money(driver.openBalance)) + ' ج.م</div></body></html>'
   }
 
   const printDriverSettlement = async (driver: DriverSettlement) => {
@@ -546,7 +544,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }
 
   const exportDriverSettlementPdf = async (driver: DriverSettlement) => {
-    const result = await window.egsoft.exportPdf(buildDriverSettlementHtml(driver), 'EGSOFT-Driver-' + driver.name.replace(/[^a-zA-Z0-9ء-ي]+/g, '-') + '-Day-' + (businessDay?.business_day_number ?? 'Report'))
+    const result = await window.egsoft.exportPdf(buildDriverSettlementHtml(driver), 'EGSOFT-Driver-' + driver.name.replace(/[^a-zA-Z0-9ء-ي]+/g, '-') + '-Day-' + (businessDay?.business_date ?? 'Report'))
     if (!result.ok && !result.canceled) setError(result.message)
     else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
   }
@@ -554,14 +552,14 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const buildArchivedDriverHtml = (entry: ArchivedDriverSettlement) => {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char] || char)
     const rows = entry.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? '—') + (order.status === 'cancelled' ? ' · ملغي' : '') + '</td><td>' + escapeHtml(timeOnly(order.received_at)) + '</td><td>' + escapeHtml(order.customer_name || '—') + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.total)) + '</td></tr>').join('')
-    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(entry.driverName) + '</h2><p>يوم التشغيل رقم ' + escapeHtml(entry.dayNumber) + ' · ' + escapeHtml(dateTime(entry.openedAt)) + '</p><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(entry.total)) + ' ج.م</div></body></html>'
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(entry.driverName) + '</h2><p>يوم التشغيل ' + escapeHtml(formatBusinessDate(entry.dayDate)) + ' · ' + escapeHtml(dateTime(entry.openedAt)) + '</p><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(entry.total)) + ' ج.م</div></body></html>'
   }
   const printArchivedDriverSettlement = async (entry: ArchivedDriverSettlement) => {
     const result = await window.egsoft.printDocument(buildArchivedDriverHtml(entry))
     if (!result.ok) setError(result.message)
   }
   const exportArchivedDriverSettlementPdf = async (entry: ArchivedDriverSettlement) => {
-    const result = await window.egsoft.exportPdf(buildArchivedDriverHtml(entry), 'EGSOFT-Driver-' + entry.dayNumber + '-' + entry.driverName.replace(/[^a-zA-Z0-9ء-ي]+/g, '-'))
+    const result = await window.egsoft.exportPdf(buildArchivedDriverHtml(entry), 'EGSOFT-Driver-' + entry.dayDate + '-' + entry.driverName.replace(/[^a-zA-Z0-9ء-ي]+/g, '-'))
     if (!result.ok && !result.canceled) setError(result.message)
     else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
   }
@@ -597,7 +595,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const closeDay = async () => {
     if (!supabase || !businessDay || closingRef.current) return
     const db = supabase
-    if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
+    if (!window.confirm('تأكيد إقفال يوم التشغيل ' + formatBusinessDate(businessDay.business_date) + '؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل ' + formatBusinessDate(nextBusinessDate(businessDay.business_date)) + '.')) return
     closingRef.current = true
     setClosing(true); setError('')
     try {
@@ -690,7 +688,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     // اليوم المقفول بيترفع للوحة المالك على طول، مش مستني رفعة الساعة.
     window.dispatchEvent(new CustomEvent('egsoft:sync-now', { detail: { reason: 'close', businessDayId: businessDay.id } }))
     // النسخة الاحتياطية بتبدأ على طول بعد الإقفال، والشاشة بتعرض نتيجتها (وقتها ومكانها) للكاشير.
-    setShiftClosed({ dayNumber: String(businessDay.business_day_number ?? '—'), backup: { state: 'running' } })
+    setShiftClosed({ dayDate: formatBusinessDate(businessDay.business_date), backup: { state: 'running' } })
     try {
       const result = await window.egsoft?.backupShiftClose?.()
       const backup: ShiftCloseBackup = !result || result.enabled === false
@@ -710,7 +708,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     <header className="daily-revenue-header">
       <button className="daily-revenue-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
       <div><h1><Wallet size={22}/> الإيراد اليومي</h1><p>الحساب حسب يوم التشغيل، وليس تاريخ الجهاز</p></div>
-      <div className="daily-revenue-tools"><span className="daily-revenue-session-label">يوم التشغيل {businessDay?.business_day_number ?? '—'}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
+      <div className="daily-revenue-tools"><span className="daily-revenue-session-label">يوم التشغيل {formatBusinessDate(businessDay?.business_date)}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
     </header>
     {error && <div className="daily-revenue-alert">{error}</div>}
     <nav className="daily-revenue-tabs">
@@ -760,8 +758,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       {activeTab === 'closing' && <>
       <section className="daily-revenue-panel daily-revenue-close-panel">
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
-        <p>بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
-        <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد تلقائيًا.</p>
+        <p>يوم التشغيل الحالي: {formatBusinessDate(businessDay?.business_date)} · بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
+        <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد بتاريخ {formatBusinessDate(nextBusinessDate(businessDay?.business_date))}.</p>
         <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing || !canOpen('revenue.close_day')}>
           <LockKeyhole size={16}/>{closing ? 'جارٍ إقفال اليوم...' : 'إقفال اليوم وبدء يوم جديد'}
         </button>
@@ -828,7 +826,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           </div>
           <div className="history-print-area">
             <h2>تفاصيل أوردرات الفترة من {fromDate} إلى {toDate}</h2>
-            {historyDays.map(day=><div className="daily-revenue-row" key={day.id}><span>يوم تشغيل {day.business_day_number} · {dateTime(day.opened_at)} {day.closed_at ? '– '+dateTime(day.closed_at) : '(مفتوح)'}</span><b>{day.status==='closed'?'مقفل':'مفتوح'}</b></div>)}
+            {historyDays.map(day=><div className="daily-revenue-row" key={day.id}><span>يوم تشغيل {formatBusinessDate(day.business_date)} · {dateTime(day.opened_at)} {day.closed_at ? '– '+dateTime(day.closed_at) : '(مفتوح)'}</span><b>{day.status==='closed'?'مقفل':'مفتوح'}</b></div>)}
             {historyOrders.map(order=><article className="history-order-card" key={order.id}>
               <header><strong>أوردر #{order.order_number ?? order.invoice_number ?? '—'}</strong><span>{dateTime(order.created_at)} · {order.order_type==='dine_in'?'الصالة':order.order_type==='takeaway'?'تيكاوي':order.order_type==='delivery'?'دليفري':'غير محدد'}</span><b>{money(Number(order.total||0))}</b></header>
               {order.customer_name && <p>العميل: {order.customer_name}</p>}
@@ -841,7 +839,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       </section>
       </>}
       {activeTab === 'drivers' && <section className="daily-revenue-panel daily-driver-settlements">
-        <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {businessDay?.business_day_number ?? '—'}</h2>
+        <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {formatBusinessDate(businessDay?.business_date)}</h2>
         <p>الأوردرات اللي الطيار استلمها، والعمولة بتتخصم من المبلغ المطلوب من الطيار عند التصفية.</p>
         {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
           <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
@@ -875,8 +873,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <label>إلى تاريخ <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
             <button onClick={()=>void searchHistory()} disabled={historyLoading}><Search size={15}/>{historyLoading ? 'جارٍ البحث...' : 'بحث في الكشوف السابقة'}</button>
           </div>
-          {historySearched ? archivedDriverSettlements.length ? archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayNumber + '-' + entry.driverName + '-' + index}>
-            <header><strong>{entry.driverName}</strong><span>يوم تشغيل {entry.dayNumber} · {dateTime(entry.openedAt)}</span></header>
+          {historySearched ? archivedDriverSettlements.length ? archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayDate + '-' + entry.driverName + '-' + index}>
+            <header><strong>{entry.driverName}</strong><span>يوم تشغيل {formatBusinessDate(entry.dayDate)} · {dateTime(entry.openedAt)}</span></header>
             <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
               {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td></tr>)}
             </tbody></table></div>
@@ -886,6 +884,6 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       </section>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>
-    {shiftClosed && <ShiftCloseDialog dayNumber={shiftClosed.dayNumber} backup={shiftClosed.backup} onClose={() => setShiftClosed(null)} />}
+    {shiftClosed && <ShiftCloseDialog dayDate={shiftClosed.dayDate} backup={shiftClosed.backup} onClose={() => setShiftClosed(null)} />}
   </div>
 }

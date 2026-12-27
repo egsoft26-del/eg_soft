@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
+import { cairoDate } from './businessDay'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -319,11 +320,6 @@ const paymentBucket = (method: string): 'cash' | 'card' | 'wallet' => {
 }
 const hourStart = (date = new Date()) => new Date(Math.floor(date.getTime() / 3600000) * 3600000)
 const hourKey = (date: Date) => date.toISOString().slice(0, 13) + ':00:00Z'
-const cairoDate = (date: Date) => {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date)
-  const pick = (type: string) => parts.find(part => part.type === type)?.value || ''
-  return pick('year') + '-' + pick('month') + '-' + pick('day')
-}
 
 export type HourPayload = {
   currency: string
@@ -364,19 +360,19 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   // «اليوم المفتوح» هيلاقي اليوم الجديد مش اللي بنرفع ساعاته.
   let day: { data: Record<string, unknown> | null } = { data: null }
   if (businessDayId) {
-    const pinned = await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('id', businessDayId).maybeSingle()
+    const pinned = await supabase.from('business_days').select('id,business_date,status,opened_at,closed_at').eq('id', businessDayId).maybeSingle()
     day = { data: (pinned.data || null) as Record<string, unknown> | null }
   }
   if (!day.data) {
     const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
     // يوم التشغيل المفتوح هو اللي الشاشة بتحسب عليه. لو مفيش مفتوح (بعد الإقفال) بناخد آخر يوم.
     const openDay = branch.data?.id
-      ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).eq('status', 'open').order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+      ? await supabase.from('business_days').select('id,business_date,status,opened_at,closed_at').eq('branch_id', branch.data.id).eq('status', 'open').order('business_date', { ascending: false }).limit(1).maybeSingle()
       : { data: null }
     day = openDay.data
       ? { data: openDay.data as Record<string, unknown> }
       : branch.data?.id
-        ? await supabase.from('business_days').select('id,business_day_number,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+        ? await supabase.from('business_days').select('id,business_date,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('business_date', { ascending: false }).limit(1).maybeSingle()
         : { data: null }
   }
   const dayId = String(day.data?.id || '')
@@ -451,7 +447,7 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   const billed = live.reduce((sum, order) => sum + num(order.total), 0)
   return {
     currency: String(restaurant.data?.currency_code || 'EGP'),
-    business_date: day.data?.opened_at ? cairoDate(new Date(String(day.data.opened_at))) : cairoDate(bucket),
+    business_date: String(day.data?.business_date || (day.data?.opened_at ? cairoDate(new Date(String(day.data.opened_at))) : cairoDate(bucket))),
     sales_total: money2(billed),
     billed_total: money2(billed),
     collected_total: money2(collected),
@@ -696,9 +692,9 @@ const resolveBusinessDayId = async (): Promise<string> => {
   if (!supabase) return ''
   const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
   if (!branch.data?.id) return ''
-  const open = await supabase.from('business_days').select('id,status').eq('branch_id', branch.data.id).eq('status', 'open').order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+  const open = await supabase.from('business_days').select('id,status').eq('branch_id', branch.data.id).eq('status', 'open').order('business_date', { ascending: false }).limit(1).maybeSingle()
   if (open.data?.id) return String(open.data.id)
-  const latest = await supabase.from('business_days').select('id,status').eq('branch_id', branch.data.id).order('business_day_number', { ascending: false }).limit(1).maybeSingle()
+  const latest = await supabase.from('business_days').select('id,status').eq('branch_id', branch.data.id).order('business_date', { ascending: false }).limit(1).maybeSingle()
   return String(latest.data?.id || '')
 }
 

@@ -15,7 +15,7 @@ const when = (iso: string) => {
 
 // بعد إقفال يوم التشغيل: بنقول للكاشير إن الإقفال تم، وإن النسخة الاحتياطية اتعملت (أو ليه ما اتعملتش).
 // النسخة نفسها بتتعمل في العملية الرئيسية، والشاشة دي بتستنى نتيجتها وبتعرضها بس.
-export default function ShiftCloseDialog({ dayNumber, backup, onClose }: { dayNumber: string; backup: ShiftCloseBackup; onClose: () => void }) {
+export default function ShiftCloseDialog({ dayDate, backup, onClose }: { dayDate: string; backup: ShiftCloseBackup; onClose: () => void }) {
   const [copied, setCopied] = useState(false)
   const copyPath = async () => {
     if (backup.state !== 'done' || !backup.path) return
@@ -24,7 +24,7 @@ export default function ShiftCloseDialog({ dayNumber, backup, onClose }: { dayNu
 
   return <div className="pos-dialog-backdrop" dir="rtl">
     <div className="pos-action-dialog shift-close-dialog" role="dialog" aria-modal="true" aria-labelledby="shift-close-title">
-      <h2 id="shift-close-title"><CheckCircle2 size={18}/> اتقفل يوم التشغيل {dayNumber}</h2>
+      <h2 id="shift-close-title"><CheckCircle2 size={18}/> اتقفل يوم التشغيل {dayDate}</h2>
       <p className="shift-close-line">أي أوردر جديد هيتسجل في يوم تشغيل جديد.</p>
 
       {backup.state === 'running' && <div className="shift-close-backup running">

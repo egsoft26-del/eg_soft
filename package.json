@@ -9,6 +9,7 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
+    "check:business-day": "node --no-warnings scripts/business-day-check.mjs",
     "dist:win": "npm run fetch-backend && electron-vite build && electron-builder --win --x64",
     "pack:win": "npm run fetch-backend && electron-vite build && electron-builder --win --dir",
     "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1"
