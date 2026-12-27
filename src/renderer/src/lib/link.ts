@@ -46,8 +46,10 @@ export const probeLink = async (): Promise<LinkKind> => {
   const timer = window.setTimeout(() => controller.abort(), PROBE_TIMEOUT)
   let outcome: 'ok' | 'refused' | 'network' = 'network'
   try {
-    // طلب رخيص على جذر الـAPI: بيرجع 200 من غير ما يقرا ولا يكتب أي بيانات.
-    const response = await fetch(url + '/rest/v1/', { method: 'GET', headers: { apikey: key, authorization: 'Bearer ' + key }, signal: controller.signal })
+    // طلب رخيص على إعدادات الدخول: بيرجع 200 من غير ما يقرا ولا يكتب أي بيانات.
+    // (جذر rest/v1 بقى بيرفض المفتاح المنشور بـ401 «Secret API key required»، فكان
+    // بيخلّي البرنامج يقول «الوصلة مقطوعة» والمشروع شغال.)
+    const response = await fetch(url + '/auth/v1/settings', { method: 'GET', headers: { apikey: key, authorization: 'Bearer ' + key }, signal: controller.signal })
     outcome = classify(response.status)
   } catch { outcome = 'network' } finally { window.clearTimeout(timer) }
 
