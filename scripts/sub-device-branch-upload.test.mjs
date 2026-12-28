@@ -17,7 +17,7 @@ const read = (relative) => readFileSync(join(root, relative), 'utf8')
 const CONFIG_KEY = 'egsoft.sync.config'
 const MAIN_URL = 'http://desk-main:8000'
 
-const { publishShopCode, readMainShopCode, readSyncConfig, registerBranch, syncNow, syncShopCodeFromMain } = await import('../src/renderer/src/lib/branchSync.ts')
+const { publishCodes, readMainBranchCode, readMainShopCode, readSyncConfig, registerBranch, syncCodesFromMain, syncNow } = await import('../src/renderer/src/lib/branchSync.ts')
 const { fetchTableQrRows, readMainQrCache } = await import('../src/renderer/src/lib/tableQr.ts')
 
 const makeStorage = (entries) => {
@@ -88,25 +88,34 @@ test('الفرع: ولا رفع ولا تسجيل، ومفيش أي طلب عل�
 })
 
 test('الفرع: كود المحل بييجي من الرئيسي، مش من المثبّت', async () => {
-  installBrowser({ url: MAIN_URL, announce: { shopCode: 'EE0819800E' } })
+  installBrowser({ url: MAIN_URL, announce: { shopCode: 'EE0819800E', branchCode: 'BR-MAIN0001' } })
   assert.equal(readSyncConfig().shopCode, 'WRONGSHOP1')
-  const code = await syncShopCodeFromMain()
-  assert.equal(code, 'EE0819800E')
+  assert.equal(readSyncConfig().branchCode, 'BR-TEST0001')
+  const codes = await syncCodesFromMain()
+  assert.equal(codes.shopCode, 'EE0819800E')
+  assert.equal(codes.branchCode, 'BR-MAIN0001')
   assert.equal(readMainShopCode(), 'EE0819800E')
+  assert.equal(readMainBranchCode(), 'BR-MAIN0001')
+  // الفرع اتسطّب قبل التغيير: كوده القديم بيفضل محفوظ كاحتياطي، واللي بيتعرض هو كود الرئيسي.
+  assert.equal(readSyncConfig().branchCode, 'BR-MAIN0001')
+  assert.equal(JSON.parse(globalThis.window.localStorage.getItem(CONFIG_KEY)).branchCode, 'BR-TEST0001')
   assert.equal(readSyncConfig().shopCode, 'EE0819800E', 'الفرع لسه شايل كود المثبّت')
 })
 
 test('الفرع: الرئيسي مش سامع، بيفضل على اللي معاه من غير ما يفشل', async () => {
   installBrowser({ url: MAIN_URL, announce: 'offline' })
-  const code = await syncShopCodeFromMain()
-  assert.equal(code, 'WRONGSHOP1')
+  const codes = await syncCodesFromMain()
+  assert.equal(codes.shopCode, 'WRONGSHOP1')
+  assert.equal(codes.branchCode, 'BR-TEST0001')
   assert.equal(readMainShopCode(), '')
+  assert.equal(readMainBranchCode(), '')
 })
 
 test('الفرع: الرئيسي بيرد بكود مش مفهوم، ما بيتحفظش', async () => {
-  installBrowser({ url: MAIN_URL, announce: { shopCode: '  ' } })
-  await syncShopCodeFromMain()
+  installBrowser({ url: MAIN_URL, announce: { shopCode: '  ', branchCode: '  ' } })
+  await syncCodesFromMain()
   assert.equal(readSyncConfig().shopCode, 'WRONGSHOP1')
+  assert.equal(readSyncConfig().branchCode, 'BR-TEST0001')
 })
 
 test('الرئيسي: بيحتفظ بكوده وبينشره للفرع، وما بياخدش كود من حد', async () => {
@@ -115,33 +124,36 @@ test('الرئيسي: بيحتفظ بكوده وبينشره للفرع، وما
     role: 'main',
     url: MAIN_URL,
     config: { shopCode: 'EE0819800E', branchCode: 'BR-TEST0001', branchId: 'branch-1', ingestKey: 'ingest-1' },
-    announce: { shopCode: 'SOMETHING1' },
-    bridgeExtra: { publishShopCode: async (code) => { published.push(code); return { ok: true } } },
+    announce: { shopCode: 'SOMETHING1', branchCode: 'BR-OTHER001' },
+    bridgeExtra: { publishCodes: async (codes) => { published.push(codes); return { ok: true } } },
   })
-  const code = await syncShopCodeFromMain()
-  assert.equal(code, 'EE0819800E')
+  const codes = await syncCodesFromMain()
+  assert.equal(codes.shopCode, 'EE0819800E')
+  assert.equal(codes.branchCode, 'BR-TEST0001')
   assert.deepEqual(env.calls, [], 'الرئيسي سأل حد عن كوده')
-  publishShopCode()
-  assert.deepEqual(published, ['EE0819800E'])
+  publishCodes()
+  assert.deepEqual(published, [{ shopCode: 'EE0819800E', branchCode: 'BR-TEST0001' }])
 })
 
-test('الفرع ما بينشرش كود المحل أبدًا', async () => {
+test('الفرع ما بينشرش الأكواد أبدًا', async () => {
   const published = []
-  installBrowser({ url: MAIN_URL, config: { shopCode: 'EE0819800E', branchCode: 'BR-TEST0001', branchId: 'branch-1', ingestKey: 'ingest-1' }, bridgeExtra: { publishShopCode: async (code) => { published.push(code); return { ok: true } } } })
-  publishShopCode()
-  assert.deepEqual(published, [], 'الفرع نشر كود المحل')
+  installBrowser({ url: MAIN_URL, config: { shopCode: 'EE0819800E', branchCode: 'BR-TEST0001', branchId: 'branch-1', ingestKey: 'ingest-1' }, bridgeExtra: { publishCodes: async (codes) => { published.push(codes); return { ok: true } } } })
+  publishCodes()
+  assert.deepEqual(published, [], 'الفرع نشر الأكواد')
 })
 
 test('البوابة بتنشر كود المحل وأكواد الطاولات، ومفيش مفتاح رفع على الشبكة', () => {
   const gateway = read('resources/backend/gateway/server.js')
   assert.match(gateway, /shop-code\.txt/, 'البوابة مش بتقرا كود المحل')
+  assert.match(gateway, /branch-code\.txt/, 'البوابة مش بتقرا كود الفرع')
   assert.match(gateway, /shopCode: shopCode\(\)/, 'الهوية اللي البوابة بتقولها مالهاش كود محل')
+  assert.match(gateway, /branchCode: branchCode\(\)/, 'الهوية اللي البوابة بتقولها مالهاش كود فرع')
   assert.match(gateway, /'\/gateway\/table-qr'/, 'مفيش مسار بيرجّع أكواد الطاولات للفرع')
   assert.doesNotMatch(gateway, /ingestKey|ingest_key/, 'البوابة بترجّع مفتاح رفع للفرع')
   const main = read('src/main/index.ts')
-  assert.match(main, /egsoft:shop-code-publish/)
+  assert.match(main, /egsoft:codes-publish/)
   assert.match(main, /egsoft:table-qr-publish/)
-  assert.match(main, /role === 'sub'\) return \{ ok: false, message: 'الجهاز الفرعي ما بينشرش كود المحل/, 'الفرعي يقدر ينشر كود المحل')
+  assert.match(main, /role === 'sub'\) return \{ ok: false, message: 'الجهاز الفرعي ما بينشرش الأكواد/, 'الفرعي يقدر ينشر الأكواد')
   assert.doesNotMatch(read('src/renderer/src/lib/tableQr.ts'), /p_ingest_key[\s\S]{0,200}isMainDevice/, 'الفرع بيبعت مفتاح رفع للموقع')
   const backend = read('src/main/backend.ts')
   assert.match(backend, /gatewayScriptChanged/, 'البوابة القديمة مش بتقوم بالكود الجديد')

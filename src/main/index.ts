@@ -383,17 +383,21 @@ ipcMain.handle('egsoft:identity-read', () => {
     return { ok: true, machineId: current, storedMachineId: stored, foreign, identity: { deviceId: String(parsed.deviceId || ''), branchCode: String(parsed.branchCode || ''), createdAt: String(parsed.createdAt || ''), machineId: stored } }
   } catch (error) { return { ok: false, machineId: machineFingerprint(), identity: null, message: String(error) } }
 })
-// كود المحل اللي على موقع المالك: الرئيسي بيكتبه في مجلد البوابة (والبوابة بترجّعه للفرع في
-// /gateway/announce). الفرعي ما بيكتبش هنا أبدًا: هو بياخد الكود من الرئيسي مش العكس.
-ipcMain.handle('egsoft:shop-code-publish', (_event, code: string) => {
+// كود المحل وكود الفرع: الرئيسي بيكتبهم في مجلد البوابة (والبوابة بترجّعهم للفرع في
+// /gateway/announce)، فالفرع الواحد يبقى ليه كود محل وكود فرع واحد مهما كان فيه كام جهاز.
+// الفرعي ما بيكتبش هنا أبدًا: هو بياخد الكودين من الرئيسي مش العكس.
+ipcMain.handle('egsoft:codes-publish', (_event, codes: { shopCode?: string; branchCode?: string }) => {
   try {
     const device = readInstallerDevice(dataRootPath())
-    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش كود المحل.' }
-    const clean = String(code || '').trim().toUpperCase()
-    if (!/^[A-Z0-9-]{4,32}$/.test(clean)) return { ok: false, message: 'كود المحل مش مفهوم.' }
+    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش الأكواد.' }
+    const shopCode = String(codes?.shopCode || '').trim().toUpperCase()
+    const branchCode = String(codes?.branchCode || '').trim().toUpperCase()
+    if (!/^[A-Z0-9-]{4,32}$/.test(shopCode)) return { ok: false, message: 'كود المحل مش مفهوم.' }
     const dir = join(dataRootPath(), 'gateway')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'shop-code.txt'), clean, 'utf8')
+    writeFileSync(join(dir, 'shop-code.txt'), shopCode, 'utf8')
+    // كود الفرع بيتكتب بس لو موجود: الفرع الجديد بيولّده قبل التسجيل، فمفيش حالة يتبعت فيها فاضي.
+    if (/^[A-Z0-9-]{4,32}$/.test(branchCode)) writeFileSync(join(dir, 'branch-code.txt'), branchCode, 'utf8')
     return { ok: true, message: '' }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }

@@ -151,16 +151,18 @@ export const readSyncConfig = (): SyncConfig => {
   // اسم الفرع وعملته بييجوا من المثبّت: الجهاز الرئيسي بيتسأل عنهم وقت التثبيت، والفرعي بياخدهم
   // من كود الاتصال. البرنامج ما بيسألش عنهم تاني، وأي قيمة قديمة على الجهاز بتتبدّل.
   const installed = typeof window === 'undefined' ? null : window.egsoft?.installerDevice
-  // كود المحل على الجهاز الفرعي: هو كود الجهاز الرئيسي اللي الفرع متصل بيه (بيوصل من
-  // /gateway/announce)، مش كود اتكتب في المثبّت. الفرع ما بيسجّلش ولا بيرفع، فالكود اللي
-  // معاه مالوش لازمة غير إنه يقول نفس اللي الموقع والرئيسي بيقولوه.
+  // كود المحل وكود الفرع على الجهاز الفرعي: الاتنين بتوع الجهاز الرئيسي اللي الفرع متصل بيه
+  // (بيوصلوا من /gateway/announce)، مش كود محل من المثبّت ولا كود فرع ولّده الفرع لنفسه.
+  // الفرع ما بيسجّلش ولا بيرفع، فالكودين مالهمش لازمة غير إنهم يقولوا نفس اللي الموقع
+  // والرئيسي بيقولوه: فرع واحد، كود محل واحد، وكود فرع واحد مهما كان فيه كام جهاز.
   const mainShopCode = isMainDevice() ? '' : readMainShopCode()
+  const mainBranchCode = isMainDevice() ? '' : readMainBranchCode()
   return {
     shopCode: String(mainShopCode || saved.shopCode || installed?.restaurantCode || DEFAULT_SHOP_CODE).trim(),
     installCode: String(saved.installCode || '').trim().toUpperCase(),
     branchName: String(installed?.branchName || saved.branchName || '').trim(),
     currency: String(installed?.currency || saved.currency || 'EGP').trim(),
-    branchCode: String(saved.branchCode || '').trim(),
+    branchCode: String(mainBranchCode || saved.branchCode || '').trim(),
     serverBranchCode: String(saved.serverBranchCode || '').trim(),
     branchId: String(saved.branchId || '').trim(),
     ingestKey: String(saved.ingestKey || '').trim(),
@@ -180,16 +182,22 @@ export const saveSyncConfig = (config: SyncConfig) => {
   writeJson(CONFIG_KEY, { ...config, shopCode: config.shopCode.trim(), branchCode: config.branchCode.trim(), ownerUsername: String(config.ownerUsername || '').trim(), siteBranchName: String(config.siteBranchName || '').trim() })
 }
 
-// ---- كود المحل بين الجهازين
-// الرئيسي هو الوحيد اللي بيسجّل على الموقع، فهو الوحيد اللي معاه الكود اللي الموقع عارفه.
-// الفرع بياخده منه على الشبكة (نفس البوابة اللي الفرع بيقرا منها كل حاجة) وبيحتفظ بيه هنا.
+// ---- أكواد المحل والفرع بين الجهازين
+// الرئيسي هو الوحيد اللي بيسجّل على الموقع، فهو الوحيد اللي معاه كود المحل اللي الموقع عارفه
+// وكود الفرع اللي الفرع اتسجل بيه. الفرع بياخد الاتنين منه على الشبكة (نفس البوابة اللي الفرع
+// بيقرا منها كل حاجة) وبيحتفظ بيهم هنا، فمافيش فرع بكودين ولا محل بكودين.
 // مفتاح الرفع ورقم الفرع ما بيعدّوش على الشبكة أبدًا: الفرع ما بيرفعش ولا بيسجّل.
 const MAIN_SHOP_CODE_KEY = 'egsoft.sync.mainShopCode'
+const MAIN_BRANCH_CODE_KEY = 'egsoft.sync.mainBranchCode'
 const SHOP_CODE = /^[A-Z0-9-]{4,32}$/
 
-export const readMainShopCode = (): string => {
-  try { return String(window.localStorage.getItem(MAIN_SHOP_CODE_KEY) || '').trim().toUpperCase() } catch { return '' }
+const readStoredCode = (key: string): string => {
+  try { return String(window.localStorage.getItem(key) || '').trim().toUpperCase() } catch { return '' }
 }
+
+export const readMainShopCode = (): string => readStoredCode(MAIN_SHOP_CODE_KEY)
+// كود الفرع اللي الرئيسي نشره. فاضي معناها إن الفرع لسه ما سمعش من الرئيسي، وبيفضل على كوده.
+export const readMainBranchCode = (): string => readStoredCode(MAIN_BRANCH_CODE_KEY)
 
 // عنوان الجهاز الرئيسي اللي الفرع متصل بيه: نفس العنوان اللي قاعدة البيانات اتبنت عليه،
 // ولو البرنامج لقى الرئيسي على عنوان جديد فده هو اللي مكتوب هنا.
@@ -200,33 +208,40 @@ const mainGatewayUrl = () => {
   return String(savedUrl || installed?.url || '').replace(/\/+$/, '')
 }
 
-// الفرع بيسأل الرئيسي عن كود المحل. لو الرئيسي مش سامع دلوقتي، الفرع بيفضل على اللي معاه
-// والمحاولة بتتكرر في التشغيل الجاي. الرئيسي بيرجع كوده هو من غير أي طلب.
-export const syncShopCodeFromMain = async (): Promise<string> => {
-  if (typeof window === 'undefined' || isMainDevice()) return readSyncConfig().shopCode
+// الفرع بيسأل الرئيسي عن كود المحل وكود الفرع مع بعض. لو الرئيسي مش سامع دلوقتي، الفرع بيفضل
+// على اللي معاه والمحاولة بتتكرر في التشغيل الجاي. الرئيسي بيرجع كوده هو من غير أي طلب.
+export const syncCodesFromMain = async (): Promise<{ shopCode: string; branchCode: string }> => {
+  if (typeof window === 'undefined' || isMainDevice()) return { shopCode: readSyncConfig().shopCode, branchCode: readSyncConfig().branchCode }
   const base = mainGatewayUrl()
-  if (!base) return readSyncConfig().shopCode
+  if (!base) return { shopCode: readSyncConfig().shopCode, branchCode: readSyncConfig().branchCode }
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 4000)
   try {
     const response = await fetch(base + '/gateway/announce', { signal: controller.signal })
-    if (!response.ok) return readSyncConfig().shopCode
-    const body = await response.json() as { shopCode?: string }
-    const code = String(body?.shopCode || '').trim().toUpperCase()
-    if (!SHOP_CODE.test(code)) return readSyncConfig().shopCode
-    if (code !== readMainShopCode()) {
-      try { window.localStorage.setItem(MAIN_SHOP_CODE_KEY, code) } catch { /* مساحة ممتلئة */ }
+    if (response.ok) {
+      const body = await response.json() as { shopCode?: string; branchCode?: string }
+      const shopCode = String(body?.shopCode || '').trim().toUpperCase()
+      const branchCode = String(body?.branchCode || '').trim().toUpperCase()
+      if (SHOP_CODE.test(shopCode) && shopCode !== readMainShopCode()) {
+        try { window.localStorage.setItem(MAIN_SHOP_CODE_KEY, shopCode) } catch { /* مساحة ممتلئة */ }
+      }
+      // كود الفرع بيتاخد بس لو الرئيسي باعت واحد مفهوم: الرئيسي اللي لسه على نسخة قديمة
+      // ما بيبعتش كود فرع، والفرع بيفضل على كوده هو بدل ما يفضل من غير كود.
+      if (SHOP_CODE.test(branchCode) && branchCode !== readMainBranchCode()) {
+        try { window.localStorage.setItem(MAIN_BRANCH_CODE_KEY, branchCode) } catch { /* مساحة ممتلئة */ }
+      }
     }
   } catch { /* الرئيسي مش سامع: بنكمل باللي معانا */ } finally { window.clearTimeout(timer) }
-  return readSyncConfig().shopCode
+  return { shopCode: readSyncConfig().shopCode, branchCode: readSyncConfig().branchCode }
 }
 
-// الرئيسي بينشر كوده: بيتحفظ في مجلد البوابة، والبوابة بترجّعه في /gateway/announce للفرع.
-export const publishShopCode = (config = readSyncConfig()) => {
+// الرئيسي بينشر الكودين: بيتحفظوا في مجلد البوابة، والبوابة بترجّعهم في /gateway/announce للفرع.
+export const publishCodes = (config = readSyncConfig()) => {
   if (typeof window === 'undefined' || !isMainDevice()) return
-  const code = String(config.shopCode || '').trim().toUpperCase()
-  if (!SHOP_CODE.test(code)) return
-  void window.egsoft?.publishShopCode?.(code)
+  const shopCode = String(config.shopCode || '').trim().toUpperCase()
+  if (!SHOP_CODE.test(shopCode)) return
+  const branchCode = String(config.branchCode || '').trim().toUpperCase()
+  void window.egsoft?.publishCodes?.({ shopCode, branchCode: SHOP_CODE.test(branchCode) ? branchCode : '' })
 }
 
 // اسم مستخدم حساب المالك: بيتحقق منه هنا عشان الشاشة والعملية الرئيسية يتفقوا على نفس القواعد.
@@ -392,8 +407,8 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   if (row && row.ok === false) return { ok: false, message: String(row.error || 'اللوحة رفضت تسجيل الفرع.') }
   if (!row?.branch_id || !row?.ingest_key) return { ok: false, message: 'رد التسجيل مش مفهوم: ' + JSON.stringify(result.data).slice(0, 160) }
   saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || ''), menuSlug: String(row.menu_slug || config.menuSlug || ''), menuUrl: String(row.menu_url || config.menuUrl || '') })
-  // كود المحل اللي الموقع قبله بينشر للفرع على الشبكة، عشان الفرع ما يبقاش معاه كود تاني.
-  publishShopCode()
+  // الكودين اللي الموقع قبله بينشروا للفرع على الشبكة، عشان الفرع ما يبقاش معاه كود تاني.
+  publishCodes()
   // رابط الشكوى بيتجاب مرة واحدة بعد التسجيل، وبيفضل محفوظ على الجهاز عشان الفاتورة تطبع
   // حتى لو النت قطع. فشله ما بيوقفش التسجيل.
   void refreshComplaintLink()
@@ -444,7 +459,7 @@ export const registerNewRestaurant = async (config = readSyncConfig()): Promise<
     menuSlug: registered.menuSlug || config.menuSlug,
     menuUrl: registered.menuUrl || config.menuUrl,
   })
-  publishShopCode()
+  publishCodes()
   // كود المطعم بيتحفظ عشان يظهر لصاحب المحل مرة واحدة مع زرار نسخ، وبعد ما يأكده بيتشال.
   writeJson(SHOP_CODE_NOTICE_KEY, { code: registered.shopCode, restaurant: registered.shopName || restaurantName, at: new Date().toISOString() })
   void refreshComplaintLink()
@@ -1036,8 +1051,9 @@ export const startBranchSync = () => {
   // والفرعي بياخد بياناته من قاعدة الرئيسي. اللي بيقدر يعمله الفرع على الموقع هو قراءة أكواد
   // طاولات الفرع (ورقة QR) بربط الرئيسي، عشان الطبعة تشتغل من أي جهاز في المحل.
   if (!isMainDevice()) return () => {}
-  // كل تشغيل: كود المحل بينشر للبوابة، فالفرع ياخده منها بدل ما يفضل بكود من المثبّت.
-  publishShopCode()
+  // كل تشغيل: كود المحل وكود الفرع بينشروا للبوابة، فالفرع ياخدهم منها بدل ما يفضل بكود
+  // من المثبّت أو بكود ولّده على نفسه.
+  publishCodes()
   const timers: number[] = []
   let stopped = false
   const safe = (task: () => Promise<unknown>) => { void task().catch(() => { /* الفشل بيتسجل في الحالة */ }) }

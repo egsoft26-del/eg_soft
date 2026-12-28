@@ -94,6 +94,17 @@ function shopCode() {
   }
 }
 
+// كود الفرع: الفرع الواحد ليه كود واحد مهما كان فيه كام جهاز. الرئيسي بيقوله للفرع زي كود المحل،
+// والفرع بياخده منه بدل الكود اللي ولّده على نفسه أول تشغيل (اللي بيفضل احتياطي لو الرئيسي مش سامع).
+function branchCode() {
+  try {
+    const code = fs.readFileSync(path.join(__dirname, 'branch-code.txt'), 'utf8').trim().toUpperCase();
+    return /^[A-Z0-9-]{4,32}$/.test(code) ? code : '';
+  } catch {
+    return '';
+  }
+}
+
 // أكواد طاولات الفرع زي ما الرئيسي جابها من الموقع: الاسم والرابط والحالة، ومعه اللي اتغيّر
 // واللي لسه مالوش كود. الفرع بيرسم الورقة منها، فمافيش أي مفتاح رفع بيعدّي على الشبكة.
 // الملف بيتقري مع كل طلب، فالورقة على الفرع بتتحدّث أول ما الرئيسي يحدّثها.
@@ -116,6 +127,7 @@ function identity() {
     name: 'egsoft-gateway',
     shopId: config.shopId || '',
     shopCode: shopCode(),
+    branchCode: branchCode(),
     hostname: machineName(),
     port: config.port,
     addresses: localAddresses(),
