@@ -22,6 +22,10 @@ const { buildTableQrSheetHtml, fetchTableQrRows, QR_SHEET_PER_PAGE } = await imp
 const { SYNC_DEFAULTS } = await import('../src/renderer/src/lib/branchSync.ts')
 
 const saveConfig = () => store.set('egsoft.sync.config', JSON.stringify({ shopCode: 'EE0819800E', branchId: 'branch-1', ingestKey: 'key-1' }))
+const forgetPrinted = () => store.delete('egsoft.tableqr.printed')
+
+// اللوحة بترد بالطاولات اللي عايزينها، وكل طاولة ليها رابط بتوكن ثابت.
+const siteAnswer = (tables) => async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true, created: 0, tables }) })
 
 test('لو الفرع مش مربوط بالموقع بنقول السبب ومش بنبعت أي طلب', async () => {
   store.clear()
@@ -91,6 +95,58 @@ test('رد الموقع بالرفض بيتقال زي ما هو', async () => {
   const result = await fetchTableQrRows(['1'])
   assert.equal(result.ok, false)
   assert.equal(result.message, 'مفتاح الفرع غير صحيح')
+})
+
+test('طاولات 1..10 بتفضل بنفس الأكواد لما نضيف 10 كمان: مفيش أي تحذير تغيير', async () => {
+  saveConfig(); forgetPrinted()
+  const ten = Array.from({ length: 10 }, (_, i) => ({ label: String(i + 1), url: 'https://site.example/t/table-' + (i + 1), active: true }))
+  globalThis.fetch = siteAnswer(ten)
+  const first = await fetchTableQrRows(ten.map(row => row.label))
+  assert.equal(first.ok, true)
+  assert.deepEqual(first.changed, [])
+  first.remember()
+
+  const twenty = Array.from({ length: 20 }, (_, i) => ({ label: String(i + 1), url: 'https://site.example/t/table-' + (i + 1), active: true }))
+  globalThis.fetch = siteAnswer(twenty)
+  const second = await fetchTableQrRows(twenty.map(row => row.label))
+  assert.equal(second.rows.length, 20)
+  assert.deepEqual(second.changed, [])
+  assert.deepEqual(second.missing, [])
+  // نفس الروابط بالحرف للعشرة الأولانيين.
+  for (const row of first.rows) {
+    assert.equal(second.rows.find(next => next.label === row.label).url, row.url)
+  }
+})
+
+test('لو الموقع رجّع كود مختلف لطاولة مطبوعة، التحذير بيسمي الطاولة', async () => {
+  saveConfig(); forgetPrinted()
+  globalThis.fetch = siteAnswer([{ label: '3', url: 'https://site.example/t/old', active: true }])
+  const before = await fetchTableQrRows(['3'])
+  before.remember()
+  globalThis.fetch = siteAnswer([{ label: '3', url: 'https://site.example/t/new', active: true }])
+  const after = await fetchTableQrRows(['3'])
+  assert.deepEqual(after.changed, ['3'])
+})
+
+test('لو الطباعة اتلغت مفيش كود بيتسجل، فمفيش تحذير كدب بعدها', async () => {
+  saveConfig(); forgetPrinted()
+  globalThis.fetch = siteAnswer([{ label: '5', url: 'https://site.example/t/a', active: true }])
+  await fetchTableQrRows(['5'])
+  globalThis.fetch = siteAnswer([{ label: '5', url: 'https://site.example/t/b', active: true }])
+  const second = await fetchTableQrRows(['5'])
+  assert.deepEqual(second.changed, [])
+})
+
+test('الموقع لما ميرجعش كود لطاولة، أو يرجع طاولة مش في الفرع', async () => {
+  saveConfig(); forgetPrinted()
+  globalThis.fetch = siteAnswer([
+    { label: '1', url: 'https://site.example/t/1', active: true },
+    { label: '99', url: 'https://site.example/t/99', active: true },
+  ])
+  const result = await fetchTableQrRows(['1', '2'])
+  assert.deepEqual(result.missing, ['2'])
+  assert.deepEqual(result.unknown, ['99'])
+  assert.deepEqual(result.rows.map(row => row.label), ['1'])
 })
 
 test('الورقة فيها اسم المطعم مرة واحدة، والأكواد المتقفلة ما بتتطبعش', () => {

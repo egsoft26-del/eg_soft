@@ -12,6 +12,41 @@ export const QR_MIN_MM = 22
 
 export type TableQrRow = { label: string; url: string; active: boolean }
 
+// نتيجة طلب الأكواد: الأكواد اللي هتتطبع، وأي طاولة الموقع ما رجّعش لها كود،
+// وأي طاولة اتغيّر كودها عن آخر مرة اطبعنا فيها على الجهاز ده، وأي طاولة على الموقع
+// مش موجودة في الفرع (مش بتتطبع).
+export type TableQrFetch = {
+  ok: boolean
+  rows: TableQrRow[]
+  created: number
+  message: string
+  missing: string[]
+  changed: string[]
+  unknown: string[]
+  // بيتنادى بعد الطباعة الناجحة بس: بيسجل الأكواد اللي اطبعت فعلاً عشان نلاحظ أي تغيير بعدها.
+  remember: () => void
+}
+
+const emptyFetch = (message: string): TableQrFetch => ({ ok: false, rows: [], created: 0, message, missing: [], changed: [], unknown: [], remember: () => {} })
+
+// آخر كود اتطبع لكل طاولة على الجهاز ده: لو الموقع رجّع كود مختلف بعد كده، يبقى الكود
+// اللي ملزوق على الطاولة مش هيفتحها، ولازم نقولها بصراحة قبل ما حد يلزق الجديد.
+const URL_CACHE_KEY = 'egsoft.tableqr.printed'
+
+type UrlCache = Record<string, Record<string, string>>
+
+const readUrlCache = (): UrlCache => {
+  try {
+    const raw = window.localStorage.getItem(URL_CACHE_KEY)
+    const parsed = raw ? JSON.parse(raw) as unknown : null
+    return parsed && typeof parsed === 'object' ? parsed as UrlCache : {}
+  } catch { return {} }
+}
+
+const writeUrlCache = (cache: UrlCache) => {
+  try { window.localStorage.setItem(URL_CACHE_KEY, JSON.stringify(cache)) } catch { /* مساحة ممتلئة: التحذير بس هو اللي بيضيع */ }
+}
+
 const escape = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 // الخطأ بيتقال بسبب مفهوم لصاحب المحل، مش «تعذر جلب الأكواد» وخلاص.
@@ -31,11 +66,11 @@ const failureText = (message: string, status: number, data: unknown) => {
 // بأرقامها وتوكنها ورابطها الجاهز. اللي اتقفل من اللوحة بيرجع active=false.
 // الدالة دي على لوحة الموقع (زي دوال طلبات الطاولات)، مش على قاعدة الجهاز:
 // القاعدة المحلية مالهاش توكنات ولا روابط صفحات.
-export const fetchTableQrRows = async (labels: string[]): Promise<{ ok: boolean; rows: TableQrRow[]; created: number; message: string }> => {
+export const fetchTableQrRows = async (labels: string[]): Promise<TableQrFetch> => {
   const config = readSyncConfig()
-  if (!syncRegistered(config)) return { ok: false, rows: [], created: 0, message: 'الفرع لسه مش مربوط بحساب صاحب المطعم على الموقع، فمفيش أكواد تتطبع. اربط الفرع من شاشة الأجهزة وبعدها اضغط الزرار تاني.' }
+  if (!syncRegistered(config)) return emptyFetch('الفرع لسه مش مربوط بحساب صاحب المطعم على الموقع، فمفيش أكواد تتطبع. اربط الفرع من شاشة الأجهزة وبعدها اضغط الزرار تاني.')
   const cleaned = labels.map(label => String(label).trim()).filter(Boolean)
-  if (!cleaned.length) return { ok: false, rows: [], created: 0, message: 'مفيش طاولات مسجلة في الفرع، فمفيش أكواد تتطبع. ضيف الطاولات الأول.' }
+  if (!cleaned.length) return emptyFetch('مفيش طاولات مسجلة في الفرع، فمفيش أكواد تتطبع. ضيف الطاولات الأول.')
   try {
     const result = await syncRpc('sync_dining_tables', {
       p_branch_id: config.branchId,
@@ -43,18 +78,35 @@ export const fetchTableQrRows = async (labels: string[]): Promise<{ ok: boolean;
       p_machine_id: await currentMachineId(),
       p_labels: cleaned,
     })
-    if (!result.ok) return { ok: false, rows: [], created: 0, message: failureText(result.message, result.status, result.data) }
+    if (!result.ok) return emptyFetch(failureText(result.message, result.status, result.data))
     const body = (result.data || {}) as Record<string, unknown>
-    if (body.ok === false) return { ok: false, rows: [], created: 0, message: String(body.error || 'الموقع رفض طلب الأكواد.') }
+    if (body.ok === false) return emptyFetch(String(body.error || 'الموقع رفض طلب الأكواد.'))
     const list = Array.isArray(body.tables) ? body.tables as Record<string, unknown>[] : []
     // الترتيب زي ما اللوحة رجّعته (أرقام: 2 قبل 10)، مش بترتيب أبجدي.
-    const rows = list.map(row => ({
+    const siteRows = list.map(row => ({
       label: String(row.label ?? row.table_number ?? row.table ?? ''),
       url: String(row.url ?? row.qr_url ?? ''),
       active: row.active !== false,
     })).filter(row => row.label && row.url)
-    return { ok: true, rows, created: Number(body.created || 0) || 0, message: '' }
-  } catch (error) { return { ok: false, rows: [], created: 0, message: error instanceof Error ? error.message : String(error) } }
+    // إحنا بنطبع طاولات الفرع بس: طاولة على الموقع مش عندنا في الفرع مالهاش مكان يتلزق عليه.
+    const mine = new Set(cleaned)
+    const rows = siteRows.filter(row => mine.has(row.label))
+    const returned = new Set(rows.map(row => row.label))
+    const missing = cleaned.filter(label => !returned.has(label))
+    const unknown = siteRows.filter(row => !mine.has(row.label)).map(row => row.label)
+    // مقارنة بأكواد آخر طبعة على الجهاز ده: أي كود اتغير بيبقى ملزوق على طاولة ومش شغال.
+    const cache = readUrlCache()
+    const printed = cache[config.branchId] || {}
+    const changed = rows.filter(row => printed[row.label] && printed[row.label] !== row.url).map(row => row.label)
+    const remember = () => {
+      const cache = readUrlCache()
+      const next: Record<string, string> = { ...(cache[config.branchId] || {}) }
+      for (const row of rows) next[row.label] = row.url
+      cache[config.branchId] = next
+      writeUrlCache(cache)
+    }
+    return { ok: true, rows, created: Number(body.created || 0) || 0, message: '', missing, changed, unknown, remember }
+  } catch (error) { return emptyFetch(error instanceof Error ? error.message : String(error)) }
 }
 
 // الأكواد المتقفلة من اللوحة ما بتتطبعش، عشان ما حدش يلزق كود مش شغال.

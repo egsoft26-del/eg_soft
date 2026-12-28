@@ -93,10 +93,18 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       const printed = await window.egsoft.printDocument(buildTableQrSheetHtml({ shopName: printHeaderName(restaurant?.name), rows: result.rows }))
       if (printed.canceled) { setNotice('الطباعة اتلغت، مفيش ورقة اتطبعتها.'); return }
       if (!printed.ok) { setError(printed.message || 'تعذر فتح الطباعة.'); return }
+      // بنسجل الأكواد بعد الطباعة الناجحة بس، عشان التحذير يبقى عن كود ملزوق فعلًا.
+      result.remember()
       const skipped = result.rows.length - printable.length
       setNotice('تم إرسال ورقة أكواد QR للطباعة: ' + printable.length + ' طاولة'
         + (skipped > 0 ? '، و' + skipped + ' طاولة مقفولة من الموقع مش مطبوعة' : '')
-        + (result.created > 0 ? ' (اتعمل ' + result.created + ' طاولة جديدة على الموقع)' : '') + '.')
+        + (result.created > 0 ? ' (اتعمل ' + result.created + ' طاولة جديدة على الموقع)' : '')
+        + (result.unknown.length ? '. على الموقع طاولات مش في الفرع ومش مطبوعة: ' + result.unknown.join('، ') : '') + '.')
+      // التحذيرين دول أخطر من الطبعة نفسها: كود ملزوق ومش شغال، أو طاولة مالهاش كود خالص.
+      const warnings = []
+      if (result.changed.length) warnings.push('أكواد طاولات اتغيرت على الموقع عن آخر مرة طبعت فيها: ' + result.changed.join('، ') + '. الكود القديم الملزوق مش هيفتح الطاولة، استبدله بالجديد.')
+      if (result.missing.length) warnings.push('الموقع مرجّعش كود للطاولات: ' + result.missing.join('، ') + '. دول مش مطبوعين.')
+      if (warnings.length) setError(warnings.join(' '))
     } finally { setQrBusy(false) }
   }
 
