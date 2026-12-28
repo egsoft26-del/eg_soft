@@ -245,7 +245,7 @@ export default function App() {
   }, [])
   useEffect(() => {
     if (!printNotice) return
-    const timer = window.setTimeout(() => setPrintNotice(''), 8000)
+    const timer = window.setTimeout(() => setPrintNotice(null), 8000)
     return () => window.clearTimeout(timer)
   }, [printNotice])
   const [accessLoading, setAccessLoading] = useState(true)
