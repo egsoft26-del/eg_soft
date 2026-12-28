@@ -3,6 +3,7 @@ import { describeDbError } from '../lib/dbErrors'
 import { readLocalReceiptPrinter } from '../lib/devicePrinter'
 import { readSyncConfig } from '../lib/branchSync'
 import { buildCustomerReceiptHtml, type CustomerReceiptSettings } from './receiptHtml'
+import { printHeaderName } from '../lib/restaurantName'
 
 const money = (n: number) =>
   Number(n || 0).toLocaleString('en-US', {
@@ -44,7 +45,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
   if (!groups.size) return { printed: 0 }
 
   const printerIds = Array.from(groups.keys())
-  const [printersResult, orderResult] = await Promise.all([
+  const [printersResult, orderResult, restaurantResult] = await Promise.all([
     supabase.from('printers')
       .select('id,name,ip_address,port,paper_width,copies,is_active')
       .in('id', printerIds),
@@ -52,10 +53,13 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       .select('invoice_number,order_number,order_type,customer_name,table_id,created_at')
       .eq('id', orderId)
       .single(),
+    // اسم المطعم المسجل في الأبلكيشن هو اللي بيتكتب في هيدر ورقة التحضير، مش اسم البرنامج.
+    supabase.from('restaurants').select('name').order('is_active', { ascending: false }).limit(1).maybeSingle(),
   ])
   if (printersResult.error) throw new Error('تعذر تحميل الطابعات: ' + describeDbError(printersResult.error, 'تعذر تنفيذ العملية'))
   if (orderResult.error || !orderResult.data) throw new Error(orderResult.error ? describeDbError(orderResult.error, 'بيانات طباعة الأوردر مش متاحة.') : 'بيانات طباعة الأوردر مش متاحة.')
   const printerMap = new Map((printersResult.data || []).map(printer => [printer.id, printer]))
+  const shopName = printHeaderName((restaurantResult.data as { name?: string | null } | null)?.name)
   const typeLabel = orderResult.data.order_type === 'dine_in' ? 'صالة' : orderResult.data.order_type === 'takeaway' ? 'تيك أواي' : 'دليفري'
   let tableLabel = ''
   if (orderResult.data.table_id) {
@@ -115,7 +119,7 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
 <body>
 <main class="receipt">
   <header class="head">
-    <strong>EGSOFT</strong>
+    <strong>${esc(shopName)}</strong>
     <div class="subtitle">فاتورة تحضير</div>
     <div>${esc(printer.name)}</div>
   </header>

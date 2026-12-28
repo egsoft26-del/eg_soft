@@ -980,6 +980,9 @@ body:has(.pos-fixed-layout){overflow:hidden}
 @media(max-width:700px){.attendance-confirm-actions{flex-direction:column}.attendance-cutoff-control{align-items:stretch}}
 
 
+/* اسم المطعم في هيدر أي ورقة بتتطبع من الشاشة: مخفي على الشاشة، وبيظهر وقت الطباعة بس. */
+.print-shop-name{display:none}
+
 /* Monthly employee attendance report actions and print-only report */
 .employees-report-actions{display:flex;align-items:center;gap:7px}
 .employees-report-actions button{border:1px solid #dce4ed;border-radius:7px;background:#fff;padding:8px 12px;color:#647286;font-size:11px}
@@ -999,6 +1002,7 @@ body:has(.pos-fixed-layout){overflow:hidden}
   .employee-attendance-month-report .employees-table th,
   .employee-attendance-month-report .employees-table td{padding:5px!important}
   .employee-attendance-month-report .employees-audit-panel{break-inside:avoid}
+  .employee-attendance-month-report .print-shop-name{display:block!important;text-align:center;font-size:15pt;margin:0 0 8px}
 }
 
 
@@ -1071,6 +1075,7 @@ body:has(.pos-fixed-layout){overflow:hidden}
   body *{visibility:hidden!important}
   .history-print-area,.history-print-area *{visibility:visible!important}
   .history-print-area{position:absolute;inset:0;width:100%;padding:12mm;background:#fff;color:#111}
+  .history-print-area .print-shop-name{display:block;text-align:center;font-size:20px;margin:0 0 10px}
   .history-print-area h2{margin:0 0 12px;font-size:18px}
   .history-order-card{border:1px solid #bbb;box-shadow:none}
   .history-order-card>header,.history-order-item{color:#111}

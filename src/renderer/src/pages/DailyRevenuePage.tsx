@@ -6,6 +6,7 @@ import { describeDbError } from '../lib/dbErrors'
 import { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingCloseOrders, closeBlockMessage, strandedCloseOrders } from '../lib/dayClose'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
+import { printHeaderName } from '../lib/restaurantName'
 import { paymentKind } from '../lib/paymentKinds'
 import { screenEnabled } from '../lib/shopScreens'
 import ShiftCloseDialog from '../components/ShiftCloseDialog'
@@ -907,6 +908,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <button onClick={()=>void exportHistoryExcel()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير Excel</button>
           </div>
           <div className="history-print-area">
+            <h1 className="print-shop-name">{printHeaderName(restaurantName)}</h1>
             <h2>تفاصيل أوردرات الفترة من {fromDate} إلى {toDate}</h2>
             {historyDays.map(day=><div className="daily-revenue-row" key={day.id}><span>يوم تشغيل {formatBusinessDate(day.business_date)} · {dateTime(day.opened_at)} {day.closed_at ? '– '+dateTime(day.closed_at) : '(مفتوح)'}</span><b>{day.status==='closed'?'مقفل':'مفتوح'}</b></div>)}
             {historyOrders.map(order=><article className="history-order-card" key={order.id}>

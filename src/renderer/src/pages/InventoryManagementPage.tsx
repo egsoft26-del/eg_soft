@@ -4,6 +4,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate } from '../lib/businessDay'
+import { printHeaderName } from '../lib/restaurantName'
 
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; notes: string | null; quantity: number }
 type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string }
@@ -26,6 +27,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [newUnitName, setNewUnitName] = useState('')
   const [orders, setOrders] = useState<PurchaseOrder[]>([])
   const [restaurantId, setRestaurantId] = useState('')
+  const [restaurantName, setRestaurantName] = useState('')
   const [businessDays, setBusinessDays] = useState<BusinessDay[]>([])
   const [currentBusinessDayId, setCurrentBusinessDayId] = useState('')
   const [selectedBusinessDayId, setSelectedBusinessDayId] = useState('')
@@ -72,7 +74,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     if (!supabase) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
     setBusy(true)
     setError('')
-    const restaurant = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
+    const restaurant = await supabase.from('restaurants').select('id,name').order('is_active',{ascending:false}).limit(1).maybeSingle()
     if (restaurant.error || !restaurant.data?.id) {
       setError('تعذر تحديد المطعم: ' + (restaurant.error ? describeDbError(restaurant.error, 'لا يوجد مطعم مسجل') : 'لا يوجد مطعم مسجل'))
       setBusy(false)
@@ -80,6 +82,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     }
     const currentRestaurantId = restaurant.data.id
     setRestaurantId(currentRestaurantId)
+    setRestaurantName(String(restaurant.data.name || ''))
     const activeBranch = await supabase.from('branches').select('id').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('created_at', { ascending: true }).limit(1).maybeSingle()
     if (activeBranch.error || !activeBranch.data?.id) { setError('تعذر تحديد الفرع النشط: ' + (activeBranch.error ? describeDbError(activeBranch.error, 'لا يوجد فرع نشط') : 'لا يوجد فرع نشط')); setBusy(false); return }
     const dayRows = await supabase.from('business_days').select('id,business_date,business_day_number,status,opened_at,closed_at').eq('branch_id', activeBranch.data.id).order('business_date', { ascending: false }).limit(500)
@@ -123,7 +126,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     if (printMode) {
       const timer = window.setTimeout(() => {
         const printArea = document.querySelector('.inventory-print-area')
-        const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>EG SOFT - إدارة المخزن</title><style>
+        const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>${printHeaderName(restaurantName)} - إدارة المخزن</title><style>
           @page{size:auto;margin:12mm}
           *{box-sizing:border-box}
           body{font-family:Tahoma,Arial,sans-serif;color:#111;background:#fff;margin:0;padding:18px}
@@ -149,7 +152,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       }, 250)
       return () => window.clearTimeout(timer)
     }
-  }, [printMode, pdfExport])
+  }, [printMode, pdfExport, restaurantName])
 
   const filteredItems = useMemo(() => items.filter(i => i.name.toLowerCase().includes(search.toLowerCase())), [items, search])
   const shortageItems = useMemo(() => items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar')), [items])
@@ -573,7 +576,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     </section>}
 
     <div className="inventory-print-area">
-      {printMode && <div className="inventory-print-meta"><h1>EG SOFT - إدارة المخزن</h1><p>تاريخ ووقت الطباعة: {new Date().toLocaleString('ar-EG')}</p></div>}
+      {printMode && <div className="inventory-print-meta"><h1>{printHeaderName(restaurantName)} - إدارة المخزن</h1><p>تاريخ ووقت الطباعة: {new Date().toLocaleString('ar-EG')}</p></div>}
       {printMode === 'stock' && <><h2>كشف أصناف المخزن</h2><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد</th><th>الوحدة</th><th>حد التنبيه</th></tr></thead><tbody>{items.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.quantity}</td><td>{i.base_unit}</td><td>{i.reorder_level}</td></tr>)}</tbody></table></>}
       {printMode === 'order' && printOrder && <><h2>سجل وارد مخزن</h2><p>تاريخ الوارد: {printOrder.order_date}</p><p>حالة السجل: {printOrder.status === 'received' ? 'تم الاستلام' : printOrder.status === 'draft' ? 'مسودة' : 'ملغي'}</p><table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>{printOrder.purchase_order_items.map(l => <tr key={l.id}><td>{l.inventory_items?.name || '—'}</td><td>{l.quantity}</td><td>{l.inventory_items?.base_unit || '—'}</td></tr>)}</tbody></table>{printOrder.notes && <p>ملاحظات: {printOrder.notes}</p>}</>}
       {printMode === 'shortages' && <><h2>كشف نواقص المخزن</h2><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد الحالي</th><th>حد التنبيه</th><th>الكمية المطلوبة للوصول للحد</th><th>الوحدة</th></tr></thead><tbody>{shortageItems.map(i => <tr key={i.id}><td>{i.name}</td><td>{i.quantity}</td><td>{i.reorder_level}</td><td>{Math.max(0, Number(i.reorder_level) - Number(i.quantity))}</td><td>{i.base_unit}</td></tr>)}</tbody></table>{!shortageItems.length && <p>لا توجد نواقص حاليًا.</p>}</>}

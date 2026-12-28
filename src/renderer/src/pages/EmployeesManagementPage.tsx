@@ -3,6 +3,7 @@ import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDa
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput } from '../lib/numbers'
+import { printHeaderName } from '../lib/restaurantName'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 // بيانات الراتب وعمولة الطيار مش في جدول الموظفين نفسه للـAPI: السكيما بتقفل الأعمدة دي
@@ -38,6 +39,7 @@ const emptyForm: EmployeeForm = {
 export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [activeTab,setActiveTab]=useState<'employees'|'drivers'|'external'>('employees')
   const [restaurantId,setRestaurantId]=useState('')
+  const [restaurantName,setRestaurantName]=useState('')
   const [branches,setBranches]=useState<Branch[]>([])
   const [employees,setEmployees]=useState<Employee[]>([])
   const [form,setForm]=useState<EmployeeForm>(emptyForm)
@@ -65,9 +67,10 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
 
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
-    const restaurant=await supabase.from('restaurants').select('id').eq('is_active',true).limit(1).maybeSingle()
+    const restaurant=await supabase.from('restaurants').select('id,name').eq('is_active',true).limit(1).maybeSingle()
     if(restaurant.error||!restaurant.data){setError(describeDbError(restaurant.error, 'لم يتم العثور على المطعم'));setLoading(false);return}
     setRestaurantId(restaurant.data.id)
+    setRestaurantName(String(restaurant.data.name||''))
     // القائمة بتتقرا من واجهات السكيما بدل جدول employees: القراءة المباشرة بـ select('*')
     // بتطلب أعمدة الراتب المقفولة على دور التطبيق، فقاعدة البيانات بترفض الطلب كله.
     const [branchResult,employeeResult]=await Promise.all([
@@ -235,6 +238,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       </tbody></table></div>}
     </main>
     {reportEmployee&&<section className="employees-form-panel employee-attendance-month-report">
+      <h1 className="print-shop-name">{printHeaderName(restaurantName)}</h1>
       <div className="employees-form-title"><h2>سجل الحضور والانصراف — {reportEmployee.name}</h2><div className="employees-report-actions"><button onClick={()=>window.print()} disabled={!reportMonthRecord}>طباعة التقرير</button><button onClick={()=>setReportEmployee(null)}>إغلاق التقرير</button></div></div>
       <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value)}}/><strong>{reportMonthRecord?(reportMonthRecord.status==='closed'?'سجل شهري مغلق':'سجل شهري مفتوح'):'لا يوجد سجل لهذا الشهر'}</strong></div>
       {reportError&&<p className="employees-alert error">{reportError}</p>}
