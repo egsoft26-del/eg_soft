@@ -53,6 +53,9 @@ export const createPrintQueue = (options: {
   let draining = false
   let timer: ReturnType<typeof setInterval> | null = null
   let seq = 0
+  // الطابور ممكن يبقى فيه عشرات الأوراق، وملفه بيتكتب كله كل مرة. فبنكتبه مرة واحدة في آخر
+  // دورة المحاولة بدل مرة لكل ورقة، عشان الطابعة اللي مقفولة بالساعات ما تفضلش تكتب القرص.
+  let dirty = false
 
   const save = () => {
     try {
@@ -109,9 +112,11 @@ export const createPrintQueue = (options: {
   }
 
   // محاولة واحدة لورقة واحدة. بترجع true لو الورقة طلعت، وfalse لو لسه مستنية.
-  const attempt = async (job: StoredJob): Promise<boolean> => {
+  // persist=false وقت الدورة الجماعية: التغيير بيتحفظ مرة واحدة بعد ما الدورة تخلص.
+  const attempt = async (job: StoredJob, persist = true): Promise<boolean> => {
+    const write = () => { if (persist) save(); else dirty = true }
     job.state = 'printing'
-    save()
+    write()
     let result: { ok: boolean; message: string }
     try {
       result = await options.send(job.args)
@@ -119,13 +124,14 @@ export const createPrintQueue = (options: {
       result = { ok: false, message: error instanceof Error ? error.message : String(error) }
     }
     if (result.ok) {
-      remove(job)
+      jobs = jobs.filter(item => item.id !== job.id)
+      write()
       return true
     }
     job.state = 'pending'
     job.attempts += 1
     job.nextAttemptAt = now() + retry[Math.min(job.attempts - 1, retry.length - 1)]
-    save()
+    write()
     console.warn('[print-queue] waiting for the printer: ' + job.label + ' (' + result.message + ')')
     return false
   }
@@ -147,7 +153,7 @@ export const createPrintQueue = (options: {
         // عشان الترتيب ما يتقلبش وقت ما الطابعة ترجع.
         if (blocked.has(endpoint)) continue
         const wasWaiting = job.attempts > 0
-        const ok = await attempt(job)
+        const ok = await attempt(job, false)
         if (ok) {
           if (wasWaiting) printed += 1
         } else {
@@ -156,6 +162,7 @@ export const createPrintQueue = (options: {
       }
     } finally {
       draining = false
+      if (dirty) { dirty = false; save() }
       syncTimer()
       if (printed > 0 && options.onRecovered) {
         try { options.onRecovered(printed) } catch (error) { console.warn('[print-queue] recovered notice failed', error) }
