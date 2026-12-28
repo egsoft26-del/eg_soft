@@ -239,6 +239,29 @@ test('الطلبات القديمة بتتشال من الجدول', async () =>
   assert.deepEqual(tables.device_table_orders.map(row => row.board_order_id), ['new'])
 })
 
+test('شاشتين الطاولات بيستعملوا نفس قاعدة الصالات: الصالات والطلب الجديد', () => {
+  const pos = readFileSync(join(root, 'src', 'renderer', 'src', 'pages', 'PosPage.tsx'), 'utf8')
+  const newOrder = readFileSync(join(root, 'src', 'renderer', 'src', 'pages', 'NewOrderPage.tsx'), 'utf8')
+  assert.match(pos, /tablesForDevice\(diningTables, hallAccess/)
+  assert.match(newOrder, /tablesForDevice\(rows, assignments/)
+  // شاشة الصالات مابتترسمش من القايمة الكاملة، والطلب الجديد بيحط في حالته الطاولات المفلترة
+  assert.doesNotMatch(pos, /\{diningTables\.map\(table/)
+  assert.match(newOrder, /setTables\(mine\.map\(/)
+})
+
+test('شاشة الصالات بتسأل كل ثانية على بصمة صغيرة، والتحميل الكامل لما يحصل تغيير بس', () => {
+  const pos = readFileSync(join(root, 'src', 'renderer', 'src', 'pages', 'PosPage.tsx'), 'utf8')
+  // السؤال السريع كل ثانية
+  assert.match(pos, /window\.setInterval\(\(\) => \{ void probe\(\) \}, 1000\)/)
+  // التحميل الكامل الدوري شبكة أمان، مش كل ثانية
+  assert.match(pos, /window\.setInterval\(\(\) => \{ if \(!document\.hidden\) void loadOrders\(\) \}, 8000\)/)
+  assert.doesNotMatch(pos, /setInterval\(tick, 4000\)/)
+  // البصمة بتقرا الأوردرات المفتوحة بس، مش كل حاجة الشاشة محتاجاها
+  assert.match(pos, /select\('id,table_id,total,paid_amount,printed_at'\)\.eq\('business_day_id', dayId\)\.eq\('status', 'open'\)/)
+  // التحميل الكامل مابيتنادىش من السؤال غير لما البصمة تتغيّر
+  assert.match(pos, /if \(stamp === openOrdersStampRef\.current\) return\n\s+openOrdersStampRef\.current = stamp\n\s+void loadOrders\(\)/)
+})
+
 test('الترحيل متسجل في الترحيلات وفي الإصلاح الذاتي، وفيه الجدولين', () => {
   const backend = readFileSync(join(root, 'src', 'main', 'backend.ts'), 'utf8')
   assert.match(backend, /const MIGRATIONS = \[[^\]]*'18-device-halls\.sql'/)

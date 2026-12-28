@@ -262,6 +262,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     lastLoadErrorRef.current = message
     setLoadError(message)
   }
+  // بصمة سريعة لشاشة الصالات: الأوردرات المفتوحة في يوم التشغيل، من غير التحميل الكامل.
+  // الشاشة بتسأل البصمة دي كل ثانية، والتحميل الكامل بيحصل بس لما البصمة تتغيّر، فالأوردر
+  // اللي بيتعمل على جهاز تاني بيظهر هنا في حدود ثانية من غير ما نضرب القاعدة بتحميل كل ثانية.
+  const openDayIdRef = useRef('')
+  const openOrdersStampRef = useRef<string | null>(null)
+  const readOpenOrdersStamp = async (dayId: string): Promise<string | null> => {
+    if (!supabase) return null
+    try {
+      const result = await supabase.from('orders').select('id,table_id,total,paid_amount,printed_at').eq('business_day_id', dayId).eq('status', 'open')
+      if (result.error) return null
+      const rows = (result.data || []) as { id: string; table_id: string | null; total: number; paid_amount: number; printed_at: string | null }[]
+      return rows.map(row => [row.id, row.table_id || '', Number(row.total || 0).toFixed(2), Number(row.paid_amount || 0).toFixed(2), row.printed_at || ''].join('|')).sort().join(';')
+    } catch { return null }
+  }
+
   const loadOrders = async (options?: { heal?: boolean; force?: boolean }) => {
     if (!supabase) return
     if (ordersInFlightRef.current) return
@@ -294,6 +309,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setShiftOpen(previous => previous === dayIsOpen ? previous : dayIsOpen)
       setLoadError('')
     }
+    // يوم التشغيل بتاع البصمة السريعة. يوم جديد = بصمة جديدة من الأول.
+    const openDayId = String(openDay.data?.id || '')
+    if (openDayId !== openDayIdRef.current) { openDayIdRef.current = openDayId; openOrdersStampRef.current = null }
     const wifiColumns = 'id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount'
     const db2 = supabase
     const readWifiSessions = async (build: (columns: string) => any) => {
@@ -599,14 +617,34 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   }, [menuOrderBlocked, tableOrder])
 
   useEffect(() => {
-    // الصالة بس هي الشاشة اللحظية (كل 4 ثواني). باقي التابات بتتحمل مرة واحدة والتحديث بإيد المستخدم.
-    // والتحديث بيقف خالص لما تكون النافذة مش ظاهرة، ويرجع يعمل تحميل واحد أول ما ترجع.
+    // الصالة بس هي الشاشة اللحظية. السؤال بقى كل ثانية على بصمة صغيرة (الأوردرات المفتوحة)،
+    // والتحميل الكامل بيحصل لما البصمة تتغيّر بس، فالأوردر اللي بيتعمل على جهاز تاني بيبان
+    // هنا في حدود ثانية. وفي تحميل كامل كل 8 ثواني كشبكة أمان لحاجات مش في الأوردرات نفسها
+    // (مدفوعات، جلسات واي فاي). والتحديث بيقف لما النافذة تكون مش ظاهرة، ويرجع بتحميل واحد.
     if (!supabase || section !== 'hall') return
-    const tick = () => { if (document.hidden) return; void loadOrders() }
-    const refreshTimer = window.setInterval(tick, 4000)
-    const onVisibility = () => { if (!document.hidden) void loadOrders() }
+    let stopped = false
+    let probing = false
+    const probe = async () => {
+      if (stopped || document.hidden || probing || ordersInFlightRef.current) return
+      const dayId = openDayIdRef.current
+      if (!dayId) { void loadOrders(); return }
+      probing = true
+      try {
+        const stamp = await readOpenOrdersStamp(dayId)
+        // قراءة فشلت: التحميل الكامل الدوري هو اللي هيصلح، مش هنعمل تحميل على كل فشل.
+        if (stamp === null) return
+        // أول قراءة بعد تحميل كامل: بناخد البصمة زي ما هي بدل ما نعمل تحميل زيادة على الفاضي.
+        if (openOrdersStampRef.current === null) { openOrdersStampRef.current = stamp; return }
+        if (stamp === openOrdersStampRef.current) return
+        openOrdersStampRef.current = stamp
+        void loadOrders()
+      } finally { probing = false }
+    }
+    const probeTimer = window.setInterval(() => { void probe() }, 1000)
+    const fullTimer = window.setInterval(() => { if (!document.hidden) void loadOrders() }, 8000)
+    const onVisibility = () => { if (!document.hidden) { openOrdersStampRef.current = null; void loadOrders() } }
     document.addEventListener('visibilitychange', onVisibility)
-    return () => { window.clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onVisibility) }
+    return () => { stopped = true; window.clearInterval(probeTimer); window.clearInterval(fullTimer); document.removeEventListener('visibilitychange', onVisibility) }
   }, [section])
   useEffect(() => { void loadDining(); void loadOrders({ heal: true }) }, [])
   const sectionHealReadyRef = useRef(false)
