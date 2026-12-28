@@ -95,6 +95,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   appName: 'EGSOFT',
   openExternal: (url: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-external', url),
   sessionLaunchId,
+  // شاشة كود التثبيت (installGate.ts): بتبعت الكود للعملية الرئيسية، وهي اللي بتأكده.
+  installCodeSubmit: (code: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:install-code-submit', code),
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
@@ -159,6 +161,7 @@ export type EgsoftBridge = {
   appName: string;
   openExternal: (url: string) => Promise<{ ok: boolean; message?: string }>;
   sessionLaunchId: string;
+  installCodeSubmit: (code: string) => Promise<{ ok: boolean; message?: string }>
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
   printDocument: (html: string) => Promise<PrintResult>

@@ -11,6 +11,8 @@ import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
 import { applyFirewallRules, firewallStatusNow } from './firewall'
 import { verifyLicencePassword } from './licence-password'
+import { installCodeAccepted } from './installProof.ts'
+import { startInstallGate } from './installGate.ts'
 import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
 import { rediscoverMain, runConnectionTest } from './connectionTest'
 import { readCachedServer, readPublishedAddress } from './mainAddress'
@@ -551,16 +553,30 @@ ipcMain.handle('egsoft:backup-preview-open', async (_event, name: string) => {
 ipcMain.handle('egsoft:backup-preview-day', async (_event, token: string, dayId: string) => readBackupPreviewDay(String(token || ''), String(dayId || '')))
 ipcMain.handle('egsoft:backup-preview-close', async (_event, token: string) => closeBackupPreview(String(token || '')))
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // إعادة ضبط الباسورد بتقفل العملية بنفسها، فمافيش نافذة بتفتح في الوضع ده.
   if (process.argv.includes('--owner-password-reset')) return
   // وضع البوابة بس: مفيش نافذة ومفيش واجهة، البوابة بتقوم وخلاص.
   if (gatewayOnly) {
+    // البوابة بتخدم قاعدة المحل للأجهزة الفرعية من غير واجهة، فلو الجهاز ده مامرش
+    // على كود التثبيت (ملفات مفكوكة من المثبّت مثلاً) البوابة ما تقومش.
+    if (!installCodeAccepted(dataRootChoice.root)) {
+      console.warn('[install] كود التثبيت مش متأكد منه: البوابة مش هتقوم.')
+      app.quit()
+      return
+    }
     void runGatewayOnlyMode()
     return
   }
   // ويندوز بيستخدم المعرّف ده لشريط المهام والأيقونة، وبيتظبط كمان من إعدادات البناء.
   if (process.platform === 'win32') app.setAppUserModelId('com.egsoft.pos')
+  // كود التثبيت قبل أي حاجة: نافذة صغيرة بتطلب الكود (نفس باسورد اللايسنس) على أي جهاز
+  // مامرش على المثبّت. بعد المرة الأولى الكود بيتحفظ كإثبات والبرنامج بيفتح على طول.
+  const installGate = await startInstallGate(dataRootChoice.root)
+  if (!installGate.unlocked) {
+    app.quit()
+    return
+  }
   // علامة الدور: المثبّت بيقراها في الترقية لو مفيش ملف اختيار.
   writeDeviceRoleMarker(dataRootChoice.root, readBackendConfig().managed ? 'main' : 'sub')
   // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.
@@ -581,6 +597,8 @@ app.whenReady().then(() => {
     })()
   }
   createWindow()
+  // نافذة كود التثبيت بتتقفل بعد ما الشاشة الرئيسية تفتح (مش قبلها، عشان البرنامج ما يقفلش).
+  installGate.close()
   // أوردرات الطابعة اللي كانت مستنية من التشغيل اللي فات بتتعاد أول ما البرنامج يقوم.
   getPrintQueue().start()
   app.on('activate', () => {

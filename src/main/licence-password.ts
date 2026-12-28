@@ -10,10 +10,14 @@ const LICENCE_PASSWORD_ITERATIONS = 210000
 const LICENCE_PASSWORD_KEY_LENGTH = 32
 const LICENCE_PASSWORD_DIGEST = 'sha256'
 
+// الهاش نفسه كبايتس. ده اللي بيتقارن بيه الباسورد، وهو كمان المفتاح اللي بيتعمل بيه
+// إثبات كود التثبيت (installProof.ts)، عشان الاتنين يفضلوا نفس الحاجة بالظبط.
+export const licencePasswordKey = (): Buffer => Buffer.from(LICENCE_PASSWORD_HASH, 'hex')
+
 // التحقق من باسورد المالك. بيرجع true لو الباسورد صح.
 // المقارنة بتتعمل في وقت ثابت عشان مفيش فرق في السرعة يبان منه حاجة.
 export const verifyLicencePassword = (password: string): boolean => {
-  const expected = Buffer.from(LICENCE_PASSWORD_HASH, 'hex')
+  const expected = licencePasswordKey()
   const candidate = pbkdf2Sync(
     String(password ?? ''),
     Buffer.from(LICENCE_PASSWORD_SALT, 'hex'),

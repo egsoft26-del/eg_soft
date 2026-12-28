@@ -22,6 +22,7 @@
     "check:announcer-clips": "node scripts/check-announcer-clips.mjs",
     "test:day-close": "node --experimental-strip-types --test scripts/day-close.test.mjs",
     "test:licence-dates": "node --experimental-strip-types --test scripts/licence-dates.test.mjs",
+    "test:install-code": "node --experimental-strip-types --test scripts/install-code.test.mjs",
     "test:backup-notice": "node --experimental-strip-types --test scripts/backup-notice.test.mjs",
     "test:session-scope": "node --experimental-strip-types --test scripts/session-scope.test.mjs",
     "test:session-guard": "node --experimental-strip-types --test scripts/session-guard.test.mjs",

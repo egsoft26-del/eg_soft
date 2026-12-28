@@ -25,6 +25,9 @@
 ; علامة بيكتبها البرنامج نفسه كل تشغيل بالدور اللي شغال بيه، عشان الترقية تعرف تختار نفس الدور
 ; على الأجهزة اللي اتنصبت قبل ما يكون فيه ملف اختيار.
 !define EGSOFT_ROLE_MARKER "$EgsoftDataDir\EGSOFT\device-role.ini"
+; إثبات كود التثبيت. المثبّت بيكتبه بعد ما يتأكد إن الكود صح، والبرنامج بيقراه عشان
+; يعرف إن التسطيب ده حصل بالكود الصح (src/main/installProof.ts).
+!define EGSOFT_CODE_INI "$EgsoftDataDir\EGSOFT\install-code.ini"
 
 ; الصفحة ومتغيّراتها ودوالها بتتبني في مثبّت البرنامج بس. بناء إلغاء التثبيت بيستخدم نفس الملف
 ; من غير ما يركّب الصفحة، فأي حاجة هنا بتتبقى كود ميت وNSIS بيحذّر منها (6010 و6001).
@@ -33,6 +36,11 @@
 ; مجلد البيانات المشترك. NSIS 3.0.4 (اللي electron-builder بيستخدمه) ماعندهوش ثابت ليه،
 ; فبنقراه من متغير البيئة — وهو نفس المجلد اللي البرنامج بيقراه (dataPath.ts).
 Var EgsoftDataDir
+Var EgsoftCodeLabel
+Var EgsoftCodeInput
+Var EgsoftCodeHint
+Var EgsoftCode
+Var EgsoftProof
 
 Function EgsoftDataDirInit
   ReadEnvStr $EgsoftDataDir "PROGRAMDATA"
@@ -53,6 +61,189 @@ Var EgsoftRole
 Var EgsoftLink
 Var EgsoftBranch
 Var EgsoftCurrency
+
+; ---------------------------------------------------------------------------------------------
+; كود التثبيت: أول صفحة في المثبّت.
+;
+; الكود هو نفسه باسورد اللايسنس (نفس الهاش اللي في src/main/licence-password.ts)، وبيتأكد
+; منه هنا قبل ما أي ملف يتنسخ، فاللي معاه ملف المثبّت ما يقدرش يسطّب من غيره. الخانة بتعرض
+; نجوم مش الكود نفسه، عشان الناس اللي واقفة جنب اللي بيسطّب.
+;
+; التحقق بيتم بـPowerShell بنفس الملح وعدد اللفات (PBKDF2-SHA256)، والكود بيتنقل لـPowerShell
+; في متغير بيئة مش على سطر الأوامر عشان محدش يقراه من قائمة العمليات. الكود نفسه مش بيتكتب
+; في أي ملف: اللي بيتكتب هو الإثبات بس (HMAC من الهاش).
+;
+; لو PowerShell مش قادر يشتغل على الجهاز، التسطيب بيكمل من غير إثبات، والبرنامج بيسأل عن
+; الكود تاني أول ما يفتح (src/main/installGate.ts) — يعني القفل ما بيتفتحش في أي حالة.
+;
+; لو الجهاز اتسطّب قبل كده بالكود الصح، الإثبات موجود والصفحة بتتخطى (الترقية مش بتسأل).
+; ---------------------------------------------------------------------------------------------
+
+!macro customWelcomePage
+  Page custom EgsoftInstallCodePageCreate EgsoftInstallCodePageLeave
+!macroend
+
+; هل في إثبات موجود من تسطيب سابق؟ $0 = 1 لو أيوة.
+Function EgsoftInstallCodeAccepted
+  StrCpy $0 0
+  ClearErrors
+  ReadINIStr $1 "${EGSOFT_CODE_INI}" "install" "proof"
+  ${If} $1 != ""
+    StrCpy $0 1
+  ${EndIf}
+FunctionEnd
+
+Function EgsoftInstallCodePageCreate
+  Call EgsoftDataDirInit
+  Call EgsoftInstallCodeAccepted
+  ${If} $0 == 1
+    Abort
+  ${EndIf}
+
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+
+  GetDlgItem $0 $HWNDPARENT 1037
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:كود التثبيت"
+  GetDlgItem $0 $HWNDPARENT 1038
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:اكتب كود التثبيت عشان التسطيب يكمل"
+
+  ${NSD_CreateLabel} 0 0 100% 20u "كود التثبيت هو نفسه باسورد اللايسنس بتاعك. من غيره التسطيب مش هيكمل."
+  Pop $EgsoftCodeLabel
+
+  ; خانة كلمة سر: الحروف بتظهر نجوم، واللي بيتكتب مش بيتعرض على الشاشة.
+  ${NSD_CreatePassword} 0 26u 100% 13u ""
+  Pop $EgsoftCodeInput
+
+  ${NSD_CreateLabel} 0 44u 100% 20u "الكود بيتأكد منه قبل ما أي ملف يتنسخ، ومش بيتحفظ في أي ملف على الجهاز."
+  Pop $EgsoftCodeHint
+
+  ${NSD_SetFocus} $EgsoftCodeInput
+  nsDialogs::Show
+FunctionEnd
+
+Function EgsoftInstallCodePageLeave
+  ${NSD_GetText} $EgsoftCodeInput $EgsoftCode
+
+  ; بنشيل المسافات اللي بتيجي مع اللصق.
+  ${Do}
+    StrCpy $1 $EgsoftCode 1
+    ${If} $1 == " "
+      StrCpy $EgsoftCode $EgsoftCode "" 1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${Do}
+    StrCpy $1 $EgsoftCode "" -1
+    ${If} $1 == " "
+      StrCpy $EgsoftCode $EgsoftCode -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+
+  ${If} $EgsoftCode == ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب كود التثبيت. من غير الكود التسطيب مش هيكمل."
+    Abort
+  ${EndIf}
+
+  StrCpy $EgsoftProof ""
+  Call EgsoftCheckInstallCode
+  ${If} $0 == 1
+    StrCpy $EgsoftCode ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "كود التثبيت غلط. التسطيب مش هيكمل بالكود ده — راجع الكود واكتبه تاني."
+    Abort
+  ${ElseIf} $0 == 2
+    MessageBox MB_ICONINFORMATION|MB_OK "مش قادر أتأكد من الكود على الجهاز ده دلوقتي. التسطيب هيكمل، والبرنامج هيطلب الكود تاني أول ما يفتح."
+  ${EndIf}
+FunctionEnd
+
+; بيتأكد من الكود بنفس حساب البرنامج بالظبط (PBKDF2-SHA256، 210000 لفة، 32 بايت).
+; $0 = 0 الكود صح والإثبات في $EgsoftProof، 1 الكود غلط، 2 مش قادر يتأكد.
+Function EgsoftCheckInstallCode
+  StrCpy $EgsoftProof ""
+  StrCpy $0 2
+
+  ; علامة التنصيص بتكسر تمرير القيمة لـSystem، وفي الحالة دي بنكمّل من غير تحقق
+  ; (البرنامج هيسأل عن الكود أول ما يفتح).
+  StrCpy $2 '"'
+  StrCpy $3 0
+  egsoft_code_scan:
+    StrCpy $4 $EgsoftCode 1 $3
+    ${If} $4 == ""
+      Goto egsoft_code_scanned
+    ${EndIf}
+    ${If} $4 == $2
+      Goto egsoft_code_done
+    ${EndIf}
+    IntOp $3 $3 + 1
+    Goto egsoft_code_scan
+  egsoft_code_scanned:
+
+  ; سكربت PowerShell بيتكتب في TEMP وبيتشال بعد الاستخدام. مفيش أي سر جواه: ملح وهاش بس.
+  ClearErrors
+  FileOpen $9 "$TEMP\egsoft-install-code.ps1" w
+  IfErrors egsoft_code_done
+  FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
+  FileWrite $9 "$$code = $$env:EGSOFT_INSTALL_CODE$\r$\n"
+  FileWrite $9 "if ([string]::IsNullOrEmpty($$code)) { exit 2 }$\r$\n"
+  FileWrite $9 "$$saltHex = 'e1350cc8e89c4f4c4b08a5ece62211a9'$\r$\n"
+  FileWrite $9 "$$hashHex = '8deb9988d47cb7a876ba422557b0f311c54aca213e2aa23a78ddfde0c2b485df'$\r$\n"
+  FileWrite $9 "try {$\r$\n"
+  FileWrite $9 "  $$salt = [byte[]]::new(16)$\r$\n"
+  FileWrite $9 "  for ($$i = 0; $$i -lt 16; $$i++) { $$salt[$$i] = [Convert]::ToByte($$saltHex.Substring($$i * 2, 2), 16) }$\r$\n"
+  FileWrite $9 "  $$kdf = [System.Security.Cryptography.Rfc2898DeriveBytes]::new($$code, $$salt, 210000, [System.Security.Cryptography.HashAlgorithmName]::SHA256)$\r$\n"
+  FileWrite $9 "  $$key = $$kdf.GetBytes(32)$\r$\n"
+  FileWrite $9 "  $$hex = ($$key | ForEach-Object { $$_.ToString('x2') }) -join ''$\r$\n"
+  FileWrite $9 "  if ($$hex -ne $$hashHex) { exit 1 }$\r$\n"
+  FileWrite $9 "  $$hmac = [System.Security.Cryptography.HMACSHA256]::new($$key)$\r$\n"
+  FileWrite $9 "  $$proof = ($$hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes('egsoft-install-v1')) | ForEach-Object { $$_.ToString('x2') }) -join ''$\r$\n"
+  FileWrite $9 "  [Console]::Out.Write($$proof)$\r$\n"
+  FileWrite $9 "  exit 0$\r$\n"
+  FileWrite $9 "} catch {$\r$\n"
+  FileWrite $9 "  exit 2$\r$\n"
+  FileWrite $9 "}$\r$\n"
+  FileClose $9
+
+  ; الكود في متغير بيئة، مش على سطر الأوامر: قائمة العمليات بتاعة ويندوز بتعرض الأوامر لكل حد.
+  System::Call 'kernel32::SetEnvironmentVariable(t "EGSOFT_INSTALL_CODE", t "$EgsoftCode")'
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\egsoft-install-code.ps1"'
+  Pop $0
+  Pop $1
+  Delete "$TEMP\egsoft-install-code.ps1"
+  System::Call 'kernel32::SetEnvironmentVariable(t "EGSOFT_INSTALL_CODE", t "")'
+
+  ${If} $0 == 0
+    StrCpy $EgsoftProof $1
+    ; بنشيل أي سطر جديد أو مسافة في آخر المخرجات
+    egsoft_code_trim:
+      StrCpy $2 $EgsoftProof "" -1
+      StrCmp $2 "$\r" egsoft_code_trim_cut
+      StrCmp $2 "$\n" egsoft_code_trim_cut
+      StrCmp $2 " " egsoft_code_trim_cut
+      Goto egsoft_code_trim_done
+    egsoft_code_trim_cut:
+      StrCpy $EgsoftProof $EgsoftProof -1
+      Goto egsoft_code_trim
+    egsoft_code_trim_done:
+    StrLen $2 $EgsoftProof
+    ${If} $2 == 64
+      StrCpy $0 0
+    ${Else}
+      StrCpy $EgsoftProof ""
+      StrCpy $0 2
+    ${EndIf}
+  ${ElseIf} $0 == 1
+    StrCpy $0 1
+  ${Else}
+    StrCpy $0 2
+  ${EndIf}
+  egsoft_code_done:
+FunctionEnd
 
 ; صفحة بعد اختيار مجلد التثبيت.
 !macro customPageAfterChangeDir
@@ -433,6 +624,23 @@ FunctionEnd
   egsoft_ini_failed:
     MessageBox MB_ICONEXCLAMATION|MB_OK "مش قادر أكتب اختيار الجهاز في مجلد ProgramData. شغّل التسطيب كمسؤول أو ظبط صلاحيات المجلد وبعدها أعد التسطيب — من غير الملف ده البرنامج مش هيعرف إذا كان الجهاز رئيسي ولا فرعي."
   egsoft_ini_done:
+
+  ; إثبات كود التثبيت: بيتكتب بس لو الكود اتأكد منه في الصفحة الأولى. البرنامج بيقراه
+  ; أول ما يفتح، ولو مش موجود بيسأل عن الكود تاني (src/main/installProof.ts).
+  ${If} $EgsoftProof != ""
+    ClearErrors
+    FileOpen $0 "${EGSOFT_CODE_INI}" w
+    IfErrors egsoft_code_ini_failed
+    FileWriteByte $0 255
+    FileWriteByte $0 254
+    FileWriteUTF16LE $0 "[install]$\r$\n"
+    FileWriteUTF16LE $0 "proof=$EgsoftProof$\r$\n"
+    FileClose $0
+    Goto egsoft_code_ini_done
+    egsoft_code_ini_failed:
+      MessageBox MB_ICONINFORMATION|MB_OK "الكود اتأكد منه، بس مش قادر أكتب ملف الإثبات في مجلد ProgramData. البرنامج هيسأل عن كود التثبيت أول ما يفتح."
+    egsoft_code_ini_done:
+  ${EndIf}
 
   ; جهاز فرعي: مفيش قاعدة بيانات على الجهاز خالص. بنشيل مجلد الباك اند اللي اتنسخ مع الملفات،
   ; فالجهاز بيبقى خفيف ومفيش عليه postgres ولا postgrest.
