@@ -1,18 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Pencil, Trash2, Armchair, Layers3, LayoutGrid, X, RefreshCw, AlertCircle, QrCode } from 'lucide-react'
+import { Plus, Pencil, Trash2, Armchair, Layers3, LayoutGrid, X, RefreshCw, AlertCircle, QrCode, FileDown } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError, isTransientDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { printHeaderName, readRestaurant } from '../lib/restaurantName'
 import { assignHallToDevice, clearHallAssignment, currentDevice, hallOwner, hallOwnerName, listHallAssignments, type HallAssignment } from '../lib/deviceHalls'
-import { isMainDevice } from '../lib/deviceRole'
 import { askConfirm } from '../lib/dialogs'
 
 // رسالة واحدة للانتظار، عشان تتشال لوحدها لما التحميل ينجح من غير ما تمسح رسالة نجاح.
 const RETRY_NOTICE = 'قاعدة البيانات لسه بتقوم، بنحاول تاني لوحدنا...'
-// ورقة أكواد الطاولات: الأكواد بتتولد على موقع المالك، فبتتطبع من الجهاز الرئيسي.
-const QR_MAIN_ONLY = 'أكواد QR للطاولات بتتطبع من الجهاز الرئيسي، لأن الأكواد بتيجي من موقع المالك.'
 
 type Branch = { id: string; name: string }
 type Hall = { id: string; branch_id: string; name: string; sort_order: number; is_active: boolean }
@@ -115,34 +112,67 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const refresh = () => void load(branchId)
 
   // ورقة أكواد QR: كل طاولات الفرع في ورقة واحدة، والرابط لكل طاولة بييجي من لوحة الموقع.
-  // النتيجة بتظهر على الشاشة دي نفسها (رسالة خطأ أو تأكيد)، مش في مكان تاني مخفي.
+  // الورقة بتتطبع على الطابعة أو تتحفظ PDF، والاتنين نفس الأكواد ونفس التحذيرات؛ الفرق بس
+  // اللي بيحصل في الآخر. النتيجة بتظهر على الشاشة دي نفسها، مش في مكان تاني مخفي.
+  const qrSheet = async () => {
+    const result = await fetchTableQrRows(branchTables.map(table => String(table.table_number)))
+    if (!result.ok) { setError(result.message || 'تعذر جلب أكواد الطاولات.'); return null }
+    const printable = result.rows.filter(row => row.active && row.url)
+    if (!printable.length) { setError('مفيش أكواد تتطبع: كل طاولات الفرع مقفولة من الموقع.'); return null }
+    const restaurant = await readRestaurant()
+    return {
+      html: buildTableQrSheetHtml({ shopName: printHeaderName(restaurant?.name), rows: result.rows }),
+      printable: printable.length,
+      total: result.rows.length,
+      created: result.created,
+      unknown: result.unknown,
+      missing: result.missing,
+      changed: result.changed,
+      remember: result.remember,
+    }
+  }
+
+  // بعد ما الورقة تطلع (طباعة أو ملف): بنقول اللي حصل، وبنحذّر من أخطر حاجتين — كود ملزوق
+  // ومش شغال، أو طاولة مالهاش كود خالص. الأكواد بتتسجل بعد النجاح بس.
+  const reportQrSheet = (sheet: { printable: number; total: number; created: number; unknown: string[]; missing: string[]; changed: string[]; remember: () => void }, done: string) => {
+    sheet.remember()
+    const skipped = sheet.total - sheet.printable
+    setNotice(done + sheet.printable + ' طاولة'
+      + (skipped > 0 ? '، و' + skipped + ' طاولة مقفولة من الموقع مش مطبوعة' : '')
+      + (sheet.created > 0 ? ' (اتعمل ' + sheet.created + ' طاولة جديدة على الموقع)' : '')
+      + (sheet.unknown.length ? '. على الموقع طاولات مش في الفرع ومش مطبوعة: ' + sheet.unknown.join('، ') : '') + '.')
+    const warnings = []
+    if (sheet.changed.length) warnings.push('أكواد طاولات اتغيرت على الموقع عن آخر مرة طبعت فيها: ' + sheet.changed.join('، ') + '. الكود القديم الملزوق مش هيفتح الطاولة، استبدله بالجديد.')
+    if (sheet.missing.length) warnings.push('الموقع مرجّعش كود للطاولات: ' + sheet.missing.join('، ') + '. دول مش مطبوعين.')
+    if (warnings.length) setError(warnings.join(' '))
+  }
+
   const printQrSheet = async () => {
     if (qrBusy) return
-    // أكواد الطاولات بتيجي من موقع المالك، والجهاز الفرعي ما بيكلّمش الموقع أبدًا: الطبعة شغل
-    // الرئيسي. بنقولها صريحة بدل رفض «الفرع مش مربوط» اللي مالهوش حل على الجهاز ده.
-    if (!isMainDevice()) { setError(QR_MAIN_ONLY); return }
     setQrBusy(true); setError(''); setNotice('')
     try {
-      const result = await fetchTableQrRows(branchTables.map(table => String(table.table_number)))
-      if (!result.ok) { setError(result.message || 'تعذر جلب أكواد الطاولات.'); return }
-      const printable = result.rows.filter(row => row.active && row.url)
-      if (!printable.length) { setError('مفيش أكواد تتطبع: كل طاولات الفرع مقفولة من الموقع.'); return }
-      const restaurant = await readRestaurant()
-      const printed = await window.egsoft.printDocument(buildTableQrSheetHtml({ shopName: printHeaderName(restaurant?.name), rows: result.rows }))
+      const sheet = await qrSheet()
+      if (!sheet) return
+      const printed = await window.egsoft.printDocument(sheet.html)
       if (printed.canceled) { setNotice('الطباعة اتلغت، مفيش ورقة اتطبعتها.'); return }
       if (!printed.ok) { setError(printed.message || 'تعذر فتح الطباعة.'); return }
-      // بنسجل الأكواد بعد الطباعة الناجحة بس، عشان التحذير يبقى عن كود ملزوق فعلًا.
-      result.remember()
-      const skipped = result.rows.length - printable.length
-      setNotice('تم إرسال ورقة أكواد QR للطباعة: ' + printable.length + ' طاولة'
-        + (skipped > 0 ? '، و' + skipped + ' طاولة مقفولة من الموقع مش مطبوعة' : '')
-        + (result.created > 0 ? ' (اتعمل ' + result.created + ' طاولة جديدة على الموقع)' : '')
-        + (result.unknown.length ? '. على الموقع طاولات مش في الفرع ومش مطبوعة: ' + result.unknown.join('، ') : '') + '.')
-      // التحذيرين دول أخطر من الطبعة نفسها: كود ملزوق ومش شغال، أو طاولة مالهاش كود خالص.
-      const warnings = []
-      if (result.changed.length) warnings.push('أكواد طاولات اتغيرت على الموقع عن آخر مرة طبعت فيها: ' + result.changed.join('، ') + '. الكود القديم الملزوق مش هيفتح الطاولة، استبدله بالجديد.')
-      if (result.missing.length) warnings.push('الموقع مرجّعش كود للطاولات: ' + result.missing.join('، ') + '. دول مش مطبوعين.')
-      if (warnings.length) setError(warnings.join(' '))
+      reportQrSheet(sheet, 'تم إرسال ورقة أكواد QR للطباعة: ')
+    } finally { setQrBusy(false) }
+  }
+
+  // نفس الورقة كملف PDF: للجهاز اللي مالوش طابعة، أو عشان يبعتها/يطبعها من مكان تاني.
+  // بيختار مكان الحفظ بنفسه، والحفظ بيبدأ من مجلد التنزيلات.
+  const saveQrSheetPdf = async () => {
+    if (qrBusy) return
+    setQrBusy(true); setError(''); setNotice('')
+    try {
+      const sheet = await qrSheet()
+      if (!sheet) return
+      const saved = await window.egsoft.exportPdf(sheet.html, 'EGSOFT-Table-QR-' + new Date().toISOString().slice(0, 10), { title: 'حفظ ورقة أكواد QR', folder: 'downloads' })
+      if (saved.canceled) { setNotice('الحفظ اتلغى، مفيش ملف اتحفظ.'); return }
+      if (!saved.ok) { setError(saved.message || 'تعذر حفظ ملف PDF.'); return }
+      reportQrSheet(sheet, 'تم حفظ ورقة أكواد QR في ملف PDF: ')
+      if (saved.filePath) setNotice(previous => previous + ' الملف: ' + saved.filePath)
     } finally { setQrBusy(false) }
   }
 
@@ -246,9 +276,8 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       <div><h2>إدارة الصالات والطاولات</h2><p>أضف الطاولات مباشرة للصالة، واستخدم المناطق فقط لو محتاج تقسيم إضافي.</p></div>
       <div className="dining-toolbar-actions">
         <select value={branchId} onChange={e => { setBranchId(e.target.value); setSelectedHall(''); setSelectedArea(''); void load(e.target.value) }}><option value="">اختر الفرع</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-        {isMainDevice()
-          ? <button className="printer-refresh" onClick={() => void printQrSheet()} disabled={busy || qrBusy}><QrCode size={15}/> {qrBusy ? 'بنجهّز الأكواد...' : 'اطبع QR للطاولات'}</button>
-          : <small>{QR_MAIN_ONLY}</small>}
+        <button className="printer-refresh" onClick={() => void printQrSheet()} disabled={busy || qrBusy}><QrCode size={15}/> {qrBusy ? 'بنجهّز الأكواد...' : 'اطبع QR للطاولات'}</button>
+        <button className="printer-refresh" onClick={() => void saveQrSheetPdf()} disabled={busy || qrBusy}><FileDown size={15}/> حفظ PDF</button>
         <button className="printer-refresh" onClick={refresh} disabled={busy}><RefreshCw size={15}/> تحديث</button>
       </div>
     </div>

@@ -1,4 +1,5 @@
-import { currentMachineId, readSyncConfig, syncRegistered, syncRpc } from './branchSync'
+import { currentMachineId, readMainBranch, readSyncConfig, syncBranchFromMain, syncRegistered, syncRpc } from './branchSync'
+import { isMainDevice } from './deviceRole'
 import { qrSvg } from './qr'
 
 // جدول أكواد QR للطاولات: كل طاولة ليها كود بيودي على صفحة الطاولة على الموقع،
@@ -68,14 +69,20 @@ const failureText = (message: string, status: number, data: unknown) => {
 // القاعدة المحلية مالهاش توكنات ولا روابط صفحات.
 export const fetchTableQrRows = async (labels: string[]): Promise<TableQrFetch> => {
   const config = readSyncConfig()
-  if (!syncRegistered(config)) return emptyFetch('الفرع لسه مش مربوط بحساب صاحب المطعم على الموقع، فمفيش أكواد تتطبع. اربط الفرع من شاشة الأجهزة وبعدها اضغط الزرار تاني.')
+  // الفرع ما بيسجّلش على الموقع، فبياخد ربط الفرع من الرئيسي: رقم الفرع ومفتاحه ورقم الجهاز
+  // المعتمد. بكده ورقة الأكواد بتتطبع من أي جهاز في المحل، مش من الجهاز اللي اتسجل بس.
+  const linked = syncRegistered(config) ? null : (isMainDevice() ? null : (readMainBranch() || await syncBranchFromMain()))
+  const branchId = linked?.branchId || config.branchId
+  const ingestKey = linked?.ingestKey || config.ingestKey
+  const machineId = linked?.machineId || await currentMachineId()
+  if (!branchId || !ingestKey) return emptyFetch('الفرع لسه مش مربوط بحساب صاحب المطعم على الموقع، فمفيش أكواد تتطبع. اربط الفرع من شاشة الأجهزة وبعدها اضغط الزرار تاني.')
   const cleaned = labels.map(label => String(label).trim()).filter(Boolean)
   if (!cleaned.length) return emptyFetch('مفيش طاولات مسجلة في الفرع، فمفيش أكواد تتطبع. ضيف الطاولات الأول.')
   try {
     const result = await syncRpc('sync_dining_tables', {
-      p_branch_id: config.branchId,
-      p_ingest_key: config.ingestKey,
-      p_machine_id: await currentMachineId(),
+      p_branch_id: branchId,
+      p_ingest_key: ingestKey,
+      p_machine_id: machineId,
       p_labels: cleaned,
     })
     if (!result.ok) return emptyFetch(failureText(result.message, result.status, result.data))
@@ -96,13 +103,13 @@ export const fetchTableQrRows = async (labels: string[]): Promise<TableQrFetch> 
     const unknown = siteRows.filter(row => !mine.has(row.label)).map(row => row.label)
     // مقارنة بأكواد آخر طبعة على الجهاز ده: أي كود اتغير بيبقى ملزوق على طاولة ومش شغال.
     const cache = readUrlCache()
-    const printed = cache[config.branchId] || {}
+    const printed = cache[branchId] || {}
     const changed = rows.filter(row => printed[row.label] && printed[row.label] !== row.url).map(row => row.label)
     const remember = () => {
       const cache = readUrlCache()
-      const next: Record<string, string> = { ...(cache[config.branchId] || {}) }
+      const next: Record<string, string> = { ...(cache[branchId] || {}) }
       for (const row of rows) next[row.label] = row.url
-      cache[config.branchId] = next
+      cache[branchId] = next
       writeUrlCache(cache)
     }
     return { ok: true, rows, created: Number(body.created || 0) || 0, message: '', missing, changed, unknown, remember }

@@ -267,12 +267,15 @@ ipcMain.handle('egsoft:export-excel', async (event, workbook: string, suggestedN
   }
 })
 
-ipcMain.handle('egsoft:export-pdf', async (event, html: string, suggestedName: string) => {
+ipcMain.handle('egsoft:export-pdf', async (event, html: string, suggestedName: string, options?: { title?: string; folder?: 'documents' | 'downloads' }) => {
   if (typeof html !== 'string' || !html.trim()) return { ok: false, message: 'مفيش بيانات جاهزة للتصدير.' }
   const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Inventory').replace(/[\\/:*?"<>|]/g, '-')
+  // اسم النافذة والمجلد اللي بيبدأ منه الحفظ: الشاشة اللي بتصدّر هي اللي بتقولهم، والافتراضي
+  // زي الأول (تقارير في المستندات) عشان باقي الشاشات ما تتغيّرش.
+  const folder = options?.folder === 'downloads' ? 'downloads' : 'documents'
   const choice = await dialog.showSaveDialog({
-    title: 'حفظ تقرير المخزن PDF',
-    defaultPath: join(app.getPath('documents'), safeName + '.pdf'),
+    title: String(options?.title || 'حفظ PDF'),
+    defaultPath: join(app.getPath(folder), safeName + '.pdf'),
     filters: [{ name: 'PDF', extensions: ['pdf'] }]
   })
   repairWindowFocus(BrowserWindow.fromWebContents(event.sender))
@@ -380,17 +383,21 @@ ipcMain.handle('egsoft:identity-read', () => {
     return { ok: true, machineId: current, storedMachineId: stored, foreign, identity: { deviceId: String(parsed.deviceId || ''), branchCode: String(parsed.branchCode || ''), createdAt: String(parsed.createdAt || ''), machineId: stored } }
   } catch (error) { return { ok: false, machineId: machineFingerprint(), identity: null, message: String(error) } }
 })
-// كود المحل اللي على موقع المالك: الرئيسي بيكتبه في مجلد البوابة (والبوابة بترجّعه للفرع في
-// /gateway/announce). الفرعي ما بيكتبش هنا أبدًا: هو بياخد الكود من الرئيسي مش العكس.
-ipcMain.handle('egsoft:shop-code-publish', (_event, code: string) => {
+// ربط الفرع اللي على موقع المالك: الرئيسي بيكتبه في مجلد البوابة، والبوابة بترجّعه للفرع في
+// /gateway/branch. الفرعي ما بيكتبش هنا أبدًا: هو بياخد الربط من الرئيسي مش العكس.
+ipcMain.handle('egsoft:branch-publish', (_event, link: { shopCode?: string; branchId?: string; ingestKey?: string; machineId?: string }) => {
   try {
     const device = readInstallerDevice(dataRootPath())
-    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش كود المحل.' }
-    const clean = String(code || '').trim().toUpperCase()
-    if (!/^[A-Z0-9-]{4,32}$/.test(clean)) return { ok: false, message: 'كود المحل مش مفهوم.' }
+    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش ربط الفرع.' }
+    const shopCode = String(link?.shopCode || '').trim().toUpperCase()
+    const branchId = String(link?.branchId || '').trim()
+    const ingestKey = String(link?.ingestKey || '').trim()
+    const machineId = String(link?.machineId || '').trim()
+    if (!/^[A-Z0-9-]{4,32}$/.test(shopCode)) return { ok: false, message: 'كود المحل مش مفهوم.' }
+    if (!branchId || !ingestKey) return { ok: false, message: 'الفرع لسه ما اتسجلش على الموقع.' }
     const dir = join(dataRootPath(), 'gateway')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'shop-code.txt'), clean, 'utf8')
+    writeFileSync(join(dir, 'branch-link.json'), JSON.stringify({ shopCode, branchId, ingestKey, machineId, publishedAt: new Date().toISOString() }), 'utf8')
     return { ok: true, message: '' }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }

@@ -105,7 +105,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
   // عنوان النافذة بياخد اسم المطعم من الشاشة، فالتغيير بيبان على طول من غير إعادة تشغيل.
   setRestaurantName: (name: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-restaurant-name', name),
-  exportPdf: (html: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName),
+  exportPdf: (html: string, fileName: string, options?: { title?: string; folder?: 'documents' | 'downloads' }): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName, options),
   exportExcel: (workbook: string, fileName: string): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-excel', workbook, fileName),
   deviceInfo: (): Promise<DeviceInfo> => ipcRenderer.invoke('egsoft:device-info'),
   // اختبار الاتصال بالجهاز الرئيسي: طلبات حقيقية من العملية الرئيسية، والنتيجة بالعربي البسيط.
@@ -127,8 +127,8 @@ contextBridge.exposeInMainWorld('egsoft', {
     return () => ipcRenderer.removeListener('egsoft:print-recovered', listener)
   },
   identityRead: (): Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-read'),
-  // كود المحل اللي على الموقع: الرئيسي بينشره للبوابة، والفرع بيقراه من /gateway/announce.
-  publishShopCode: (code: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:shop-code-publish', code),
+  // ربط الفرع على الموقع: الرئيسي بينشره للبوابة، والفرع بيقراه من /gateway/branch.
+  publishBranchLink: (link: { shopCode: string; branchId: string; ingestKey: string; machineId: string }): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:branch-publish', link),
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
   // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
@@ -174,7 +174,7 @@ export type EgsoftBridge = {
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
   printDocument: (html: string) => Promise<PrintResult>
   setRestaurantName: (name: string) => Promise<{ ok: boolean }>
-  exportPdf: (html: string, fileName: string) => Promise<PdfResult>,
+  exportPdf: (html: string, fileName: string, options?: { title?: string; folder?: 'documents' | 'downloads' }) => Promise<PdfResult>,
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
   deviceInfo: () => Promise<DeviceInfo>
   testConnection: () => Promise<ConnectionTestResult>
@@ -185,7 +185,7 @@ export type EgsoftBridge = {
   onPrintRecovered: (callback: (info: { count: number }) => void) => () => void
   identityRead: () => Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
-  publishShopCode: (code: string) => Promise<{ ok: boolean; message?: string }>
+  publishBranchLink: (link: { shopCode: string; branchId: string; ingestKey: string; machineId: string }) => Promise<{ ok: boolean; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   ownerPasswordChanged: () => Promise<{ ok: boolean }>
   startupGateDone: () => Promise<{ ok: boolean }>

@@ -82,16 +82,27 @@ function machineName() {
   }
 }
 
-// كود المحل اللي على موقع المالك: البرنامج الرئيسي بيكتبه في الملف ده بعد ما يسجّل المطعم،
-// والجهاز الفرعي بياخده من هنا عشان يبقى معاه نفس الكود اللي الموقع عارفه بدل كود من المثبّت.
-// الملف بيتقري مع كل طلب، فالكود بيوصل للفرع من غير إعادة تشغيل البوابة.
-function shopCode() {
+// ربط الفرع بموقع المالك: البرنامج الرئيسي بيكتبه في الملف ده بعد ما يسجّل الفرع (كود المحل،
+// ورقم الفرع ومفتاحه، ورقم الجهاز المعتمد). الجهاز الفرعي بيقراه من هنا عشان يبقى معاه نفس
+// اللي الرئيسي معاه: كود محل صح، وأكواد طاولات تتطبع منه زي ما بتتطبع من الرئيسي.
+// الملف بيتقري مع كل طلب، فالجديد بيوصل للفرع من غير إعادة تشغيل البوابة.
+function branchLink() {
   try {
-    const code = fs.readFileSync(path.join(__dirname, 'shop-code.txt'), 'utf8').trim().toUpperCase();
-    return /^[A-Z0-9-]{4,32}$/.test(code) ? code : '';
+    const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'branch-link.json'), 'utf8'));
+    return {
+      shopCode: String(raw.shopCode || '').trim().toUpperCase(),
+      branchId: String(raw.branchId || '').trim(),
+      ingestKey: String(raw.ingestKey || '').trim(),
+      machineId: String(raw.machineId || '').trim(),
+    };
   } catch {
-    return '';
+    return { shopCode: '', branchId: '', ingestKey: '', machineId: '' };
   }
+}
+
+function shopCode() {
+  const code = branchLink().shopCode;
+  return /^[A-Z0-9-]{4,32}$/.test(code) ? code : '';
 }
 
 function identity() {
@@ -629,6 +640,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/functions/v1/user-admin') return await handleUserAdmin(req, res);
     // هوية الجهاز: الفرع بيسأل عنها وهو بيدوّر على الرئيسي في الشبكة.
     if (url.pathname === '/gateway/announce') return sendJson(res, 200, identity());
+    // ربط الفرع: الفرع بياخد منه رقم الفرع ومفتاحه وكود المحل، عشان يشتغل بنفس بيانات
+    // الرئيسي (زي ورقة أكواد الطاولات) من غير ما يبقى مربوط بالموقع بنفسه.
+    if (url.pathname === '/gateway/branch') return sendJson(res, 200, branchLink());
     if (url.pathname === '/health') {
       // الاختبار الحقيقي اللي الكاشير بيعمله: الجهاز بيرد؟ الخدمة هي خدمة البرنامج؟
       // المفتاح مقبول؟ قاعدة البيانات شغالة؟ الخدمة بترد 200 حتى لو القاعدة واقعة،

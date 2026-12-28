@@ -14,7 +14,7 @@ import DeviceOrderRelay from './components/DeviceOrderRelay'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
 import StartupGate from './pages/StartupGate'
 import ScreenBoundary from './components/ScreenBoundary'
-import { startBranchSync, syncShopCodeFromMain } from './lib/branchSync'
+import { startBranchSync, syncBranchFromMain } from './lib/branchSync'
 import { startMenuPush } from './lib/menuPush'
 import { startOrderDetailPoll } from './lib/orderDetails'
 import { setOwnerAccountSignedIn } from './lib/ownerAccount'
@@ -244,9 +244,10 @@ export default function App() {
   // رفع ملخص الفرع للوحة المالك: كل ساعة، وبعد إقفال اليوم، ولما اللوحة تطلب، ولما النت يرجع.
   useEffect(() => {
     const stop = startBranchSync()
-    // الفرع بياخد كود المحل من الرئيسي مع الفتح، ومرة تانية بعد شوية لو الرئيسي كان لسه بيقوم.
-    void syncShopCodeFromMain()
-    const retry = window.setTimeout(() => { void syncShopCodeFromMain() }, 20000)
+    // الفرع بياخد ربط الفرع (كود المحل ورقم الفرع) من الرئيسي مع الفتح، ومرة تانية بعد شوية
+    // لو الرئيسي كان لسه بيقوم.
+    void syncBranchFromMain()
+    const retry = window.setTimeout(() => { void syncBranchFromMain() }, 20000)
     return () => { window.clearTimeout(retry); stop() }
   }, [])
 
