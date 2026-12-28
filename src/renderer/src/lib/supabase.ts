@@ -50,8 +50,17 @@ export const isSupabaseConfigured = Boolean(url && publishableKey)
 export const supabase = isSupabaseConfigured
   // كل طلب ليه سقف انتظار، فأي طلب بيعلق بيرجع خطأ اتصال والشاشة بتقول السبب بدل ما تفضل واقفة.
   ? createClient(url, publishableKey, {
-      // الجلسة بتتحفظ في نطاق التشغيل بس، فالتشغيل الجديد مابيلاقيش جلسة قديمة يفتحها.
-      ...(sessionLaunchId ? { auth: { storage: launchScopedStorage(window.localStorage, sessionLaunchId), persistSession: true, autoRefreshToken: true } } : {}),
+      auth: {
+        // مفتاح ثابت للجلسة: العنوان اللي البرنامج بيتصل بيه بيتغيّر (اسم الجهاز الرئيسي مرة،
+        // وعنوانه على الشبكة مرة تانية)، ولو المفتاح كان متبني على العنوان كانت الجلسة بتضيع
+        // والكاشير يتطرد من غير ما يعمل حاجة.
+        storageKey: 'egsoft.auth',
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        // الجلسة بتتحفظ في نطاق التشغيل بس، فالتشغيل الجديد مابيلاقيش جلسة قديمة يفتحها.
+        ...(sessionLaunchId ? { storage: launchScopedStorage(window.localStorage, sessionLaunchId) } : {})
+      },
       global: { fetch: createFetchWithTimeout() }
     })
   : null

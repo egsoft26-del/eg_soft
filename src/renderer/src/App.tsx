@@ -1,5 +1,5 @@
 import { clearOrdersCache } from './pages/OrdersPage'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import PosPage from './pages/PosPage'
 import NewOrderPage from './pages/NewOrderPage'
@@ -27,7 +27,9 @@ import KdsManagementPage from './pages/KdsManagementPage'
 import KdsScreenPage from './pages/KdsScreenPage'
 import ComplaintsPage from './pages/ComplaintsPage'
 import BackupsPage from './pages/BackupsPage'
-import { isSupabaseConfigured, supabase } from './lib/supabase'
+import { isSupabaseConfigured, readDeviceConfig, supabase } from './lib/supabase'
+import { createSessionGuard } from './lib/sessionGuard'
+import { createFetchWithTimeout } from './lib/fetchTimeout'
 import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
 import { decideTableOrder, releaseTableOrder } from './lib/tableOrders'
@@ -63,8 +65,34 @@ const writeAccessCache = (cache: AccessCache) => {
   try { window.localStorage.setItem(ACCESS_CACHE_KEY, JSON.stringify(cache)) } catch { /* مش قادر أكتب: بنكمل */ }
 }
 
+// قبل ما نطرد مستخدم من البرنامج بنسأل عن حسابه أكتر من مرة: رد فاضي مرة واحدة مش دليل
+// إن الحساب اتشال، وممكن يكون مجرد لحظة اتصال وحشة.
+const ACCOUNT_READ_ATTEMPTS = 3
+const ACCOUNT_READ_RETRY_MS = 1500
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
+  // حراسة الجلسة: لو قاعدة البيانات شالت الجلسة لوحدها (تجديد التوكن فشل مرة)، بنرجّعها
+  // بدل ما نطرد الكاشير. الخروج اللي بيعمله المستخدم بنفسه مش بنرجّعه.
+  const sessionGuard = useMemo(() => createSessionGuard({
+    // بنجدد التوكن من نفس نقطة التجديد اللي المكتبة بتستخدمها، بس من غير مدة التهدئة:
+    // المكتبة بعد أي محاولة فاشلة بترفض نفس التوكن دقيقة كاملة من غير ما تطلب، والمحل مش مستني.
+    refresh: async (refreshToken) => {
+      if (!supabase) return false
+      const config = readDeviceConfig()
+      if (!config.url) return false
+      const response = await createFetchWithTimeout()(config.url.replace(/\/+$/, '') + '/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', apikey: config.key },
+        body: JSON.stringify({ refresh_token: refreshToken })
+      })
+      if (!response.ok) return false
+      const body = await response.json().catch(() => null) as { access_token?: string; refresh_token?: string } | null
+      if (!body?.access_token || !body.refresh_token) return false
+      const { error } = await supabase.auth.setSession({ access_token: body.access_token, refresh_token: body.refresh_token })
+      return !error
+    }
+  }), [])
   const [authLoading, setAuthLoading] = useState(true)
   const [page, setPage] = useState<AppPage>(() => { const requested = new URLSearchParams(window.location.search).get('egsoftWindow') as AppPage | null; if (!requested || !appWindowPages.includes(requested)) return 'admin'; return pageAllowedByScreens(requested) ? requested : 'admin' })
   const [section, setSection] = useState<PosSection>('hall')
@@ -285,14 +313,23 @@ export default function App() {
 
   useEffect(() => {
     if (!supabase) { setAuthLoading(false); return }
-    void supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthLoading(false) })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    void supabase.auth.getSession().then(({ data }) => {
+      sessionGuard.remember(data.session)
+      setSession(data.session)
+      setAuthLoading(false)
+    })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      sessionGuard.remember(nextSession)
       setSession(nextSession)
       setAuthLoading(false)
-      if (!nextSession) setPage('admin')
+      if (nextSession) return
+      setPage('admin')
+      // الجلسة وقعت من غير ما الكاشير يضغط خروج: بنحاول نرجّعها بتوكن التجديد اللي معانا.
+      // (برة رد النداء نفسه، عشان مكتبة الدخول مش بتحب تتنادى وهي بتوزع الأحداث.)
+      if (event === 'SIGNED_OUT') window.setTimeout(() => { void sessionGuard.recover() }, 0)
     })
     return () => subscription.unsubscribe()
-  }, [])
+  }, [sessionGuard])
 
   // أي انتهاء للجلسة (توكن خلص أو حساب اتقفل) بيفضّي كاش الفواتير معاه.
   useEffect(() => { if (!session) clearOrdersCache() }, [session?.user.id])
@@ -313,10 +350,24 @@ export default function App() {
     } else {
       setAccessLoading(true);
     }
-    Promise.all([
+    const loadAccount = () => Promise.all([
       db.from('app_users').select('is_owner,is_active').eq('id', session.user.id).maybeSingle(),
       db.from('app_user_permissions').select('permission_key').eq('user_id', session.user.id),
-    ]).then(([profileResult, permissionsResult]) => {
+    ])
+    // رد فاضي من غير خطأ معناه «مفيش صف»، ومش بناخده كدليل من أول مرة: بنسأل تاني
+    // قبل ما نطرد الكاشير، لأن لحظة اتصال وحشة ممكن ترجع رد فاضي.
+    const readAccount = async () => {
+      let results = await loadAccount()
+      for (let attempt = 1; attempt < ACCOUNT_READ_ATTEMPTS; attempt += 1) {
+        const [profile] = results
+        if (profile.error || profile.data) break
+        await new Promise(resolve => setTimeout(resolve, ACCOUNT_READ_RETRY_MS))
+        if (!active) return results
+        results = await loadAccount()
+      }
+      return results
+    }
+    void readAccount().then(([profileResult, permissionsResult]) => {
       if (!active) return;
       // فشل في القراءة مش دليل إن الحساب موقوف: الشبكة أو جهاز الكاشير الرئيسي ممكن يكونوا واقعين.
       // في الحالة دي بنسيب الجلسة زي ما هي، بنكمّل بآخر صلاحيات اتأكدنا منها، وبنقول للمستخدم بصراحة.
@@ -334,6 +385,8 @@ export default function App() {
         setGlobalError('الحساب غير مفعل أو لم يتم تسجيله في إدارة المستخدمين.');
         // الخروج التلقائي بيفضّي كاش الفواتير كمان، مش زرار الخروج بس.
         clearOrdersCache()
+        // حساب موقوف فعلاً: مفيش رجوع تلقائي للجلسة في الحالة دي.
+        sessionGuard.forget()
         setSession(null);
         void db.auth.signOut();
         setAccessLoading(false);
@@ -356,7 +409,7 @@ export default function App() {
       setAccessLoading(false);
     });
     return () => { active = false; };
-  }, [session?.user.id, accessAttempt]);
+  }, [session?.user.id, accessAttempt, sessionGuard]);
 
   // بنحاول نعرف الصلاحيات تاني لوحدنا كل ٨ ثواني لحد ما الاتصال يرجع، من غير ما نطرد حد.
   useEffect(() => {
@@ -368,6 +421,8 @@ export default function App() {
   const logout = async () => {
     // كاش الفواتير بيتفضّى مع الخروج، فمايفضلش من حساب لتاني.
     clearOrdersCache()
+    // الخروج اللي الكاشير بيطلبه نهائي: مفيش رجوع تلقائي للجلسة بعد كده.
+    sessionGuard.forget()
     await window.egsoft.closeOtherWindows()
     setPage('admin')
     if (supabase) await supabase.auth.signOut()
