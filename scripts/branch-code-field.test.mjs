@@ -31,6 +31,17 @@ test('المثبّت بيسأل عن اسم الفرع بس، وما بيكتب�
   assert.ok(!/EgsoftBranchCode/.test(nsh))
 })
 
+test('الجهاز الفرعي ما بيسألش عن اسم المطعم ولا الفرع ولا العملة', () => {
+  // الصفحة دي بتترسم للجهاز الرئيسي بس: الفرعي بيتخطاها قبل ما تترسم، لأنه بياخد الاسم
+  // والعملة من الجهاز الرئيسي (اسم الفرع والعملة جوّه كود الاتصال، واسم المطعم من قاعدته).
+  const devicePage = functionBody(nsh, 'EgsoftDevicePageCreate')
+  const subGuard = devicePage.indexOf('$EgsoftRole == "sub"')
+  const firstDraw = devicePage.indexOf('nsDialogs::Create')
+  assert.notEqual(subGuard, -1, 'الصفحة لازم تعرف إن الجهاز فرعي')
+  assert.ok(subGuard < firstDraw, 'الفرعي لازم يتخطى الصفحة قبل ما تترسم')
+  assert.match(devicePage.slice(subGuard, firstDraw), /Abort/, 'الفرعي لازم يقفل الصفحة')
+})
+
 test('البرنامج بيولّد كود الفرع على شاشة إعدادات الجهاز', () => {
   // الشاشة بتتأكد من الهوية أول ما تفتح، وده اللي بيولّد الكود لو مفيش.
   assert.match(page, /useEffect\(\(\) => \{ void ensureBranchIdentity\(\)/)

@@ -64,6 +64,27 @@ test('فرع تابع لمطعم موجود: اسم الفرع اللي اتكت
   assert.equal(device.key, 'gateway-key')
 })
 
+test('تسطيب فرعي جديد: مفيش اسم مطعم ولا فرع ولا عملة في الملف، فالفرع بياخدهم من كود الاتصال', () => {
+  const root = tempRoot()
+  // اللي المثبّت بيكتبه لجهاز فرعي جديد: الدور وكود الاتصال بس.
+  writeIni(root, [
+    '[device]',
+    'role=sub',
+    'link=egsoft://connect?url=http://DESKTOP-7Q2:8000&key=gateway-key&branch=%D9%81%D8%B1%D8%B9%20%D8%A7%D9%84%D9%85%D9%87%D9%86%D8%AF%D8%B3%D9%8A%D9%86&currency=SAR',
+    'branchName=',
+    'currency=',
+    'restaurantName='
+  ])
+  const device = readInstallerDevice(root)
+  assert.equal(device.role, 'sub')
+  assert.equal(device.restaurantName, '')
+  // اسم الفرع والعملة جايين من الجهاز الرئيسي نفسه، من غير ما حد يكتبهم على الفرعي.
+  assert.equal(device.branchName, 'فرع المهندسين')
+  assert.equal(device.currency, 'SAR')
+  assert.equal(device.setupMode, 'branch')
+  assert.equal(device.problem, '')
+})
+
 test('نسخة قديمة من غير البيانات الجديدة: بتتقرا عادي ومن غير كود فرع', () => {
   const root = tempRoot()
   writeIni(root, ['[device]', 'role=main', 'link=', 'branchName=الفرع الرئيسي', 'currency=EGP'])

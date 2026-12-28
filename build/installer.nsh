@@ -1,16 +1,19 @@
 ; ---------------------------------------------------------------------------------------------
-; التسطيب على ثلاث خطوات: كود التثبيت، بيانات المطعم والفرع، وبعدها شريط التقدم.
+; التسطيب على خطوتين (وتلاتة على الجهاز الرئيسي): كود التثبيت، ونوع الجهاز، وشريط التقدم.
 ;
 ; 1) كود التثبيت: أول صفحة، وخانة نجوم. الكود هو نفسه باسورد اللايسنس، ولو غلط التسطيب مش بيكمل.
 ;    بيتأكد منه قبل ما أي ملف يتنسخ، وبيتكتب إثبات في install-code.ini عشان البرنامج يفتح من
 ;    غير ما يسأل تاني (src/main/installProof.ts و installGate.ts).
 ;
-; 2) بيانات المطعم والفرع: اسم المطعم (على الجهاز الرئيسي)، اسم الفرع/المكان، وكود العملة.
-;    مفيش أي كود بيتكتب هنا: كود المطعم وكود الفرع بيتولدوا أوتوماتيك على الجهاز
-;    (كود الفرع من رقم الجهاز نفسه، وكود المطعم من الموقع وقت التسجيل)، وتلاقيهم
-;    في «إعدادات الجهاز» جوه البرنامج عشان تربط الفرع بحسابك على موقع المالك.
-;    السؤال الوحيد التاني هو دور الجهاز: رئيسي فيه قاعدة البيانات، ولا فرعي بيتصل
-;    بجهاز رئيسي بكود الاتصال (ده كود اتصال أجهزة، مش كود مطعم ولا فرع).
+; 2) نوع الجهاز: رئيسي فيه قاعدة البيانات، ولا فرعي بيتصل بجهاز رئيسي بكود الاتصال
+;    (ده كود اتصال أجهزة على الشبكة المحلية، مش كود مطعم ولا فرع).
+;    الرئيسي بس هو اللي بيتسأل بعدها عن اسم المطعم واسم الفرع/المكان وكود العملة.
+;    الفرعي ما بيتسألش عن أي حاجة تانية: اسم الفرع والعملة جايين جوّه كود الاتصال من
+;    الجهاز الرئيسي، واسم المطعم بيقراه من قاعدة الرئيسي أول ما يتصل.
+;
+; مفيش أي كود بيتكتب هنا: كود المطعم وكود الفرع بيتولدوا أوتوماتيك على الجهاز
+; (كود الفرع من رقم الجهاز نفسه، وكود المطعم من الموقع وقت التسجيل)، وتلاقيهم
+; في «إعدادات الجهاز» جوه البرنامج عشان تربط الفرع بحسابك على موقع المالك.
 ;
 ; 3) شريط التقدم: بيعرض الخطوات بالعربي وهي بتتنفّذ (بيحفظ البيانات، بيجهّز الجهاز، بيفتح المنفذ).
 ;    تجهيز قاعدة البيانات نفسها بيحصل أول ما البرنامج يفتح، وشاشته بتعرض خطواته هناك.
@@ -527,12 +530,27 @@ Function EgsoftDevicePageCreate
   Call EgsoftDataDirInit
   StrCpy $EgsoftRestaurant ""
   StrCpy $EgsoftBranch ""
-  StrCpy $EgsoftCurrency "EGP"
+  StrCpy $EgsoftCurrency ""
+  ; الفرعي ما بيسألش عن أي حاجة غير كود التثبيت وكود الاتصال: اسم المطعم واسم الفرع والعملة
+  ; بياخدهم من الجهاز الرئيسي (اسم الفرع والعملة جوّه كود الاتصال، واسم المطعم من قاعدة
+  ; الرئيسي أول ما يتصل). فالصفحة دي بتتقفل للفرعي قبل ما تترسم.
+  ${If} $EgsoftRole == "sub"
+    ; ترقية لجهاز فرعي متسطب قبل التغيير ده: بنحتفظ باللي اتكتب وقتها بدل ما نمسحه.
+    ReadINIStr $EgsoftBranch "${EGSOFT_DEVICE_INI}" "device" "branchName"
+    ReadINIStr $1 "${EGSOFT_DEVICE_INI}" "device" "currency"
+    ${If} $1 != ""
+      StrCpy $EgsoftCurrency $1
+    ${EndIf}
+    Abort
+  ${EndIf}
   ReadINIStr $EgsoftRestaurant "${EGSOFT_DEVICE_INI}" "device" "restaurantName"
   ReadINIStr $EgsoftBranch "${EGSOFT_DEVICE_INI}" "device" "branchName"
   ReadINIStr $1 "${EGSOFT_DEVICE_INI}" "device" "currency"
   ${If} $1 != ""
     StrCpy $EgsoftCurrency $1
+  ${EndIf}
+  ${If} $EgsoftCurrency == ""
+    StrCpy $EgsoftCurrency "EGP"
   ${EndIf}
   ; الكود المحفوظ من تثبيت قديم بيتطبّع بنفس طريقة الخانة: حروف كبيرة، من غير مسافات.
   Call EgsoftCurrencyNormalize
@@ -585,12 +603,9 @@ Function EgsoftDevicePageCreate
 FunctionEnd
 
 Function EgsoftDevicePageLeave
-  ${If} $EgsoftRole == "sub"
-    StrCpy $EgsoftRestaurant ""
-    StrCpy $EgsoftCurrency ""
-  ${Else}
-    ; اسم المطعم: بيتحفظ في قاعدة البيانات أول تشغيل، ومفيش شاشة جوه البرنامج بتغيّره.
-    ${NSD_GetText} $EgsoftRestaurantInput $EgsoftRestaurant
+  ; الصفحة دي للجهاز الرئيسي بس (الفرعي بيتخطاها في EgsoftDevicePageCreate).
+  ; اسم المطعم: بيتحفظ في قاعدة البيانات أول تشغيل، ومفيش شاشة جوه البرنامج بتغيّره.
+  ${NSD_GetText} $EgsoftRestaurantInput $EgsoftRestaurant
     ${Do}
       StrCpy $1 $EgsoftRestaurant 1
       ${If} $1 == " "
@@ -612,12 +627,11 @@ Function EgsoftDevicePageLeave
       Abort
     ${EndIf}
 
-    ; الخانة قابلة للكتابة: بنشيل المسافات وبنحوّل الحروف لكبيرة، والفاضي يبقى EGP.
-    ${NSD_GetText} $EgsoftCurrencyInput $EgsoftCurrency
-    Call EgsoftCurrencyNormalize
-  ${EndIf}
+  ; الخانة قابلة للكتابة: بنشيل المسافات وبنحوّل الحروف لكبيرة، والفاضي يبقى EGP.
+  ${NSD_GetText} $EgsoftCurrencyInput $EgsoftCurrency
+  Call EgsoftCurrencyNormalize
 
-  ; اسم الفرع / المكان: في الحالتين، وهو آخر حاجة بتتسأل.
+  ; اسم الفرع / المكان: بيتسأل هنا على الجهاز الرئيسي بس، وهو آخر حاجة بتتسأل.
   ${NSD_GetText} $EgsoftBranchInput $EgsoftBranch
   ${Do}
     StrCpy $1 $EgsoftBranch 1
