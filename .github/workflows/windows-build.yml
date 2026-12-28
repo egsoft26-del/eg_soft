@@ -174,4 +174,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = 'build-' + (Get-Date -Format 'yyyyMMdd-HHmm')
-          gh release create $tag (Get-ChildItem dist/*.exe | ForEach-Object FullName) (Get-ChildItem dist/*.blockmap -ErrorAction SilentlyContinue | ForEach-Object FullName) --title "EG SOFT POS $tag" --notes "Windows installer, built from the latest push." --latest
+          # --target $env:GITHUB_SHA: من غيره الوسم بيتحط على آخر كوميت في الفرع الافتراضي،
+          # والريلز بيبان إنه جاي من كوميت مش اللي اتبني فعلاً.
+          gh release create $tag (Get-ChildItem dist/*.exe | ForEach-Object FullName) (Get-ChildItem dist/*.blockmap -ErrorAction SilentlyContinue | ForEach-Object FullName) --title "EG SOFT POS $tag" --notes "Windows installer, built from the latest push." --target $env:GITHUB_SHA --latest
