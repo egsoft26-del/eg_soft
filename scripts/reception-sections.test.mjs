@@ -13,7 +13,7 @@ import './harness/register-renderer-harness.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
 
-const { allOrderSections, normalizeOrderSections, orderInSections, orderSectionLabel, sectionsLabel, toggleOrderSection } =
+const { allOrderSections, compareReceptionOrders, normalizeOrderSections, orderAllSectionsDone, orderFinishedAt, orderHasFinishedSection, orderInSections, orderSectionLabel, orderSectionStates, sectionStateLabel, sectionsLabel, toggleOrderSection } =
   await import('../src/renderer/src/lib/kdsSections.ts')
 
 const orders = [
@@ -85,4 +85,77 @@ test('الترحيل موجود، آمن التكرار، ومسجل في قائ
   assert.match(list[1], /'11-reception-sections\.sql'/)
   const repair = backend.match(/const REPAIR_MIGRATIONS = \[([^\]]*)\]/)
   assert.match(repair[1], /'11-reception-sections\.sql'/)
+})
+
+// ---- الأوردر متعدد الأقسام: خلص في المطبخ ولسه في البار ----
+const names = { 'p-kitchen': 'المطبخ', 'p-bar': 'البار' }
+const item = (partition, status, readyAt = null, deliveredAt = null) => ({ kds_partition_id: partition, kds_status: status, kds_ready_at: readyAt, kds_delivered_at: deliveredAt })
+const at = (seconds) => new Date(Date.UTC(2026, 11, 28, 10, 0, seconds)).toISOString()
+
+test('كل قسم واخد حالته لوحده: المطبخ خلص والبار لسه', () => {
+  const sections = orderSectionStates([
+    item('p-kitchen', 'delivered', at(10), at(20)),
+    item('p-bar', 'preparing'),
+  ], names)
+  assert.deepEqual(sections.map(section => [section.name, section.state, sectionStateLabel(section.state)]), [
+    ['المطبخ', 'done', 'خلص'],
+    ['البار', 'pending', 'لسه'],
+  ])
+  assert.equal(orderHasFinishedSection(sections), true)
+  assert.equal(orderAllSectionsDone(sections), false)
+})
+
+test('البار خلص والمطبخ لسه: الأوردر بيظهر برضه', () => {
+  const sections = orderSectionStates([
+    item('p-kitchen', 'preparing'),
+    item('p-bar', 'delivered', at(30), at(40)),
+  ], names)
+  assert.equal(orderHasFinishedSection(sections), true)
+  assert.equal(orderAllSectionsDone(sections), false)
+})
+
+test('قسم جاهز ولسه ما سلّمش مش «خلص»: لسه بيستنى تسليمه', () => {
+  const sections = orderSectionStates([item('p-kitchen', 'ready', at(50))], names)
+  assert.equal(sections[0].state, 'ready')
+  assert.equal(sectionStateLabel('ready'), 'جاهز')
+  assert.equal(orderHasFinishedSection(sections), false)
+})
+
+test('أوردر لسه في أول قسمينه مايظهرش على الريسيبشن', () => {
+  const sections = orderSectionStates([item('p-kitchen', 'pending'), item('p-bar', 'preparing')], names)
+  assert.equal(orderHasFinishedSection(sections), false)
+})
+
+test('أوردر من غير أقسام (أصناف مش مربوطة) بيتعامل كأنه خلص، فمايفضلش عالق', () => {
+  assert.equal(orderHasFinishedSection([]), true)
+  assert.equal(orderAllSectionsDone([]), true)
+})
+
+test('وقت خلاص الأوردر = آخر قسم خلص، ولو مفيش وقت مسجل نرجع وقت الإنشاء', () => {
+  const sections = orderSectionStates([
+    item('p-kitchen', 'delivered', at(10), at(20)),
+    item('p-bar', 'delivered', at(60), at(70)),
+  ], names)
+  assert.equal(orderFinishedAt(sections, at(0)), Date.parse(at(70)))
+  assert.equal(orderFinishedAt(orderSectionStates([item('p-kitchen', 'delivered')], names), at(5)), Date.parse(at(5)))
+})
+
+test('الترتيب: اللي خلص في كل أقسامه فوق، الأقدم خلاصًا الأول، والباقي بترتيب وصوله', () => {
+  const orders = [
+    { id: 'partial-old', created_at: at(1), isFullyPrepared: false, completedAt: 0 },
+    { id: 'done-late', created_at: at(2), isFullyPrepared: true, completedAt: Date.parse(at(90)) },
+    { id: 'done-early', created_at: at(3), isFullyPrepared: true, completedAt: Date.parse(at(30)) },
+    { id: 'partial-new', created_at: at(4), isFullyPrepared: false, completedAt: 0 },
+  ]
+  assert.deepEqual([...orders].sort(compareReceptionOrders).map(order => order.id),
+    ['done-early', 'done-late', 'partial-old', 'partial-new'])
+})
+
+test('الشاشة بتفلتر على الأقسام اللي بتخدمها قبل الترتيب', () => {
+  const sections = normalizeOrderSections(['takeaway', 'delivery'])
+  const all = [
+    { id: 'hall', order_type: 'dine_in', created_at: at(1), isFullyPrepared: true, completedAt: Date.parse(at(20)) },
+    { id: 'takeaway', order_type: 'takeaway', created_at: at(2), isFullyPrepared: true, completedAt: Date.parse(at(40)) },
+  ]
+  assert.deepEqual(all.filter(order => orderInSections(order, sections)).sort(compareReceptionOrders).map(order => order.id), ['takeaway'])
 })

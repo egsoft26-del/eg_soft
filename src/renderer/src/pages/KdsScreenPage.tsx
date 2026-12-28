@@ -3,7 +3,7 @@ import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { screenEnabled, useShopScreens } from '../lib/shopScreens'
-import { normalizeOrderSections, orderInSections, sectionsLabel } from '../lib/kdsSections'
+import { compareReceptionOrders, normalizeOrderSections, orderAllSectionsDone, orderFinishedAt, orderHasFinishedSection, orderInSections, orderSectionStates, sectionStateLabel, sectionsLabel } from '../lib/kdsSections'
 
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; order_types: string[] | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type OrderRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; table_id: string | null; status: string; kds_completed_at: string | null; cancel_reason: string | null; cancel_requested_at: string | null }
@@ -30,6 +30,9 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const [busyItemId, setBusyItemId] = useState('')
   const [error, setError] = useState('')
   const [clock, setClock] = useState(Date.now())
+  // أسماء أقسام التحضير (المطبخ، البار...) بتتجاب مرة لكل قسم وبتفضل محفوظة على الشاشة.
+  const sectionNamesRef = useRef<Map<string, string>>(new Map())
+  const [sectionNames, setSectionNames] = useState<Record<string, string>>({})
 
   const loadInner = useCallback(async () => {
     if (!supabase || !stationId) { setError('بيانات الشاشة غير مكتملة'); setLoading(false); return }
@@ -81,6 +84,16 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       const sections = normalizeOrderSections(currentStation.order_types)
       const scopedOrders = orderRows.filter(order => orderInSections(order, sections))
       const scopedIds = new Set(scopedOrders.map(order => order.id))
+      // أسماء الأقسام اللي بتظهر في كارت الأوردر: بنجيب اللي مش معروف بس، مش كل مرة.
+      const sectionIds = [...new Set(allItems.filter(item => item.kds_partition_id && scopedIds.has(item.order_id)).map(item => item.kds_partition_id as string))]
+      const unknownIds = sectionIds.filter(id => !sectionNamesRef.current.has(id))
+      if (unknownIds.length) {
+        const partsResult = await supabase.from('menu_partitions').select('id,name').in('id', unknownIds)
+        if (!partsResult.error) {
+          for (const part of (partsResult.data || []) as { id: string; name: string }[]) sectionNamesRef.current.set(part.id, part.name)
+          setSectionNames(Object.fromEntries(sectionNamesRef.current))
+        }
+      }
       setItems(previous => keepIfSame(previous, allItems.filter(item => scopedIds.has(item.order_id))))
       setOrders(previous => keepIfSame(previous, scopedOrders))
     }
@@ -106,25 +119,25 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     return () => { window.clearInterval(clockTimer); window.clearInterval(refreshTimer); document.removeEventListener('visibilitychange', onVisibility) }
   }, [stationId, load])
 
-  const visibleOrders = useMemo(() => orders.map(order => ({
-    ...order,
-    items: items.filter(item => item.order_id === order.id)
-  })).filter(order => order.items.length > 0).map(order => {
-    const departmentItems = order.items.filter(item => item.kds_partition_id !== null)
+  const visibleOrders = useMemo(() => orders.map(order => {
+    const orderItems = items.filter(item => item.order_id === order.id)
+    // حالة كل قسم جوه الأوردر: «خلص في المطبخ ولسه في البار».
+    return { ...order, items: orderItems, sectionStates: orderSectionStates(orderItems, sectionNames) }
+  }).filter(order => order.items.length > 0).filter(order => {
+    // شاشة الريسيبشن: الأوردر ما يظهرش غير لما قسم واحد على الأقل يخلّص.
+    // شاشة المطبخ مقفولة = مفيش أقسام بتجهّز، فكل الأوردرات بتظهر زي الأول.
+    if (station?.station_type !== 'reception' || !screens.kitchen) return true
+    return orderHasFinishedSection(order.sectionStates)
+  }).map(order => {
     // شاشة المطبخ مقفولة: مفيش أقسام بتجهّز، فالأوردر جاهز للاستلام على طول.
-    const isFullyPrepared = !screens.kitchen || (departmentItems.length > 0 && departmentItems.every(item => item.kds_status === 'delivered'))
-    const completedAt = isFullyPrepared
-      ? Math.max(...departmentItems.map(item => Date.parse(item.kds_ready_at || item.kds_delivered_at || order.created_at)))
-      : 0
+    const isFullyPrepared = !screens.kitchen || orderAllSectionsDone(order.sectionStates)
+    // وقت ما الأوردر خلص: آخر قسم خلّص فيه (وقت التسليم، ولو مش مسجل وقت الجاهزية).
+    const completedAt = isFullyPrepared ? orderFinishedAt(order.sectionStates, order.created_at) : 0
     const elapsedSeconds = Math.max(0, Math.floor((clock - Date.parse(order.created_at)) / 1000))
     return { ...order, isFullyPrepared, completedAt, elapsedSeconds, overdue: elapsedSeconds >= (station?.alert_after_minutes || 10) * 60 }
-  }).sort((a, b) => {
-    if (station?.station_type === 'reception') {
-      if (a.isFullyPrepared !== b.isFullyPrepared) return a.isFullyPrepared ? -1 : 1
-      if (a.isFullyPrepared && b.isFullyPrepared) return b.completedAt - a.completedAt
-    }
-    return Date.parse(a.created_at) - Date.parse(b.created_at)
-  }), [orders, items, station?.station_type, station?.alert_after_minutes, screens.kitchen, clock])
+  }).sort((a, b) => station?.station_type === 'reception'
+    ? compareReceptionOrders(a, b)
+    : Date.parse(a.created_at) - Date.parse(b.created_at)), [orders, items, station?.station_type, station?.alert_after_minutes, screens.kitchen, sectionNames, clock])
 
   const handoffDepartment = async (orderId: string) => {
     if (!supabase || !station?.partition_id) return
@@ -192,11 +205,11 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       <div className="kds-screen-tools"><span><Clock3 size={16}/>{new Date(clock).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><button type="button" onClick={() => void load()}><RefreshCw size={17}/> تحديث</button></div>
     </header>
     {error && <div className="kds-screen-error">{error}</div>}
-    {visibleOrders.length === 0 ? <div className="kds-screen-empty"><Utensils size={48}/><h2>{station?.station_type === 'reception' ? 'مفيش طلبات جاهزة للاستلام' : 'مفيش طلبات جديدة للقسم'}</h2><p>{station?.station_type === 'reception' ? 'بتعرض أوردرات: ' + sectionsLabel(normalizeOrderSections(station.order_types)) + '. الطلبات الجديدة هتظهر هنا تلقائيًا.' : 'الطلبات الجديدة هتظهر هنا تلقائيًا.'}</p></div> : <section className="kds-order-grid" style={{ '--kds-columns': station?.grid_columns || 3, '--kds-rows': station?.grid_rows || 2 } as React.CSSProperties}>
+    {visibleOrders.length === 0 ? <div className="kds-screen-empty"><Utensils size={48}/><h2>{station?.station_type === 'reception' ? 'لسه مفيش حاجة جاهزة' : 'مفيش طلبات جديدة للقسم'}</h2><p>{station?.station_type === 'reception' ? 'الشاشة دي بتستلم: ' + sectionsLabel(normalizeOrderSections(station.order_types)) + '. الأوردر بيظهر هنا أول ما يخلّص في قسم من أقسامه، وده طبيعي مش عطل.' : 'الطلبات الجديدة هتظهر هنا تلقائيًا.'}</p></div> : <section className="kds-order-grid" style={{ '--kds-columns': station?.grid_columns || 3, '--kds-rows': station?.grid_rows || 2 } as React.CSSProperties}>
       {visibleOrders.map(order => {
         return <article className={'kds-order-card' + (order.overdue ? ' is-overdue' : '')} key={order.id}>
           <header className="kds-order-card-header"><div><small>أوردر #{order.order_number}</small><strong>فاتورة #{order.invoice_number}</strong></div><span className="kds-order-type">{orderTypeLabel(order.order_type)}</span></header>
-          <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><strong className="kds-order-timer" dir="ltr">{formatElapsed(order.elapsedSeconds)}</strong></div><div className="kds-order-items">{order.items.map(item => <div className="kds-order-item" key={item.id}>
+          <div className="kds-order-meta"><span>{tableLabel(order.table_id)}</span><span>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><strong className="kds-order-timer" dir="ltr">{formatElapsed(order.elapsedSeconds)}</strong></div>{station?.station_type === 'reception' && order.sectionStates.length > 0 && <div className="kds-order-sections">{order.sectionStates.map(section => <span className={'kds-section-chip ' + section.state} key={section.id}>{section.name} · {sectionStateLabel(section.state)}</span>)}</div>}<div className="kds-order-items">{order.items.map(item => <div className="kds-order-item" key={item.id}>
             <div className="kds-item-copy"><b>{item.quantity} × {item.product_name}</b>{item.variant_name && <span>{item.variant_name}</span>}{item.notes && <em>ملاحظة: {item.notes}</em>}</div>
             {station?.station_type === 'reception' && <span className={'kds-item-status ' + (!screens.kitchen || item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'ready' : 'preparing')}>{!screens.kitchen || item.kds_status === 'ready' || item.kds_status === 'delivered' ? 'مجهز' : 'يتم التجهيز'}</span>}
           </div>)}</div>
