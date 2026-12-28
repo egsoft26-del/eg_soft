@@ -2194,3 +2194,29 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .password-reset-banner strong{font-size:12px}
 .password-reset-banner span{font-size:11px;line-height:1.7;color:#7a5c1c}
 .password-reset-banner button{margin-right:auto;flex:0 0 auto;background:#b57b1b;color:#fff;border-radius:9px;padding:8px 14px;font-size:11px;font-weight:700}
+
+/* ---------- أرقام المطعم + طلب المنيو (دليفري/تيك أواي) ---------- */
+/* أرقام المطعم اللي بتظهر للعميل في صفحة طلب المنيو، وبتتكتب هنا في إدارة المنيو */
+.menu-contacts{display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid #e9edf3;border-radius:12px;padding:14px 16px;margin:0 0 12px}
+.menu-contacts-title{display:flex;align-items:flex-start;gap:9px;color:#0f766e}
+.menu-contacts-title b{display:block;font-size:13px;color:#1f2937}
+.menu-contacts-title small{display:block;font-size:11px;color:#6b7686;margin-top:3px}
+.menu-contacts-fields{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.menu-contacts-fields label{display:flex;flex-direction:column;gap:5px;font-size:11px;color:#6b7686}
+.menu-contacts-fields input{border:1px solid #dfe4ec;border-radius:8px;padding:8px 10px;font-size:13px;width:190px;direction:ltr}
+.menu-contacts-fields button{border-radius:8px;background:#0f766e;color:#fff;padding:9px 16px;font-size:12px;font-weight:700}
+.menu-contacts-fields button:disabled{opacity:.5;cursor:not-allowed}
+.menu-contacts-error{margin:0;font-size:12px;color:#991b1b;background:#fee2e2;border-radius:8px;padding:7px 10px}
+.menu-contacts-note{margin:0;font-size:12px;color:#0f766e;background:#ecfdf5;border-radius:8px;padding:7px 10px}
+
+/* نافذة طلب المنيو للكاشير: العميل ونوع الطلب ووقت الجاهزية */
+.menu-order-customer{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;font-size:14px}
+.menu-order-customer>div{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.menu-order-customer p{margin:0;display:flex;align-items:center;gap:6px;color:#475569;font-size:13px}
+.menu-order-phone{display:inline-flex;align-items:center;gap:5px;color:#0f766e;font-weight:700;text-decoration:none;direction:ltr}
+.menu-order-ready{display:flex;flex-direction:column;gap:8px;border-top:1px solid #e2e8f0;padding-top:10px}
+.menu-order-ready>span{font-size:12px;color:#475569}
+.menu-order-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.menu-order-chips button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;color:#334155}
+.menu-order-chips button.active{background:#0f766e;border-color:#0f766e;color:#fff;font-weight:700}
+.menu-order-ready-input{width:74px;border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px;font-size:13px;text-align:center}

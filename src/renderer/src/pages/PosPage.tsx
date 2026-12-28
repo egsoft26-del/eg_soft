@@ -14,6 +14,9 @@ import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
 import { acceptTableOrderDirect } from '../lib/tableOrderAccept'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
+import MenuOrderPanel from '../components/MenuOrderPanel'
+import { decideMenuOrder, releaseMenuOrder, startMenuOrderPoll, type MenuOrder } from '../lib/menuOrders'
+import { acceptMenuOrderDirect } from '../lib/menuOrderAccept'
 import { isMainDevice } from '../lib/deviceRole'
 import { useShopScreens } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
@@ -188,6 +191,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [tableOrderSaved, setTableOrderSaved] = useState('')
   // طلب اتحفظ محليًا والقرار ماوصلش للموقع: بنعيد القرار بس، من غير أوردر تاني.
   const tableOrderSavedRef = useRef<{ orderId: string; invoiceNumber: number } | null>(null)
+  // طلبات المنيو (دليفري/تيك أواي) من كود QR: نفس الفكرة، بس الطلب مالوش طاولة
+  // وفيه اسم ورقم وعنوان العميل، والكاشير بيحدد وقت الجاهزية مع القبول.
+  const [menuOrder, setMenuOrder] = useState<MenuOrder | null>(null)
+  const [menuOrderPending, setMenuOrderPending] = useState(0)
+  const [menuOrderBusy, setMenuOrderBusy] = useState(false)
+  const [menuOrderError, setMenuOrderError] = useState('')
+  const [menuOrderBlocked, setMenuOrderBlocked] = useState('')
+  const [menuOrderUnreachable, setMenuOrderUnreachable] = useState(false)
+  const [menuOrderLinked, setMenuOrderLinked] = useState(true)
+  const [menuOrderSaved, setMenuOrderSaved] = useState('')
+  // طلب اتحفظ محليًا والقرار ماوصلش للموقع: بنعيد القرار بس، من غير أوردر تاني.
+  const menuOrderSavedRef = useRef<{ orderId: string; invoiceNumber: number } | null>(null)
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
   // طلب واحد بس في الهوا لكل مورد، وفشل قريب مايعملش محاولة جديدة على طول.
@@ -495,6 +510,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     )
     return stop
   }, [tableOrderBlocked])
+
+  // نفس السؤال لطلبات المنيو، وبيقف وهو فيه نافذة طاولة مفتوحة عشان الكاشير
+  // يقرر طلب واحد في المرة. الطلب اللي اتساب بيرجع للطابور لوحده بعد 90 ثانية.
+  useEffect(() => {
+    if (!isMainDevice()) return
+    if (menuOrderBlocked) return
+    if (tableOrder) return
+    const stop = startMenuOrderPoll(
+      (order, pending) => { setMenuOrder(current => current || order); setMenuOrderPending(pending) },
+      (reason) => setMenuOrderBlocked(reason),
+      (reachable) => setMenuOrderUnreachable(!reachable),
+      (link) => setMenuOrderLinked(link === 'linked'),
+    )
+    return stop
+  }, [menuOrderBlocked, tableOrder])
 
   useEffect(() => {
     // الصالة بس هي الشاشة اللحظية (كل 4 ثواني). باقي التابات بتتحمل مرة واحدة والتحديث بإيد المستخدم.
@@ -1205,6 +1235,67 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setTableOrder(null); setTableOrderPending(0)
     } finally { setTableOrderBusy(false) }
   }
+
+  // قبول طلب منيو: اسم العميل ورقمه بيتسجلوا في قاعدة البرنامج لو الرقم جديد،
+  // والأوردر بيتحفظ هنا على طول بنفس خطوات الحفظ العادي (أسعارنا، خدمة وضريبة،
+  // خصم خامات، رقم فاتورة، تذاكر مطبخ) — الكاشير مابيدخلش شاشة التسجيل.
+  // القرار ووقت الجاهزية بيروحوا للموقع بعد الحفظ بس.
+  const acceptMenuOrder = async (order: MenuOrder, readyMinutes: number) => {
+    if (menuOrderBusy) return
+    setMenuOrderBusy(true); setMenuOrderError('')
+    try {
+      let invoiceNumber = 0
+      let missingStock: string[] | undefined
+      let newCustomer = false
+      const alreadySaved = menuOrderSavedRef.current?.orderId === order.id ? menuOrderSavedRef.current : null
+      if (alreadySaved) invoiceNumber = alreadySaved.invoiceNumber
+      else {
+        const saved = await acceptMenuOrderDirect({
+          order, kitchenOn: screens.kitchen, inventoryOn: screens.inventory, canPrint: canOpen('orders.print'),
+        })
+        if (!saved.ok) { setMenuOrderError(saved.error || 'تعذر حفظ الأوردر.'); return }
+        invoiceNumber = Number(saved.invoiceNumber || 0)
+        missingStock = saved.missingStock
+        newCustomer = Boolean(saved.newCustomer)
+        menuOrderSavedRef.current = { orderId: order.id, invoiceNumber }
+      }
+
+      const decision = await decideMenuOrder({ orderId: order.id, accept: true, appOrderNo: String(invoiceNumber || ''), readyMinutes })
+      if (!decision.ok) {
+        // الأوردر اتحفظ والعميل مستني: بنقولها صريحة بدل ما نرجع الطلب للطابور ونخاطر بأوردر تاني.
+        setMenuOrderError('الأوردر اتحفظ في الكاشير برقم ' + (invoiceNumber || '—') + '، لكن الرد ماوصلش للموقع: ' + (decision.message || 'حاول تاني') + '. دوس قبول تاني عشان يتبعت الرد لوحده.')
+        return
+      }
+
+      menuOrderSavedRef.current = null
+      setMenuOrder(null); setMenuOrderPending(0)
+      setMenuOrderSaved('اتحفظ أوردر ' + (order.kind === 'delivery' ? 'دليفري' : 'تيك أواي') + ' لـ ' + (order.customer_name || 'عميل')
+        + (invoiceNumber ? ' · فاتورة ' + invoiceNumber : '') + ' · جاهز بعد ' + readyMinutes + ' دقيقة'
+        + (newCustomer ? ' · العميل اتسجل جديد' : '')
+        + (missingStock?.length ? ' — خامات ناقصة ما اخصمتش: ' + missingStock.join('، ') : ''))
+      void refreshCurrentSection()
+    } finally { setMenuOrderBusy(false) }
+  }
+
+  // رفض طلب منيو: بيتسجل السبب عندنا وعند الموقع، والعميل بيشوف الجملة المكتوبة جنبه.
+  const refuseMenuOrder = async (order: MenuOrder, code: string, reason: string) => {
+    setMenuOrderBusy(true); setMenuOrderError('')
+    try {
+      const result = await decideMenuOrder({ orderId: order.id, accept: false, refuseCode: code, refuseReason: reason })
+      if (!result.ok) { setMenuOrderError(result.message || 'تعذر إرسال الرفض.'); return }
+      setMenuOrder(null); setMenuOrderPending(0)
+    } finally { setMenuOrderBusy(false) }
+  }
+
+  // لاحقًا: الطلب بيرجع للطابور بدل ما يفضل معلق على الجهاز ده.
+  const postponeMenuOrder = async (order: MenuOrder) => {
+    setMenuOrderBusy(true); setMenuOrderError('')
+    try {
+      const result = await releaseMenuOrder(order.id)
+      if (!result.ok) { setMenuOrderError(result.message || 'تعذر إرجاع الطلب.'); return }
+      setMenuOrder(null); setMenuOrderPending(0)
+    } finally { setMenuOrderBusy(false) }
+  }
   const tableOrderNoticeKind = tableOrderNotice({ mainDevice: isMainDevice(), linked: tableOrderLinked, unreachable: tableOrderUnreachable })
   // أول طلب على الطاولة: مفيش أوردر مفتوح عليها في الكاشير دلوقتي.
   const tableOrderOpenOnTable = (() => {
@@ -1417,6 +1508,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         {tableOrderNoticeKind === 'unreachable' && <div className="rail-notice">طلبات الطاولات مش واصلة دلوقتي. بنحاول نوصل للموقع تاني، والكاشير ياخد الطلبات من الشاشة عادي.</div>}
         {tableOrderNoticeKind === 'setup' && <div className="rail-notice">طلبات الطاولات هتشتغل بعد ما الفرع يتربط بحساب صاحب المطعم من شاشة الأجهزة.</div>}
         {tableOrderSaved && <div className="rail-notice">{tableOrderSaved}</div>}
+        {menuOrderSaved && <div className="rail-notice">{menuOrderSaved}</div>}
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
         <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}>الشركة المصنعة</button>
         <div className="rail-bottom">EGSOFT · POS</div>
@@ -1426,6 +1518,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       {tableOrder && <TableOrderPanel order={tableOrder} pending={tableOrderPending} busy={tableOrderBusy} error={tableOrderError}
         firstOnTable={!tableOrderOpenOnTable}
         onAccept={acceptTableOrder} onRefuse={refuseTableOrder} onLater={postponeTableOrder} />}
+      {!tableOrder && menuOrder && <MenuOrderPanel order={menuOrder} pending={menuOrderPending} busy={menuOrderBusy} error={menuOrderError}
+        onAccept={acceptMenuOrder} onRefuse={refuseMenuOrder} onLater={postponeMenuOrder} />}
     </div>
   )
 }

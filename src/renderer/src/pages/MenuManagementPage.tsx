@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { QrCode } from 'lucide-react'
 import { markMenuDirty, startMenuPush } from '../lib/menuPush'
 import { readSyncConfig } from '../lib/branchSync'
+import { pushBranchContacts } from '../lib/branchContacts'
 import { qrSvg } from '../lib/qr'
 import MenuMaterialsPage from './MenuMaterialsPage'
 import MenuRecipesPage from './MenuRecipesPage'
 import MenuChargesPage from './MenuChargesPage'
 import WiFiManagementPage from './WiFiManagementPage'
-import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree, Calculator, Wifi } from 'lucide-react'
+import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree, Calculator, Wifi, Phone } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
@@ -210,16 +211,6 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     else { setNotice('تم حذف الصنف'); markMenuDirty(); await load() }
   }
 
-  // رابط صفحة المنيو من إعدادات الفرع (بييجي من اللوحة)، وكود QR بيتطبع على ورقة واحدة.
-  const menuLink = useMemo(() => { const config = readSyncConfig(); return { url: config.menuUrl, slug: config.menuSlug } }, [])
-  const printMenuQr = async () => {
-    if (!menuLink.url) { setError('صفحة المنيو لسه ما اتظبطتش على الموقع، فمفيش كود يتطبع.'); return }
-    const shop = 'منيو الفرع'
-    const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كود QR للمنيو</title><style>body{font-family:Arial,Tahoma,sans-serif;text-align:center;padding:24px}h1{font-size:20px;margin:0 0 6px}p{color:#555;margin:0 0 18px;font-size:13px}svg{width:320px;height:320px}small{display:block;margin-top:12px;color:#666;font-size:11px;word-break:break-all}@page{size:A4;margin:12mm}</style></head><body><h1>امسح الكود تشوف المنيو</h1><p>' + shop + '</p>' + qrSvg(menuLink.url, 320) + '<small>' + menuLink.url + '</small></body></html>'
-    const result = await window.egsoft.printDocument(html)
-    if (!result.ok && !result.canceled) setError(result.message)
-  }
-
   return <div className="menu-admin-page menu-admin-v2" dir="rtl">
     <header className="menu-admin-header">
       <button className="menu-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>
@@ -310,12 +301,61 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
   const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>('menu')
   const [reloadKey, setReloadKey] = useState(0)
   const [qrError, setQrError] = useState('')
+  // أرقام المطعم اللي بتظهر للعميل في صفحة طلب المنيو: بيتكتبوا هنا، وبيترفعوا
+  // للوحة مع الحفظ، وصفحة العميل بتعرضهم لو الكاشير ما ردش على الطلب في 5 دقايق.
+  const [contactMobile, setContactMobile] = useState('')
+  const [contactLandline, setContactLandline] = useState('')
+  const [contactRestaurantId, setContactRestaurantId] = useState('')
+  const [contactBusy, setContactBusy] = useState(false)
+  const [contactNote, setContactNote] = useState('')
+  const [contactError, setContactError] = useState('')
+
+  useEffect(() => {
+    const db = supabase
+    if (!db) return
+    let active = true
+    void db.from('restaurants')
+      .select('id,phone,contact_mobile,contact_landline')
+      .order('is_active', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then(result => {
+        if (!active || result.error || !result.data) return
+        setContactRestaurantId(String(result.data.id || ''))
+        // أول مرة: بنعرض رقم المطعم المسجل قبل كده، عشان الخانة ما تبقاش فاضية بلا سبب.
+        setContactMobile(String(result.data.contact_mobile || result.data.phone || ''))
+        setContactLandline(String(result.data.contact_landline || ''))
+      })
+    return () => { active = false }
+  }, [])
+
+  const saveContacts = async () => {
+    const db = supabase
+    if (!db || !contactRestaurantId) { setContactError('تعذر قراءة بيانات المطعم. جرّب تحديث الشاشة.'); return }
+    const mobile = contactMobile.replace(/[^0-9+]/g, '').trim()
+    const landline = contactLandline.replace(/[^0-9+]/g, '').trim()
+    if (!mobile) { setContactError('رقم الموبايل مطلوب: هو اللي بيتعرض للعميل.'); return }
+    setContactBusy(true); setContactError(''); setContactNote('')
+    const saved = await db.from('restaurants')
+      .update({ contact_mobile: mobile, contact_landline: landline || null, updated_at: new Date().toISOString() })
+      .eq('id', contactRestaurantId)
+    if (saved.error) { setContactError(describeDbError(saved.error, 'تعذر حفظ أرقام المطعم')); setContactBusy(false); return }
+    // الرفع للموقع: الأرقام اللي العميل بيشوفها في صفحة الطلب. فشل الرفع مايلغيش الحفظ.
+    const pushed = await pushBranchContacts(mobile, landline)
+    setContactBusy(false)
+    if (!pushed.ok) setContactError('الأرقام اتحفظت في البرنامج، لكن ما وصلتش للموقع: ' + pushed.message + ' — اضغط حفظ تاني بعد شوية.')
+    else setContactNote('الأرقام اتحفظت ووصلت لصفحة الطلب على الموقع.')
+  }
+
   // رابط صفحة المنيو من إعدادات الفرع (بييجي من اللوحة)، وكود QR بيتطبع على ورقة واحدة.
   const menuLink = useMemo(() => { const config = readSyncConfig(); return { url: config.menuUrl, slug: config.menuSlug } }, [])
   const printMenuQr = async () => {
     setQrError('')
     if (!menuLink.url) { setQrError('صفحة المنيو لسه ما اتظبطتش على الموقع، فمفيش كود يتطبع.'); return }
-    const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كود QR للمنيو</title><style>body{font-family:Arial,Tahoma,sans-serif;text-align:center;padding:24px}h1{font-size:20px;margin:0 0 6px}p{color:#555;margin:0 0 18px;font-size:13px}svg{width:320px;height:320px}small{display:block;margin-top:12px;color:#666;font-size:11px;word-break:break-all}@page{size:A4;margin:12mm}</style></head><body><h1>امسح الكود تشوف المنيو</h1><p>منيو الفرع</p>' + qrSvg(menuLink.url, 320) + '<small>' + menuLink.url + '</small></body></html>'
+    const contact = contactMobile.trim()
+    // الورقة بتتقري من بعيد: الكود كبير، والكلام اللي تحته بيقول إن العميل يقدر يطلب
+    // دليفري أو تيك أواي، ورقم المطعم لو حصلت مشكلة في الطلب.
+    const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كود QR للمنيو</title><style>body{font-family:Arial,Tahoma,sans-serif;text-align:center;padding:24px}h1{font-size:26px;margin:0 0 6px}p{color:#444;margin:0 0 16px;font-size:16px}svg{width:320px;height:320px}small{display:block;margin-top:12px;color:#666;font-size:11px;word-break:break-all}b.phone{display:block;margin-top:14px;font-size:18px;direction:ltr}@page{size:A4;margin:12mm}</style></head><body><h1>امسح الكود واطلب من المنيو</h1><p>دليفري أو تيك أواي · منيو الفرع</p>' + qrSvg(menuLink.url, 320) + (contact ? '<b class="phone">' + contact + '</b>' : '') + '<small>' + menuLink.url + '</small></body></html>'
     const result = await window.egsoft.printDocument(html)
     if (!result.ok && !result.canceled) setQrError(result.message)
   }
@@ -342,6 +382,22 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
       <button className={tab === 'charges' ? 'active' : ''} onClick={() => setTab('charges')}><Calculator size={15}/> الخدمة والضريبة</button>
       <button className={tab === 'wifi' ? 'active' : ''} onClick={() => setTab('wifi')}><Wifi size={15}/> خدمة الواي فاي</button>
     </nav>
+    <section className="menu-contacts">
+      <div className="menu-contacts-title">
+        <Phone size={15}/>
+        <div>
+          <b>أرقام المطعم للعملاء</b>
+          <small>بتظهر في صفحة طلب المنيو لو الكاشير ما ردش على طلب دليفري أو تيك أواي في 5 دقايق.</small>
+        </div>
+      </div>
+      <div className="menu-contacts-fields">
+        <label>موبايل<input value={contactMobile} onChange={event => setContactMobile(event.target.value)} placeholder="01xxxxxxxxx" inputMode="tel" dir="ltr" maxLength={20}/></label>
+        <label>أرضي<input value={contactLandline} onChange={event => setContactLandline(event.target.value)} placeholder="اختياري" inputMode="tel" dir="ltr" maxLength={20}/></label>
+        <button onClick={() => void saveContacts()} disabled={contactBusy || !contactRestaurantId}>{contactBusy ? 'بيتحفظ...' : 'حفظ الأرقام'}</button>
+      </div>
+      {contactError ? <div className="menu-contacts-error">{contactError}</div> : null}
+      {contactNote ? <div className="menu-contacts-note">{contactNote}</div> : null}
+    </section>
     <div className="menu-workspace-content">
       {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack} canOpen={canOpen}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey} canOpen={canOpen}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey} canOpen={canOpen}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey} canOpen={canOpen}/> : <WiFiManagementPage key={reloadKey} canOpen={canOpen}/>}
     </div>
