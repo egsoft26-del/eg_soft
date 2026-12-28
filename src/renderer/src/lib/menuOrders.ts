@@ -142,7 +142,10 @@ export const startMenuOrderPoll = (onOrder: (order: MenuOrder, pending: number) 
   const tick = async () => {
     if (stopped) return
     if (!isMainDevice()) return
-    if (document.visibilityState === 'hidden' || busy) { schedule(3000); return }
+    // مفيش شرط على ظهور النافذة بقصد: الكاشير بيسيب البرنامج مفتوح ويفتح المتصفح،
+    // وطلبات العملاء لازم تتاخد وهو مش شايف البرنامج. الوقوف على visibility كان
+    // بيخلي الطلب يقعد على اللوحة من غير ما حد ياخده.
+    if (busy) { schedule(3000); return }
     if (!syncRegistered(readSyncConfig())) { failures = 0; onLink?.('unlinked'); schedule(LINK_RECHECK); return }
     onLink?.('linked')
     busy = true

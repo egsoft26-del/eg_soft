@@ -142,7 +142,10 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
     if (stopped) return
     // لو الدور اتغيّر والنسخة بقت فرعي في نص التشغيل، بنقف من غير ما نكمل سؤال.
     if (!isMainDevice()) return
-    if (document.visibilityState === 'hidden' || busy) { schedule(3000); return }
+    // مفيش شرط على ظهور النافذة بقصد: الكاشير بيسيب البرنامج مفتوح ويفتح المتصفح،
+    // وطلبات العملاء لازم تتاخد وهو مش شايف البرنامج. الوقوف على visibility كان
+    // بيخلي الطلب يقعد على اللوحة من غير ما حد ياخده.
+    if (busy) { schedule(3000); return }
     // الفرع لسه مش مربوط بحساب صاحب المطعم: بنقرا الإعدادات المحلية بس، من غير أي طلب للموقع،
     // والسؤال بيرجع لوحده أول ما الربط يتم. دي حالة إعداد، فمش بنحسبها فشل اتصال.
     if (!syncRegistered(readSyncConfig())) { failures = 0; onLink?.('unlinked'); schedule(LINK_RECHECK); return }

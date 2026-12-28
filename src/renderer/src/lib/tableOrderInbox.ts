@@ -165,7 +165,8 @@ export const cleanupDeviceOrders = async (): Promise<void> => {
   } catch { /* التنضيف مش مستعجل */ }
 }
 
-// سؤال دوري لطابور الجهاز: كل 3 ثواني، وبيقف لما الشاشة تكون مش ظاهرة.
+// سؤال دوري لطابور الجهاز: كل 3 ثواني، وشغال والنافذة في الخلفية كمان — الطلب
+// اللي بيتاخد هنا طلب عميل مستني، فما ينفعش يتأجل لحد ما حد يبص على البرنامج.
 export const startDeviceInboxPoll = (deviceId: string, onOrder: (row: DeviceOrderRow) => void): (() => void) => {
   if (!String(deviceId || '').trim()) return () => {}
   let stopped = false
@@ -174,7 +175,7 @@ export const startDeviceInboxPoll = (deviceId: string, onOrder: (row: DeviceOrde
   const schedule = (delay: number) => { window.clearTimeout(timer); timer = window.setTimeout(tick, delay) }
   const tick = async () => {
     if (stopped) return
-    if (document.visibilityState === 'hidden' || busy) { schedule(POLL_MS); return }
+    if (busy) { schedule(POLL_MS); return }
     busy = true
     try {
       const rows = await readDeviceInbox(deviceId)
@@ -196,7 +197,7 @@ export const startDecisionRelay = (onError?: (message: string) => void): (() => 
   const schedule = (delay: number) => { window.clearTimeout(timer); timer = window.setTimeout(tick, delay) }
   const tick = async () => {
     if (stopped) return
-    if (document.visibilityState === 'hidden' || busy) { schedule(RELAY_MS); return }
+    if (busy) { schedule(RELAY_MS); return }
     busy = true
     try {
       const rows = await readDecisionsToRelay()

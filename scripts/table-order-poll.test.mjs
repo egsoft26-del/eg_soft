@@ -131,3 +131,25 @@ test('الرئيسي والفرع مربوط والموقع شغال: سؤال �
   assert.equal(tableOrderNotice({ mainDevice: true, linked: true, unreachable: state.unreachable }), '')
   stop()
 })
+
+
+test('النافذة في الخلفية: طلب الطاولة بيتاخد برضه', async () => {
+  const env = installBrowser({ role: 'main', config: linkedConfig, reachable: true })
+  // نفس اللحظة اللي بيفتح فيها الكاشير المتصفح: النافذة بقت مش ظاهرة
+  globalThis.document = { visibilityState: 'hidden' }
+  const { stop } = startPoll()
+  await env.drain(2)
+  assert.ok(env.calls.length > 0, 'السؤال وقف لما النافذة اختفت')
+  stop()
+})
+
+test('مفيش سؤال بطلبات العملاء بيقف على ظهور النافذة', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const { dirname, join } = await import('node:path')
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+  for (const file of ['tableOrders.ts', 'menuOrders.ts', 'tableOrderInbox.ts', 'orderDetails.ts']) {
+    const source = readFileSync(join(root, 'src/renderer/src/lib', file), 'utf8')
+    assert.doesNotMatch(source, /document\.visibilityState === 'hidden'/, file + ' لسه بيقف لما النافذة تختفي')
+  }
+})
