@@ -3,7 +3,8 @@ import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { screenEnabled, useShopScreens } from '../lib/shopScreens'
-import { announceOrderReady, warmUpVoices, type AnnouncementLanguagePreference } from '../lib/readyAnnouncement'
+import { announceOrderReady, type AnnouncementLanguagePreference } from '../lib/readyAnnouncement'
+import { clipFiles } from '../lib/announcerClipFiles'
 import { compareReceptionOrders, normalizeOrderSections, orderAllSectionsDone, orderFinishedAt, orderHasFinishedSection, orderInSections, orderSectionStates, sectionStateLabel, sectionsLabel } from '../lib/kdsSections'
 
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; order_types: string[] | null; announce_ready: boolean; announce_language: string; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
@@ -110,8 +111,6 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     try { await loadInner() } finally { inFlightRef.current = false }
   }, [loadInner])
   useEffect(() => { void load() }, [load])
-  // أصوات الجهاز بتتحمّل مرة واحدة، عشان أول أوردر مايتكلمش بالجرس بالغلط.
-  useEffect(() => warmUpVoices(), [])
   useEffect(() => {
     if (!supabase) return
     const clockTimer = window.setInterval(() => setClock(Date.now()), 1000)
@@ -157,9 +156,9 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     for (const order of fresh) {
       const table = tables.find(row => row.id === order.table_id)
       // الصالة بتنادي بالترابيزة، والتيك أواي والدليفري برقم الأوردر بس.
-      announceOrderReady(
+      void announceOrderReady(
         { order_number: order.order_number, table_number: table?.table_number ?? null },
-        { withTable: order.order_type === 'dine_in', language: station.announce_language as AnnouncementLanguagePreference }
+        { files: clipFiles, withTable: order.order_type === 'dine_in', language: station.announce_language as AnnouncementLanguagePreference }
       )
     }
   }, [visibleOrders, station, tables])
