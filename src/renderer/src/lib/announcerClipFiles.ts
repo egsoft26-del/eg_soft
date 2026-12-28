@@ -4,7 +4,7 @@
 // الملف ده هو المكان الوحيد اللي بيعرف فيت؛ باقي الكود بياخد الخريطة كمعامل،
 // عشان يفضل قابل للاختبار من غير بناء.
 
-export const clipFiles = import.meta.glob('../assets/announcer/*/*.{ogg,mp3,wav,m4a}', {
+export const clipFiles = import.meta.glob('../assets/announcer/*/*.{opus,ogg,mp3,wav,m4a}', {
   eager: true,
   query: '?url',
   import: 'default'

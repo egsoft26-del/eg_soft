@@ -86,7 +86,7 @@ export const announcementClips = (
 // خريطة الملفات جاية من announcerClipFiles.ts (فيت)، وبتتبعت كمعامل عشان الكود يفضل قابل للاختبار.
 export type ClipFileMap = Record<string, string>
 
-const extensions = ['ogg', 'mp3', 'wav', 'm4a']
+const extensions = ['opus', 'ogg', 'mp3', 'wav', 'm4a']
 
 export const clipUrl = (files: ClipFileMap, language: AnnouncementLanguage, key: string): string | null => {
   for (const extension of extensions) {

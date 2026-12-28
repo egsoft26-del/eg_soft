@@ -19,6 +19,11 @@ export default defineConfig({
     root: resolve(__dirname, 'src/renderer'),
     // الملفات بتتحمل من file:// في النسخة المثبتة، فأي مسار بيبدأ بـ/ بيروح لجذر القرص (C:/) ومالوش وجود.
     base: './',
-    build: { rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') } }
+    // مقاطع الصوت الاحترافي بتتحط كملفات مستقلة مش base64 جوه الجافاسكريبت:
+    // الحزمة تفضل صغيرة، والمقاطع تتقرا مرة وتتخزن في الكاش بدل ما تتحمّل مع كل تحميل للصفحة.
+    build: {
+      assetsInlineLimit: 0,
+      rollupOptions: { input: resolve(__dirname, 'src/renderer/index.html') }
+    }
   }
 })

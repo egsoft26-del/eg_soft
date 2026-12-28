@@ -4,7 +4,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import './harness/register-renderer-harness.mjs'
@@ -149,4 +149,17 @@ test('العمود والترحيل بتاع الإعلان موجودين', () 
   assert.match(table[1], /"announce_language" "text" DEFAULT 'auto'::"text" NOT NULL/)
   const backend = readFileSync(join(root, 'src', 'main', 'backend.ts'), 'utf8')
   assert.match(backend.match(/const MIGRATIONS = \[([^\]]*)\]/)[1], /'12-ready-announcement\.sql'/)
+})
+
+test('المقاطع المتسطّبة في البرنامج كاملة للغتين', () => {
+  const dir = join(root, 'src', 'renderer', 'src', 'assets', 'announcer')
+  for (const language of ['ar', 'en']) {
+    const files = readdirSync(join(dir, language)).map(name => name.replace(/\.[a-z0-9]+$/i, ''))
+    const keys = Object.keys(clipTexts(language))
+    const missing = keys.filter(key => !files.includes(key))
+    const extra = files.filter(name => !keys.includes(name))
+    assert.deepEqual(missing, [], language + ': مقاطع ناقصة')
+    assert.deepEqual(extra, [], language + ': ملفات بأسماء مش معروفة')
+    assert.equal(files.length, clipCount(language))
+  }
 })

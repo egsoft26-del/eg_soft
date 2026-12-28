@@ -60,6 +60,10 @@ jobs:
       - name: Check the schema for missing row-level security
         run: node scripts/check-schema.mjs
 
+      # مقاطع الصوت الاحترافي هي الصوت الوحيد لإعلان الريسيبشن: مقطع ناقص = إعلان ناقص.
+      - name: Check the recorded announcement clips
+        run: node scripts/check-announcer-clips.mjs
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer
