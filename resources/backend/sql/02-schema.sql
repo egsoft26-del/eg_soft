@@ -3464,6 +3464,9 @@ CREATE TABLE IF NOT EXISTS "public"."wifi_sessions" (
     "ended_at" timestamp with time zone,
     "status" "text" DEFAULT 'running'::"text" NOT NULL,
     "charged_amount" numeric DEFAULT 0 NOT NULL,
+    -- أسعار الواي فاي وقت بدء الجلسة: الجلسة بتتحاسب على اللي كان متسجل لحظة بدايتها،
+    -- مش على تغيير في الأسعار بعد كده. العمود ده كان ناقص من السكيما المحلية.
+    "price_snapshot" "jsonb",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "printed_at" timestamp with time zone,
     CONSTRAINT "wifi_sessions_billing_scope_check" CHECK (("billing_scope" = ANY (ARRAY['table'::"text", 'device'::"text"]))),
