@@ -8,14 +8,14 @@ import { backupStatus, backupsDir, runDailyBackup } from './backup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
-import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
+import { deviceRunsLocalDatabase, readDeviceRoleMarker, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
 import { applyFirewallRules, firewallStatusNow } from './firewall'
 import { verifyLicencePassword } from './licence-password'
 import { installCodeAccepted } from './installProof.ts'
 import { seedInstalledBranchCode } from './installerBranchCode.ts'
 import { startInstallGate } from './installGate.ts'
 import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
-import { rediscoverMain, runConnectionTest } from './connectionTest'
+import { mainConnectionStatus, rediscoverMain, runConnectionTest } from './connectionTest'
 import { readCachedServer, readPublishedAddress } from './mainAddress'
 import { readFirewallStatus } from './firewall'
 import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, gatewayProcessInfo, runGatewayOnlyMode } from './gateway-daemon'
@@ -82,6 +82,9 @@ const readBackendConfig = (): { managed: boolean } => {
   // المثبّت هو اللي بيحدد الدور: جهاز فرعي مايشغّلش قاعدة بيانات ولا مرة، ومفيش أي مسار
   // في البرنامج بيغيّر الاختيار ده (شاشة إعدادات الجهاز مابقاش فيها دور ولا عنوان ولا مفتاح).
   if (installerDevice) return { managed: deviceRunsLocalDatabase(installerDevice) }
+  // ملف المثبّت مش موجود، بس علامة الدور بتقول إن الجهاز ده اتسطّب فرع قبل كده:
+  // مايشغّلش قاعدة بيانات محلية على نفسه، وإلا يبقى بيدوّر على نفسه بدل الرئيسي.
+  if (readDeviceRoleMarker(dataRootChoice.root) === 'sub') return { managed: false }
   try {
     if (!existsSync(backendConfigPath())) {
       // نسخة مسطّبة على جهاز محل بتدير قاعدة بياناتها بنفسها من أول تشغيل.
@@ -496,8 +499,11 @@ ipcMain.handle('egsoft:device-info', () => {
 // اختبار الاتصال: بيعمل طلبات حقيقية من العملية الرئيسية عشان يفرّق بين «الجهاز مش موجود»،
 // و«المنفذ مقفول»، و«المفتاح مرفوض»، و«قاعدة البيانات واقعة» — والواجهة بتقول النتيجة بالعربي.
 ipcMain.handle('egsoft:connection-test', () => runConnectionTest(installerDevice, readBackendConfig().managed))
-// «دوّر على الجهاز الرئيسي»: بيعيد البحث بالاسم والعنوان ويعمل مسح للشبكة لو الاتنين ماردوش.
+// «دوّر على الجهاز الرئيسي»: بيعيد البحث بالكود والكاش ويعمل مسح للشبكة لو الاتنين ماردوش.
 ipcMain.handle('egsoft:connection-recover', () => rediscoverMain(installerDevice))
+// شاشة الدخول بتسأل قبل ما تقول «تعذر تحميل المستخدمين»: إيه المرحلة اللي وقفت بالظبط؟
+// نفس التشخيص اللي في اختبار الاتصال، فالرسالة على شاشة الدخول بتقول السبب الحقيقي.
+ipcMain.handle('egsoft:main-connection', () => mainConnectionStatus(installerDevice, readBackendConfig().managed))
 // البوابة ماتت وهي شغالة (أو حد قفلها): بنشغّلها تاني من غير ما حد يقفل البرنامج.
 ipcMain.handle('egsoft:gateway-restart', () => ensureGatewayRunning(backendState().apiKey))
 ipcMain.handle('egsoft:gateway-info', async () => {

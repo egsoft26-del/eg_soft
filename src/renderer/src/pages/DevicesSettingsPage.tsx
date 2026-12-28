@@ -290,7 +290,8 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void; is
       <h2><Server size={17}/> نوع الجهاز</h2>
       <div className="devices-summary">
         <div><small>الدور</small><b>{role === 'client' ? 'جهاز فرعي' : 'جهاز رئيسي'}</b></div>
-        <div><small>عنوان الاتصال</small><b dir="ltr">{saved.url || '—'}</b></div>
+        {/* على الرئيسي: العنوان اللي الأجهزة الفرعية بتوصل منه (مش عنوان الجهاز لنفسه). */}
+        <div><small>عنوان الاتصال</small><b dir="ltr">{role === 'client' ? (saved.url || '—') : (hostUrl || ipUrl || '—')}</b></div>
         <div><small>اسم الجهاز</small><b>{info?.hostname || '—'}</b></div>
       </div>
       {installed?.problem && <div className="devices-error">{installed.problem}</div>}

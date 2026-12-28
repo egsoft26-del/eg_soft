@@ -19,6 +19,15 @@ const os = require('node:os');
 const { Pool } = require('pg');
 const config = require('./config.json');
 
+// البوابة بتخدم الأجهزة الفرعية من الشبكة، فعمرها ما تسمع على اللوكال هوست بس:
+// إعداد قديم فيه 127.0.0.1 بيخلي الأجهزة التانية ما توصلهاش أبداً، وأي جهاز بياخد
+// العنوان ده بيدوّر على نفسه. لو الإعداد فيه لوكال هوست بنسمع على كل واجهات الشبكة.
+const bindHost = (() => {
+  const wanted = String(config.bind || '').trim();
+  if (!wanted || /^(127\.|localhost$|::1$)/i.test(wanted)) return '0.0.0.0';
+  return wanted;
+})();
+
 const pool = new Pool({
   host: config.db.host,
   port: config.db.port,
@@ -130,6 +139,9 @@ function identity() {
     branchCode: branchCode(),
     hostname: machineName(),
     port: config.port,
+    // الواجهة اللي البوابة سامعة عليها: 0.0.0.0 معناه كل واجهات الشبكة، والفرع بيقدر
+    // يعرف منها إن الرئيسي سامع على الشبكة مش على اللوكال هوست بس.
+    bind: bindHost,
     addresses: localAddresses(),
   };
 }
@@ -345,7 +357,9 @@ async function handleLoginUsers(req, res) {
     });
   } catch (error) {
     console.error('login-users error:', error.message);
-    return sendJson(res, 500, { error: 'تعذر تحميل قائمة المستخدمين.' });
+    // كود واضح مع الرسالة: الفرع بيفرّق بين «الخدمة مش شغالة خالص» و«الخدمة شغالة بس
+    // قاعدة البيانات واقعة» عشان يقول للكاشير السبب الحقيقي بدل رسالة عامة.
+    return sendJson(res, 500, { error: 'تعذر تحميل قائمة المستخدمين من قاعدة البيانات على الجهاز الرئيسي.', code: 'database_down' });
   }
 }
 
@@ -661,6 +675,33 @@ const server = http.createServer(async (req, res) => {
     // أكواد طاولات الفرع اللي الرئيسي جابها من الموقع: الفرع بيرسم ورقة QR منها،
     // من غير أي مفتاح ولا طلب للموقع من جهاز الفرع.
     if (url.pathname === '/gateway/table-qr') return sendJson(res, 200, tableQr());
+    // صفحة بسيطة على العنوان نفسه: صاحب المحل لما يكتب عنوان الجهاز الرئيسي في المتصفح
+    // كان بيشوف صفحة فاضية ويحسب إن الاتصال واقع. الصفحة دي بتقول إن الخدمة شغالة وبتعرض
+    // اسم الجهاز وكود المحل، فالتأكد مابقتش محتاجة مسار طويل.
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      const info = identity();
+      const rows = [
+        ['الخدمة', 'EG SOFT gateway'],
+        ['حالة الخدمة', 'شغالة'],
+        ['اسم الجهاز', info.hostname || '-'],
+        ['كود المحل', info.shopCode || info.shopId || '-'],
+        ['كود الفرع', info.branchCode || '-'],
+        ['المنفذ', String(info.port)],
+        ['العناوين', info.addresses.map((entry) => entry.address).join(', ') || '-']
+      ];
+      const body = '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">'
+        + '<title>EG SOFT gateway</title>'
+        + '<style>body{font-family:Segoe UI,Tahoma,sans-serif;background:#f4f6f9;color:#263244;margin:0;padding:32px}'
+        + 'main{max-width:520px;margin:auto;background:#fff;border-radius:12px;padding:24px;box-shadow:0 2px 12px rgba(0,0,0,.08)}'
+        + 'h1{font-size:18px;margin:0 0 4px}p{color:#5b6878;font-size:13px;margin:0 0 16px}'
+        + 'table{width:100%;border-collapse:collapse;font-size:13px}td{padding:6px 0;border-bottom:1px solid #eef1f5}'
+        + 'td:first-child{color:#7b8798;width:40%}.ok{color:#1d9a53;font-weight:700}</style>'
+        + '<main><h1>EG SOFT gateway</h1><p>خدمة الاتصال بين أجهزة الكاشير شغالة على الجهاز ده.</p><table>'
+        + rows.map(([key, value]) => '<tr><td>' + key + '</td><td>' + (key === 'حالة الخدمة' ? '<span class="ok">' + value + '</span>' : value) + '</td></tr>').join('')
+        + '</table></main></html>';
+      res.writeHead(200, { ...CORS, 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+      return res.end(body);
+    }
     if (url.pathname === '/health') {
       // الاختبار الحقيقي اللي الكاشير بيعمله: الجهاز بيرد؟ الخدمة هي خدمة البرنامج؟
       // المفتاح مقبول؟ قاعدة البيانات شغالة؟ الخدمة بترد 200 حتى لو القاعدة واقعة،
@@ -704,15 +745,15 @@ function start() {
     const onListening = () => {
       server.removeListener('error', onError);
       const addresses = localAddresses();
-      console.log('EG SOFT gateway شغالة على ' + (config.bind || '0.0.0.0') + ':' + config.port);
+      console.log('EG SOFT gateway شغالة على ' + bindHost + ':' + config.port);
       console.log('عناوين الجهاز على الشبكة: ' + (addresses.map((entry) => entry.address + ':' + config.port).join(', ') || 'مفيش واجهة شبكة'));
       console.log('PostgREST: ' + config.postgrestUrl);
       console.log('قاعدة البيانات: ' + config.db.host + ':' + config.db.port + '/' + config.db.database);
-      resolve({ port: config.port, bind: config.bind || '0.0.0.0', addresses });
+      resolve({ port: config.port, bind: bindHost, addresses });
     };
     server.once('error', onError);
     server.once('listening', onListening);
-    server.listen(config.port, config.bind || '0.0.0.0');
+    server.listen(config.port, bindHost);
   });
   return started;
 }

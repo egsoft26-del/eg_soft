@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { probeGateway, urlForHost } from './netAddress'
+import { DEFAULT_GATEWAY_PORT, probeGateway, urlForHost } from './netAddress'
 import { stopListenerOnPort } from './startup'
 
 // بوابة الاتصال (البورت اللي الأجهزة الفرعية بتتكلم معاه) كانت بتشتغل جوه البرنامج نفسه،
@@ -10,7 +10,7 @@ import { stopListenerOnPort } from './startup'
 // حتى لو قاعدة البيانات لسه شغالة. هنا البوابة بقت عملية مستقلة بتفضل شغالة بعد قفل البرنامج،
 // وبتقوم مع الويندوز زي قاعدة البيانات بالظبط، والبرنامج بيراقبها ويشغّلها تاني لو وقعت.
 
-export const GATEWAY_PORT = 8000
+export const GATEWAY_PORT = DEFAULT_GATEWAY_PORT
 // رقم طريقة تشغيل البوابة. بيتغير لما طريقة التشغيل نفسها تتغيّر (زي ما البوابة بقت عملية
 // مستقلة بدل ما تخدم جوه البرنامج)، عشان أي بوابة شغالة من نسخة قديمة تقوم من جديد بعد
 // الترقية بدل ما تفضل ماسكة المنفذ بالسلوك القديم.

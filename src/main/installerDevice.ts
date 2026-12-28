@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { normalizeServerUrl } from './netAddress.ts'
 
 // دور الجهاز بيتحدد وقت التثبيت، مش من جوه البرنامج.
 // المثبّت بيسأل: الجهاز ده رئيسي ولا فرعي؟ ولو فرعي، بياخد كود الاتصال من الجهاز الرئيسي،
@@ -89,22 +90,27 @@ const readIni = (file: string): Record<string, string> => {
 // الكود بيشيل العنوان الرقمي في ip= كاحتياطي، ورقم المحل في shop= عشان الفرع يتأكد من المحل.
 export type ConnectLink = { url: string; key: string; fallbackUrl: string; shopId: string; branchName: string; currency: string }
 
-const HOST_URL = /^https?:\/\/[A-Za-z0-9.\-]+(:\d{1,5})?$/i
+const HOST_URL = /^https?:\/\/[A-Za-z0-9.\-]+(:\d{1,5})?\/?$/i
 
 export const parseConnectLink = (value: string): ConnectLink | null => {
   const text = String(value || '').trim()
   if (!/^egsoft:\/\/connect\?/i.test(text)) return null
   let parsed: URL
   try { parsed = new URL(text) } catch { return null }
-  const url = String(parsed.searchParams.get('url') || '').trim().replace(/\/+$/, '')
+  const rawUrl = String(parsed.searchParams.get('url') || '').trim()
   const key = String(parsed.searchParams.get('key') || '').trim()
-  if (!HOST_URL.test(url)) return null
+  if (!HOST_URL.test(rawUrl)) return null
+  // العنوان بالشكل اللي البرنامج بيتعامل بيه: http://اسم:منفذ. لو الكود جاي من غير منفذ
+  // أو المنفذ ملزوق في الاسم، بيتصلّح هنا مرة واحدة وبعدها كل حاجة بتقراه سليمة.
+  const url = normalizeServerUrl(rawUrl)
+  if (!url) return null
   if (!key) return null
-  const fallback = String(parsed.searchParams.get('ip') || '').trim().replace(/\/+$/, '')
+  const rawFallback = String(parsed.searchParams.get('ip') || '').trim()
+  const fallback = HOST_URL.test(rawFallback) ? normalizeServerUrl(rawFallback) : ''
   return {
     url,
     key,
-    fallbackUrl: HOST_URL.test(fallback) && fallback !== url ? fallback : '',
+    fallbackUrl: fallback && fallback !== url ? fallback : '',
     shopId: /^[A-Za-z0-9]{6,32}$/.test(String(parsed.searchParams.get('shop') || '').trim()) ? String(parsed.searchParams.get('shop') || '').trim() : '',
     branchName: String(parsed.searchParams.get('branch') || '').trim(),
     currency: normalizeCurrency(parsed.searchParams.get('currency'))
@@ -127,6 +133,15 @@ export const roleMarkerPath = (dataRoot: string): string => join(dataRoot, 'devi
 
 export const writeDeviceRoleMarker = (dataRoot: string, role: InstallerDeviceRole): void => {
   try { writeFileSync(roleMarkerPath(dataRoot), '[device]\r\nrole=' + role + '\r\n') } catch { /* مش مشكلة: الترقية هتسأل من جديد */ }
+}
+
+// الدور اللي البرنامج كتبه آخر تشغيل. بيتقرا لما ملف المثبّت يكون مش موجود (اتمسح أو اتنقل):
+// جهاز اتسطّب فرع مايصحّش يرجع يشغّل قاعدة بيانات محلية على نفسه ويقعد لوحده.
+export const readDeviceRoleMarker = (dataRoot: string): InstallerDeviceRole | '' => {
+  try {
+    const values = readIni(roleMarkerPath(dataRoot))
+    return values.role === 'sub' ? 'sub' : values.role === 'main' ? 'main' : ''
+  } catch { return '' }
 }
 
 // الجهاز الرئيسي بس هو اللي بيشغّل قاعدة بيانات محلية. أي حاجة تانية (فرعي، أو نسخة قديمة

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { createFetchWithTimeout } from './fetchTimeout'
 import { clearStaleSessions, launchScopedStorage } from './sessionScope'
+import { normalizeServerUrl } from './serverUrl'
 
 // جلسة الدخول بتتحفظ تحت رقم التشغيل اللي العملية الرئيسية بتديه لكل نافذة، فكل مرة البرنامج
 // يتقفل ويتفتح تاني بيبدأ من شاشة الدخول ويطلب المستخدم والباسورد من الأول.
@@ -29,12 +30,14 @@ export const readDeviceConfig = () => {
     // مفيش رجوع للاحتياطي عشان مايتوصلش بمشروع تاني بالغلط.
     const resolvedUrl = window.localStorage.getItem('egsoft.server.url') || ''
     const resolvedKey = window.localStorage.getItem('egsoft.server.key') || ''
-    return { url: resolvedUrl || installed.url, key: resolvedKey || installed.key, role: 'client', name: window.localStorage.getItem('egsoft.device.name') || '' }
+    // العنوان بيتصلّح هنا: أي قيمة قديمة اتخزنت ناقصة (اسم من غير منفذ، أو اسم التزق فيه
+    // المنفذ) بتتحوّل لـhttp://اسم:منفذ قبل ما العميل يتبني، عشان الطلبات ما تروحش لعنوان مكسور.
+    return { url: normalizeServerUrl(resolvedUrl || installed.url), key: resolvedKey || installed.key, role: 'client', name: window.localStorage.getItem('egsoft.device.name') || '' }
   }
   const savedUrl = window.localStorage.getItem('egsoft.server.url') || ''
   const savedKey = window.localStorage.getItem('egsoft.server.key') || ''
   return {
-    url: savedUrl || fallbackUrl,
+    url: normalizeServerUrl(savedUrl || fallbackUrl),
     key: savedKey || fallbackKey,
     role: window.localStorage.getItem('egsoft.device.role') || '',
     name: window.localStorage.getItem('egsoft.device.name') || ''

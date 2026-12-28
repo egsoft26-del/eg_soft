@@ -820,7 +820,30 @@ const startServices = async (secrets: Secrets) => {
   if (!gateway.ok) throw new StartupError('تشغيل البوابة', gateway.message || 'the gateway did not open port ' + PORTS.gateway)
   setState({ gatewayMode: gateway.mode })
   log('gateway ready (' + gateway.mode + ')')
+
+  // البوابة لازم تكون سامعة على واجهة الشبكة مش على اللوكال هوست بس. بوابة من تنصيب قديم
+  // (أو بإعداد قديم) ممكن تكون ماسكة المنفذ على 127.0.0.1، وساعتها الأجهزة الفرعية عمرها
+  // ما هتوصل، والاختبار الذاتي على الرئيسي بيفضل أخضر لأنه بيختبر نفسه. بنقيس ونصلّح.
+  const bind = await gatewayBindAddress()
+  if (bind && isLoopbackBind(bind)) {
+    log('the gateway is listening on ' + bind + ' only, restarting it on the network interface')
+    stopGateway()
+    await stopListenerOnPort(GATEWAY_PORT, runCommand)
+    await waitForPortClosed(GATEWAY_PORT, 8000)
+    const restarted = await ensureGatewayRunning(anonKeyFor(secrets))
+    const after = await gatewayBindAddress()
+    log('gateway bind after restart: ' + (after || 'unknown') + ' (ok: ' + restarted.ok + ')')
+    setState({ gatewayMode: restarted.mode })
+  }
 }
+
+// الواجهة اللي البوابة سامعة عليها، من /health.
+const gatewayBindAddress = async (): Promise<string> => {
+  const probe = await probeGateway(urlForHost('127.0.0.1', GATEWAY_PORT), { timeoutMs: 3000 })
+  return probe.bind || ''
+}
+
+const isLoopbackBind = (bind: string) => /^(127\.|localhost$|::1$)/i.test(String(bind || '').trim())
 
 // اقتراح للمسؤول، بيتحط في «تفاصيل للمسؤول» بس.
 const hintFor = (step: string) => {

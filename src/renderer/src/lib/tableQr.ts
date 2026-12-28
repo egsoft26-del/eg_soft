@@ -2,6 +2,7 @@ import { currentMachineId, readMainShopCode, readSyncConfig, syncRegistered, syn
 import { isMainDevice } from './deviceRole'
 import { supabase } from './supabase'
 import { qrSvg } from './qr'
+import { normalizeServerUrl } from './serverUrl'
 
 // جدول أكواد QR للطاولات: كل طاولة ليها كود بيودي على صفحة الطاولة على الموقع،
 // والورقة A4 بتتشال عليها الأكواد وتتلزق على الطاولات.
@@ -96,7 +97,7 @@ export const readMainQrCache = (): MainQrCache | null => {
 // آخر طلب للرئيسي: لو الكاش مش موجود (أول مرة على الفرع) بنسأله عليه مرة واحدة.
 const pullMainQrCache = async (): Promise<MainQrCache | null> => {
   const installed = window.egsoft?.installerDevice
-  const base = String(window.localStorage.getItem('egsoft.server.url') || installed?.url || '').replace(/\/+$/, '')
+  const base = normalizeServerUrl(window.localStorage.getItem('egsoft.server.url') || installed?.url || '')
   if (!base) return readMainQrCache()
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 4000)

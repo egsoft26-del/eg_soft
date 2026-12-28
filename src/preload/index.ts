@@ -32,6 +32,16 @@ type ConnectionTestResult = {
   fix: '' | 'firewall' | 'restart' | 'rediscover' | 'reinstall' | 'open-main'
   detail: string
 }
+// نتيجة تشخيص الاتصال بالجهاز الرئيسي (نفس اللي في اختبار الاتصال، بشكل مختصر لشاشة الدخول).
+type MainConnectionResult = {
+  ok: boolean
+  url: string
+  key: string
+  title: string
+  advice: string
+  step: string
+  detail: string
+}
 type GatewayInfo = {
   port: number
   lanUrl: string
@@ -110,8 +120,10 @@ contextBridge.exposeInMainWorld('egsoft', {
   deviceInfo: (): Promise<DeviceInfo> => ipcRenderer.invoke('egsoft:device-info'),
   // اختبار الاتصال بالجهاز الرئيسي: طلبات حقيقية من العملية الرئيسية، والنتيجة بالعربي البسيط.
   testConnection: (): Promise<ConnectionTestResult> => ipcRenderer.invoke('egsoft:connection-test'),
+  // شاشة الدخول بتسأل قبل ما تقول «تعذر تحميل المستخدمين»: إيه المرحلة اللي وقفت بالظبط؟
+  mainConnection: (): Promise<MainConnectionResult> => ipcRenderer.invoke('egsoft:main-connection'),
   // «دوّر على الجهاز الرئيسي»: بيعيد البحث ويعمل مسح للشبكة لو الاسم والعنوان ماردوش.
-  recoverMainAddress: (): Promise<{ ok: boolean; url: string; key: string; source: string; changed: boolean; detail: string }> => ipcRenderer.invoke('egsoft:connection-recover'),
+  recoverMainAddress: (): Promise<{ ok: boolean; url: string; key: string; source: string; changed: boolean; detail: string; title: string; advice: string }> => ipcRenderer.invoke('egsoft:connection-recover'),
   gatewayRestart: (): Promise<{ ok: boolean; mode: string; message: string }> => ipcRenderer.invoke('egsoft:gateway-restart'),
   gatewayInfo: (): Promise<GatewayInfo> => ipcRenderer.invoke('egsoft:gateway-info'),
   // عنوان الجهاز الرئيسي اتغيّر: الشاشة بتحفظ الجديد وبتعيد التحميل.
@@ -180,7 +192,8 @@ export type EgsoftBridge = {
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>
   deviceInfo: () => Promise<DeviceInfo>
   testConnection: () => Promise<ConnectionTestResult>
-  recoverMainAddress: () => Promise<{ ok: boolean; url: string; key: string; source: string; changed: boolean; detail: string }>
+  mainConnection: () => Promise<MainConnectionResult>
+  recoverMainAddress: () => Promise<{ ok: boolean; url: string; key: string; source: string; changed: boolean; detail: string; title: string; advice: string }>
   gatewayRestart: () => Promise<{ ok: boolean; mode: string; message: string }>
   gatewayInfo: () => Promise<GatewayInfo>
   onMainAddress: (callback: (address: { url: string; key: string; source: string }) => void) => () => void

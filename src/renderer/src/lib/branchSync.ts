@@ -6,6 +6,7 @@ import { isOwnerAccountSignedIn } from './ownerAccount'
 import { newBranchCode } from './branchCode'
 import { NEW_RESTAURANT_RPC, newRestaurantRequest, readNewRestaurantResponse } from './restaurantSignup'
 import { PASSWORD_RESETS_RPC, passwordResetsRequest, readPasswordResets, type PasswordResetRequest } from './passwordResets'
+import { normalizeServerUrl } from './serverUrl'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -205,7 +206,7 @@ const mainGatewayUrl = () => {
   if (typeof window === 'undefined') return ''
   const installed = window.egsoft?.installerDevice
   const savedUrl = String(window.localStorage.getItem('egsoft.server.url') || '')
-  return String(savedUrl || installed?.url || '').replace(/\/+$/, '')
+  return normalizeServerUrl(savedUrl || installed?.url || '')
 }
 
 // الفرع بيسأل الرئيسي عن كود المحل وكود الفرع مع بعض. لو الرئيسي مش سامع دلوقتي، الفرع بيفضل

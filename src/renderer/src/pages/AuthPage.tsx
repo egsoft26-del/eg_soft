@@ -16,6 +16,11 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // السبب بالعربي البسيط اللي جاي من العملية الرئيسية (المرحلة اللي وقفت)، وزر البحث
+  // عن الجهاز الرئيسي لما يكون الجهاز ده فرعي.
+  const [advice, setAdvice] = useState('')
+  const [canRecover, setCanRecover] = useState(false)
+  const [recovering, setRecovering] = useState(false)
   const [makerOpen, setMakerOpen] = useState(false)
 
   // لو اتطرد من الشاشة لأن حسابه اتوقف أو مش مسجل، السبب بيظهر هنا بدل ما يرجع لشاشة الدخول من غير كلام.
@@ -25,8 +30,12 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
     onConsumeInitialError?.()
   }, [initialError, onConsumeInitialError])
 
+  // تحميل المستخدمين: لو الطلب فشل، بنسأل العملية الرئيسية عن المرحلة اللي وقفت بالظبط
+  // (اسم الجهاز مش معروف؟ الباب مقفول؟ الفايروول مانع؟ القاعدة واقعة؟) بدل رسالة عامة
+  // بتقول «تأكد من الاتصال بقاعدة البيانات» والكاشير مش عارف يعمل إيه.
   useEffect(() => {
     let active = true
+    const invokeUsers = () => supabase!.functions.invoke('login-users')
     const loadUsers = async () => {
       if (!supabase) {
         if (active) {
@@ -35,21 +44,67 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
         }
         return
       }
-      const { data, error: usersError } = await supabase.functions.invoke('login-users')
-      if (!active) return
-      if (usersError) {
-        setError('تعذر تحميل قائمة المستخدمين. تأكد من الاتصال بقاعدة البيانات.')
-      } else {
-        const availableUsers = Array.isArray(data?.users) ? data.users as LoginUser[] : []
-        setUsers(availableUsers)
-        if (availableUsers.length) setSelectedUser(availableUsers[0].username)
-        else setError('لا يوجد مستخدمون مفعّلون للدخول.')
+      let result = await invokeUsers()
+      if (result.error) {
+        // ممكن الجهاز الرئيسي لسه بيقوم: بنسأل عن السبب وفي نفس الوقت بنجرّب تاني مرة.
+        const diagnosisPromise = (window.egsoft?.mainConnection?.() ?? Promise.resolve(null)).catch(() => null)
+        await new Promise(resolve => window.setTimeout(resolve, 900))
+        result = await invokeUsers()
+        if (result.error) {
+          const diagnosis = await diagnosisPromise
+          if (!active) return
+          // العملية الرئيسية لقيت الرئيسي على عنوان تاني: بنحفظه ونعيد التحميل بدل ما نقول خطأ.
+          // لو العنوان هو هو، مفيش فايدة من إعادة التحميل (وبتبقى حلقة)، فبنقول السبب.
+          const saved = window.localStorage.getItem('egsoft.server.url') || ''
+          if (diagnosis?.ok && diagnosis.url && diagnosis.url !== saved) {
+            try {
+              window.localStorage.setItem('egsoft.server.url', diagnosis.url)
+              if (diagnosis.key) window.localStorage.setItem('egsoft.server.key', diagnosis.key)
+            } catch { /* مش قادر أحفظ: بنكمل بالعنوان القديم */ }
+            window.location.reload()
+            return
+          }
+          setError(diagnosis?.title || 'تعذر تحميل قائمة المستخدمين. تأكد من الاتصال بقاعدة البيانات.')
+          setAdvice(diagnosis?.advice || '')
+          setCanRecover(Boolean(window.egsoft?.recoverMainAddress))
+          setLoadingUsers(false)
+          return
+        }
       }
+      if (!active) return
+      const data = result.data
+      const availableUsers = Array.isArray(data?.users) ? data.users as LoginUser[] : []
+      setUsers(availableUsers)
+      if (availableUsers.length) setSelectedUser(availableUsers[0].username)
+      else setError('لا يوجد مستخدمون مفعّلون للدخول.')
       setLoadingUsers(false)
     }
     void loadUsers()
     return () => { active = false }
   }, [])
+
+  // «دوّر على الجهاز الرئيسي»: بيعيد البحث بالكود وبمسح الشبكة، ولو لقاه بيفتح على العنوان الجديد.
+  const recoverMain = async () => {
+    const bridge = window.egsoft
+    if (!bridge?.recoverMainAddress) return
+    setRecovering(true)
+    setAdvice('')
+    try {
+      const result = await bridge.recoverMainAddress()
+      if (!result.ok) {
+        setError(result.title || 'مش لاقي الجهاز الرئيسي على الشبكة. اتأكد إنه شغال ومتوصّل على نفس الراوتر.')
+        setAdvice(result.advice || '')
+        return
+      }
+      try {
+        window.localStorage.setItem('egsoft.server.url', result.url)
+        if (result.key) window.localStorage.setItem('egsoft.server.key', result.key)
+      } catch { /* بنكمل بالعنوان القديم */ }
+      window.location.reload()
+    } finally {
+      setRecovering(false)
+    }
+  }
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -76,7 +131,10 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
       <p>سجّل الدخول للمتابعة إلى نظام إدارة المطعم.</p>
       <label className="auth-field"><span>المستخدم</span><div><UserRound size={17}/><select value={selectedUser} onChange={e=>setSelectedUser(e.target.value)} required disabled={loadingUsers || users.length===0}><option value="" disabled>{loadingUsers ? 'جارٍ تحميل المستخدمين...' : 'اختر المستخدم'}</option>{users.map(user=><option key={user.username} value={user.username}>{user.display_name}</option>)}</select></div></label>
       <label className="auth-field"><span>كلمة المرور</span><div><LockKeyhole size={17}/><input type={showPassword ? 'text' : 'password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="كلمة المرور" autoComplete="current-password" required/><button type="button" onClick={()=>setShowPassword(v=>!v)} aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}>{showPassword ? <EyeOff size={17}/> : <Eye size={17}/>}</button></div></label>
-      {error && <div className="auth-error">{error}</div>}
+      {error && <div className="auth-error">{error}
+        {advice && <small className="auth-advice">{advice}</small>}
+        {canRecover && <button type="button" className="auth-recover" onClick={() => void recoverMain()} disabled={recovering}>{recovering ? 'بيدوّر على الجهاز الرئيسي...' : 'دوّر على الجهاز الرئيسي'}</button>}
+      </div>}
       {passwordResetHint && <div className="auth-reset-hint">
         <strong>مش قادر تدخل بباسورد المالك؟</strong>
         <span>فيه ملف اسمه <code dir="ltr">egsoft-tools.bat</code> جنب البرنامج بيعمل باسورد جديد للمالك، ومش محتاج الباسورد القديم.</span>
