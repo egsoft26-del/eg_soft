@@ -25,6 +25,7 @@
     "test:install-code": "node --experimental-strip-types --test scripts/install-code.test.mjs",
     "test:installer-setup": "node --experimental-strip-types --test scripts/installer-setup.test.mjs",
     "test:restaurant-signup": "node --experimental-strip-types --test scripts/restaurant-signup.test.mjs",
+    "test:password-resets": "node --experimental-strip-types --test scripts/password-resets.test.mjs",
     "test:backup-notice": "node --experimental-strip-types --test scripts/backup-notice.test.mjs",
     "test:session-scope": "node --experimental-strip-types --test scripts/session-scope.test.mjs",
     "test:session-guard": "node --experimental-strip-types --test scripts/session-guard.test.mjs",

@@ -4,6 +4,7 @@ import { cairoDate } from './businessDay'
 import { isMainDevice } from './deviceRole'
 import { isOwnerAccountSignedIn } from './ownerAccount'
 import { NEW_RESTAURANT_RPC, newRestaurantRequest, readNewRestaurantResponse } from './restaurantSignup'
+import { PASSWORD_RESETS_RPC, passwordResetsRequest, readPasswordResets, type PasswordResetRequest } from './passwordResets'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -409,6 +410,15 @@ export const registerNewRestaurant = async (config = readSyncConfig()): Promise<
   void refreshComplaintLink()
   writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
   return { ok: true, message: registered.existing ? 'المطعم كان متسجل بالفعل.' : 'تم تسجيل المطعم.' }
+}
+
+// طلبات استعادة كلمة سر المالك المستنية: الموقع بيسجّلها، والجهاز الرئيسي بيسأل عنها
+// بكود الفرع ومفتاح الرفع. الطلبات المنتهية الموقع بيقفلها قبل ما يرد.
+export const readPendingPasswordResets = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string; requests: PasswordResetRequest[] }> => {
+  if (!config.branchId || !config.ingestKey) return { ok: false, message: 'الفرع لسه ما اتسجلش.', requests: [] }
+  const result = await rpc(PASSWORD_RESETS_RPC, passwordResetsRequest(config.branchId, config.ingestKey), config)
+  if (!result.ok) return { ok: false, message: result.message, requests: [] }
+  return { ok: true, message: '', requests: readPasswordResets(result.data) }
 }
 
 // التسجيل: مطعم جديد بيسجل مطعمه، وأي جهاز تاني بيسجل فرعه تحت كود مطعمه.

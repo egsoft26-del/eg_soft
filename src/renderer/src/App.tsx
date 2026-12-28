@@ -35,6 +35,7 @@ import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError,
 import { describeDbError } from './lib/dbErrors'
 import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
 import ShopCodeNotice from './components/ShopCodeNotice'
+import PasswordResetNotice from './components/PasswordResetNotice'
 import { readShopScreens, startShopScreensWatch, subscribeShopScreens, type ShopScreens } from './lib/shopScreens'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -464,6 +465,7 @@ export default function App() {
     <LicenceBanner />
     <BackupNotice />
     <ShopCodeNotice />
+    <PasswordResetNotice onOpenDevices={() => setPage('devices')} />
     <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
