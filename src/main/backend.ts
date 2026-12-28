@@ -18,7 +18,7 @@ import {
   type RetryInfo
 } from './startup'
 import { registerDatabaseAutostart } from './autostart-db'
-import { ensureGatewayRunning, registerGatewayAutostart, startGatewayWatchdog, stopGateway, GATEWAY_PORT } from './gateway-daemon'
+import { ensureGatewayRunning, GATEWAY_SERVING_REVISION, registerGatewayAutostart, startGatewayWatchdog, stopGateway, GATEWAY_PORT } from './gateway-daemon'
 import { readFirewallStatus } from './firewall'
 import { machineName, preferredLanAddress, probeGateway, urlForHost } from './netAddress'
 import { publishAddress, type PublishedAddress } from './mainAddress'
@@ -689,8 +689,15 @@ const writeConfigs = (secrets: Secrets) => {
   // تقوم من جديد عشان تاخد الكود الجديد (زي كود المحل اللي بتقوله للأجهزة الفرعية).
   const nextGatewayScript = readFileSync(join(backendRoot(), 'gateway', 'server.js'))
   const installedGatewayScript = join(gatewayDir, 'server.js')
-  const gatewayScriptChanged = !existsSync(installedGatewayScript) || !readFileSync(installedGatewayScript).equals(nextGatewayScript)
+  // اللي ماسك المنفذ 8000 ممكن يكون من نسخة قديمة: بوابة اشتغلت جوه عملية البرنامج في تشغيل
+  // سابق، أو نسخة من تنصيب قبل الترقية. بصمة نسخة البرنامج + كود البوابة بتتكتب مع كل تشغيل،
+  // وأي اختلاف معناه إن اللي شغال ده مش اللي النسخة دي عايزاه، فلازم يقوم من جديد.
+  const gatewayBuildFile = join(gatewayDir, 'gateway-build.txt')
+  const gatewayBuild = app.getVersion() + ':' + GATEWAY_SERVING_REVISION + ':' + crypto.createHash('sha256').update(nextGatewayScript).digest('hex').slice(0, 12) + ':standalone'
+  const previousGatewayBuild = existsSync(gatewayBuildFile) ? readFileSync(gatewayBuildFile, 'utf8').trim() : ''
+  const gatewayScriptChanged = previousGatewayBuild !== gatewayBuild || !existsSync(installedGatewayScript) || !readFileSync(installedGatewayScript).equals(nextGatewayScript)
   writeFileSync(installedGatewayScript, nextGatewayScript)
+  try { writeFileSync(gatewayBuildFile, gatewayBuild) } catch (error) { log('could not save the gateway build marker: ' + errorMessage(error)) }
   const gatewayConfig = join(gatewayDir, 'config.json')
   const template = readFileSync(join(backendRoot(), 'gateway', 'config.template.json'), 'utf8')
   const parsed = JSON.parse(template)

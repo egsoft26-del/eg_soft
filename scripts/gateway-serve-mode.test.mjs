@@ -87,6 +87,15 @@ test('وضع «البوابة بس» بيقفل بعد ما العملية ال�
   assert.ok(branch.includes('gatewayProcessInfo().inProcess'), 'لو بتخدم جوه العملية ماينفعش تقفل')
 })
 
+test('الترقية بتحل أي بوابة قديمة: بصمة النسخة بتخلي اللي ماسك المنفذ يقوم من جديد', () => {
+  const backend = read('src/main/backend.ts')
+  assert.match(backend, /gateway-build\.txt/)
+  assert.match(backend, /previousGatewayBuild !== gatewayBuild/)
+  assert.match(backend, /GATEWAY_SERVING_REVISION/)
+  // نفس المسار اللي بيوقف السامع القديم ويقوم بواحد جديد
+  assert.match(backend, /gatewayScriptChanged/)
+})
+
 test('اختبار الاتصال بيقول البوابة شغالة إزاي: عملية مستقلة ولا جوه البرنامج', () => {
   const test = read('src/main/connectionTest.ts')
   assert.match(test, /gatewayProcessInfo/)

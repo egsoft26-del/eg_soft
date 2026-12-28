@@ -11,6 +11,10 @@ import { stopListenerOnPort } from './startup'
 // وبتقوم مع الويندوز زي قاعدة البيانات بالظبط، والبرنامج بيراقبها ويشغّلها تاني لو وقعت.
 
 export const GATEWAY_PORT = 8000
+// رقم طريقة تشغيل البوابة. بيتغير لما طريقة التشغيل نفسها تتغيّر (زي ما البوابة بقت عملية
+// مستقلة بدل ما تخدم جوه البرنامج)، عشان أي بوابة شغالة من نسخة قديمة تقوم من جديد بعد
+// الترقية بدل ما تفضل ماسكة المنفذ بالسلوك القديم.
+export const GATEWAY_SERVING_REVISION = 2
 const AUTOSTART_TASK = 'EGSOFT Gateway'
 const AUTOSTART_MARKER = 'gateway-autostart.json'
 
