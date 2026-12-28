@@ -8,7 +8,8 @@ import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
 import { paymentKind } from '../lib/paymentKinds'
 import { screenEnabled } from '../lib/shopScreens'
-import ShiftCloseDialog, { type ShiftCloseBackup } from '../components/ShiftCloseDialog'
+import ShiftCloseDialog from '../components/ShiftCloseDialog'
+import { backupNotice, publishBackupNotice } from '../lib/backupNotice'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
@@ -67,8 +68,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [cancelledPaymentsTotal, setCancelledPaymentsTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
-  // إقفال يوم التشغيل بينتهي بشاشة قصيرة بتقول للكاشير إن النسخة الاحتياطية اتعملت وفين.
-  const [shiftClosed, setShiftClosed] = useState<{ dayDate: string; backup: ShiftCloseBackup } | null>(null)
+  // إقفال يوم التشغيل بينتهي بشاشة قصيرة بتأكد الإقفال. رسالة النسخة الاحتياطية إشعار
+  // بيظهر لحظة ما النسخة بتتعمل وبيختفي لوحده، فمالهاش حالة هنا.
+  const [shiftClosed, setShiftClosed] = useState<{ dayDate: string } | null>(null)
   const [error, setError] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
   // اسم المطعم من قاعدة البيانات، عشان التقارير تتغير مع تغيير الاسم.
@@ -757,20 +759,15 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setClosing(false)
     // اليوم المقفول بيترفع للوحة المالك على طول، مش مستني رفعة الساعة.
     window.dispatchEvent(new CustomEvent('egsoft:sync-now', { detail: { reason: 'close', businessDayId: businessDay.id } }))
-    // النسخة الاحتياطية بتبدأ على طول بعد الإقفال، والشاشة بتعرض نتيجتها (تاريخها ومكانها) للكاشير.
-    setShiftClosed({ dayDate: formatBusinessDate(businessDay.business_date), backup: { state: 'running' } })
+    // النسخة الاحتياطية بتبدأ على طول بعد الإقفال. لما تخلص بنطلع إشعار بيقول إنها اتعملت
+    // وبيختفي لوحده، ومش بيتحفظ على الجهاز فمابيظهرش تاني لما البرنامج يفتح.
+    setShiftClosed({ dayDate: formatBusinessDate(businessDay.business_date) })
     try {
       // نسخة اليوم بتتاخد هنا بس، باسم تاريخ يوم التشغيل اللي اتقفل، ومرة واحدة لكل يوم.
       const result = await window.egsoft?.backupDayClose?.(businessDay.business_date)
-      const backup: ShiftCloseBackup = !result || result.enabled === false
-        ? { state: 'off' }
-        : result.skipped
-          ? { state: 'exists', date: businessDay.business_date }
-          : { state: 'done', ok: !result.error, date: businessDay.business_date, path: result.path || '', error: result.error || '', errorDetail: result.errorDetail || '' }
-      setShiftClosed(previous => previous ? { ...previous, backup } : previous)
+      publishBackupNotice(backupNotice(result))
     } catch (failure) {
-      const backup: ShiftCloseBackup = { state: 'done', ok: false, date: businessDay.business_date, path: '', error: 'النسخة الاحتياطية ما اتعملتش.', errorDetail: String(failure) }
-      setShiftClosed(previous => previous ? { ...previous, backup } : previous)
+      publishBackupNotice(backupNotice(null, failure))
     }
     } finally {
       closingRef.current = false
@@ -969,6 +966,6 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       </section>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>
-    {shiftClosed && <ShiftCloseDialog dayDate={shiftClosed.dayDate} backup={shiftClosed.backup} onClose={() => setShiftClosed(null)} />}
+    {shiftClosed && <ShiftCloseDialog dayDate={shiftClosed.dayDate} onClose={() => setShiftClosed(null)} />}
   </div>
 }

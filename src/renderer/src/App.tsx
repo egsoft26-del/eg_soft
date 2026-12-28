@@ -7,6 +7,7 @@ import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LicenceBanner from './components/LicenceBanner'
+import BackupNotice from './components/BackupNotice'
 import { licenceBlocksOrders, licenceMessage } from './lib/licence'
 import LinkBanner from './components/LinkBanner'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
@@ -403,6 +404,7 @@ export default function App() {
   const screenTitles: Record<AppPage, string> = { admin: 'لوحة التحكم', pos: 'نقاط البيع', 'new-order': 'شاشة الطلب', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', complaints: 'شكاوى العملاء', devices: 'إعدادات الجهاز', backups: 'النسخ الاحتياطية' }
   return <div className="app-shell" dir="rtl">
     <LicenceBanner />
+    <BackupNotice />
     <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>

@@ -20,6 +20,7 @@
     "test:ready-announcement": "node --experimental-strip-types --test scripts/ready-announcement.test.mjs",
     "test:day-close": "node --experimental-strip-types --test scripts/day-close.test.mjs",
     "test:licence-dates": "node --experimental-strip-types --test scripts/licence-dates.test.mjs",
+    "test:backup-notice": "node --experimental-strip-types --test scripts/backup-notice.test.mjs",
     "dist:win": "npm run fetch-backend && electron-vite build && electron-builder --win --x64",
     "pack:win": "npm run fetch-backend && electron-vite build && electron-builder --win --dir",
     "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1",
