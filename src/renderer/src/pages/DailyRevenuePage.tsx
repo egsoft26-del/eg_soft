@@ -3,6 +3,7 @@ import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, B
 import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
+import { blockingCloseOrders, closeBlockMessage } from '../lib/dayClose'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
 import { paymentKind } from '../lib/paymentKinds'
@@ -667,7 +668,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       return
     }
     const openOrdersResult = await supabase.from('orders')
-      .select('id,invoice_number,order_number,total')
+      .select('id,invoice_number,order_number,total,order_type,delivery_driver_received')
       .eq('business_day_id', businessDay.id)
       .neq('status', 'paid')
       .neq('status', 'cancelled')
@@ -697,24 +698,17 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         }
       }
     }
-    // جلسة واي فاي شغالة على أوردر ملغي كانت بتعدي الإقفال، فبنمنعه لحد ما تتقفل.
-    const dayOrderIds = (await supabase.from('orders').select('id').eq('business_day_id', businessDay.id)).data?.map(row => row.id) || []
-    if (dayOrderIds.length) {
-      const runningSessions = await fetchInChunks<{ id: string; order_id: string | null }>(dayOrderIds, batch => db.from('wifi_sessions').select('id,order_id').eq('status','running').in('order_id', batch))
-      if (runningSessions.error) { setError('تعذر التحقق من جلسات الواي فاي قبل الإقفال: ' + describeDbError(runningSessions.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
-      if ((runningSessions.data || []).length) {
-        setError('مينفعش تقفل اليوم؛ فيه ' + (runningSessions.data || []).length + ' جلسة واي فاي لسه شغالة. اقفلها الأول من شاشة الصالة أو ألغِ الأوردر بتاعها.')
-        setClosing(false); return
-      }
-    }
-    if (openOrders.length) {
+    // اللي بيمنع الإقفال بس: أوردر صالة لسه مفتوح، أو أوردر دليفري استلمه الطيار ولسه مفتوح.
+    // التيك أواي وأي حاجة تانية مابتوقفش الإقفال، وجلسات الواي فاي وطلبات الإلغاء مابقوش يمنعوه.
+    const blockingOrders = blockingCloseOrders(openOrders)
+    if (blockingOrders.length) {
       // بنعرض الأوردرات اللي واقفة في طريق الإقفال، وكل واحد منها بيتلغي من هنا على طول.
-      setBlockedOrders(openOrders.map(order => ({
+      setBlockedOrders(blockingOrders.map(order => ({
         id: order.id,
         label: orderLabel(order),
         total: Number(order.total || 0)
       })))
-      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح.' + (cancelRequests.length ? ' منهم ' + cancelRequests.length + ' طلب إلغاء مستني قرار من القسم اللي تحت.' : '') + ' اقفلهم من القائمة اللي تحت.')
+      setError(closeBlockMessage(blockingOrders))
       setClosing(false); return
     }
     setBlockedOrders([])
