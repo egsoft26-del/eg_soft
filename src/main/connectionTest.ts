@@ -106,7 +106,7 @@ const testMainDevice = async (): Promise<ConnectionTest> => {
     return {
       ok: false, device: 'main', target: lanUrl || loopUrl, steps,
       title,
-      advice: 'اضغط «اسمح للأجهزة التانية» ووافق على سؤال ويندوز. بعدها جرّب الاختبار تاني.',
+      advice: 'اضغط «اسمح للأجهزة التانية» (ضغطة واحدة، وويندوز ممكن يسأل عن الصلاحية). البرنامج بيحاول يعملها لوحده كل مرة يتفتح كمان.',
       fix: 'firewall', detail
     }
   }

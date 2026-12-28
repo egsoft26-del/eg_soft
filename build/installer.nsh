@@ -660,40 +660,53 @@ FunctionEnd
 ; عليها من الشبكة المحلية. ويندوز بيمنع الاتصال ده لحد ما قاعدة دخول تتضاف، فالجهاز الفرعي بيقول
 ; «تعذر تحميل قاعدة المستخدمين» وهو شغال تمام.
 ;
-; القاعدة على الشبكة المحلية بس (بروفايل private وعناوين LocalSubnet)، ومفيش أي قفل للجدار ولا
-; فتح للمنفذ على الإنترنت. لو القاعدة موجودة بالفعل مفيش طلب صلاحية ولا رسالة.
+; القاعدة على الشبكة المحلية بس (عناوين LocalSubnet)، ومفيش أي قفل للجدار ولا فتح للمنفذ على
+; الإنترنت. المثبّت بيعملها لوحده وهو شغال كمسؤول، من غير أي خطوة على صاحب المحل.
 ; البرنامج بيعمل نفس الحاجة أول تشغيل (src/main/firewall.ts) لو المثبّت مالوش صلاحية.
 ; ---------------------------------------------------------------------------------------------
 Function EgsoftEnsureFirewallRule
-  nsExec::ExecToStack 'netsh advfirewall firewall show rule name=EGSOFT-POS-Branch-TCP-8000'
-  Pop $0
-  ${If} $0 == 0
-    Return
-  ${EndIf}
-
-  ; الملف المساعد: القاعدتين في طلب صلاحية واحد.
+  ; القاعدة كانت بتتضاف على بروفايل private بس. ويندوز بيعتبر شبكة المحل الجديدة «عامة» كتير،
+  ; والقاعدة ما بتطبقش عليها، فالمنفذ يبقى مقفول والأجهزة الفرعية ما توصلش. وكمان قاعدة «منع»
+  ; للبرنامج بتتعمل لما حد يلغي سؤال الفايروول، وهي بتغلب أي قاعدة سماح.
+  ; عشان كده: بنشيل قواعدنا القديمة، بنضيف على كل البروفايلات (لسه على الشبكة المحلية بس)،
+  ; وبنقفل أي قاعدة منع على البرنامج. كله من الملفات المساعدة، من غير أي خطوة على صاحب المحل.
   ClearErrors
+
+  ; سكربت PowerShell لقواعد المنع (netsh ما بيعرفش يدوّر بالبرنامج).
+  FileOpen $8 "$TEMP\egsoft-firewall.ps1" w
+  IfErrors egsoft_firewall_end
+  FileWrite $8 '$$ErrorActionPreference = "SilentlyContinue"$\r$\n'
+  FileWrite $8 '$$exe = "$INSTDIR\${PRODUCT_FILENAME}.exe"$\r$\n'
+  FileWrite $8 'Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True | ForEach-Object {$\r$\n'
+  FileWrite $8 '  $$a = $$_ | Get-NetFirewallApplicationFilter$\r$\n'
+  FileWrite $8 '  if ($$a -and $$a.Program -and ($$a.Program -ieq $$exe)) { Disable-NetFirewallRule -Name $$_.Name }$\r$\n'
+  FileWrite $8 '}$\r$\n'
+  FileClose $8
+
   FileOpen $9 "$TEMP\egsoft-firewall.cmd" w
   IfErrors egsoft_firewall_end
   FileWrite $9 '@echo off$\r$\n'
   FileWrite $9 'chcp 65001 >nul$\r$\n'
-  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-TCP-8000 dir=in action=allow protocol=TCP localport=8000 profile=private remoteip=localsubnet enable=yes$\r$\n'
-  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-Program dir=in action=allow program="$INSTDIR\${PRODUCT_FILENAME}.exe" profile=private remoteip=localsubnet enable=yes$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall delete rule name=EGSOFT-POS-Branch-TCP-8000$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall delete rule name=EGSOFT-POS-Branch-Program$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-TCP-8000 dir=in action=allow protocol=TCP localport=8000 profile=any remoteip=localsubnet enable=yes$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-Program dir=in action=allow program="$INSTDIR\${PRODUCT_FILENAME}.exe" profile=any remoteip=localsubnet enable=yes$\r$\n'
+  FileWrite $9 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%TEMP%\egsoft-firewall.ps1"$\r$\n'
   FileClose $9
 
-  ; الأول من غير طلب صلاحية: المثبّت اللي اتشغل كمسؤول بيضيفها على طول.
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-TCP-8000 dir=in action=allow protocol=TCP localport=8000 profile=private remoteip=localsubnet enable=yes'
-  nsExec::ExecToLog 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-Program dir=in action=allow program="$INSTDIR\${PRODUCT_FILENAME}.exe" profile=private remoteip=localsubnet enable=yes'
+  ; المثبّت شغال كمسؤول في الحالة العادية، فالملف بيتنفذ على طول من غير أي طلب صلاحية.
+  nsExec::ExecToLog '"$TEMP\egsoft-firewall.cmd"'
 
   nsExec::ExecToStack 'netsh advfirewall firewall show rule name=EGSOFT-POS-Branch-TCP-8000'
   Pop $0
   ${If} $0 == 0
     Delete "$TEMP\egsoft-firewall.cmd"
+    Delete "$TEMP\egsoft-firewall.ps1"
     Return
   ${EndIf}
 
   ; المثبّت مش مسؤول: طلب صلاحية واحد للملف المساعد. لو المستخدم رفض، التسطيب بيكمل عادي
-  ; والبرنامج بيحاول تاني أول تشغيل.
+  ; والبرنامج بيحاول تاني أول تشغيل لوحده.
   ExecShell "runas" "$TEMP\egsoft-firewall.cmd" "" SW_HIDE
   egsoft_firewall_end:
 FunctionEnd
