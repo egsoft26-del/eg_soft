@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, Monitor, Plus, Power, ExternalLink } from 'lucide-react'
+import { ArrowRight, Monitor, Plus, Power, ExternalLink, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
@@ -85,6 +85,20 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
     setBusy(false)
   }
 
+  // حذف شاشة: بيتأكد الأول، ومابيسيبش حاجة معلّقة. الأوردرات والطابعات مربوطة بالأقسام
+  // مش بالشاشة، فحذف الشاشة مش بيلمس أي أوردر ولا أي طابعة؛ اللي بيحصل إن أي نافذة
+  // مفتوحة على الشاشة دي بتقول «الشاشة غير موجودة» وتتوقف.
+  const deleteStation = async (station: Station) => {
+    if (!supabase) return
+    const confirmed = window.confirm('تأكيد حذف شاشة «' + station.name + '»؟\n\nالشاشة هتقف على طول، وأي نافذة مفتوحة عليها هتقول إنها مش موجودة. الأوردرات والطابعات مش بتتأثر لأنها مربوطة بالأقسام مش بالشاشة.')
+    if (!confirmed) return
+    setBusy(true); setError(''); setNotice('')
+    const result = await supabase.from('kds_stations').delete().eq('id', station.id)
+    if (result.error) setError('تعذر حذف الشاشة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
+    else { setNotice('اتحذفت شاشة «' + station.name + '»'); await load() }
+    setBusy(false)
+  }
+
   const saveGrid = async (station: Station) => {
     if (!supabase) return
     const draft = gridDrafts[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }
@@ -135,7 +149,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
           <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام: ' + sectionsLabel(normalizeOrderSections(station.order_types)) : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small><div className="kds-grid-settings">{station.station_type === 'reception' && <div className="kds-section-picker inline"><small>الأقسام</small><div className="kds-section-options">{allOrderSections.map(section => <label key={section} className={(sectionDrafts[station.id] || []).includes(section) ? 'is-on' : ''}><input type="checkbox" checked={(sectionDrafts[station.id] || []).includes(section)} onChange={() => setSectionDrafts(old => ({ ...old, [station.id]: toggleOrderSection(old[station.id] || normalizeOrderSections(station.order_types), section) }))} />{orderSectionLabel(section)}</label>)}</div></div>}<label>بالطول (صفوف)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.rows ?? 2} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), rows: Math.min(6, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>بالعرض (أعمدة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.columns ?? 3} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), columns: Math.min(8, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>تنبيه بعد (دقيقة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.alertMinutes ?? 10} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), alertMinutes: Math.min(240, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label>{station.station_type === 'reception' && <div className="kds-announce-box"><label className="kds-announce-toggle"><input type="checkbox" checked={announceDrafts[station.id] === true} onChange={e => setAnnounceDrafts(old => ({ ...old, [station.id]: e.target.checked }))} /><span>إعلان صوتي</span></label><select value={languageDrafts[station.id] || 'auto'} onChange={e => setLanguageDrafts(old => ({ ...old, [station.id]: e.target.value as AnnouncementLanguagePreference }))}><option value="auto">تلقائي</option><option value="ar">عربي</option><option value="en">إنجليزي</option></select><button type="button" className="kds-voice-test" onClick={() => { const language = resolveAnnouncementLanguage(languageDrafts[station.id] || station.announce_language); void announceOrderReady({ order_number: 105 }, { files: clipFiles, language }).then(result => setVoiceNote(result.spoken ? 'الصوت الاحترافي شغال: ' + (language === 'ar' ? 'اتسمع عربي.' : 'It played in English.') : result.reason === 'clips-missing' ? 'مقاطع الصوت مش متسطّبة في النسخة دي، فضرب جرس بس.' : 'الجهاز ده مايدعمش تشغيل الصوت.') ) }}>جرّب الصوت</button>{announceDrafts[station.id] === true && !(resolveAnnouncementLanguage(languageDrafts[station.id] || station.announce_language) === 'ar' ? clipsAr : clipsEn) && <small className="kds-voice-missing">مقاطع الصوت للغة دي مش متسطّبة: هيتضرب جرس بدل الكلام.</small>}</div>}<button type="button" disabled={busy || !canOpen('pos.view')} onClick={() => void saveGrid(station)}>حفظ الإعدادات</button><small>هيظهر { (gridDrafts[station.id]?.rows ?? 2) * (gridDrafts[station.id]?.columns ?? 3) } أوردر كحد أقصى</small></div></div>
           <div className="kds-station-actions">
             <button type="button" className="kds-open-btn" disabled={!station.is_active || !stationOpen(station)} onClick={() => void openStation(station)}><ExternalLink size={16}/> فتح الشاشة</button>
-            <button type="button" className="kds-toggle-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button>
+            <button type="button" className="kds-toggle-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button><button type="button" className="kds-delete-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void deleteStation(station)}><Trash2 size={16}/> حذف</button>
           </div>
         </article>)}
       </div>}

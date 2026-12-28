@@ -2165,3 +2165,7 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .kds-station-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px}
 .kds-station-info{min-width:0}
 .kds-grid-settings{min-width:0}
+
+/* حذف شاشة تشغيل */
+.kds-delete-btn{height:38px;border:1px solid #f3c9c9;border-radius:9px;background:#fff;color:#b42318;padding:0 12px;display:flex;align-items:center;gap:7px;cursor:pointer}
+.kds-delete-btn:disabled{opacity:.5;cursor:not-allowed}

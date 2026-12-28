@@ -159,3 +159,12 @@ test('الشاشة بتفلتر على الأقسام اللي بتخدمها ق
   ]
   assert.deepEqual(all.filter(order => orderInSections(order, sections)).sort(compareReceptionOrders).map(order => order.id), ['takeaway'])
 })
+
+test('حذف شاشة: بيتأكد الأول، ومحتاج صلاحية، وبيحذف الشاشة نفسها بس', () => {
+  const page = readFileSync(join(root, 'src', 'renderer', 'src', 'pages', 'KdsManagementPage.tsx'), 'utf8')
+  assert.match(page, /window\.confirm\(/, 'لازم تأكيد قبل الحذف')
+  assert.match(page, /canOpen\('kds\.manage'\)/, 'الحذف محتاج صلاحية إدارة الشاشات')
+  assert.match(page, /from\('kds_stations'\)\.delete\(\)\.eq\('id', station\.id\)/, 'الحذف بيتم على صف الشاشة نفسه')
+  // مفيش أي حذف بيلمس الأوردرات أو الطابعات
+  assert.equal(/\.from\('orders'\)\.delete|from\('printers'\)\.delete/.test(page), false, 'الحذف مايلمسش الأوردرات أو الطابعات')
+})
