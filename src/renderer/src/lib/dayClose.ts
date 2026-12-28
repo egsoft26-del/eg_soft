@@ -30,3 +30,28 @@ export const closeBlockMessage = (blocking: CloseOrderLike[]) => {
   if (delivery) parts.push(delivery + ' أوردر دليفري استلمه الطيار ولسه مفتوح')
   return 'مينفعش تقفل اليوم؛ فيه ' + parts.join('، و') + '. اقفلهم من القائمة اللي تحت.'
 }
+
+// الأوردرات اللي القاعدة دي بتسيبها مفتوحة وقت الإقفال: تيك أواي مفتوح، ودليفري
+// لسه ما اداّش لطيار. دي بتتقفل مع اليوم، عشان مايفضلش أوردر عالق في يوم مقفول
+// ومش بيظهر في أي شاشة بعد كده، وفلوسه تضيع.
+export const strandedCloseOrders = <T extends CloseOrderLike>(orders: T[]) =>
+  orders.filter(order => order.status !== 'paid' && order.status !== 'cancelled' && !orderBlocksDayClose(order))
+
+export type AutoCloseDisposition = 'paid' | 'cancelled'
+
+// طريقة إقفال الأوردرات دي: مدفوع (يدخل في إيراد اليوم) أو ملغي.
+// القيمة دي هي الحاجة الوحيدة اللي بتتغير لما صاحب المحل يختار.
+export const AUTO_CLOSE_DISPOSITION: AutoCloseDisposition = 'cancelled'
+
+export const autoClosePatch = (disposition: AutoCloseDisposition, total: number) => disposition === 'paid'
+  ? { status: 'paid', paid_amount: Math.max(0, Number(total) || 0) }
+  : { status: 'cancelled', cancel_reason: 'إقفال يوم التشغيل' }
+
+// الأوردر اللي بيتقفل كمدفوع لازم يبقى له سداد مسجل، وإلا الدرج والتقرير مايتفقوش.
+export const autoClosePayment = (disposition: AutoCloseDisposition, total: number, orderId: string) => {
+  const amount = Math.max(0, Number(total) || 0)
+  if (disposition !== 'paid' || amount <= 0) return null
+  return { order_id: orderId, payment_method: 'cash' as const, amount, notes: 'إقفال يوم التشغيل' }
+}
+
+export const autoCloseLabel = (disposition: AutoCloseDisposition) => disposition === 'paid' ? 'مدفوع' : 'ملغي'

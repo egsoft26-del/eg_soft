@@ -13,7 +13,7 @@ import './harness/register-renderer-harness.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..')
 
-const { blockingCloseOrders, closeBlockMessage, orderBlocksDayClose } = await import('../src/renderer/src/lib/dayClose.ts')
+const { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingCloseOrders, closeBlockMessage, orderBlocksDayClose, strandedCloseOrders } = await import('../src/renderer/src/lib/dayClose.ts')
 
 const hall = { id: 'h', order_type: 'dine_in', status: 'open', delivery_driver_received: false }
 const takeaway = { id: 't', order_type: 'takeaway', status: 'open', delivery_driver_received: false }
@@ -74,4 +74,29 @@ test('الواجهة بقت بتستخدم القاعدة ومابقتش تمن�
   assert.match(page, /blockingCloseOrders\(openOrders\)/)
   assert.match(page, /closeBlockMessage\(blockingOrders\)/)
   assert.equal(page.includes('جلسة واي فاي لسه شغالة'), false, 'لسه فيه منع إقفال بسبب جلسة واي فاي')
+})
+
+test('الأوردرات اللي بتتقفل مع اليوم هي بالظبط اللي القاعدة بتسيبها مفتوحة', () => {
+  const stranded = strandedCloseOrders([hall, takeaway, deliveryOut, deliveryTaken, paidHall, cancelledTaken])
+  assert.deepEqual(stranded.map(order => order.id), ['t', 'd1'])
+})
+
+test('الإقفال مع اليوم: ملغي بعلامة واضحة، أو مدفوع بقيمته', () => {
+  assert.deepEqual(autoClosePatch('cancelled', 55), { status: 'cancelled', cancel_reason: 'إقفال يوم التشغيل' })
+  assert.deepEqual(autoClosePatch('paid', 55), { status: 'paid', paid_amount: 55 })
+  assert.equal(autoClosePatch('paid', 'غير رقم').paid_amount, 0)
+})
+
+test('المدفوع بياخد سداد مسجل، والملغي والفاضي مابياخدوش', () => {
+  assert.deepEqual(autoClosePayment('paid', 42.5, 'o-1'), { order_id: 'o-1', payment_method: 'cash', amount: 42.5, notes: 'إقفال يوم التشغيل' })
+  assert.equal(autoClosePayment('paid', 0, 'o-1'), null)
+  assert.equal(autoClosePayment('cancelled', 42.5, 'o-1'), null)
+})
+
+test('الاختيار الحالي واحد من الاتنين، والتقرير بيسجله مع العدد', () => {
+  assert.ok(AUTO_CLOSE_DISPOSITION === 'paid' || AUTO_CLOSE_DISPOSITION === 'cancelled')
+  const page = readFileSync(join(root, 'src', 'renderer', 'src', 'pages', 'DailyRevenuePage.tsx'), 'utf8')
+  assert.match(page, /auto_closed_orders: autoClosed/)
+  assert.match(page, /strandedCloseOrders\(openOrders\)/)
+  assert.match(page, /autoClosePayment\(AUTO_CLOSE_DISPOSITION/)
 })

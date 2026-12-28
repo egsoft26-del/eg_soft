@@ -3,7 +3,7 @@ import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, B
 import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
-import { blockingCloseOrders, closeBlockMessage } from '../lib/dayClose'
+import { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingCloseOrders, closeBlockMessage, strandedCloseOrders } from '../lib/dayClose'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
 import { paymentKind } from '../lib/paymentKinds'
@@ -712,11 +712,31 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       setClosing(false); return
     }
     setBlockedOrders([])
+    // الأوردرات اللي القاعدة بتسيبها مفتوحة (تيك أواي، ودليفري لسه ما اداّش لطيار) بتتقفل
+    // مع اليوم، عشان مايفضلش أوردر عالق في يوم مقفول ومش بيظهر في أي شاشة تانية.
+    const stranded = strandedCloseOrders(openOrders)
+    let autoClosed = { count: 0, how: AUTO_CLOSE_DISPOSITION, orders: [] as Array<{ id: string; order_number: number; order_type: string; total: number }> }
+    if (stranded.length) {
+      const now = new Date().toISOString()
+      const ids = stranded.map(order => order.id)
+      for (let start = 0; start < ids.length; start += IN_CHUNK) {
+        const closed = await supabase.from('orders').update({ ...autoClosePatch(AUTO_CLOSE_DISPOSITION, 0), updated_at: now }).in('id', ids.slice(start, start + IN_CHUNK))
+        if (closed.error) { setError('تعذر إغلاق الأوردرات المفتوحة قبل الإقفال: ' + describeDbError(closed.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
+      }
+      // لو الاختيار «مدفوع»: كل أوردر بياخد سداده المسجل بنفس قيمته، وإلا الدرج مايتفقش.
+      const payments = stranded.map(order => autoClosePayment(AUTO_CLOSE_DISPOSITION, Number(order.total || 0), order.id)).filter((row): row is NonNullable<typeof row> => Boolean(row))
+      for (let start = 0; start < payments.length; start += IN_CHUNK) {
+        const inserted = await supabase.from('order_payments').insert(payments.slice(start, start + IN_CHUNK))
+        if (inserted.error) { setError('تعذر تسجيل سداد الأوردرات اللي اتقفلت مع اليوم: ' + describeDbError(inserted.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
+      }
+      autoClosed = { count: stranded.length, how: AUTO_CLOSE_DISPOSITION, orders: stranded.map(order => ({ id: order.id, order_number: order.order_number, order_type: order.order_type, total: Number(order.total || 0) })) }
+    }
     const closingReport = {
       order_count: report.orderCount,
       totals: report.totals,
       partitions: report.partitionRows,
       closed_from: businessDay.opened_at,
+      auto_closed_orders: autoClosed,
       delivery_commissions_total: deliveryCommissionTotal,
       cancelled_payments_total: cancelledPaymentsTotal,
       net_sales_after_delivery_commissions: report.totals.all - deliveryCommissionTotal,
