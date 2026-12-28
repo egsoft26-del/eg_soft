@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye } from 'lucide-react'
+import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye, ChefHat } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate } from '../lib/businessDay'
 import { printHeaderName } from '../lib/restaurantName'
+import PreparedItemsPanel from './PreparedItemsPanel'
 
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; notes: string | null; quantity: number }
 type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string }
@@ -12,10 +13,13 @@ type PurchaseLineView = { id: string; quantity: number; unit_cost?: number | nul
 type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
 type WasteRecord = { id: string; inventory_item_id: string; business_day_id: string | null; quantity_delta: number; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
-type StockMovement = { id: string; inventory_item_id: string; business_day_id: string | null; movement_type: string; quantity_delta: number; reference_type: string | null; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
+type StockMovement = { id: string; inventory_item_id: string; business_day_id: string | null; movement_type: string; quantity_delta: number; reference_type: string | null; reference_id: string | null; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
 type StocktakeLine = { id: string; inventory_item_id: string; expected_quantity: number; actual_quantity: number | string | null; difference_quantity: number | null; inventory_items?: { name: string; base_unit: string } | null }
 type Stocktake = { id: string; period_start: string; period_end: string; status: 'draft' | 'posted' | 'cancelled'; notes: string | null; created_at: string; posted_at: string | null; inventory_stocktake_items: StocktakeLine[] }
 type BusinessDay = { id: string; business_date: string; business_day_number: number; status: 'open' | 'closed'; opened_at: string; closed_at: string | null }
+type PreparedRecipe = { id: string; inventory_item_id: string; output_quantity: number; notes: string | null; is_active: boolean }
+type PreparedRecipeLine = { id: string; recipe_id: string; inventory_item_id: string; quantity: number; unit: string; sort_order: number }
+type PreparedBatch = { id: string; inventory_item_id: string; output_quantity: number; notes: string | null; created_at: string }
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 
 const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1', unit_cost: '' })
@@ -31,7 +35,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [businessDays, setBusinessDays] = useState<BusinessDay[]>([])
   const [currentBusinessDayId, setCurrentBusinessDayId] = useState('')
   const [selectedBusinessDayId, setSelectedBusinessDayId] = useState('')
-  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste' | 'movements' | 'shortages'>('stock')
+  const [tab, setTab] = useState<'stock' | 'orders' | 'stocktake' | 'waste' | 'movements' | 'shortages' | 'prepared'>('stock')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -65,6 +69,9 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [wasteNotes, setWasteNotes] = useState('')
   const [wasteDate, setWasteDate] = useState(new Date().toISOString().slice(0, 10))
   const [movements, setMovements] = useState<StockMovement[]>([])
+  const [preparedRecipes, setPreparedRecipes] = useState<PreparedRecipe[]>([])
+  const [preparedLines, setPreparedLines] = useState<PreparedRecipeLine[]>([])
+  const [preparedBatches, setPreparedBatches] = useState<PreparedBatch[]>([])
   const [movementItemFilter, setMovementItemFilter] = useState('')
   const [movementTypeFilter, setMovementTypeFilter] = useState('all')
   const [movementFrom, setMovementFrom] = useState('')
@@ -92,13 +99,16 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     setBusinessDays(loadedDays)
     if (openDay && (!selectedBusinessDayId || selectedBusinessDayId === currentBusinessDayId)) setSelectedBusinessDayId(openDay.id)
     setCurrentBusinessDayId(openDay?.id || '')
-    let [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows] = await Promise.all([
+    let [itemRows, movementRows, orderRows, unitRows, stocktakeRows, wasteRows, preparedRecipeRows, preparedLineRows, preparedBatchRows] = await Promise.all([
       supabase.from('inventory_items').select('id,restaurant_id,name,base_unit,reorder_level,is_active,notes').eq('restaurant_id', currentRestaurantId).order('name'),
-      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,movement_type,quantity_delta,reference_type,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
+      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,movement_type,quantity_delta,reference_type,reference_id,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('purchase_orders').select('id,order_date,status,notes,received_at,purchase_order_items(id,quantity,unit_cost,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
       supabase.from('inventory_units').select('id,name,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('name'),
       supabase.from('inventory_stocktakes').select('id,period_start,period_end,status,notes,created_at,posted_at,inventory_stocktake_items(id,inventory_item_id,expected_quantity,actual_quantity,difference_quantity,inventory_items(name,base_unit))').eq('restaurant_id', currentRestaurantId).order('period_end', { ascending: false }),
-      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,quantity_delta,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false })
+      supabase.from('stock_movements').select('id,inventory_item_id,business_day_id,quantity_delta,reference_type,reference_id,notes,created_at,inventory_items!inner(name,base_unit,restaurant_id)').eq('movement_type', 'waste').eq('inventory_items.restaurant_id', currentRestaurantId).order('created_at', { ascending: false }),
+      supabase.from('prepared_item_recipes').select('id,inventory_item_id,output_quantity,notes,is_active').eq('restaurant_id', currentRestaurantId).eq('is_active', true).order('created_at'),
+      supabase.from('prepared_item_recipe_lines').select('id,recipe_id,inventory_item_id,quantity,unit,sort_order').order('sort_order'),
+      supabase.from('prepared_item_batches').select('id,inventory_item_id,output_quantity,notes,created_at').eq('restaurant_id', currentRestaurantId).order('created_at', { ascending: false }).limit(50)
     ])
     if (itemRows.error) setError('تعذر تحميل أصناف المخزن: ' + describeDbError(itemRows.error, 'تعذر تنفيذ العملية'))
     if (movementRows.error) setError('تعذر تحميل حركات المخزن: ' + describeDbError(movementRows.error, 'تعذر تنفيذ العملية'))
@@ -110,6 +120,9 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     if (unitRows.error) setError('تعذر تحميل وحدات القياس: ' + describeDbError(unitRows.error, 'تعذر تنفيذ العملية'))
     if (stocktakeRows.error) setError('تعذر تحميل سجلات الجرد: ' + describeDbError(stocktakeRows.error, 'تعذر تنفيذ العملية'))
     if (wasteRows.error) setError('تعذر تحميل سجل الهالك: ' + describeDbError(wasteRows.error, 'تعذر تنفيذ العملية'))
+    if (preparedRecipeRows.error) setError('تعذر تحميل وصفات الأصناف المحضّرة: ' + describeDbError(preparedRecipeRows.error, 'تعذر تنفيذ العملية'))
+    if (preparedLineRows.error) setError('تعذر تحميل خامات وصفات التحضير: ' + describeDbError(preparedLineRows.error, 'تعذر تنفيذ العملية'))
+    if (preparedBatchRows.error) setError('تعذر تحميل دفعات التحضير: ' + describeDbError(preparedBatchRows.error, 'تعذر تنفيذ العملية'))
     const balances = new Map<string, number>()
     ;(movementRows.data || []).forEach((m: any) => balances.set(m.inventory_item_id, (balances.get(m.inventory_item_id) || 0) + Number(m.quantity_delta)))
     setItems((itemRows.data || []).map((item: any) => ({ ...item, quantity: balances.get(item.id) || 0 })))
@@ -118,6 +131,9 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     setStocktakes((stocktakeRows.data || []) as unknown as Stocktake[])
     setWasteRecords((wasteRows.data || []) as unknown as WasteRecord[])
     setMovements((movementRows.data || []) as unknown as StockMovement[])
+    setPreparedRecipes((preparedRecipeRows.data || []) as unknown as PreparedRecipe[])
+    setPreparedLines((preparedLineRows.data || []) as unknown as PreparedRecipeLine[])
+    setPreparedBatches((preparedBatchRows.data || []) as unknown as PreparedBatch[])
     setBusy(false)
   }
 
@@ -155,12 +171,13 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   }, [printMode, pdfExport, restaurantName])
 
   const filteredItems = useMemo(() => items.filter(i => i.name.toLowerCase().includes(search.toLowerCase())), [items, search])
+  const preparedItemIds = useMemo(() => new Set(preparedRecipes.map(recipe => recipe.inventory_item_id)), [preparedRecipes])
   const shortageItems = useMemo(() => items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar')), [items])
   const lowStockCount = shortageItems.length
   const dayMovements = useMemo(() => movements.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [movements, selectedBusinessDayId])
   const dayWasteRecords = useMemo(() => wasteRecords.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [wasteRecords, selectedBusinessDayId])
   const filteredMovements = useMemo(() => dayMovements.filter(m => (!movementItemFilter || m.inventory_item_id === movementItemFilter) && (movementTypeFilter === 'all' || m.movement_type === movementTypeFilter) && (!movementFrom || m.created_at.slice(0, 10) >= movementFrom) && (!movementTo || m.created_at.slice(0, 10) <= movementTo)), [dayMovements, movementItemFilter, movementTypeFilter, movementFrom, movementTo])
-  const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type === 'sale' ? 'خصم خامات أوردر' : type
+  const movementLabel = (type: string) => type === 'purchase' ? 'وارد مخزن' : type === 'waste' ? 'هالك' : type === 'adjustment' ? 'تسوية جرد / رصيد افتتاحي' : type === 'consumption' ? 'صرف للاستخدام' : type === 'sale' ? 'خصم خامات أوردر' : type === 'preparation' ? 'تحضير صنف (خامات وناتج)' : type
 
   const selectedBusinessDay = businessDays.find(day => day.id === selectedBusinessDayId) || null
   const exportInventoryExcel = async (kind: 'movements' | 'waste') => {
@@ -441,6 +458,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       <button className={tab === 'shortages' ? 'active' : ''} onClick={() => setTab('shortages')}><Package size={16}/> النواقص ({shortageItems.length})</button>
       <button className={tab === 'stocktake' ? 'active' : ''} onClick={() => { setTab('stocktake'); setActiveStocktakeId(null); setStocktakeLines([]) }}><ClipboardList size={16}/> الجرد الشهري</button>
       <button className={tab === 'waste' ? 'active' : ''} onClick={() => setTab('waste')}><Trash2 size={16}/> الهالك</button>
+      <button className={tab === 'prepared' ? 'active' : ''} onClick={() => setTab('prepared')}><ChefHat size={16}/> الأصناف المحضّرة</button>
       <button className={tab === 'movements' ? 'active' : ''} onClick={() => setTab('movements')}><RefreshCw size={16}/> حركة المخزن</button>
     </nav>
 
@@ -459,7 +477,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetItemForm}>إلغاء</button><button className="inventory-primary" disabled={busy || !canOpen('inventory.items.manage')} onClick={() => void saveItem()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الصنف'}</button></div>
       </div>}
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>اسم الصنف</th><th>الرصيد الحالي</th><th>الوحدة</th><th>حد التنبيه</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
-        {filteredItems.map(item => <tr key={item.id}><td><b>{item.name}</b>{item.notes && <small>{item.notes}</small>}</td><td><strong className={item.quantity <= Number(item.reorder_level) ? 'low' : ''}>{item.quantity.toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong></td><td>{item.base_unit}</td><td>{Number(item.reorder_level).toLocaleString('en-US')}</td><td><span className={'inventory-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشط' : 'متوقف'}</span></td><td><button title="تعديل" onClick={() => openEditItem(item)} disabled={!canOpen('inventory.items.manage')}><Pencil size={15}/></button><button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleItem(item)} disabled={!canOpen('inventory.items.manage')}><Power size={15}/></button></td></tr>)}
+        {filteredItems.map(item => <tr key={item.id}><td><b>{item.name}</b>{preparedItemIds.has(item.id) && <span className="inventory-status pending">محضّر</span>}{item.notes && <small>{item.notes}</small>}</td><td><strong className={item.quantity <= Number(item.reorder_level) ? 'low' : ''}>{item.quantity.toLocaleString('en-US', { maximumFractionDigits: 3 })}</strong></td><td>{item.base_unit}</td><td>{Number(item.reorder_level).toLocaleString('en-US')}</td><td><span className={'inventory-status ' + (item.is_active ? 'on' : 'off')}>{item.is_active ? 'نشط' : 'متوقف'}</span></td><td><button title="تعديل" onClick={() => openEditItem(item)} disabled={!canOpen('inventory.items.manage')}><Pencil size={15}/></button><button title={item.is_active ? 'إيقاف' : 'تفعيل'} onClick={() => void toggleItem(item)} disabled={!canOpen('inventory.items.manage')}><Power size={15}/></button></td></tr>)}
         {!filteredItems.length && <tr><td colSpan={6} className="inventory-empty">{busy ? 'جارٍ تحميل المخزن...' : 'لا توجد أصناف مخزنية. ابدأ بإضافة أول صنف.'}</td></tr>}
       </tbody></table></div>
     </section> : tab === 'shortages' ? <section className="inventory-panel inventory-no-print">
@@ -499,11 +517,11 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         </article>)}
         {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
       </div>
-    </section> : tab === 'movements' ? <section className="inventory-panel inventory-no-print">
+    </section> : tab === 'prepared' ? <PreparedItemsPanel items={items} recipes={preparedRecipes} lines={preparedLines} batches={preparedBatches} movements={movements} canOpen={canOpen} busy={busy} reload={load}/> : tab === 'movements' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>حركة يوم التشغيل المحدد فقط، مع الاحتفاظ بسجل الأيام السابقة.</p></div><div className="inventory-toolbar"><label>يوم التشغيل<select value={selectedBusinessDayId} onChange={e => setSelectedBusinessDayId(e.target.value)}><option value="">اختر يوم التشغيل</option>{businessDays.map(day => <option key={day.id} value={day.id}>يوم {formatBusinessDate(day.business_date)} · {day.status === 'open' ? 'مفتوح' : 'مقفل'}</option>)}</select></label><button className="inventory-secondary" onClick={() => setPrintMode('movements')}><Printer size={15}/> طباعة الحركات</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('movements') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => void exportInventoryExcel('movements')}>تصدير Excel</button><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div></div>
       <div className="inventory-form"><div className="inventory-form-grid">
         <label>الصنف<select value={movementItemFilter} onChange={e => setMovementItemFilter(e.target.value)}><option value="">كل الأصناف</option>{items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>نوع الحركة<select value={movementTypeFilter} onChange={e => setMovementTypeFilter(e.target.value)}><option value="all">كل الحركات</option><option value="purchase">وارد مخزن</option><option value="waste">هالك</option><option value="adjustment">تسوية / رصيد افتتاحي</option><option value="consumption">صرف للاستخدام</option><option value="sale">خصم خامات أوردر</option></select></label>
+        <label>نوع الحركة<select value={movementTypeFilter} onChange={e => setMovementTypeFilter(e.target.value)}><option value="all">كل الحركات</option><option value="purchase">وارد مخزن</option><option value="waste">هالك</option><option value="adjustment">تسوية / رصيد افتتاحي</option><option value="consumption">صرف للاستخدام</option><option value="sale">خصم خامات أوردر</option><option value="preparation">تحضير صنف (خامات وناتج)</option></select></label>
         <label>من تاريخ<input type="date" value={movementFrom} onChange={e => setMovementFrom(e.target.value)}/></label>
         <label>إلى تاريخ<input type="date" value={movementTo} onChange={e => setMovementTo(e.target.value)}/></label>
       </div></div>
