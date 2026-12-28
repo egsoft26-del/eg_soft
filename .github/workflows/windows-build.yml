@@ -78,6 +78,10 @@ jobs:
           node --experimental-strip-types --test scripts/sub-device-branch-upload.test.mjs
           node --experimental-strip-types --test scripts/device-role-network.test.mjs
 
+      # خدمة الواي فاي بقت أصناف عادية في الأوردر: حساب الشرائح والدقايق لازم يعدّي قبل البناء.
+      - name: Check the WiFi slice maths
+        run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer

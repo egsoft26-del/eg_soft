@@ -11,6 +11,7 @@ export type ActionLine = {
   id: string; product_name: string; variant_name?: string | null; quantity: number; unit_price: number
   service_rate?: number | null; tax_rate?: number | null; kds_status?: string | null; kds_partition_id?: string | null
   product_id?: string | null; variant_id?: string | null; printer_id?: string | null; notes?: string | null
+  wifi_session_id?: string | null; wifi_slice_index?: number | null
 }
 export type QueuedLine = { line: ActionLine; quantity: number; prepared: boolean }
 export type Destination = { id: string; label: string }
@@ -68,6 +69,7 @@ export async function recalcOrderTotals(orderId: string): Promise<ActionResult> 
 }
 
 const staleOrderMessage = 'الأوردر بقى مقفول أو ملغي، اقفل النافذة واختار أوردر مفتوح.'
+const wifiLineLockMessage = 'سطور الواي فاي بتتحرك مع الجلسة نفسها: أوقف الخدمة من شاشة الطلب أو اقفل الطاولة، والسطر بيتقفل معاها.'
 const readOpenOrder = async (orderId: string): Promise<{ status?: string; error?: string }> => {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const order = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
@@ -82,6 +84,8 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
   const orderState = await readOpenOrder(orderId)
   if (orderState.error) return { error: orderState.error }
   for (const row of rows) {
+    // سطور الواي فاي مالهاش كمية يدوية: بتتقفل مع الجلسة، وحذفها هنا هيرجّعها التايمر تاني.
+    if (row.line.wifi_session_id) return { error: wifiLineLockMessage }
     // بنقرا الكمية الحالية تاني قبل أي كتابة، لأن حد تاني ممكن يكون قللها من نافذة تانية.
     const fresh = await supabase.from('order_items').select('id,quantity').eq('id', row.line.id).maybeSingle()
     if (fresh.error) return { error: describeDbError(fresh.error, 'تعذر قراءة كمية الصنف.') }
@@ -165,6 +169,8 @@ export async function transferOrderLines(sourceOrderId: string, destinationOrder
     return { error: 'الأوردر اللي بتنقل إليه مقفول أو ملغي. اقفل النافذة واختار أوردر مفتوح.' }
   }
   for (const row of rows) {
+    // سطر الواي فاي مرتبط بجلسة على الطاولة، فنقله لأوردر تاني بيفصل الجلسة عن فاتورتها.
+    if (row.line.wifi_session_id) return { error: wifiLineLockMessage }
     // الكمية الحالية للصنف في الأوردر الأصلي، مفيش نقل أكتر منها.
     const fresh = await supabase.from('order_items').select('id,quantity').eq('id', row.line.id).maybeSingle()
     if (fresh.error) return { error: describeDbError(fresh.error, 'تعذر قراءة كمية الصنف.') }

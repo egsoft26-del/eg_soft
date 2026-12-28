@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { recalcWifiLinesForOrder } from '../lib/wifiSlices'
 import { describeDbError } from '../lib/dbErrors'
 import { readLocalReceiptPrinter } from '../lib/devicePrinter'
 import { readSyncConfig } from '../lib/branchSync'
@@ -169,10 +170,12 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     throw new Error(restaurant.error ? describeDbError(restaurant.error, 'بيانات المطعم غير متاحة') : 'بيانات المطعم غير متاحة')
   }
 
+  // الأرقام بتتحسب لحظة الطباعة: دقايق الواي فاي المستخدمة لحد دلوقتي هي اللي بتتطبع.
+  await recalcWifiLinesForOrder(supabase, orderId)
   // طابعة فاتورة العميل: إعداد الجهاز ده الأول. لو الجهاز لسه ماتظبطش، بنرجع لطابعة الكاشير المشتركة
   // زي ما كان بيحصل قبل كده، فالمحل اللي على جهاز واحد شغال زي ما هو.
   const localPrinter = readLocalReceiptPrinter()
-  const [printer, order, items, payments, branch, receiptSettings, wifiSessions] = await Promise.all([
+  const [printer, order, items, payments, branch, receiptSettings] = await Promise.all([
     localPrinter
       ? Promise.resolve({ data: null as { ip_address: string; port: number; paper_width: number; copies: number } | null, error: null as { message?: string; code?: string; details?: string } | null })
       : supabase
@@ -206,7 +209,6 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       .order('created_at'),
     supabase.from('branches').select('name,address,phone').eq('is_active', true).order('created_at').limit(1).maybeSingle(),
     supabase.from('receipt_print_settings').select('customer_settings').eq('restaurant_id', restaurant.data.id).maybeSingle(),
-    supabase.from('wifi_sessions').select('id,status,started_at,ended_at,charged_amount').eq('order_id', orderId).order('started_at'),
   ])
 
   const printerEndpoint = localPrinter
@@ -260,7 +262,6 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   // كود QR على الفاتورة بقى رابط صفحة الشكوى بتاعة الفرع. الرابط بييجي من لوحة المالك
   // وبيتحفظ على الجهاز، فلو النت قطع الفاتورة بتطبع بآخر رابط معروف.
   const complaintUrl = readSyncConfig().complaintUrl
-  const hasWifiSession = !wifiSessions.error && (wifiSessions.data || []).length > 0
 
   const html = buildCustomerReceiptHtml({
     paperWidth: Number(printerEndpoint.paper_width),
@@ -296,7 +297,6 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     cashierName,
     tableLabel,
     driver: deliveryDriverName || deliveryDriverPhone ? { name: deliveryDriverName, phone: deliveryDriverPhone } : null,
-    hasWifiSession,
     complaintUrl,
     footerLine,
   })

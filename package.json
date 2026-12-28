@@ -1,6 +1,6 @@
 {
   "name": "egsoft",
-  "version": "9.4.16",
+  "version": "9.4.17",
   "private": true,
   "description": "مطعم النخيل | EG SOFT Restaurant POS",
   "main": "out/main/index.js",
@@ -50,7 +50,8 @@
     "test:native-dialogs": "node --experimental-strip-types --test scripts/native-dialogs.test.mjs",
     "test:window-focus": "node --experimental-strip-types --test scripts/window-focus.test.mjs",
     "test:gateway-serve-mode": "node --experimental-strip-types --test scripts/gateway-serve-mode.test.mjs",
-    "test:device-address": "node --experimental-strip-types --test scripts/device-address.test.mjs"
+    "test:device-address": "node --experimental-strip-types --test scripts/device-address.test.mjs",
+    "test:wifi-slices": "node --experimental-strip-types --test scripts/wifi-slices.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",

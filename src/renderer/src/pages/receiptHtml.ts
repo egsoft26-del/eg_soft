@@ -87,7 +87,6 @@ export type CustomerReceiptInput = {
   cashierName?: string
   tableLabel?: string
   driver?: { name: string; phone: string } | null
-  hasWifiSession?: boolean
   /** رابط صفحة الشكوى بتاعة الفرع. هو ده اللي بيتحول لكود QR. */
   complaintUrl?: string
   /** جملة التذييل المختارة من الدورة. */
@@ -249,7 +248,8 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${
       Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''
     }${
-      Number(o.wifi_amount) > 0 || input.hasWifiSession ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''
+      // الواي فاي بقى سطور أصناف عادية في الفاتورة، والسطر ده للمبلغ القديم بس (أوردرات قبل التحديث).
+      Number(o.wifi_amount) > 0 ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''
     }${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta(
       'ضريبة القيمة المضافة',
       money(Number(o.tax_amount)),

@@ -1538,6 +1538,17 @@ body:has(.pos-fixed-layout){overflow:hidden}
 
 .wifi-tier-empty{margin:10px 0;padding:10px;border:1px dashed #d8e1eb;border-radius:7px;color:#8793a3;font-size:10px}
 
+/* كارت الواي فاي جوه المنيو: صنف زي أي صنف، وبيبان منه إنه خدمة وقت. */
+.product-card.wifi-product-card{background:#eef7ff;border-color:#a9cfef;color:#126fbe}
+.product-card.wifi-product-card b{color:#0f5c9e}
+.product-card.wifi-product-card.wifi-running{background:#e7f8ee;border-color:#8ed3ab;color:#14794f}
+.product-card.wifi-product-card.wifi-running b{color:#14794f}
+/* سطر معلومات الجلسة تحت أصناف الطاولة في شاشة الصالة. */
+.item-row.wifi-order-info-row{background:#f3f8fd;color:#126fbe;font-size:11px}
+/* سعر الدقيقة لكل شريحة في شاشة إدارة الواي فاي. */
+.wifi-tier-rate{align-self:center;color:#126fbe;font-size:10px;white-space:nowrap}
+@media(max-width:850px){.wifi-tier-rate{grid-column:1/-1}}
+
 
 /* App-wide interaction feedback: clear press and focus states without changing layouts */
 button,

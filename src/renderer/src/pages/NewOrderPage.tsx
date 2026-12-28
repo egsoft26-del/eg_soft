@@ -10,6 +10,20 @@ import { screenEnabled } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
 import { showMessage } from '../lib/dialogs'
 import { currentDevice, listHallAssignments, tablesForDevice } from '../lib/deviceHalls'
+import {
+  closeWifiForOrder,
+  formatWifiClock,
+  formatWifiElapsed,
+  recalcWifiLinesForOrder,
+  sessionSlices,
+  startWifiSession,
+  stopWifiSession,
+  wifiElapsedMinutes,
+  wifiLineTotal,
+  wifiLines as buildWifiLines,
+  type WifiSession,
+  type WifiTier
+} from '../lib/wifiSlices'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean
   // طلب طاولة جاي من QR: أصنافه بتتملا في السلة، والقرار بيرجع بعد الحفظ أو التراجع.
@@ -21,14 +35,12 @@ type Category = { id: string; name: string; is_active: boolean; sort_order: numb
 type Product = { id: string; name: string; base_price: number; category_id: string; is_active: boolean; sort_order: number; printer_id: string | null }
 type DiningTable = { id: string; table_number: number; table_name: string | null }
 type Variant = { id:string; product_id:string; name:string; price_delta:number; price_override:number|null; is_active:boolean; printer_id:string|null }
-type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; service_rate:number; service_amount:number; tax_rate:number; tax_amount:number; notes:string|null }
+type ExistingOrderLine = { id:string; product_name:string; variant_name:string|null; quantity:number; unit_price:number; line_total:number; service_rate:number; service_amount:number; tax_rate:number; tax_amount:number; notes:string|null; wifi_session_id?:string|null; wifi_slice_index?:number|null }
 type ExistingOrderSummary = { invoice_number:number; order_number:number; wifi_amount:number; subtotal:number; delivery_fee:number; discount:number; service_amount:number; tax_amount:number; total:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; created_at:string; order_type:string; status:string; paid_amount:number }
 type ChargeRule = { id:string; charge_type:'service'|'tax'; scope_type:'all'|'order_type'|'partition'|'category'|'product'; scope_id:string|null; order_type:string|null; is_enabled:boolean; rate:number }
 type CustomerRow = { id:string; name:string; phone:string; landline:string|null; secondary_phone:string|null }
 type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
-type WifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 type WifiSettings = { id:string; is_enabled:boolean; charging_mode:'free'|'paid'; billing_scope:'table'|'device' }
-type WifiSession = { id:string; started_at:string; ended_at:string|null; device_count:number; billing_scope:'table'|'device'; status:string }
 type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId: initialExistingOrderId = '', canOpen, initialItems = [], tableOrderId = '', onTableOrderDecided }: Props) {
@@ -108,6 +120,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   const [wifiDeviceCount, setWifiDeviceCount] = useState(1)
   const [wifiNow, setWifiNow] = useState(Date.now())
   const [wifiBusy, setWifiBusy] = useState(false)
+  // إعادة تحميل الأوردر بعد أي تغيير في جلسة الواي فاي (سطر جديد أو رقم اتغيّر).
+  const [orderReloadKey, setOrderReloadKey] = useState(0)
   useEffect(() => {
     const loadMenu = async () => {
       if (!supabase) return
@@ -348,9 +362,11 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   useEffect(() => {
     const loadExistingOrder = async () => {
       if (!supabase || !existingOrderId) { setExistingOrder(null); setExistingOrderItems([]); return }
+      // الأرقام بتتحسب من جديد قبل العرض: الدقايق اللي عدّت على جلسة الواي فاي هي اللي بتحدد السعر.
+      await recalcWifiLinesForOrder(supabase, existingOrderId)
       const [orderResult, itemsResult] = await Promise.all([
         supabase.from('orders').select('invoice_number,order_number,wifi_amount,subtotal,delivery_fee,discount,service_amount,tax_amount,total,service_enabled,service_rate,tax_enabled,tax_rate,created_at,order_type,status,paid_amount').eq('id',existingOrderId).single(),
-        supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,notes').eq('order_id',existingOrderId).order('created_at')
+        supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total,service_rate,service_amount,tax_rate,tax_amount,notes,wifi_session_id,wifi_slice_index').eq('order_id',existingOrderId).order('created_at')
       ])
       if (!orderResult.error && orderResult.data) setExistingOrder({
         invoice_number:Number(orderResult.data.invoice_number),order_number:Number(orderResult.data.order_number),wifi_amount:Number(orderResult.data.wifi_amount || 0),
@@ -363,20 +379,24 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (!itemsResult.error) setExistingOrderItems((itemsResult.data || []) as ExistingOrderLine[])
     }
     void loadExistingOrder()
-  }, [existingOrderId])
+  }, [existingOrderId, orderReloadKey])
   useEffect(() => {
     if (!supabase || type !== 'صالة' || !tableId) { setWifiSession(null); return }
     let active = true
     const db = supabase
     const loadSession = async () => {
-      let sessionQuery = db.from('wifi_sessions').select('id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
+      let sessionQuery = db.from('wifi_sessions').select('id,order_id,table_id,started_at,ended_at,device_count,billing_scope,status,price_snapshot').order('started_at',{ascending:false}).limit(1)
       sessionQuery = existingOrderId ? sessionQuery.eq('order_id',existingOrderId).in('status',['running','stopped']) : sessionQuery.eq('table_id',tableId).eq('status','running')
-      const result = await sessionQuery.maybeSingle()
+      let result = await sessionQuery.maybeSingle()
+      if (result.error && /price_snapshot/i.test(result.error.message || '')) {
+        let fallback = db.from('wifi_sessions').select('id,order_id,table_id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
+        fallback = existingOrderId ? fallback.eq('order_id',existingOrderId).in('status',['running','stopped']) : fallback.eq('table_id',tableId).eq('status','running')
+        result = await fallback.maybeSingle()
+      }
       if (active && !result.error && result.data) {
         setWifiSession(result.data as WifiSession)
         setWifiDeviceCount(Number(result.data.device_count || 1))
-        const snapshotRow = await db.from('wifi_sessions').select('price_snapshot').eq('id', result.data.id).maybeSingle()
-        if (active) setWifiSnapshot(Array.isArray(snapshotRow.data?.price_snapshot) ? snapshotRow.data.price_snapshot as WifiTier[] : null)
+        setWifiSnapshot(Array.isArray((result.data as WifiSession).price_snapshot) ? (result.data as WifiSession).price_snapshot as WifiTier[] : null)
       } else if (active && !result.data) { setWifiSession(null); setWifiSnapshot(null) }
     }
     void loadSession()
@@ -389,24 +409,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     return () => window.clearInterval(timer)
   }, [wifiSession?.id])
 
-  const wifiElapsedMinutes = wifiSession ? Math.max(0, Math.floor(((wifiSession.ended_at ? new Date(wifiSession.ended_at).getTime() : wifiNow) - new Date(wifiSession.started_at).getTime()) / 60000)) : 0
-  const activeWifiTiers = wifiSnapshot ?? wifiTiers
-  const wifiTierLines = wifiSettings?.charging_mode === 'free' ? [] : activeWifiTiers
-    .map((tier, index) => {
-      const from = Math.max(0, Number(tier.from_minute) || 0)
-      const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
-      const to = configuredTo === null ? wifiElapsedMinutes : configuredTo
-      const usedMinutes = Math.max(0, Math.min(wifiElapsedMinutes, to) - from)
-      const duration = configuredTo === null ? 0 : Math.max(0, configuredTo - from)
-      const minutePrice = duration > 0 ? Number(tier.price) / duration : 0
-      const openEnded = configuredTo === null && wifiElapsedMinutes >= from
-      const amount = tier.is_free ? 0 : (openEnded ? Number(tier.price) : usedMinutes * minutePrice)
-      return { id:tier.id, name:'واي فاي — الشريحة ' + (index + 1), usedMinutes, minutePrice, amount:Number(amount.toFixed(2)), isFree:tier.is_free }
-    })
-    .filter(line => line.usedMinutes > 0)
-  const wifiUnitAmount = wifiTierLines.reduce((sum,line)=>sum+line.amount,0)
-  const wifiCharge = wifiSession ? Number((wifiUnitAmount * (wifiSession.billing_scope === 'device' ? wifiDeviceCount : 1)).toFixed(2)) : Number(existingOrder?.wifi_amount || 0)
-  const formatWifiTime = (minutes:number) => Math.floor(minutes/60).toString().padStart(2,'0') + ':' + (minutes%60).toString().padStart(2,'0')
+  const wifiElapsed = wifiSession ? wifiElapsedMinutes(wifiSession.started_at, wifiSession.ended_at, wifiNow) : 0
+  const activeWifiTiers = (wifiSnapshot && wifiSnapshot.length ? wifiSnapshot : wifiTiers) as WifiTier[]
+  const wifiSessionSlices = wifiSession ? sessionSlices(wifiSession, activeWifiTiers, wifiSettings?.charging_mode === 'free' ? 'free' : 'paid') : []
+  const liveWifiSession = wifiSession && wifiSession.billing_scope === 'device' ? { ...wifiSession, device_count: wifiDeviceCount } : wifiSession
+  // السطور بتتحسب لايف من الدقايق اللي عدّت، مش من رقم محفوظ، فالعرض دايمًا محدّث.
+  const liveWifiLines = liveWifiSession ? buildWifiLines(liveWifiSession, wifiSessionSlices, wifiNow) : []
+  const liveWifiTotal = wifiLineTotal(liveWifiLines)
+  const storedWifiTotal = existingOrderItems.filter(item => item.wifi_session_id).reduce((sum, item) => sum + Number(item.line_total || 0), 0)
+  const wifiCharge = liveWifiTotal
 
   const startWifi = async () => {
     if (!supabase || !restaurantId || !branchId || !tableId || !wifiSettings || wifiBusy) return
@@ -426,57 +437,30 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       }
       setAutoOrderId(sessionOrderId)
     }
-    const snapshot: WifiTier[] = wifiSettings.charging_mode === 'paid'
-      ? wifiTiers.map(tier => ({ id:tier.id, from_minute:Number(tier.from_minute), to_minute:tier.to_minute===null?null:Number(tier.to_minute), price:Number(tier.price), is_free:Boolean(tier.is_free), sort_order:Number(tier.sort_order) }))
-      : []
-    const sessionPayload = {
-      restaurant_id:restaurantId, branch_id:branchId, table_id:tableId, order_id:sessionOrderId,
-      billing_scope:wifiSettings.billing_scope, device_count:wifiSettings.billing_scope==='device'?Math.max(1,wifiDeviceCount):1,
-      started_at:new Date().toISOString(), status:'running'
-    }
-    // ممنوع جلسة تانية شغالة على نفس الطاولة: نافذة تانية ممكن تكون بدأت واحدة قبل كده.
-    const alreadyRunning = await supabase.from('wifi_sessions').select('id').eq('table_id', tableId).eq('status','running').limit(1)
-    if (!alreadyRunning.error && (alreadyRunning.data || []).length) {
-      setSaveError('فيه جلسة واي فاي شغالة على الطاولة دي بالفعل. اقفلها الأول أو استخدم الجلسة الموجودة.')
-      setWifiBusy(false); return
-    }
-    let result = await supabase.from('wifi_sessions').insert({ ...sessionPayload, price_snapshot:snapshot }).select('id,started_at,ended_at,device_count,billing_scope,status').single()
-    if (result.error && /price_snapshot/i.test(result.error.message || '')) {
-      result = await supabase.from('wifi_sessions').insert(sessionPayload).select('id,started_at,ended_at,device_count,billing_scope,status').single()
-    }
-    if (result.error || !result.data) setSaveError('تعذر بدء جلسة الواي فاي: ' + describeDbError(result.error, 'خطأ غير معروف'))
-    else { setWifiSession(result.data as WifiSession); setWifiSnapshot(snapshot); setWifiNow(Date.now()) }
+    const started = await startWifiSession(supabase, {
+      restaurantId, branchId, tableId, orderId: sessionOrderId,
+      tiers: wifiTiers, chargingMode: wifiSettings.charging_mode,
+      billingScope: wifiSettings.billing_scope, devices: wifiDeviceCount
+    })
+    if (started.error || !started.session) { setSaveError(started.error || 'تعذر بدء جلسة الواي فاي.'); setWifiBusy(false); return }
+    setWifiSession(started.session)
+    setWifiSnapshot(Array.isArray(started.session.price_snapshot) ? started.session.price_snapshot : [])
+    setWifiNow(Date.now())
+    setOrderReloadKey(key => key + 1)
     setWifiBusy(false)
   }
 
   const stopWifi = async () => {
     if (!supabase || !wifiSession || wifiSession.status !== 'running' || wifiBusy) return
     setWifiBusy(true)
-    const endedAt = new Date().toISOString()
-    const finalMinutes = Math.max(0,Math.floor((new Date(endedAt).getTime()-new Date(wifiSession.started_at).getTime())/60000))
-    const unitAmount = wifiSettings?.charging_mode === 'free' ? 0 : activeWifiTiers.map(tier => {
-      if (tier.is_free) return 0
-      const from = Math.max(0, Number(tier.from_minute) || 0)
-      const configuredTo = tier.to_minute === null ? null : Number(tier.to_minute)
-      if (configuredTo === null) return finalMinutes >= from ? Number(tier.price) : 0
-      const duration = Math.max(0, configuredTo - from)
-      const usedMinutes = Math.max(0, Math.min(finalMinutes, configuredTo) - from)
-      return duration > 0 ? usedMinutes * (Number(tier.price) / duration) : 0
-    }).reduce((sum, value) => sum + value, 0)
-    const finalAmount = Number((unitAmount*(wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2))
-    const stopped = await supabase.from('wifi_sessions').update({status:'stopped',ended_at:endedAt,device_count:wifiDeviceCount,charged_amount:finalAmount}).eq('id',wifiSession.id).eq('status','running')
-    if (stopped.error) { setSaveError('تعذر إيقاف جلسة الواي فاي: ' + describeDbError(stopped.error, 'تعذر تنفيذ العملية')); setWifiBusy(false); return }
-    if (existingOrderId) {
-      const current = await supabase.from('orders').select('wifi_amount,total').eq('id',existingOrderId).single()
-      if (!current.error && current.data) {
-        const nextTotal=Number((Number(current.data.total)-Number(current.data.wifi_amount||0)+finalAmount).toFixed(2))
-        const update=await supabase.from('orders').update({wifi_amount:finalAmount,total:nextTotal,updated_at:endedAt}).eq('id',existingOrderId)
-        if(update.error) setSaveError('تم إيقاف الخدمة لكن تعذر تحديث إجمالي الأوردر: ' + describeDbError(update.error, 'تعذر تنفيذ العملية'))
-        else setExistingOrder(old=>old?{...old,wifi_amount:finalAmount,total:nextTotal}:old)
-      } else if(current.error) setSaveError('تم إيقاف الخدمة لكن تعذر قراءة الأوردر: ' + describeDbError(current.error, 'تعذر تنفيذ العملية'))
-    }
-    setWifiSession(old=>old?{...old,status:'stopped',ended_at:endedAt}:old)
-    setWifiNow(new Date(endedAt).getTime())
+    const stopped = await stopWifiSession(supabase, wifiSession, {
+      tiers: activeWifiTiers,
+      chargingMode: wifiSettings?.charging_mode === 'free' ? 'free' : 'paid'
+    })
+    if (stopped.error) { setSaveError(stopped.error); setWifiBusy(false); return }
+    setWifiSession(old => old ? { ...old, status: 'stopped', ended_at: new Date().toISOString() } : old)
+    setWifiNow(Date.now())
+    setOrderReloadKey(key => key + 1)
     setWifiBusy(false)
   }
 
@@ -486,12 +470,15 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     if (supabase && wifiSession && wifiSession.billing_scope==='device') {
       const updated=await supabase.from('wifi_sessions').update({device_count:next}).eq('id',wifiSession.id).eq('status','running')
       if(updated.error) setSaveError('تعذر تحديث عدد الأجهزة: ' + describeDbError(updated.error, 'تعذر تنفيذ العملية'))
+      else if (existingOrderId) await recalcWifiLinesForOrder(supabase, existingOrderId)
     }
   }
 
   const shown = useMemo(() => products.filter(p => p.category_id === category && p.name.includes(query)), [products, category, query])
   const total = useMemo(() => selected.reduce((sum, item) => sum + item.price * item.qty, 0), [selected])
-  const fullOrderTotal = useMemo(() => existingOrderItems.reduce((sum, item) => sum + Number(item.line_total), 0) + total, [existingOrderItems, total])
+  // إجمالي الأوردر في الشاشة: أصنافه المحفوظة (من غير سطور الواي فاي المحسوبة) + سطور الواي فاي لايف + الجديد.
+  const fullOrderTotal = useMemo(() => existingOrderItems.filter(item => !item.wifi_session_id).reduce((sum, item) => sum + Number(item.line_total), 0) + total + liveWifiTotal, [existingOrderItems, total, liveWifiTotal])
+  const wifiTilePrice = wifiSettings?.charging_mode === 'free' ? 'مجانية' : (wifiTiers.length ? Number(wifiTiers[0].price).toFixed(2) : '—')
   const orderTypeKey = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
   const getRate = (item: typeof selected[number], charge: 'service'|'tax') => {
     const product = products.find(p=>p.id===item.productId)
@@ -654,7 +641,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const subtotal = Number(total.toFixed(2))
     const service = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'service')/100).toFixed(2)),0)
     const tax = selected.reduce((sum,item)=>sum+Number((item.price*item.qty*getRate(item,'tax')/100).toFixed(2)),0)
-    const grandTotal = Number((subtotal + service + tax + deliveryFeeAmount + wifiCharge).toFixed(2))
+    const grandTotal = Number((subtotal + service + tax + deliveryFeeAmount).toFixed(2))
     const orderType = type === 'صالة' ? 'dine_in' : type === 'تيك أواي' ? 'takeaway' : 'delivery'
     let orderId = existingOrderId
     let createdHere = false
@@ -679,7 +666,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         customer_address_id: type === 'دليفري' ? customerAddressId || null : null,
         customer_landline: type === 'دليفري' ? landline.trim() || null : null,
         customer_secondary_phone: type === 'دليفري' ? secondaryPhone.trim() || null : null,
-        subtotal, delivery_fee: deliveryFeeAmount, wifi_amount:wifiCharge, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open',
+        subtotal, delivery_fee: deliveryFeeAmount, wifi_amount:0, discount: 0, service_amount: service, tax_amount: tax, total: grandTotal, status: 'open',
         service_enabled:false,service_rate:0,tax_enabled:false,tax_rate:0
       }).select('id').single()
       if (created.error || !created.data) {
@@ -729,6 +716,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + describeDbError(stockResult.error, 'تعذر تنفيذ العملية'))
       setSaving(false); return
     }
+    // سطور الواي فاي بتتحسب من جديد قبل تجميع الإجمالي، عشان الفاتورة تطلع بدقايق اللحظة دي.
+    await recalcWifiLinesForOrder(supabase, orderId)
     const allLines = await supabase.from('order_items').select('line_total,service_amount,tax_amount,service_rate,tax_rate').eq('order_id',orderId)
     if (allLines.error) { setSaveError(describeDbError(allLines.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     const updatedSubtotal = Number((allLines.data || []).reduce((sum,row)=>sum+Number(row.line_total),0).toFixed(2))
@@ -741,7 +730,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const updatedServiceRate = singleRate((allLines.data || []).map(row => Number(row.service_rate || 0)))
     const updatedTaxEnabled = updatedTax > 0
     const updatedTaxRate = singleRate((allLines.data || []).map(row => Number(row.tax_rate || 0)))
-    const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax+deliveryFeeAmount+wifiCharge-discount).toFixed(2))
+    const updatedTotal = Number((updatedSubtotal+updatedService+updatedTax+deliveryFeeAmount-discount).toFixed(2))
     if (existingTotals?.data && updatedTotal < Number(existingTotals.data.paid_amount)) {
       const rollbackIds = (savedLines.data || []).map(row => row.id)
       if (rollbackIds.length) {
@@ -763,13 +752,14 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     }
     const nextStatus = currentOrder?.data && updatedTotal > Number(currentOrder.data.paid_amount) ? 'open' : currentOrder?.data?.status
     const updated = await supabase.from('orders').update({
-      subtotal:updatedSubtotal,delivery_fee:deliveryFeeAmount,wifi_amount:wifiCharge,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
+      subtotal:updatedSubtotal,delivery_fee:deliveryFeeAmount,wifi_amount:0,service_amount:updatedService,tax_amount:updatedTax,total:updatedTotal,
       service_enabled:updatedServiceEnabled,service_rate:updatedServiceRate,tax_enabled:updatedTaxEnabled,tax_rate:updatedTaxRate,
       ...(nextStatus ? {status:nextStatus} : {}),updated_at:new Date().toISOString()
     }).eq('id',orderId)
     if (updated.error) { setSaveError(describeDbError(updated.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     if (wifiSession) {
-      const linked = await supabase.from('wifi_sessions').update({order_id:orderId,charged_amount:wifiCharge}).eq('id',wifiSession.id)
+      // الجلسة مربوطة بالأوردر من أول ما بدأت؛ بنربطها تاني للأوردر اللي اتحفظ للتو (لو كان جديد).
+      const linked = await supabase.from('wifi_sessions').update({order_id:orderId}).eq('id',wifiSession.id)
       if (linked.error) { setSaveError('تم حفظ الطلب لكن تعذر ربط جلسة الواي فاي: ' + describeDbError(linked.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
     }
     // الأوردر اتسجل خلاص قبل أي طباعة، والطباعة بتمشي في الخلفية بعد ما الشاشة تتقفل.
@@ -834,18 +824,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             <div><span className="qty-stepper"><button type="button" className="qty-minus" title="تقليل الكمية" disabled={!linesEditable} onClick={() => changeQty(item.uid, -1)}><Minus/></button><b>{item.qty}</b><button type="button" className="qty-plus" title="زيادة الكمية" disabled={!linesEditable} onClick={() => changeQty(item.uid, 1)}><Plus/></button></span><button type="button" className="qty-edit" title="تعديل الكمية" disabled={!linesEditable} onClick={() => openQtyEditor(item.uid)}><Pencil/></button><button type="button" className="qty-remove" title="مسح الصنف" disabled={!linesEditable} onClick={() => removeItem(item.uid)}><Trash2/></button></div>
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
-        <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + wifiCharge + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
+        <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
         {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || (!selected.length && !wifiSession) || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
       <main className="product-area panel reference-product-area">
         <section className="new-order-items">
-          <div className="reference-section-head"><b>أصناف الطلب</b><small>{existingOrderItems.length + selected.length} أصناف · {existingOrderItems.reduce((n,item)=>n+item.quantity,0) + selected.reduce((n,item)=>n+item.qty,0)} قطعة</small></div>
+          <div className="reference-section-head"><b>أصناف الطلب</b><small>{existingOrderItems.filter(item => !item.wifi_session_id).length + selected.length + liveWifiLines.length} أصناف · {existingOrderItems.filter(item => !item.wifi_session_id).reduce((n,item)=>n+item.quantity,0) + selected.reduce((n,item)=>n+item.qty,0) + liveWifiLines.reduce((n,line)=>n+line.quantity,0)} قطعة</small></div>
           <div className="new-order-items-scroll">
             <table className="new-order-items-table">
               <thead><tr><th>م</th><th>اسم الصنف</th><th>التعليق</th><th>السعر</th><th>الكمية</th><th>القيمة</th><th>إجراء</th></tr></thead>
               <tbody>
-                {existingOrderItems.map((item,index) => <tr key={item.id} className="existing-order-item-row" onClick={()=>openExistingComment(item)} title="اضغط لإضافة تعليق للصنف">
+                {existingOrderItems.filter(item => !item.wifi_session_id).map((item,index) => <tr key={item.id} className="existing-order-item-row" onClick={()=>openExistingComment(item)} title="اضغط لإضافة تعليق للصنف">
                   <td>{index+1}</td><td>{item.product_name}{item.variant_name ? ' - '+item.variant_name : ''}<small className="existing-item-marker" title="موجود في الطلب قبل الإضافة">●</small></td><td className="order-item-comment-cell">{item.notes || '—'}</td><td>{Number(item.unit_price).toFixed(2)}</td><td>{item.quantity}</td><td>{Number(item.line_total).toFixed(2)}</td><td>{item.notes ? '📝' : '＋'}</td>
                 </tr>)}
                 {selected.map((item,index) => <tr key={item.productId + (item.variantId || '') + index} onClick={()=>openNewComment(item,index)} title="اضغط لإضافة تعليق للصنف">
@@ -854,19 +844,23 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
                   <td>{(item.price*item.qty).toFixed(2)}</td>
                   <td><button type="button" title="تعديل الكمية" disabled={!linesEditable} onClick={e=>{e.stopPropagation();openQtyEditor(item.uid)}}><Pencil/></button><button type="button" title="مسح الصنف" disabled={!linesEditable} onClick={e=>{e.stopPropagation();removeItem(item.uid)}}><Trash2/></button></td>
                 </tr>)}
-                {wifiSession && wifiTierLines.map((line,index)=><tr key={'wifi-tier-'+line.id} className="wifi-order-item-row">
-                  <td>{existingOrderItems.length + selected.length + index + 1}</td><td>{line.name}</td><td className="order-item-comment-cell">{line.usedMinutes} دقيقة مستخدمة{line.isFree?' — مجانية':''}</td><td>{line.minutePrice.toFixed(4)} / دقيقة</td><td>{line.usedMinutes}</td><td>{(line.amount * (wifiSession.billing_scope==='device'?wifiDeviceCount:1)).toFixed(2)}</td><td>—</td>
+                {liveWifiLines.map((line,index)=><tr key={'wifi-slice-'+line.index} className="wifi-order-item-row">
+                  <td>{existingOrderItems.filter(item => !item.wifi_session_id).length + selected.length + index + 1}</td><td>{line.name}</td><td className="order-item-comment-cell">{line.notes}</td><td>{line.unitPrice.toFixed(2)}</td><td>{line.quantity}</td><td>{line.amount.toFixed(2)}</td><td>—</td>
                 </tr>)}
               </tbody>
             </table>
             {!existingOrderItems.length && !selected.length && <div className="empty-order-items">اختر المنتجات من المربعات بالأسفل لإضافتها إلى الطلب</div>}
           </div>
-          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>الخدمة <b>{selectedService.toFixed(2)}</b></span><span>الضريبة <b>{selectedTax.toFixed(2)}</b></span>{wifiSettings?.is_enabled && type==='صالة' && <span>الواي فاي <b>{wifiCharge.toFixed(2)}</b></span>}{type === 'دليفري' && <span>التوصيل <b>{(existingOrderId ? Number(existingOrder?.delivery_fee || 0) : deliveryFee).toFixed(2)}</b></span>}<strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total - Number(existingOrder.wifi_amount || 0) + wifiCharge + total + selectedService + selectedTax : total + selectedService + selectedTax + wifiCharge + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></strong></div>
+          <div className="new-order-totals"><span>إجمالي الأصناف الجديدة <b>{total.toFixed(2)}</b></span><span>الخدمة <b>{selectedService.toFixed(2)}</b></span><span>الضريبة <b>{selectedTax.toFixed(2)}</b></span>{type==='صالة' && <span>الواي فاي <b>{wifiCharge.toFixed(2)}</b></span>}{type === 'دليفري' && <span>التوصيل <b>{(existingOrderId ? Number(existingOrder?.delivery_fee || 0) : deliveryFee).toFixed(2)}</b></span>}<strong>إجمالي الفاتورة <b>{(existingOrder ? existingOrder.total - storedWifiTotal + liveWifiTotal + total + selectedService + selectedTax : total + selectedService + selectedTax + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></strong></div>
         </section>
 
         <section className="new-order-products">
           <div className="reference-section-head"><div className="category-heading-with-check"><b>{categories.find(c=>c.id===category)?.name || 'الأصناف'}</b><label className="separate-item-check separate-category-check"><input type="checkbox" checked={separateNextItem} onChange={e=>setSeparateNextItem(e.target.checked)}/> إضافة كصنف مستقل</label></div><div className="search-box"><Search/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
-          <div className="product-grid">{shown.map(p => <button key={p.id} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)} onMouseEnter={e => { cancelGroupPopClose(); const rect = e.currentTarget.getBoundingClientRect(); setGroupPop({ id: p.id, top: Math.min(rect.bottom + 6, window.innerHeight - 360), left: Math.max(8, Math.min(rect.left, window.innerWidth - 640)) }) }} onMouseLeave={scheduleGroupPopClose}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
+          <div className="product-grid">
+            {wifiSettings?.is_enabled && type==='صالة' && <button type="button" disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || wifiBusy} className={`product-card wifi-product-card ${wifiSession ? 'wifi-running' : ''}`} title={wifiSession ? 'الخدمة شغالة على الطاولة' : 'بدء جلسة واي فاي على الطاولة'} onClick={() => { if (wifiSession) { setSaveError('الخدمة شغالة على الطاولة — تابعها من قسم خدمة الواي فاي.'); return } void startWifi() }}>
+              <span>واي فاي</span><b>{wifiSession ? formatWifiElapsed(wifiElapsed) : wifiTilePrice} <small>{wifiSession ? 'شغالة' : 'ج.م'}</small></b>
+            </button>}
+            {shown.map(p => <button key={p.id} disabled={!canOpen(existingOrderId ? 'orders.edit' : 'orders.create')} className={`product-card ${pending?.id === p.id ? 'active' : ''} ${lastAddedProductId === p.id ? 'just-added' : ''}`} onClick={() => handleProductClick(p)} onMouseEnter={e => { cancelGroupPopClose(); const rect = e.currentTarget.getBoundingClientRect(); setGroupPop({ id: p.id, top: Math.min(rect.bottom + 6, window.innerHeight - 360), left: Math.max(8, Math.min(rect.left, window.innerWidth - 640)) }) }} onMouseLeave={scheduleGroupPopClose}><span>{p.name}</span><b>{Number(p.base_price).toFixed(2)} <small>ج.م</small></b></button>)}</div>
           {groupPop && (() => { const hoveredProduct = products.find(product => product.id === groupPop.id); const hoveredVariants = variants.filter(variant => variant.product_id === groupPop.id); if (!hoveredProduct || !hoveredVariants.length) return null; const popColumns = Math.ceil(Math.sqrt(hoveredVariants.length)); const popRows = Math.ceil(hoveredVariants.length / popColumns); const popSide = Math.max(popColumns * 110 + (popColumns - 1) * 9 + 20, popRows * 110 + (popRows - 1) * 9 + 50); return <div className="product-group-pop" style={{ top: groupPop.top, left: groupPop.left, width: popSide, height: popSide }} onMouseEnter={cancelGroupPopClose} onMouseLeave={scheduleGroupPopClose}><b>{hoveredProduct.name}</b><div className="product-group-pop-grid" style={{ gridTemplateColumns: `repeat(${popColumns}, 110px)` }}>{hoveredVariants.map(variant => { const variantPrice = Number(variant.price_override ?? (Number(hoveredProduct.base_price) + Number(variant.price_delta))); return <button type="button" key={variant.id} className="product-group-pop-card" onClick={() => { add({ id: hoveredProduct.id, name: hoveredProduct.name, price: variantPrice, variantId: variant.id, variantName: variant.name }); setGroupPop(null) }}><span>{variant.name}</span><b>{variantPrice.toFixed(2)} <small>ج.م</small></b></button> })}</div></div> })()}
         </section>
       </main>
@@ -890,20 +884,22 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             {type==='دليفري' && <label><MapPin/> العنوان<input value={address} onChange={e=>setAddress(e.target.value)} placeholder="عنوان التوصيل"/></label>}
           </>}
           {type==='صالة' && <label>الطاولة<select value={tableId} onChange={e=>setTableId(e.target.value)}><option value="">اختر الطاولة</option>{tables.map(t=><option key={t.id} value={t.id}>طاولة {t.table_number}{t.table_name ? ' - ' + t.table_name : ''}</option>)}</select></label>}
-        </section>
           {(wifiSettings?.is_enabled || wifiSession) && type==='صالة' && <section className="reference-side-section wifi-order-section">
-            <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? 'الخدمة تعمل' : 'غير مفعلة للطاولة'}</small></div>
+            <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? (wifiSession.status === 'running' ? 'الخدمة شغالة' : 'الخدمة متوقفة') : 'مش متشغلة على الطاولة'}</small></div>
             {!wifiSession ? <div className="wifi-order-start">
               {wifiSettings?.billing_scope==='device' && <label>عدد الأجهزة<input type="text" inputMode="numeric" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(normalizeIntegerInput(e.target.value))||1))}/></label>}
-              <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'حفظ وتشغيل الواي فاي'}</button>
+              <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'بدء جلسة واي فاي'}</button>
+              {!!wifiTiers.length && <small className="wifi-order-free">{wifiTiers.map((tier,index)=>'شريحة '+(index+1)+': '+tier.from_minute+'–'+(tier.to_minute===null?'مفتوحة':tier.to_minute)+' دقيقة').join(' · ')}</small>}
             </div> : <div className="wifi-order-running">
-              <div><small>الوقت المستهلك</small><b>{formatWifiTime(wifiElapsedMinutes)}</b></div>
+              <div><small>الوقت المستهلك</small><b>{formatWifiElapsed(wifiElapsed)}</b></div>
+              <div><small>بداية الجلسة</small><b>{formatWifiClock(wifiSession.started_at)}</b></div>
               {wifiSession.billing_scope==='device' && <label>عدد الأجهزة<input type="text" inputMode="numeric" value={wifiDeviceCount} onChange={e=>void changeWifiDevices(Number(normalizeIntegerInput(e.target.value))||1)}/></label>}
               <strong>{wifiCharge.toFixed(2)} ج.م</strong>
               {wifiSession.status==='running' && <button type="button" className="wifi-stop-btn" disabled={wifiBusy} onClick={()=>void stopWifi()}>{wifiBusy?'جارٍ الإيقاف...':'إيقاف الخدمة'}</button>}
             </div>}
             {wifiSettings?.charging_mode==='free' && <small className="wifi-order-free">الخدمة مجانية حسب إعدادات الإدارة</small>}
           </section>}
+        </section>
         <section className="reference-side-section reference-categories">
           <div className="reference-section-head"><b>الأقسام</b><small>{categories.length} أقسام</small></div>
           <div className="reference-category-grid">{categories.map(item=><button key={item.id} className={category===item.id?'active':''} onClick={()=>setCategory(item.id)}>{item.name}<small>{products.filter(p=>p.category_id===item.id).length}</small></button>)}</div>
