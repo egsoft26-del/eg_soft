@@ -33,6 +33,8 @@ test('مطعم جديد: اسم المطعم والفرع والكود والع�
   // الكود بيتحفظ بحروف كبيرة زي ما الشاشات بتتعامل معاه.
   assert.equal(device.branchCode, 'BR-1234ABCD')
   assert.equal(device.setupMode, 'new')
+  // مطعم جديد: كود المطعم بيتعمل على الموقع وقت التسجيل، فمفيش كود في المثبّت.
+  assert.equal(device.restaurantCode, '')
   assert.equal(device.problem, '')
 })
 
@@ -46,12 +48,15 @@ test('فرع تابع لمطعم موجود: اسم الفرع اللي اتكت
     'currency=',
     'restaurantName=',
     'branchCode=BR-9999ZZZZ',
+    'restaurantCode=5133ce67dd',
     'setupMode=branch'
   ])
   const device = readInstallerDevice(root)
   assert.equal(device.role, 'sub')
   assert.equal(device.branchName, 'فرع المهندسين')
   assert.equal(device.branchCode, 'BR-9999ZZZZ')
+  // كود المطعم اللي الفرع تابع له، بحروف كبيرة زي ما الموقع بيتعامل معاه.
+  assert.equal(device.restaurantCode, '5133CE67DD')
   assert.equal(device.setupMode, 'branch')
   // العملة لسه بتيجي من كود الاتصال (الفرع مالوش خانة عملة في المثبّت).
   assert.equal(device.currency, 'SAR')
@@ -65,6 +70,7 @@ test('نسخة قديمة من غير البيانات الجديدة: بتتق�
   const device = readInstallerDevice(root)
   assert.equal(device.restaurantName, '')
   assert.equal(device.branchCode, '')
+  assert.equal(device.restaurantCode, '')
   assert.equal(device.setupMode, 'new')
 })
 

@@ -8,9 +8,10 @@
 ; 2) بيانات المطعم والفرع: بتتسأل مرة واحدة هنا ومش بتتغيّر من جوه البرنامج بعد كده.
 ;      مطعم جديد (الجهاز الرئيسي): اسم المطعم، اسم الفرع/المكان، كود الفرع، كود العملة
 ;          (أي كود بيكتبه، زي EGP أو AED).
-;      فرع تابع لمطعم موجود: كود الاتصال من الجهاز الرئيسي (egsoft://connect?url=...&key=...)،
-;          ومعاه اسم الفرع وكود الفرع. وبعد نسخ الملفات بنشيل مجلد قاعدة البيانات من مجلد
-;          التثبيت، فالجهاز يبقى خفيف ومفيش عليه postgres ولا postgrest خالص.
+;      فرع تابع لمطعم موجود: كود المطعم اللي الفرع تابع له، وكود الاتصال من الجهاز الرئيسي
+;          (egsoft://connect?url=...&key=...)، ومعاهم اسم الفرع وكود الفرع. وبعد نسخ الملفات
+;          بنشيل مجلد قاعدة البيانات من مجلد التثبيت، فالجهاز يبقى خفيف ومفيش عليه postgres
+;          ولا postgrest خالص.
 ;
 ; 3) شريط التقدم: بيعرض الخطوات بالعربي وهي بتتنفّذ (بيحفظ البيانات، بيجهّز الجهاز، بيفتح المنفذ).
 ;    تجهيز قاعدة البيانات نفسها بيحصل أول ما البرنامج يفتح، وشاشته بتعرض خطواته هناك.
@@ -80,6 +81,10 @@ Var EgsoftRestaurant
 Var EgsoftBranchCodeLabel
 Var EgsoftBranchCodeInput
 Var EgsoftBranchCode
+; كود المطعم: الفرع التابع لمطعم موجود بيدخله عشان يتسجل تحت المطعم الصح على الموقع.
+Var EgsoftShopCodeLabel
+Var EgsoftShopCodeInput
+Var EgsoftShopCode
 Var EgsoftSetupMode
 
 ; ---------------------------------------------------------------------------------------------
@@ -278,6 +283,8 @@ Function EgsoftRoleChanged
   ${If} $0 == ${BST_CHECKED}
     ShowWindow $EgsoftRestaurantLabel ${SW_HIDE}
     ShowWindow $EgsoftRestaurantInput ${SW_HIDE}
+    ShowWindow $EgsoftShopCodeLabel ${SW_SHOW}
+    ShowWindow $EgsoftShopCodeInput ${SW_SHOW}
     ShowWindow $EgsoftCurrencyLabel ${SW_HIDE}
     ShowWindow $EgsoftCurrencyInput ${SW_HIDE}
     ShowWindow $EgsoftLinkLabel ${SW_SHOW}
@@ -285,6 +292,8 @@ Function EgsoftRoleChanged
   ${Else}
     ShowWindow $EgsoftRestaurantLabel ${SW_SHOW}
     ShowWindow $EgsoftRestaurantInput ${SW_SHOW}
+    ShowWindow $EgsoftShopCodeLabel ${SW_HIDE}
+    ShowWindow $EgsoftShopCodeInput ${SW_HIDE}
     ShowWindow $EgsoftCurrencyLabel ${SW_SHOW}
     ShowWindow $EgsoftCurrencyInput ${SW_SHOW}
     ShowWindow $EgsoftLinkLabel ${SW_HIDE}
@@ -394,6 +403,7 @@ Function EgsoftDevicePageCreate
   StrCpy $EgsoftCurrency "EGP"
   StrCpy $EgsoftRestaurant ""
   StrCpy $EgsoftBranchCode ""
+  StrCpy $EgsoftShopCode ""
   ReadINIStr $0 "${EGSOFT_DEVICE_INI}" "device" "role"
   ${If} $0 == ""
     ; نسخة اتنصبت قبل التغيير ده: بناخد الدور اللي البرنامج شغال بيه دلوقتي.
@@ -401,6 +411,7 @@ Function EgsoftDevicePageCreate
   ${EndIf}
   ReadINIStr $EgsoftRestaurant "${EGSOFT_DEVICE_INI}" "device" "restaurantName"
   ReadINIStr $EgsoftBranchCode "${EGSOFT_DEVICE_INI}" "device" "branchCode"
+  ReadINIStr $EgsoftShopCode "${EGSOFT_DEVICE_INI}" "device" "restaurantCode"
   ${If} $0 == "sub"
     StrCpy $EgsoftRole "sub"
     ReadINIStr $EgsoftLink "${EGSOFT_DEVICE_INI}" "device" "link"
@@ -443,6 +454,13 @@ Function EgsoftDevicePageCreate
   Pop $EgsoftRestaurantLabel
   ${NSD_CreateText} 0 46u 100% 12u "$EgsoftRestaurant"
   Pop $EgsoftRestaurantInput
+
+  ; نفس المكان بالظبط، للفرع التابع لمطعم موجود: كود المطعم اللي الفرع تابع له.
+  ; الاتنين مش بيظهروا مع بعض أبدًا (EgsoftRoleChanged بتبدّل بينهم).
+  ${NSD_CreateLabel} 0 36u 100% 10u "كود المطعم اللي الفرع تابع له"
+  Pop $EgsoftShopCodeLabel
+  ${NSD_CreateText} 0 46u 100% 12u "$EgsoftShopCode"
+  Pop $EgsoftShopCodeInput
 
   ; اسم الفرع/المكان وكود الفرع: في الحالتين، جنب بعض عشان الصفحة تفضل قصيرة.
   ${NSD_CreateLabel} 0 62u 48% 10u "اسم الفرع / المكان"
@@ -498,6 +516,38 @@ Function EgsoftDevicePageLeave
     ${NSD_GetText} $EgsoftLinkInput $EgsoftLink
     StrCpy $EgsoftRestaurant ""
     StrCpy $EgsoftCurrency ""
+
+    ; كود المطعم: الفرع بيتسجل تحت المطعم اللي صاحبه معاه الكود ده، فلازم يتكتب هنا.
+    ${NSD_GetText} $EgsoftShopCodeInput $EgsoftShopCode
+    ${Do}
+      StrCpy $1 $EgsoftShopCode 1
+      ${If} $1 == " "
+        StrCpy $EgsoftShopCode $EgsoftShopCode "" 1
+      ${Else}
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+    ${Do}
+      StrCpy $1 $EgsoftShopCode "" -1
+      ${If} $1 == " "
+        StrCpy $EgsoftShopCode $EgsoftShopCode -1
+      ${Else}
+        ${ExitDo}
+      ${EndIf}
+    ${Loop}
+    ${If} $EgsoftShopCode == ""
+      MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب كود المطعم اللي الفرع تابع له (الكود اللي صاحب المطعم بيدخل بيه على موقع المالك)."
+      Abort
+    ${EndIf}
+    StrLen $1 $EgsoftShopCode
+    ${If} $1 < 3
+      MessageBox MB_ICONEXCLAMATION|MB_OK "كود المطعم قصير أوي: 3 حروف على الأقل."
+      Abort
+    ${EndIf}
+    ${If} $1 > 32
+      MessageBox MB_ICONEXCLAMATION|MB_OK "كود المطعم طويل أوي: 32 حرف كحد أقصى."
+      Abort
+    ${EndIf}
 
     ; بنشيل المسافات اللي بتيجي مع اللصق.
     ${Do}
@@ -570,6 +620,8 @@ Function EgsoftDevicePageLeave
     StrCpy $EgsoftRole "main"
     StrCpy $EgsoftSetupMode "new"
     StrCpy $EgsoftLink ""
+    ; مطعم جديد: كود المطعم بيتعمل على الموقع وقت التسجيل، فمفيش كود بيتكتب هنا.
+    StrCpy $EgsoftShopCode ""
 
     ; اسم المطعم: بيتحفظ في قاعدة البيانات أول تشغيل، ومفيش شاشة جوه البرنامج بتغيّره.
     ${NSD_GetText} $EgsoftRestaurantInput $EgsoftRestaurant
@@ -718,6 +770,7 @@ FunctionEnd
   FileWriteUTF16LE $0 "currency=$EgsoftCurrency$\r$\n"
   FileWriteUTF16LE $0 "restaurantName=$EgsoftRestaurant$\r$\n"
   FileWriteUTF16LE $0 "branchCode=$EgsoftBranchCode$\r$\n"
+  FileWriteUTF16LE $0 "restaurantCode=$EgsoftShopCode$\r$\n"
   FileWriteUTF16LE $0 "setupMode=$EgsoftSetupMode$\r$\n"
   FileClose $0
   Goto egsoft_ini_done

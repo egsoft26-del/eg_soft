@@ -37,6 +37,9 @@ export type InstallerDevice = {
   // من جوه: اسم المطعم وكود الفرع (اللي بيتسجل بيه الفرع على موقع المالك).
   restaurantName: string
   branchCode: string
+  // كود المطعم اللي الفرع تابع له. بيتكتب في المثبّت على الأجهزة اللي بتتسطّب كفرع بس،
+  // وهو اللي الفرع بيتسجل بيه تحت مطعمه على الموقع.
+  restaurantCode: string
   setupMode: InstallerSetupMode
   // رسالة للمستخدم لو الكود اللي اتقرا وقت التثبيت مش مفهوم. فاضية لو كل حاجة تمام.
   problem: string
@@ -141,6 +144,7 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
     // كود الفرع بيتكتب في المثبّت بحروف كبيرة؛ لو اتكتب صغير بنكبّره هنا (نفس اللي الشاشات بتعمله).
     const branchCode = String(values.branchcode || '').trim().toUpperCase()
     const restaurantName = String(values.restaurantname || '').trim()
+    const restaurantCode = String(values.restaurantcode || '').trim().toUpperCase()
     const setupMode: InstallerSetupMode = values.setupmode === 'branch' || values.setupmode === 'new'
       ? values.setupmode
       : (role === 'sub' ? 'branch' : 'new')
@@ -156,6 +160,7 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
         currency: normalizeCurrency(values.currency || null),
         restaurantName,
         branchCode,
+        restaurantCode,
         setupMode,
         problem: '',
         source: file
@@ -176,6 +181,7 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
       currency: normalizeCurrency(values.currency || null) || parsed?.currency || '',
       restaurantName,
       branchCode,
+      restaurantCode,
       setupMode,
       problem: parsed ? '' : 'كود الاتصال اللي اتقرا وقت التثبيت مش مفهوم. أعد التثبيت بكود الجهاز الرئيسي.',
       source: file

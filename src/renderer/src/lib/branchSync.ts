@@ -153,7 +153,9 @@ export const readSyncConfig = (): SyncConfig => {
   // من كود الاتصال. البرنامج ما بيسألش عنهم تاني، وأي قيمة قديمة على الجهاز بتتبدّل.
   const installed = typeof window === 'undefined' ? null : window.egsoft?.installerDevice
   return {
-    shopCode: String(saved.shopCode || DEFAULT_SHOP_CODE).trim(),
+    // كود المطعم: اللي اتكتب في المثبّت وقت التسطيب (على جهاز فرع) هو كود المطعم اللي
+    // الفرع بيتسجل تحته، وأي كود محفوظ على الجهاز من قبل بيفضل هو الأول.
+    shopCode: String(saved.shopCode || installed?.restaurantCode || DEFAULT_SHOP_CODE).trim(),
     installCode: String(saved.installCode || '').trim().toUpperCase(),
     branchName: String(installed?.branchName || saved.branchName || '').trim(),
     currency: String(installed?.currency || saved.currency || 'EGP').trim(),

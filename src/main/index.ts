@@ -308,7 +308,7 @@ ipcMain.handle('egsoft:firewall-status', () => firewallStatusNow(readBackendConf
 ipcMain.handle('egsoft:firewall-apply', () => applyFirewallRules(readBackendConfig().managed))
 ipcMain.on('egsoft:installer-device', (event) => {
   event.returnValue = installerDevice
-    ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, branchName: installerDevice.branchName, currency: installerDevice.currency, restaurantName: installerDevice.restaurantName, branchCode: installerDevice.branchCode, setupMode: installerDevice.setupMode, problem: installerDevice.problem }
+    ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, branchName: installerDevice.branchName, currency: installerDevice.currency, restaurantName: installerDevice.restaurantName, branchCode: installerDevice.branchCode, restaurantCode: installerDevice.restaurantCode, setupMode: installerDevice.setupMode, problem: installerDevice.problem }
     : null
 })
 ipcMain.handle('egsoft:backend-state', () => backendState())
