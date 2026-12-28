@@ -125,10 +125,12 @@ export const acceptTableOrderDirect = async (input: AcceptTableOrderInput): Prom
 
   // الأوردر: لو الطاولة عليها أوردر مفتوح بنضيف عليه، وإلا بنعمل أوردر جديد.
   let orderId = input.existingOrderId || ''
+  // إضافة على أوردر مفتوح: بتفرق في تذكرة المطبخ (بتتطبع «إضافة») وفي الطباعة نفسها.
+  let appendedToExisting = Boolean(input.existingOrderId)
   let createdHere = false
   if (!orderId) {
     const openOnTable = await db.from('orders').select('id').eq('table_id', input.tableId).eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle()
-    if (openOnTable.data?.id) orderId = openOnTable.data.id
+    if (openOnTable.data?.id) { orderId = openOnTable.data.id; appendedToExisting = true }
   }
   if (!orderId) {
     const created = await db.from('orders').insert({
@@ -143,7 +145,7 @@ export const acceptTableOrderDirect = async (input: AcceptTableOrderInput): Prom
     if (created.error || !created.data) {
       if (isUniqueViolation(created.error)) {
         const openOnTable = await db.from('orders').select('id').eq('table_id', input.tableId).eq('status', 'open').order('created_at', { ascending: false }).limit(1).maybeSingle()
-        if (openOnTable.data?.id) orderId = openOnTable.data.id
+        if (openOnTable.data?.id) { orderId = openOnTable.data.id; appendedToExisting = true }
       }
       if (!orderId) return { ok: false, error: describeDbError(created.error, 'تعذر إنشاء الطلب') }
     } else { orderId = created.data.id; createdHere = true }
@@ -216,7 +218,7 @@ export const acceptTableOrderDirect = async (input: AcceptTableOrderInput): Prom
   if (updated.error) return { ok: false, error: 'الأصناف اتحفظت لكن تعذر تحديث إجمالي الأوردر: ' + describeDbError(updated.error, 'تعذر تنفيذ العملية') }
 
   // الأوردر اتسجل خلاص: تذاكر المطبخ بتطبع في الخلفية زي أي حفظ عادي.
-  if (input.canPrint && insertedIds.length) printAssignedOrderItemsInBackground(orderId, insertedIds, Boolean(input.existingOrderId), 400)
+  if (input.canPrint && insertedIds.length) printAssignedOrderItemsInBackground(orderId, insertedIds, appendedToExisting, 400)
 
   const invoice = await db.from('orders').select('invoice_number').eq('id', orderId).single()
   const missingStock = Array.from(new Set(missing.map(item => item.ingredient_name || item.stock_name || item.reason))).filter(Boolean)
