@@ -443,8 +443,9 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
         </>}
         {!syncRegistered(sync) && <div className="devices-field">
           <label>كود الفرع</label>
-          <input dir="ltr" value={sync.branchCode} onChange={e => setSync(old => ({ ...old, branchCode: e.target.value.toUpperCase() }))} placeholder="BR-XXXXXXXX"/>
-          <small className="devices-hint">البرنامج بيعمل الكود ده لوحده أول تشغيل. غيّره هنا بس لو عندك كود تاني عايز الفرع يتسجل بيه؛ بعد التسجيل بيثبت.</small>
+          {/* للقراءة بس: الكود بيتولد على الجهاز ده لوحده، واللي بيتعرض هو اللي الفرع هيتسجل بيه. */}
+          <input dir="ltr" value={sync.branchCode} readOnly placeholder="بيتولد..." onFocus={e => e.currentTarget.select()}/>
+          <small className="devices-hint">الكود ده بيتولد على الجهاز ده لوحده أول ما الشاشة تفتح، والفرع بيتسجل بيه على الموقع. مش محتاج تكتبه ولا تغيّره، وبعد التسجيل بيثبت.</small>
         </div>}
         {!syncRegistered(sync) && <div className="devices-field">
           <label>اسم الفرع على الموقع</label>

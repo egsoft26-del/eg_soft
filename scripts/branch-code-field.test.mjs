@@ -1,53 +1,45 @@
-// كود الفرع في المثبّت: بيتولد أول ما صفحة بيانات المطعم والفرع تفتح، وبيتعرض في خانة للقراءة بس،
-// واللي بيتعرض هو نفسه اللي بيتحفظ في installer-device.ini. الاختبار ده بيقفل التلاتة على نص المثبّت
-// نفسه، لأن السلوك ده كله جوه build/installer.nsh ومفيش حاجة تانية بتشغّله.
+// كود الفرع: مالوش خانة في المثبّت خالص. البرنامج بيولّده على الجهاز نفسه، وشاشة إعدادات الجهاز
+// بتعرضه جاهز للقراءة بس، فالفرع الواحد ما يبقاش ليه كودين.
 // التشغيل: npm run test:branch-code
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8')
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
+const nsh = read('../build/installer.nsh')
+const page = read('../src/renderer/src/pages/DevicesSettingsPage.tsx')
+const branchSync = read('../src/renderer/src/lib/branchSync.ts')
 
-const functionBody = (name) => {
-  const start = nsh.indexOf(`Function ${name}`)
-  assert.notEqual(start, -1, `الدالة ${name} مش موجودة في المثبّت`)
-  const end = nsh.indexOf('FunctionEnd', start)
-  return nsh.slice(start, end)
+const functionBody = (source, name) => {
+  const start = source.indexOf(`Function ${name}`)
+  assert.notEqual(start, -1, `الدالة ${name} مش موجودة`)
+  return source.slice(start, source.indexOf('FunctionEnd', start))
 }
 
-test('الصفحة بتولّد كود الفرع لو مفيش كود محفوظ من تسطيب قديم', () => {
-  const page = functionBody('EgsoftDevicePageCreate')
-  // القراءة من ملف التسطيب القديم، وبعدها التوليد لو الخانة فاضية.
-  const readAt = page.indexOf('"branchCode"')
-  const generateAt = page.indexOf('Call EgsoftBranchCodeGenerate')
-  assert.ok(readAt !== -1, 'الصفحة لازم تقرا كود الفرع المحفوظ')
-  assert.ok(generateAt > readAt, 'التوليد لازم يجي بعد قراءة الكود المحفوظ')
-  // التوليد جوّه شرط «مفيش كود»، عشان الترقية ما تغيّرش كود فرع اتسجل على الموقع.
-  const before = page.slice(Math.max(0, generateAt - 200), generateAt)
-  assert.match(before, /\$\{If\} \$EgsoftBranchCode == ""/, 'التوليد لازم يبقى على الشرط إن الكود فاضي')
+test('المثبّت ما بيسألش عن كود الفرع خالص', () => {
+  // مفيش خانة ولا ليبل بكود الفرع على أي صفحة في المثبّت (التعليقات اللي بتشرح السبب مش خانة).
+  assert.ok(!/NSD_Create(Label|Text)[^\n]*كود الفرع/.test(nsh), 'المثبّت ما ينفعش يكون فيه خانة لكود الفرع')
+  assert.ok(!nsh.includes('EgsoftBranchCodeInput'), 'خانة كود الفرع القديمة لازم تتشال')
+  assert.ok(!nsh.includes('EgsoftBranchCode'))
 })
 
-test('الخانة بتفتح بالكود اللي اتولد وبتتعرض للقراءة بس', () => {
-  const page = functionBody('EgsoftDevicePageCreate')
-  const createAt = page.indexOf('${NSD_CreateText} 52% 72u 48% 12u "$EgsoftBranchCode"')
-  assert.notEqual(createAt, -1, 'خانة كود الفرع لازم تتعرض بالكود المحسوب')
-  const lockAt = page.indexOf('SendMessage $EgsoftBranchCodeInput ${EGSOFT_EM_SETREADONLY} 1 0')
-  assert.ok(lockAt > createAt, 'الخانة لازم تتقفل للقراءة بعد ما تتعرض')
+test('المثبّت بيسأل عن اسم الفرع بس، وما بيكتبش كود فرع في ملف التسطيب', () => {
+  const devicePage = functionBody(nsh, 'EgsoftDevicePageCreate')
+  assert.match(devicePage, /اسم الفرع \/ المكان/)
+  assert.ok(!/branchCode=/.test(nsh), 'ملف installer-device.ini ما ينفعش فيه سطر branchCode')
+  assert.ok(!/EgsoftBranchCode/.test(nsh))
 })
 
-test('الكود اللي بيتحفظ في الملف هو اللي اتولد في الصفحة', () => {
-  const leave = functionBody('EgsoftDevicePageLeave')
-  assert.match(leave, /\$\{NSD_GetText\} \$EgsoftBranchCodeInput \$EgsoftBranchCode/)
-  assert.match(nsh, /FileWriteUTF16LE \$0 "branchCode=\$EgsoftBranchCode/)
-  // ومفيش رسالة بتطلب من المستخدم يكتب الكود بإيده تاني.
-  assert.ok(!leave.includes('اكتب كود الفرع'), 'مفيش رسالة بتطلب كتابة الكود بإيد')
+test('البرنامج بيولّد كود الفرع على شاشة إعدادات الجهاز', () => {
+  // الشاشة بتتأكد من الهوية أول ما تفتح، وده اللي بيولّد الكود لو مفيش.
+  assert.match(page, /useEffect\(\(\) => \{ void ensureBranchIdentity\(\)/)
+  // والخانة اللي بتعرضه للقراءة بس، فاللي بيتعرض هو اللي الفرع هيتسجل بيه.
+  assert.match(page, /value=\{sync\.branchCode\} readOnly/)
 })
 
 test('المولّد بيكتب الشكل القديم BR-XXXXXXXX', () => {
-  const generate = functionBody('EgsoftBranchCodeGenerate')
-  assert.match(generate, /StrCpy \$EgsoftBranchCode "BR-\$EgsoftHexOut"/)
-  // 8 خانات: أربع بايت = 8 حروف hex.
-  assert.match(generate, /StrLen \$1 \$EgsoftHexOut/)
-  assert.match(generate, /\$\{If\} \$1 == 8/)
+  assert.match(branchSync, /const newBranchCode = \(machineId = ''\) => 'BR-' \+ fingerprintPart\(machineId\) \+ randomPart\(machineId \? 4 : 8\)/)
+  // الكود المحفوظ من تسطيب قديم بيفضل زي ما هو (الترقية ما تغيّرش كود فرع اتسجل على الموقع).
+  assert.match(branchSync, /const branchCode = existing\?\.branchCode \|\| newBranchCode\(machineId\)/)
 })
