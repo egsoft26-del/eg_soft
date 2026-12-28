@@ -3,6 +3,7 @@ import { Save, Trash2, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
+import { markMenuDirty } from '../lib/menuPush'
 
 type ChargeType = 'service' | 'tax'
 type ScopeType = 'all' | 'order_type' | 'partition' | 'category' | 'product'
@@ -80,7 +81,9 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
       resultError=result.error ? describeDbError(result.error, 'تعذر حفظ قاعدة النسبة') : null
     }
     if(resultError)setError(resultError)
-    else{setMessage('تم حفظ القاعدة بنجاح');reset();await load()}
+    // النسب بترفع للموقع مع المنيو (كل صنف بياخد نسبته)، فتغيير القاعدة لازم يعيد رفع المنيو
+    // عشان صفحة العميل ما تفضلش شايلة نسبة قديمة المحل ما بقاش بياخدها.
+    else{setMessage('تم حفظ القاعدة بنجاح');markMenuDirty();reset();await load()}
     setSaving(false)
   }
   const edit=(rule:Rule)=>{
@@ -90,7 +93,7 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
   const remove=async(rule:Rule)=>{
     if(!supabase||!window.confirm('حذف قاعدة النسبة المحددة؟'))return
     const result=await supabase.from('restaurant_charge_rules').delete().eq('id',rule.id)
-    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setMessage('تم حذف القاعدة');await load()}
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setMessage('تم حذف القاعدة');markMenuDirty();await load()}
   }
   const filtered=rules.filter(r=>r.charge_type===chargeType)
   return <section className="menu-charges-page">

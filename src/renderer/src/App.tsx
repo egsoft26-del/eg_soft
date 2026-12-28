@@ -15,6 +15,7 @@ import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot }
 import StartupGate from './pages/StartupGate'
 import ScreenBoundary from './components/ScreenBoundary'
 import { startBranchSync } from './lib/branchSync'
+import { startMenuPush } from './lib/menuPush'
 import { startOrderDetailPoll } from './lib/orderDetails'
 import { setOwnerAccountSignedIn } from './lib/ownerAccount'
 import MenuManagementPage from './pages/MenuManagementPage'
@@ -245,6 +246,15 @@ export default function App() {
     const stop = startBranchSync()
     return stop
   }, [])
+
+  // منيو الموقع بيشيل نسبة الخدمة والضريبة مع كل صنف، والنسب دي بتتحسب من قواعد المحل.
+  // الرفع بيبدأ مع البرنامج نفسه (مش مع شاشة المنيو بس)، فأول ما النسب تتغير الموقع
+  // بياخد الجديد لوحده، من غير ما حد يفتح إدارة المنيو.
+  useEffect(() => {
+    if (!session) return
+    const stop = startMenuPush()
+    return stop
+  }, [session?.user.id])
 
   // تفاصيل الأوردر الملغي: لوحة المالك بتطلب أوردر، والجهاز الرئيسي بيرد من قاعدته.
   // الرد عرض للقراءة بس، والموقع بيمسحه أول ما يقراه.

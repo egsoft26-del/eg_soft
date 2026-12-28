@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { QrCode } from 'lucide-react'
-import { markMenuDirty, startMenuPush } from '../lib/menuPush'
+import { markMenuDirty } from '../lib/menuPush'
 import { readSyncConfig } from '../lib/branchSync'
 import { pushBranchContacts } from '../lib/branchContacts'
 import { qrSvg } from '../lib/qr'
@@ -81,8 +81,6 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
   }
 
   useEffect(() => { void load() }, [])
-  // رفع المنيو للوحة: بيبدأ مع شاشة المنيو وبيشتغل في الخلفية من غير ما يعطّل أي حفظ.
-  useEffect(() => startMenuPush(), [])
   useEffect(() => {
     if (!activePartition && partitions.length) setActivePartition(partitions[0].id)
   }, [partitions, activePartition])

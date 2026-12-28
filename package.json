@@ -43,7 +43,8 @@
     "test:order-detail": "node --experimental-strip-types --test scripts/order-detail-responder.test.mjs",
     "test:sync-day-hours": "node --experimental-strip-types --test scripts/sync-day-hours.test.mjs",
     "test:prepared-items": "node --experimental-strip-types --test scripts/prepared-items.test.mjs",
-    "test:device-halls": "node --experimental-strip-types --test scripts/device-halls.test.mjs"
+    "test:device-halls": "node --experimental-strip-types --test scripts/device-halls.test.mjs",
+    "test:menu-charge-push": "node --experimental-strip-types --test scripts/menu-charge-push.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",

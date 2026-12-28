@@ -42,8 +42,11 @@ INSERT INTO "public"."branches" ("id", "restaurant_id", "name", "address", "phon
 
 -- "public"."business_days": 3 صف
 
+-- الخدمة والضريبة بتتقفل ونسبتها صفر لحد ما صاحب المحل يظبطها بنفسه من البرنامج:
+-- التنصيب الجديد ما بيبدأش بخدمة 12% ولا ضريبة 14% هو ما طلبهاش، عشان صفحة العميل
+-- ما تعرضش سطر خدمة المحل ما بياخدهوش.
 INSERT INTO "public"."restaurant_billing_settings" ("id", "restaurant_id", "service_enabled", "service_rate", "tax_enabled", "tax_rate", "created_at", "updated_at") VALUES
-('f5884a17-4c1e-44bc-9f03-50df88e1c6c5', '11925e75-7099-45dc-a2a0-a8fca6bce86c', 't', '12.0000', 't', '14.0000', '2026-12-19 19:18:31.626202+00', '2026-12-19 19:18:31.626202+00');
+('f5884a17-4c1e-44bc-9f03-50df88e1c6c5', '11925e75-7099-45dc-a2a0-a8fca6bce86c', 'f', '0.0000', 'f', '0.0000', '2026-12-19 19:18:31.626202+00', '2026-12-19 19:18:31.626202+00');
 
 
 
@@ -51,11 +54,12 @@ INSERT INTO "public"."restaurant_billing_settings" ("id", "restaurant_id", "serv
 -- Data for Name: restaurant_charge_rules; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
--- "public"."restaurant_charge_rules": 2 صف
-
-INSERT INTO "public"."restaurant_charge_rules" ("id", "restaurant_id", "charge_type", "scope_type", "scope_id", "order_type", "is_enabled", "rate", "created_at", "updated_at") VALUES
-('31a1956b-6e61-462a-97f0-9fb435b89e8b', '11925e75-7099-45dc-a2a0-a8fca6bce86c', 'tax', 'all', NULL, NULL, 't', '0.000', '2026-12-21 14:23:34.016795+00', '2026-12-21 14:23:33.476+00'),
-('75700c28-19a7-4a14-a1e4-1fda642e73a0', '11925e75-7099-45dc-a2a0-a8fca6bce86c', 'service', 'all', NULL, NULL, 't', '12.000', '2026-12-21 14:23:24.517311+00', '2026-12-21 14:31:30.41+00');
+-- "public"."restaurant_charge_rules": صفر صف
+--
+-- مفيش قواعد خدمة ولا ضريبة في التنصيب الجديد: المحل بيبدأ من غير خدمة ومن غير ضريبة،
+-- والقواعد بتتضاف من شاشة «إعدادات الخدمة والضريبة» في البرنامج. القاعدة اللي كانت
+-- بتتزرع هنا (خدمة 12% على كل الطلبات) كانت بتوصل للموقع مع المنيو، فصفحة العميل
+-- كانت بتعرض خدمة المحل ما طلبهاش.
 
 
 
