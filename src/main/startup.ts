@@ -104,11 +104,13 @@ export const listeningPidsOnPort = (netstatOutput: string, port: number): string
 export const stopListenerOnPort = async (
   port: number,
   run: CommandRunner,
-  platform: string = process.platform
+  platform: string = process.platform,
+  // العملية نفسها ممكن تكون هي اللي سامعة (البوابة جوه البرنامج): مش بنقتل نفسنا.
+  keepAlivePids: string[] = []
 ): Promise<{ stopped: boolean; pids: string[] }> => {
   if (platform !== 'win32') return { stopped: false, pids: [] }
   const netstat = await run('netstat', ['-ano', '-p', 'tcp'])
-  const pids = listeningPidsOnPort(netstat.output, port)
+  const pids = listeningPidsOnPort(netstat.output, port).filter(pid => !keepAlivePids.includes(pid))
   for (const pid of pids) await run('taskkill', ['/PID', pid, '/F'])
   return { stopped: pids.length > 0, pids }
 }

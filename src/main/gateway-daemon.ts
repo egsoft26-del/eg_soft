@@ -134,7 +134,7 @@ export const ensureGatewayRunning = async (apikey?: string): Promise<GatewayStar
   if (probe.reachable) {
     log('the gateway on port ' + GATEWAY_PORT + ' signs with a different key (an earlier install), restarting it')
     stopGateway()
-    await stopListenerOnPort(GATEWAY_PORT, run)
+    await stopListenerOnPort(GATEWAY_PORT, run, process.platform, [String(process.pid)])
     const closed = await waitForGatewayClosed(8000)
     log('the earlier gateway was stopped: ' + closed)
   }
