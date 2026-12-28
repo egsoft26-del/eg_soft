@@ -11,6 +11,7 @@ import WiFiManagementPage from './WiFiManagementPage'
 import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, Layers3, Package, Printer, ChefHat, FolderTree, Calculator, Wifi, Phone } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { findCategoryClash, type CategoryNameRow } from '../lib/categoryClash'
 import { normalizeAmountInput } from '../lib/numbers'
 import { askConfirm } from '../lib/dialogs'
 
@@ -127,7 +128,40 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const db = supabase
     if (!db || !restaurantId || !categoryName.trim() || !categoryPartition) return
     setBusy(true); setError(''); setNotice('')
-    const payload = { name: categoryName.trim(), partition_id: categoryPartition }
+    const name = categoryName.trim()
+    const targetPartitionName = partitions.find(p => p.id === categoryPartition)?.name || ''
+    // اسم القسم متسجل مرة واحدة على مستوى المطعم، فقسم بنفس الاسم في بارتيشن تاني بيرجّع
+    // 23505 من غير ما يبان في القائمة. بنلاقيه الأول ونقول مكانه بدل الرسالة العامة.
+    const existing = await db.from('menu_categories').select('id,name,partition_id,is_active').eq('restaurant_id', restaurantId)
+    if (existing.error) { setError(describeDbError(existing.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    const clash = findCategoryClash((existing.data || []) as CategoryNameRow[], name, editingCategory)
+    if (clash) {
+      const clashPartitionName = partitions.find(p => p.id === clash.partition_id)?.name || ''
+      if (editingCategory) {
+        // في التعديل مفيش نقل بيحل المشكلة: الاسم لازم يفضل موجود في مكان واحد بس.
+        setError(clash.partition_id === categoryPartition
+          ? 'القسم «' + clash.name + '» موجود بالفعل في البارتيشن ده.'
+          : 'القسم «' + clash.name + '» موجود بالفعل في بارتيشن «' + clashPartitionName + '». اختار اسم تاني.')
+        setBusy(false); return
+      }
+      if (clash.partition_id === categoryPartition) {
+        if (clash.is_active) {
+          setError('القسم «' + clash.name + '» موجود بالفعل في البارتيشن ده.')
+          setBusy(false); return
+        }
+        const revive = await db.from('menu_categories').update({ is_active: true }).eq('id', clash.id)
+        if (revive.error) setError(describeDbError(revive.error, 'تعذر تنفيذ العملية'))
+        else { setNotice('تم إعادة تفعيل القسم «' + clash.name + '»'); resetCategory(); markMenuDirty(); await load() }
+        setBusy(false); return
+      }
+      if (!await askConfirm('القسم «' + clash.name + '» موجود في بارتيشن «' + clashPartitionName + '». أنقله للبارتيشن «' + targetPartitionName + '»؟')) { setBusy(false); return }
+      // الأصناف مربوطة بالـid مش بالبارتيشن، فبتمشي مع القسم لوحده.
+      const move = await db.from('menu_categories').update({ partition_id: categoryPartition, is_active: true }).eq('id', clash.id)
+      if (move.error) setError(describeDbError(move.error, 'تعذر تنفيذ العملية'))
+      else { setNotice('تم نقل القسم «' + clash.name + '» للبارتيشن «' + targetPartitionName + '»'); resetCategory(); markMenuDirty(); await load() }
+      setBusy(false); return
+    }
+    const payload = { name, partition_id: categoryPartition }
     const result = editingCategory
       ? await db.from('menu_categories').update(payload).eq('id', editingCategory)
       : await db.from('menu_categories').insert({ ...payload, restaurant_id: restaurantId, sort_order: categories.length })

@@ -86,6 +86,11 @@ jobs:
       - name: Check the users screen reports the real reason
         run: node --experimental-strip-types --test scripts/user-admin-messages.test.mjs
 
+      # اسم القسم متسجل مرة واحدة على مستوى المطعم كله: لو الاسم موجود في بارتيشن تاني،
+      # الشاشة لازم تقول مكانه وتقترح نقله بدل الرسالة العامة «فيه سجل بنفس البيانات».
+      - name: Check the section name clash is explained before saving
+        run: node --experimental-strip-types --test scripts/category-clash.test.mjs
+
       # خدمة الواي فاي بقت أصناف عادية في الأوردر: حساب الشرائح والدقايق لازم يعدّي قبل البناء.
       - name: Check the WiFi slice maths
         run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs
