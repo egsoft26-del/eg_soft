@@ -5,7 +5,12 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import './harness/register-renderer-harness.mjs'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const CONFIG_KEY = 'egsoft.sync.config'
 
@@ -206,4 +211,36 @@ test('الاسم مش بيتخمّن: أوردر قديم من غير مسجل �
   assert.equal(detail.order.cancelled_at, '2026-12-27T18:20:00Z')
   // والكاشير اللي عمل الأوردر مش بديل للي ألغاه
   assert.equal(detail.order.cashier, 'أحمد الكاشير')
+})
+
+
+test('النافذة في الخلفية: السؤال ما بيقفش والجهاز بيرد', async () => {
+  reset()
+  const timers = []
+  const realSetTimeout = globalThis.window.setTimeout
+  const realDocument = globalThis.document
+  globalThis.window.setTimeout = (fn) => { timers.push(fn); return timers.length }
+  globalThis.document = { visibilityState: 'hidden' }
+  try {
+    const stop = startOrderDetailPoll()
+    // أول جدولة بعد 4 ثواني
+    assert.equal(timers.length, 1)
+    await timers[0]()
+    // النافذة مخفية وبرضه الطلب اتاخد والرد اتبعت
+    assert.deepEqual(state.sent.map((call) => call.name), ['claim_order_detail_request', 'answer_order_detail'])
+    // وبيرجع يسأل تاني بعد كل رد
+    assert.ok(timers.length >= 2)
+    stop()
+  } finally {
+    globalThis.window.setTimeout = realSetTimeout
+    globalThis.document = realDocument
+  }
+})
+
+test('البرنامج بيقول لويندوز إن النافذة تفضل شغالة وهي في الخلفية', () => {
+  const main = readFileSync(join(root, 'src/main/index.ts'), 'utf8')
+  assert.match(main, /backgroundThrottling:\s*false/)
+  // والسؤال نفسه مش مربوط بظهور النافذة
+  const responder = readFileSync(join(root, 'src/renderer/src/lib/orderDetails.ts'), 'utf8')
+  assert.doesNotMatch(responder, /document\.visibilityState === 'hidden'/)
 })

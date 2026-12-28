@@ -526,7 +526,13 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      // البرنامج لازم يفضل بيرد على لوحة صاحب المطعم وهو في الخلفية: تفاصيل
+      // الأوردر الملغي بتتجاب من الجهاز، ولما النافذة تبقى مش قدام (صفحة
+      // المتصفح مفتوحة فوقها) كروم بيبطّئ التايمرات جوه الواجهة لحد ما تختفي،
+      // فالسؤال بيقف والموقع يقول «جهاز المطعم ما ردّش». الإيقاف ده بيخلي
+      // التايمرات تمشي بنفس السرعة والنافذة مش قدام.
+      backgroundThrottling: false
     }
   })
 

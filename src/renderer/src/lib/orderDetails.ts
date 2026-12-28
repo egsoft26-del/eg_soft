@@ -237,7 +237,10 @@ export const startOrderDetailPoll = (onLink?: (link: OrderDetailLink) => void) =
   const tick = async () => {
     if (stopped) return
     if (!isMainDevice()) return
-    if (document.visibilityState === 'hidden' || busy) { schedule(POLL_MS); return }
+    // مفيش شرط على visibility هنا بقصد: صاحب المطعم بيسيب البرنامج مفتوح ويفتح
+    // المتصفح، والموقع بيطلب تفاصيل الأوردر الملغي في اللحظة دي. لو وقفنا السؤال
+    // لما النافذة تختفي، الطلب يقعد من غير رد لحد ما يرجع للبرنامج.
+    if (busy) { schedule(POLL_MS); return }
     if (!syncRegistered(readSyncConfig())) { failures = 0; onLink?.('unlinked'); schedule(LINK_RECHECK); return }
     onLink?.('linked')
     busy = true
