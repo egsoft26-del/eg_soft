@@ -26,7 +26,7 @@ type Props = {
   onOpenInventory: () => void
   canOpen: (permission: string) => boolean
   // طلب طاولة مقبول: شاشة الطلب الجديد بتتفتح بأصنافه، والقرار بيروح بعد الحفظ.
-  onAcceptTableOrder: (tableId: string, draft: { orderId: string; tableLabel: string; items: { productId: string; variantId?: string | null; qty: number }[] }) => void
+  onAcceptTableOrder: (tableId: string, draft: { orderId: string; existingOrderId?: string; tableLabel: string; items: { productId: string; variantId?: string | null; qty: number }[] }) => void
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
@@ -1146,7 +1146,10 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
     const table = diningTables.find(row => String(row.number) === String(order.table_label).trim() || String(row.name || '').trim() === String(order.table_label).trim())
     if (!table) { setTableOrderError('مفيش طاولة بالرقم ده عندنا: ' + order.table_label + '. اظبط الطاولات في الفرع الأول.'); return }
     setTableOrderError('')
-    onAcceptTableOrder(table.id, { orderId: order.id, tableLabel: order.table_label, items: order.items.map(item => ({ productId: item.item_id, variantId: item.variant_id, qty: Math.max(1, Math.round(item.qty)) })) })
+    // الطاولة اللي عليها أوردر مفتوح: الطلب الجديد بيتضاف عليه كجولة كمان.
+    // من غير كده بيبقى على نفس الطاولة أوردرين مفتوحين، والفاتورة بتطبع واحد منهم بس.
+    const openOrder = orders.find(row => row.table_id === table.id && row.status === 'مفتوحة')
+    onAcceptTableOrder(table.id, { orderId: order.id, existingOrderId: openOrder?.id, tableLabel: order.table_label, items: order.items.map(item => ({ productId: item.item_id, variantId: item.variant_id, qty: Math.max(1, Math.round(item.qty)) })) })
   }
 
   // جدول أكواد QR للطاولات: الأرقام من الفرع، والروابط من اللوحة (كل طاولة ليها توكن).
