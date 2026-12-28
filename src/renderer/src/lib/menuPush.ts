@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
-import { currentMachineId, readSyncConfig, readSyncState } from './branchSync'
+import { currentMachineId, readSyncConfig, readSyncState, syncRpc } from './branchSync'
 
 // رفع المنيو للوحة: المنيو كله بيتستبدل مرة واحدة مع كل حفظ، عشان الموقع ما يبقاش فيه
 // صنف قديم ناسيه. الحفظ المحلي بيخلص الأول دايمًا، والرفع بيتبعه؛ ولو الرفع فشل
@@ -84,8 +84,13 @@ export const pushMenu = async (): Promise<{ ok: boolean; message: string }> => {
   try { payload = await buildMenuPayload() } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
   if (!payload) return { ok: false, message: 'مش قادر أجهّز المنيو.' }
   try {
-    const result = await supabase.rpc('push_menu', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_menu: payload, p_machine_id: await currentMachineId() })
-    if (result.error) return { ok: false, message: describeDbError(result.error, 'تعذر رفع المنيو') }
+    // الدالة دي على لوحة الموقع (نفس عقد رفع الساعات)، مش على قاعدة الجهاز:
+    // المنيو اللي بيظهر للناس على الموقع لازم يتخزن عند اللوحة.
+    const result = await syncRpc('push_menu', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_menu: payload, p_machine_id: await currentMachineId() }, config)
+    if (!result.ok) return { ok: false, message: result.message || 'تعذر رفع المنيو' }
+    // اللوحة ممكن ترد بكائن ok:false (مش خطأ HTTP) — ما بنعتبرهوش نجاح.
+    const body = (result.data || {}) as Record<string, unknown>
+    if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض المنيو.') }
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
 }
