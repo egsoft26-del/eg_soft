@@ -5,12 +5,17 @@ import { isMainDevice } from './deviceRole'
 // بترتيب الوصول، وبعد قراره بيقول للوحة النتيجة. طلب واحد بس في أي لحظة، ومفيش تأكيد
 // لأوردر مش موجود في الكاشير: الأول بنعمل الأوردر محليًا، وبعدها بنأكد.
 
-export type TableOrderLine = { item_id: string; name: string; qty: number; price: number; line_total: number; variant_id: string | null; variant_name: string | null }
+// note: تعليق العميل على الصنف نفسه (مش على الطلب كله). بيتبعت مع الطلب من الموقع
+// وبيبان جنب السطر في نافذة الكاشير، وبيتحفظ في notes على سطر الأوردر المحلي.
+export type TableOrderLine = { item_id: string; name: string; qty: number; price: number; line_total: number; variant_id: string | null; variant_name: string | null; note: string }
 export type TableOrder = {
   id: string
   table_label: string
   items: TableOrderLine[]
   total: number
+  // الخدمة والضريبة زي ما العميل شافهم على صفحة الطاولة (الموقع بيحسبهم من نسب المنيو المرفوعة).
+  service_amount: number
+  tax_amount: number
   currency: string
   created_at: string
   expires_at: string
@@ -36,8 +41,9 @@ export const parseTableOrder = (raw: unknown): TableOrder | null => {
     items: items.map(item => ({
       item_id: text(item.item_id), name: text(item.name), qty: num(item.qty), price: num(item.price),
       line_total: num(item.line_total), variant_id: item.variant_id ? text(item.variant_id) : null, variant_name: item.variant_name ? text(item.variant_name) : null,
+      note: text(item.note ?? item.notes),
     })),
-    total: num(row.total), currency: text(row.currency), created_at: text(row.created_at), expires_at: text(row.expires_at),
+    total: num(row.total), service_amount: num(row.service_amount), tax_amount: num(row.tax_amount), currency: text(row.currency), created_at: text(row.created_at), expires_at: text(row.expires_at),
     note: text(row.note), lines_count: num(row.lines_count), units_count: num(row.units_count),
   }
 }
@@ -81,12 +87,15 @@ export const REFUSE_CODES = [
   { code: 'other', label: 'سبب تاني', customer: 'الطلب ما اتقبلش. كلّم الكاشير.' },
 ] as const
 
-export const decideTableOrder = async (input: { orderId: string; accept: boolean; appOrderNo?: string; refuseCode?: string; refuseReason?: string }): Promise<{ ok: boolean; message: string }> => {
+// tableOpen: الطاولة كان عليها أوردر مفتوح قبل الطلب ده. بيتسجل مع الرفض عشان
+// العميل يتقاله إن الإضافة مرفوضة وطلبه الأصلي زي ما هو، مش إن الأوردر كله اتلغى.
+export const decideTableOrder = async (input: { orderId: string; accept: boolean; appOrderNo?: string; refuseCode?: string; refuseReason?: string; tableOpen?: boolean }): Promise<{ ok: boolean; message: string }> => {
   try {
     const result = await syncRpc('decide_table_order', {
       ...(await params()),
       p_order_id: input.orderId,
       p_accept: input.accept,
+      p_table_open: typeof input.tableOpen === 'boolean' ? input.tableOpen : null,
       // رقم الفاتورة المحلية بيتبعت مع القبول بس، وبعد ما الأوردر يبقى موجود فعلًا.
       p_app_order_no: input.accept ? String(input.appOrderNo || '') : null,
       // العميل بيشوف جملة الكود بس، والكلام الحر للكاشير بيتخزن ومش بيوصله.

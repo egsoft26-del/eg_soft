@@ -12,6 +12,7 @@ import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
+import { acceptTableOrderDirect } from '../lib/tableOrderAccept'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
 import { isMainDevice } from '../lib/deviceRole'
 import { useShopScreens } from '../lib/shopScreens'
@@ -24,8 +25,6 @@ type Props = {
   onBackToAdmin: () => void
   onOpenInventory: () => void
   canOpen: (permission: string) => boolean
-  // طلب طاولة مقبول: شاشة الطلب الجديد بتتفتح بأصنافه، والقرار بيروح بعد الحفظ.
-  onAcceptTableOrder: (tableId: string, draft: { orderId: string; existingOrderId?: string; tableLabel: string; items: { productId: string; variantId?: string | null; qty: number }[] }) => void
 }
 
 type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
@@ -76,7 +75,7 @@ const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel,
 type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
 const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
 
-export default function PosPage({ onAcceptTableOrder, section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
+export default function PosPage({ section, onSectionChange, onNewOrder, onBackToAdmin, onOpenInventory, canOpen }: Props) {
   // المخزن لو مقفول من إعدادات المحل، مدخله مابيبانش من الكاشير.
   const screens = useShopScreens()
   const [diningTables, setDiningTables] = useState<DiningTableCard[]>([])
@@ -185,6 +184,10 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
   const [tableOrderUnreachable, setTableOrderUnreachable] = useState(false)
   // الربط بحساب صاحب المطعم: الرئيسي بس بيسأل الموقع، ولو لسه مش مربوط دي حالة إعداد مش انقطاع.
   const [tableOrderLinked, setTableOrderLinked] = useState(true)
+  // أوردر اتحفظ من طلب طاولة وقررنا نبلغ عنه للكاشير بعد ما النافذة تتقفل.
+  const [tableOrderSaved, setTableOrderSaved] = useState('')
+  // طلب اتحفظ محليًا والقرار ماوصلش للموقع: بنعيد القرار بس، من غير أوردر تاني.
+  const tableOrderSavedRef = useRef<{ orderId: string; invoiceNumber: number } | null>(null)
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelTargetId, setCancelTargetId] = useState('')
   // طلب واحد بس في الهوا لكل مورد، وفشل قريب مايعملش محاولة جديدة على طول.
@@ -1139,23 +1142,55 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
   }, [section, visibleTabIds])
   if (!tabs.length) return <div className="access-denied" dir="rtl">ليس لديك صلاحية لأي تابة في شاشة نقاط البيع.</div>
 
-                // قبول الطلب: بنفتح شاشة الطلب الجديد بأصنافه على طاولته، والكاشير بيراجع ويحفظ.
-  // القرار بيروح للموقع بعد الحفظ بس، وبعد ما يبقى فيه أوردر محلي ورقم فاتورة.
-  const acceptTableOrder = (order: TableOrder) => {
+  // قبول الطلب: الأوردر بيتحفظ هنا على طول، بنفس خطوات الحفظ العادي (أسعارنا، خدمة وضريبة،
+  // خصم خامات، رقم فاتورة، تذاكر مطبخ)، والقرار بيروح للموقع بعد الحفظ بس. الكاشير مابيدخلش
+  // شاشة الطلب الجديد خالص.
+  const acceptTableOrder = async (order: TableOrder) => {
+    if (tableOrderBusy) return
     const table = diningTables.find(row => String(row.number) === String(order.table_label).trim() || String(row.name || '').trim() === String(order.table_label).trim())
     if (!table) { setTableOrderError('مفيش طاولة بالرقم ده عندنا: ' + order.table_label + '. اظبط الطاولات في الفرع الأول.'); return }
-    setTableOrderError('')
-    // الطاولة اللي عليها أوردر مفتوح: الطلب الجديد بيتضاف عليه كجولة كمان.
-    // من غير كده بيبقى على نفس الطاولة أوردرين مفتوحين، والفاتورة بتطبع واحد منهم بس.
     const openOrder = orders.find(row => row.table_id === table.id && row.status === 'مفتوحة')
-    onAcceptTableOrder(table.id, { orderId: order.id, existingOrderId: openOrder?.id, tableLabel: order.table_label, items: order.items.map(item => ({ productId: item.item_id, variantId: item.variant_id, qty: Math.max(1, Math.round(item.qty)) })) })
+    setTableOrderBusy(true); setTableOrderError('')
+    try {
+      // نفس الطلب اتحفظ قبل كده والقرار بس هو اللي فشل: مابنعملش أوردر تاني.
+      let invoiceNumber = 0
+      let missingStock: string[] | undefined
+      const alreadySaved = tableOrderSavedRef.current?.orderId === order.id ? tableOrderSavedRef.current : null
+      if (alreadySaved) invoiceNumber = alreadySaved.invoiceNumber
+      else {
+        const saved = await acceptTableOrderDirect({
+          order, tableId: table.id, existingOrderId: openOrder?.id,
+          kitchenOn: screens.kitchen, inventoryOn: screens.inventory, canPrint: canOpen('orders.print'),
+        })
+        if (!saved.ok) { setTableOrderError(saved.error || 'تعذر حفظ الأوردر.'); return }
+        invoiceNumber = Number(saved.invoiceNumber || 0)
+        missingStock = saved.missingStock
+        tableOrderSavedRef.current = { orderId: order.id, invoiceNumber }
+      }
+
+      const decision = await decideTableOrder({ orderId: order.id, accept: true, appOrderNo: String(invoiceNumber || ''), tableOpen: Boolean(openOrder) })
+      if (!decision.ok) {
+        // الأوردر اتحفظ في الكاشير، والعميل لسه مستني: بنقولها صريحة بدل ما نرجّع الطلب للطابور
+        // ونخاطر بأوردر تاني على نفس الطلب. زرار القبول هيعيد القرار بس.
+        setTableOrderError('الأوردر اتحفظ في الكاشير برقم ' + (invoiceNumber ? 'SH' + invoiceNumber : '—') + '، لكن الرد ماوصلش للموقع: ' + (decision.message || 'حاول تاني') + '. دوس قبول تاني عشان يتبعت الرد لوحده.')
+        return
+      }
+
+      tableOrderSavedRef.current = null
+      setTableOrder(null); setTableOrderPending(0)
+      setTableOrderSaved('اتحفظ أوردر طاولة ' + (order.table_label || '—') + (invoiceNumber ? ' · SH' + invoiceNumber : '') + (missingStock?.length ? ' — خامات ناقصة ما اخصمتش: ' + missingStock.join('، ') : ''))
+      void refreshCurrentSection()
+    } finally { setTableOrderBusy(false) }
   }
 
   // رفض الطلب: بيتسجل السبب عندنا وعند الموقع، والعميل بيشوف الجملة المكتوبة جنبه.
+  // tableOpen بيقوله إن ده كان إضافة على طلب مفتوح، فالعميل يتقاله إن طلبه الأصلي زي ما هو.
   const refuseTableOrder = async (order: TableOrder, code: string, reason: string) => {
     setTableOrderBusy(true); setTableOrderError('')
     try {
-      const result = await decideTableOrder({ orderId: order.id, accept: false, refuseCode: code, refuseReason: reason })
+      const table = diningTables.find(row => String(row.number) === String(order.table_label).trim() || String(row.name || '').trim() === String(order.table_label).trim())
+      const tableOpen = Boolean(table && orders.some(row => row.table_id === table.id && row.status === 'مفتوحة'))
+      const result = await decideTableOrder({ orderId: order.id, accept: false, refuseCode: code, refuseReason: reason, tableOpen })
       if (!result.ok) { setTableOrderError(result.message || 'تعذر إرسال الرفض.'); return }
       setTableOrder(null); setTableOrderPending(0)
     } finally { setTableOrderBusy(false) }
@@ -1171,6 +1206,13 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
     } finally { setTableOrderBusy(false) }
   }
   const tableOrderNoticeKind = tableOrderNotice({ mainDevice: isMainDevice(), linked: tableOrderLinked, unreachable: tableOrderUnreachable })
+  // أول طلب على الطاولة: مفيش أوردر مفتوح عليها في الكاشير دلوقتي.
+  const tableOrderOpenOnTable = (() => {
+    if (!tableOrder) return false
+    const label = String(tableOrder.table_label).trim()
+    const table = diningTables.find(row => String(row.number) === label || String(row.name || '').trim() === label)
+    return Boolean(table && orders.some(row => row.table_id === table.id && row.status === 'مفتوحة'))
+  })()
 
   return (
     <div className={`pos-layout ${section === 'hall' ? 'hall-layout' : ''} pos-fixed-layout`}>
@@ -1374,13 +1416,16 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
         {screens.inventory && canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
         {tableOrderNoticeKind === 'unreachable' && <div className="rail-notice">طلبات الطاولات مش واصلة دلوقتي. بنحاول نوصل للموقع تاني، والكاشير ياخد الطلبات من الشاشة عادي.</div>}
         {tableOrderNoticeKind === 'setup' && <div className="rail-notice">طلبات الطاولات هتشتغل بعد ما الفرع يتربط بحساب صاحب المطعم من شاشة الأجهزة.</div>}
+        {tableOrderSaved && <div className="rail-notice">{tableOrderSaved}</div>}
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
         <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}>الشركة المصنعة</button>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>
       )}
       <MakerContactDialog open={makerOpen} onClose={() => setMakerOpen(false)} />
-      {tableOrder && <TableOrderPanel order={tableOrder} pending={tableOrderPending} busy={tableOrderBusy} error={tableOrderError} onAccept={acceptTableOrder} onRefuse={refuseTableOrder} onLater={postponeTableOrder} />}
+      {tableOrder && <TableOrderPanel order={tableOrder} pending={tableOrderPending} busy={tableOrderBusy} error={tableOrderError}
+        firstOnTable={!tableOrderOpenOnTable}
+        onAccept={acceptTableOrder} onRefuse={refuseTableOrder} onLater={postponeTableOrder} />}
     </div>
   )
 }

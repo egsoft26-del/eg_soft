@@ -2169,3 +2169,9 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 /* حذف شاشة تشغيل */
 .kds-delete-btn{height:38px;border:1px solid #f3c9c9;border-radius:9px;background:#fff;color:#b42318;padding:0 12px;display:flex;align-items:center;gap:7px;cursor:pointer}
 .kds-delete-btn:disabled{opacity:.5;cursor:not-allowed}
+
+/* طلب الطاولة: أول طلب على الطاولة، تعليق العميل على الصنف، والخدمة والضريبة زي ما شافهم. */
+.table-order-first{background:#dcfce7;color:#166534;border-radius:999px;padding:1px 8px;font-weight:700}
+.table-order-round{background:#f1f5f9;color:#334155;border-radius:999px;padding:1px 8px;font-weight:700}
+.table-order-line-note{display:block;margin-top:3px;color:#b45309;font-size:12px;font-weight:600}
+.table-order-charges{margin:0;display:flex;gap:14px;justify-content:flex-end;font-size:12.5px;color:#475569}

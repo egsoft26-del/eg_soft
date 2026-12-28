@@ -33,7 +33,6 @@ import { createSessionGuard } from './lib/sessionGuard'
 import { createFetchWithTimeout } from './lib/fetchTimeout'
 import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
-import { decideTableOrder, releaseTableOrder } from './lib/tableOrders'
 import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
 import { readShopScreens, startShopScreensWatch, subscribeShopScreens, type ShopScreens } from './lib/shopScreens'
 
@@ -102,7 +101,6 @@ export default function App() {
   const [newOrderTableId, setNewOrderTableId] = useState('')
   const [existingOrderId, setExistingOrderId] = useState('')
   // طلب طاولة جاي من QR: بنفتح شاشة الطلب الجديد مليانة بأصنافه، والقرار بيتاخد بعد الحفظ.
-  const [tableOrderDraft, setTableOrderDraft] = useState<{ orderId: string; existingOrderId?: string; tableLabel: string; items: { productId: string; variantId?: string | null; qty: number }[] } | null>(null)
   const [globalError, setGlobalError] = useState('')
   // الاتصال بجهاز الكاشير الرئيسي: لو ضاع، بنحاول لوحدنا لحد ما يرجع وبنحمّل الشاشة تاني.
   const [offline, setOffline] = useState(false)
@@ -486,14 +484,8 @@ export default function App() {
     : page === 'complaints' ? (isOwner ? <ComplaintsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">شكاوى العملاء بتظهر لصاحب المحل بس.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'backups' ? (isOwner ? <BackupsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">النسخ الاحتياطية بتظهر لصاحب المحل بس.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'admin' ? <AdminPage onOpenDevices={() => setPage('devices')} onOpenBackups={() => setPage('backups')} onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenComplaints={() => setPage('complaints')} isOwner={isOwner} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
-      : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { if (licenceBlocksOrders()) { setGlobalError(licenceMessage()); return } setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} onAcceptTableOrder={(tableId, draft) => { if (licenceBlocksOrders()) { setGlobalError(licenceMessage()); return } setNewOrderType('صالة'); setNewOrderTableId(tableId); setExistingOrderId(draft?.existingOrderId || ''); setTableOrderDraft(draft); setPage('new-order') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
-      : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} initialItems={tableOrderDraft?.items || []} tableOrderId={tableOrderDraft?.orderId || ''} onTableOrderDecided={async (result) => {
-                    const draft = tableOrderDraft
-                    setTableOrderDraft(null)
-                    if (!draft) return
-                    if (result.saved) await decideTableOrder({ orderId: draft.orderId, accept: true, appOrderNo: String(result.invoiceNumber || '') })
-                    else await releaseTableOrder(draft.orderId)
-                  }} onBack={() => { setExistingOrderId(''); setTableOrderDraft(null); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
+      : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { if (licenceBlocksOrders()) { setGlobalError(licenceMessage()); return } setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+      : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} onBack={() => { setExistingOrderId(''); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
     </ScreenBoundary>
     {printNotice && <div className={'print-failed-notice print-notice-' + printNotice.kind} dir="rtl" role="status"><span>{printNotice.text}</span><button onClick={() => setPrintNotice(null)}>إخفاء</button></div>}
   </div>

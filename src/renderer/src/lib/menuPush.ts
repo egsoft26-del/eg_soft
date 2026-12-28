@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
+import { resolveChargeRate, type ChargeRule } from './chargeRates'
 import { currentMachineId, readSyncConfig, readSyncState, syncRpc } from './branchSync'
 
 // رفع المنيو للوحة: المنيو كله بيتستبدل مرة واحدة مع كل حفظ، عشان الموقع ما يبقاش فيه
@@ -8,11 +9,16 @@ import { currentMachineId, readSyncConfig, readSyncState, syncRpc } from './bran
 // المفاتيح هنا هي نفس عقد اللوحة: p_branch_id، p_ingest_key، p_menu.
 
 export type MenuVariant = { id: string; name: string; price: number; sort: number }
-export type MenuItem = { id: string; name: string; description: string; price: number; available: boolean; sort: number; variants: MenuVariant[] }
+// service_rate / tax_rate: النسبة اللي بتتطبق على الصنف ده في الصالة، محسوبة هنا من قواعد
+// الخدمة والضريبة، عشان صفحة طاولة QR تعرض نفس اللي الكاشير بيحسبه.
+export type MenuItem = { id: string; name: string; description: string; price: number; available: boolean; sort: number; service_rate: number; tax_rate: number; variants: MenuVariant[] }
 export type MenuCategory = { id: string; name: string; description: string; sort: number; items: MenuItem[] }
 export type MenuPayload = { currency: string; updated_at: string; categories: MenuCategory[] }
 
 const DIRTY_KEY = 'egsoft.menu.dirty'
+// بصمة المنيو اللي اترفعت آخر مرة: عشان لو المنيو نفسه اتغير من غير حفظ — زي ما النسب
+// بقت جزء من الرفع — يترفع لوحده أول ما البرنامج يفتح، بدل ما يستنى تعديل منيو.
+const SIG_KEY = 'egsoft.menu.sig'
 const DEBOUNCE_MS = 3000
 const MAX_WAIT_MS = 15000
 const FLUSH_EVERY_MS = 10000
@@ -25,11 +31,19 @@ const num = (value: unknown) => { const n = Number(value); return Number.isFinit
 export const buildMenuPayload = async (): Promise<MenuPayload | null> => {
   if (!supabase) return null
   const [categories, products, variants, restaurant] = await Promise.all([
-    supabase.from('menu_categories').select('id,name,description,sort_order,is_active').order('sort_order').order('name'),
+    supabase.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
     supabase.from('products').select('id,category_id,name,description,base_price,is_active,sort_order').order('sort_order').order('name'),
     supabase.from('product_variants').select('id,product_id,name,price_delta,price_override,is_active,sort_order').order('sort_order'),
-    supabase.from('restaurants').select('currency_code').order('is_active', { ascending: false }).limit(1).maybeSingle(),
+    supabase.from('restaurants').select('id,currency_code').order('is_active', { ascending: false }).limit(1).maybeSingle(),
   ])
+  // نسب الخدمة والضريبة: نفس القواعد اللي شاشة الطلب الجديد بتحسب بيها، بس بنحسبها هنا مرة
+  // واحدة ونبعت النسبة مع كل صنف، فالموقع ما يحتاجش يعرف حاجة عن قواعد المطعم.
+  const rulesResult = restaurant.data?.id
+    ? await supabase.from('restaurant_charge_rules').select('charge_type,scope_type,scope_id,order_type,is_enabled,rate').eq('restaurant_id', restaurant.data.id)
+    : { data: [], error: null }
+  const chargeRules = (rulesResult.error ? [] : (rulesResult.data || [])) as ChargeRule[]
+  const partitionByCategory: Record<string, string> = {}
+  for (const row of (categories.data || []) as Record<string, unknown>[]) partitionByCategory[String(row.id || '')] = String(row.partition_id || '')
   const failed = categories.error || products.error || variants.error
   if (failed) throw new Error(describeDbError(failed, 'تعذر قراءة المنيو للرفع'))
 
@@ -52,6 +66,8 @@ export const buildMenuPayload = async (): Promise<MenuPayload | null> => {
       price: basePrice,
       available: row.is_active !== false,
       sort: num(row.sort_order),
+      service_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'dine_in' }, 'service'),
+      tax_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'dine_in' }, 'tax'),
       variants: (variantsByProduct.get(id) || []).map(variant => ({
         id: String(variant.id),
         name: String(variant.name || ''),
@@ -76,6 +92,11 @@ export const buildMenuPayload = async (): Promise<MenuPayload | null> => {
   return { currency: String(restaurant.data?.currency_code || readSyncConfig().currency || 'EGP'), updated_at: new Date().toISOString(), categories: menuCategories }
 }
 
+// البصمة من غير updated_at: الحقل ده بيتغير كل مرة، والمنيو نفسه هو اللي يهمنا.
+const payloadSignature = (payload: MenuPayload) => JSON.stringify({ currency: payload.currency, categories: payload.categories })
+const readSignature = () => { try { return window.localStorage.getItem(SIG_KEY) || '' } catch { return '' } }
+const writeSignature = (value: string) => { try { window.localStorage.setItem(SIG_KEY, value) } catch { /* مساحة ممتلئة */ } }
+
 export const pushMenu = async (): Promise<{ ok: boolean; message: string }> => {
   const config = readSyncConfig()
   if (!config.branchId || !config.ingestKey) return { ok: false, message: 'الفرع لسه مش متسجل على اللوحة.' }
@@ -91,6 +112,7 @@ export const pushMenu = async (): Promise<{ ok: boolean; message: string }> => {
     // اللوحة ممكن ترد بكائن ok:false (مش خطأ HTTP) — ما بنعتبرهوش نجاح.
     const body = (result.data || {}) as Record<string, unknown>
     if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض المنيو.') }
+    writeSignature(payloadSignature(payload))
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
 }
@@ -133,6 +155,17 @@ export const markMenuDirty = () => {
 // شبكة أمان: لو الرفع فشل (نت قطع مثلًا)، بيتكرر لوحده كل 10 ثواني لحد ما ينجح.
 export const startMenuPush = () => {
   const interval = window.setInterval(() => { if (isDirty() && !running) void flush() }, FLUSH_EVERY_MS)
+  // أول ما البرنامج يفتح: لو المنيو اللي عندنا مختلف عن آخر منيو اترفع (نسب الخدمة والضريبة
+  // بقت جزء منه)، بيترفع لوحده. من غير كده الموقع يفضل بنسب صفر لحد ما حد يعدل المنيو.
+  void (async () => {
+    try {
+      const payload = await buildMenuPayload()
+      if (!payload) return
+      if (payloadSignature(payload) === readSignature()) return
+      setDirty(true)
+      void flush()
+    } catch { /* الرفع العادي هيلقطها لو المنيو اتعدل */ }
+  })()
   return () => { window.clearInterval(interval); window.clearTimeout(timer) }
 }
 
