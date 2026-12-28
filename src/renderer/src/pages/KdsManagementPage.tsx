@@ -4,9 +4,10 @@ import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
 import { useShopScreens } from '../lib/shopScreens'
+import { allOrderSections, normalizeOrderSections, orderSectionLabel, sectionsLabel, toggleOrderSection, type OrderSection } from '../lib/kdsSections'
 
 type Partition = { id: string; name: string }
-type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; is_active: boolean; sort_order: number; grid_columns: number; grid_rows: number; alert_after_minutes: number }
+type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; order_types: string[] | null; is_active: boolean; sort_order: number; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type Props = { onBack: () => void }
 
 export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
@@ -18,9 +19,12 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [stations, setStations] = useState<Station[]>([])
   const [gridDrafts, setGridDrafts] = useState<Record<string, { columns: number; rows: number; alertMinutes: number }>>({})
+  // الأقسام اللي شاشة الريسيبشن بتخدمها: بتتحفظ مع إعدادات الشاشة نفسها.
+  const [sectionDrafts, setSectionDrafts] = useState<Record<string, OrderSection[]>>({})
   const [name, setName] = useState('')
   const [stationType, setStationType] = useState<'department' | 'reception'>('department')
   const [partitionId, setPartitionId] = useState('')
+  const [newSections, setNewSections] = useState<OrderSection[]>(allOrderSections)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -33,10 +37,10 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
     setBranchId(branch.data.id); setRestaurantId(branch.data.restaurant_id)
     const [parts, rows] = await Promise.all([
       supabase.from('menu_partitions').select('id,name').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).order('sort_order').order('name'),
-      supabase.from('kds_stations').select('id,name,station_type,partition_id,is_active,sort_order,grid_columns,grid_rows,alert_after_minutes').eq('branch_id', branch.data.id).order('sort_order').order('created_at')
+      supabase.from('kds_stations').select('id,name,station_type,partition_id,order_types,is_active,sort_order,grid_columns,grid_rows,alert_after_minutes').eq('branch_id', branch.data.id).order('sort_order').order('created_at')
     ])
     if (parts.error) setError(describeDbError(parts.error, 'تعذر تنفيذ العملية')); else { setPartitions((parts.data || []) as Partition[]); setPartitionId(old => old || parts.data?.[0]?.id || '') }
-    if (rows.error) setError(describeDbError(rows.error, 'تعذر تنفيذ العملية')); else { const loaded = (rows.data || []) as Station[]; setStations(loaded); setGridDrafts(Object.fromEntries(loaded.map(row => [row.id, { columns: row.grid_columns || 3, rows: row.grid_rows || 2, alertMinutes: row.alert_after_minutes || 10 }]))); }
+    if (rows.error) setError(describeDbError(rows.error, 'تعذر تنفيذ العملية')); else { const loaded = (rows.data || []) as Station[]; setStations(loaded); setGridDrafts(Object.fromEntries(loaded.map(row => [row.id, { columns: row.grid_columns || 3, rows: row.grid_rows || 2, alertMinutes: row.alert_after_minutes || 10 }]))); setSectionDrafts(Object.fromEntries(loaded.filter(row => row.station_type === 'reception').map(row => [row.id, normalizeOrderSections(row.order_types)]))); }
     setBusy(false)
   }
 
@@ -46,12 +50,16 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
     if (!supabase || !restaurantId || !branchId) return
     if (!name.trim()) { setError('اكتب اسم الشاشة'); return }
     if (stationType === 'department' && !partitionId) { setError('اختار القسم المسؤول عن الشاشة'); return }
+    if (stationType === 'reception' && !newSections.length) { setError('اختار قسم واحد على الأقل للشاشة: صالة أو تيك أواي أو دليفري'); return }
     setBusy(true); setError(''); setNotice('')
-    const result = await supabase.from('kds_stations').insert({
+    const payload: { restaurant_id: string; branch_id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; sort_order: number; order_types?: OrderSection[] } = {
       restaurant_id: restaurantId, branch_id: branchId, name: name.trim(),
       station_type: stationType, partition_id: stationType === 'department' ? partitionId : null,
       sort_order: stations.length
-    })
+    }
+    // الأقسام بتتكتب لشاشة الريسيبشن بس؛ شاشة القسم بتتعرف من قسم المنيو بتاعها.
+    if (stationType === 'reception') payload.order_types = newSections
+    const result = await supabase.from('kds_stations').insert(payload)
     if (result.error) setError('تعذر إضافة الشاشة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setName(''); setNotice('تمت إضافة الشاشة'); await load() }
     setBusy(false)
@@ -69,8 +77,11 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
   const saveGrid = async (station: Station) => {
     if (!supabase) return
     const draft = gridDrafts[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }
+    const sections = normalizeOrderSections(sectionDrafts[station.id] || station.order_types)
+    if (station.station_type === 'reception' && !sections.length) { setError('شاشة الريسيبشن لازم تخدم قسم واحد على الأقل'); return }
     setBusy(true); setError(''); setNotice('')
-    const result = await supabase.from('kds_stations').update({ grid_columns: draft.columns, grid_rows: draft.rows, alert_after_minutes: draft.alertMinutes, updated_at: new Date().toISOString() }).eq('id', station.id)
+    const changes = { grid_columns: draft.columns, grid_rows: draft.rows, alert_after_minutes: draft.alertMinutes, updated_at: new Date().toISOString(), ...(station.station_type === 'reception' ? { order_types: sections } : {}) }
+    const result = await supabase.from('kds_stations').update(changes).eq('id', station.id)
     if (result.error) setError('تعذر حفظ توزيع الأوردرات: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم حفظ عدد الأوردرات الظاهرة للشاشة'); await load() }
     setBusy(false)
@@ -94,6 +105,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
         <label>اسم الشاشة<input value={name} onChange={e => setName(e.target.value)} placeholder="مثال: شاشة المطبخ الرئيسية" /></label>
         <label>نوع الشاشة<select value={stationType} onChange={e => setStationType(e.target.value as 'department' | 'reception')}><option value="department">شاشة قسم تشغيل</option><option value="reception">شاشة الريسيبشن / الاستلام</option></select></label>
         {stationType === 'department' && <label>القسم المسؤول<select value={partitionId} onChange={e => setPartitionId(e.target.value)}><option value="">اختار القسم</option>{partitions.map(part => <option key={part.id} value={part.id}>{part.name}</option>)}</select></label>}
+        {stationType === 'reception' && <div className="kds-section-picker"><small>الأقسام اللي الشاشة بتخدمها</small><div className="kds-section-options">{allOrderSections.map(section => <label key={section} className={newSections.includes(section) ? 'is-on' : ''}><input type="checkbox" checked={newSections.includes(section)} onChange={() => setNewSections(old => toggleOrderSection(old, section))} />{orderSectionLabel(section)}</label>)}</div><small className="kds-section-hint">الشاشة بتعرض أوردرات الأقسام المعلّمة بس. اختار واحد على الأقل.</small></div>}
         <button type="button" className="kds-primary-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void addStation()}><Plus size={17}/> إضافة الشاشة</button>
       </div>
       {stationType === 'department' && partitions.length === 0 && <p className="kds-warning">لا توجد أقسام منيو نشطة. أضف الأقسام أولاً من إدارة المنيو.</p>}
@@ -106,7 +118,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
       {stations.length === 0 ? <div className="kds-empty">{error ? 'تعذر تحميل الشاشات: ' + error : 'لسه مفيش شاشات مضافة على الفرع ده. لو انت أضفت شاشات قبل كده، فده معناه إن الصلاحية أو سياسة القراءة على قاعدة البيانات مش بتعرضها للمستخدم ده.'}</div> : <div className="kds-station-list">
         {stations.map(station => <article className={'kds-station-row' + (!station.is_active ? ' is-disabled' : '')} key={station.id}>
           <div className="kds-station-icon"><Monitor size={22}/></div>
-          <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام وتسليم الطلبات' : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small><div className="kds-grid-settings"><label>بالطول (صفوف)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.rows ?? 2} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), rows: Math.min(6, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>بالعرض (أعمدة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.columns ?? 3} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), columns: Math.min(8, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>تنبيه بعد (دقيقة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.alertMinutes ?? 10} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), alertMinutes: Math.min(240, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><button type="button" disabled={busy || !canOpen('pos.view')} onClick={() => void saveGrid(station)}>حفظ الإعدادات</button><small>هيظهر { (gridDrafts[station.id]?.rows ?? 2) * (gridDrafts[station.id]?.columns ?? 3) } أوردر كحد أقصى</small></div></div>
+          <div className="kds-station-info"><strong>{station.name}</strong><span>{station.station_type === 'reception' ? 'استلام: ' + sectionsLabel(normalizeOrderSections(station.order_types)) : 'قسم: ' + partitionName(station.partition_id)}</span><small>{station.is_active ? 'مفعّلة' : 'متوقفة'}</small><div className="kds-grid-settings">{station.station_type === 'reception' && <div className="kds-section-picker inline"><small>الأقسام</small><div className="kds-section-options">{allOrderSections.map(section => <label key={section} className={(sectionDrafts[station.id] || []).includes(section) ? 'is-on' : ''}><input type="checkbox" checked={(sectionDrafts[station.id] || []).includes(section)} onChange={() => setSectionDrafts(old => ({ ...old, [station.id]: toggleOrderSection(old[station.id] || normalizeOrderSections(station.order_types), section) }))} />{orderSectionLabel(section)}</label>)}</div></div>}<label>بالطول (صفوف)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.rows ?? 2} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), rows: Math.min(6, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>بالعرض (أعمدة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.columns ?? 3} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), columns: Math.min(8, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><label>تنبيه بعد (دقيقة)<input type="text" inputMode="numeric" value={gridDrafts[station.id]?.alertMinutes ?? 10} onChange={e => setGridDrafts(old => ({ ...old, [station.id]: { ...(old[station.id] || { columns: 3, rows: 2, alertMinutes: 10 }), alertMinutes: Math.min(240, Math.max(1, Number(normalizeIntegerInput(e.target.value)) || 1)) } }))} /></label><button type="button" disabled={busy || !canOpen('pos.view')} onClick={() => void saveGrid(station)}>حفظ الإعدادات</button><small>هيظهر { (gridDrafts[station.id]?.rows ?? 2) * (gridDrafts[station.id]?.columns ?? 3) } أوردر كحد أقصى</small></div></div>
           <div className="kds-station-actions">
             <button type="button" className="kds-open-btn" disabled={!station.is_active || !stationOpen(station)} onClick={() => void openStation(station)}><ExternalLink size={16}/> فتح الشاشة</button>
             <button type="button" className="kds-toggle-btn" disabled={busy || !canOpen('kds.manage')} onClick={() => void toggleStation(station)}><Power size={16}/>{station.is_active ? 'إيقاف' : 'تفعيل'}</button>

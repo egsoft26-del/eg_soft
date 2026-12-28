@@ -2138,3 +2138,14 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .backups-orders tr.cancelled td.items{text-decoration:none}
 .backups-orders-empty{font-size:11px;color:#93a0b0;margin:0}
 @media(max-width:1100px){.backups-preview-body{grid-template-columns:230px minmax(0,1fr)}.backups-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.backups-split{grid-template-columns:1fr}}
+
+/* اختيار أقسام شاشة الريسيبشن: صالة / تيك أواي / دليفري */
+.kds-section-picker{display:flex;flex-direction:column;gap:5px}
+.kds-section-picker.inline{margin:0}
+.kds-section-picker>small{font-size:10px;color:#718096}
+.kds-section-options{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.kds-section-options label{display:flex;flex-direction:row;align-items:center;gap:4px;height:30px;padding:0 9px;border:1px solid #dce2eb;border-radius:7px;background:#fff;color:#475569;font-size:11px;cursor:pointer;user-select:none}
+.kds-section-options label.is-on{border-color:#1769d2;background:#edf4ff;color:#1769d2;font-weight:600}
+.kds-section-options input{width:13px;height:13px;margin:0;accent-color:#1769d2;cursor:pointer}
+.kds-section-hint{font-size:10px;color:#718096}
+.kds-station-form .kds-section-picker{min-width:190px}

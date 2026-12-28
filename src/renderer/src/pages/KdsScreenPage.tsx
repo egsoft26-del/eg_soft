@@ -3,8 +3,9 @@ import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { screenEnabled, useShopScreens } from '../lib/shopScreens'
+import { normalizeOrderSections, orderInSections, sectionsLabel } from '../lib/kdsSections'
 
-type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
+type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; order_types: string[] | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type OrderRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; table_id: string | null; status: string; kds_completed_at: string | null; cancel_reason: string | null; cancel_requested_at: string | null }
 type ItemRow = { id: string; order_id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null; kds_status: string; kds_partition_id: string | null; kds_started_at: string | null; kds_ready_at: string | null; kds_delivered_at: string | null; cancel_burned: boolean | null }
 type TableRow = { id: string; table_number: number; table_name: string | null }
@@ -33,7 +34,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const loadInner = useCallback(async () => {
     if (!supabase || !stationId) { setError('بيانات الشاشة غير مكتملة'); setLoading(false); return }
     setError('')
-    const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
+    const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,order_types,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
     if (stationResult.error || !stationResult.data) { setError(describeDbError(stationResult.error, 'الشاشة غير موجودة')); setLoading(false); return }
     const currentStation = stationResult.data as Station
     setStation(previous => keepIfSame(previous, currentStation))
@@ -75,8 +76,13 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
       setOrders(previous => keepIfSame(previous, visibleOrderRows))
     } else {
       // الريسيبشن يعرض الأوردر فور إنشائه، ويتابع حالة كل صنف حتى يكتمل.
-      setItems(previous => keepIfSame(previous, allItems))
-      setOrders(previous => keepIfSame(previous, orderRows))
+      // وبيعرض أوردرات الأقسام اللي اتختارت للشاشة دي بس (صالة / تيك أواي / دليفري)،
+      // فشاشة الصالة مش بتشوف التيك أواي، وشاشة التيك أواي مش بتشوف الصالة.
+      const sections = normalizeOrderSections(currentStation.order_types)
+      const scopedOrders = orderRows.filter(order => orderInSections(order, sections))
+      const scopedIds = new Set(scopedOrders.map(order => order.id))
+      setItems(previous => keepIfSame(previous, allItems.filter(item => scopedIds.has(item.order_id))))
+      setOrders(previous => keepIfSame(previous, scopedOrders))
     }
     setTables(previous => keepIfSame(previous, (tableResult.data || []) as TableRow[]))
     setLoading(false)
@@ -182,11 +188,11 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
 
   return <main className="kds-screen" dir="rtl">
     <header className="kds-screen-header">
-      <div className="kds-screen-brand"><span className="kds-live-dot"/><div><h1>{station?.name || 'شاشة التشغيل'}</h1><p>{station?.station_type === 'reception' ? 'استلام الطلبات الجاهزة' : 'طلبات القسم قيد التجهيز'}</p></div></div>
+      <div className="kds-screen-brand"><span className="kds-live-dot"/><div><h1>{station?.name || 'شاشة التشغيل'}</h1><p>{station?.station_type === 'reception' ? 'استلام الطلبات الجاهزة · ' + sectionsLabel(normalizeOrderSections(station.order_types)) : 'طلبات القسم قيد التجهيز'}</p></div></div>
       <div className="kds-screen-tools"><span><Clock3 size={16}/>{new Date(clock).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span><button type="button" onClick={() => void load()}><RefreshCw size={17}/> تحديث</button></div>
     </header>
     {error && <div className="kds-screen-error">{error}</div>}
-    {visibleOrders.length === 0 ? <div className="kds-screen-empty"><Utensils size={48}/><h2>{station?.station_type === 'reception' ? 'مفيش طلبات جاهزة للاستلام' : 'مفيش طلبات جديدة للقسم'}</h2><p>الطلبات الجديدة هتظهر هنا تلقائيًا.</p></div> : <section className="kds-order-grid" style={{ '--kds-columns': station?.grid_columns || 3, '--kds-rows': station?.grid_rows || 2 } as React.CSSProperties}>
+    {visibleOrders.length === 0 ? <div className="kds-screen-empty"><Utensils size={48}/><h2>{station?.station_type === 'reception' ? 'مفيش طلبات جاهزة للاستلام' : 'مفيش طلبات جديدة للقسم'}</h2><p>{station?.station_type === 'reception' ? 'بتعرض أوردرات: ' + sectionsLabel(normalizeOrderSections(station.order_types)) + '. الطلبات الجديدة هتظهر هنا تلقائيًا.' : 'الطلبات الجديدة هتظهر هنا تلقائيًا.'}</p></div> : <section className="kds-order-grid" style={{ '--kds-columns': station?.grid_columns || 3, '--kds-rows': station?.grid_rows || 2 } as React.CSSProperties}>
       {visibleOrders.map(order => {
         return <article className={'kds-order-card' + (order.overdue ? ' is-overdue' : '')} key={order.id}>
           <header className="kds-order-card-header"><div><small>أوردر #{order.order_number}</small><strong>فاتورة #{order.invoice_number}</strong></div><span className="kds-order-type">{orderTypeLabel(order.order_type)}</span></header>
