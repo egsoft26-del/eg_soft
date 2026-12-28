@@ -20,7 +20,7 @@ const root = join(here, '..')
 
 // ---------- بديل عميل قاعدة البيانات ----------
 // الجداول بتتخزن في مصفوفات، والاستعلامات اللي الكود بيستخدمها بس هي اللي متعمولة.
-const tables = { device_halls: [], device_table_orders: [] }
+const tables = { device_halls: [], device_table_orders: [], device_channels: [], device_menu_orders: [] }
 const queries = []
 
 const matchRow = (row, filters) => filters.every(([op, column, value]) => {
@@ -29,12 +29,13 @@ const matchRow = (row, filters) => filters.every(([op, column, value]) => {
   if (op === 'in') return Array.isArray(value) && value.includes(cell)
   if (op === 'is') return value === null ? cell === null || cell === undefined : cell === value
   if (op === 'lt') return String(cell) < String(value)
+  if (op === 'contains') return Array.isArray(cell) && (Array.isArray(value) ? value : [value]).every(item => cell.includes(item))
   return true
 })
 
 const makeQuery = (table, action, payload, options) => {
   const filters = []
-  const state = { order: null, limit: null }
+  const state = { order: null, limit: null, returnRows: false }
   const run = () => {
     const rows = tables[table] || []
     if (action === 'select') {
@@ -50,8 +51,9 @@ const makeQuery = (table, action, payload, options) => {
       return { data: null, error: null }
     }
     if (action === 'update') {
-      for (const row of rows) if (matchRow(row, filters)) Object.assign(row, payload)
-      return { data: null, error: null }
+      const touched = []
+      for (const row of rows) if (matchRow(row, filters)) { Object.assign(row, payload); touched.push({ ...row }) }
+      return { data: state.returnRows ? touched : null, error: null }
     }
     if (action === 'delete') {
       const keep = rows.filter(row => !matchRow(row, filters))
@@ -66,6 +68,9 @@ const makeQuery = (table, action, payload, options) => {
     in(column, value) { filters.push(['in', column, value]); return builder },
     is(column, value) { filters.push(['is', column, value]); return builder },
     lt(column, value) { filters.push(['lt', column, value]); return builder },
+    contains(column, value) { filters.push(['contains', column, value]); return builder },
+    select() { state.returnRows = true; return builder },
+    maybeSingle() { return Promise.resolve((() => { const result = run(); return { data: (result.data || [])[0] ?? null, error: result.error } })()) },
     order(column, settings) { state.order = { column, ascending: settings?.ascending !== false }; return builder },
     limit(value) { state.limit = value; return builder },
     then(resolve, reject) { try { resolve(run()) } catch (error) { reject(error) } },
@@ -87,14 +92,37 @@ globalThis.__supabaseFake = {
   },
 }
 
-const { deviceLabel, hallOwner, hallOwnerName, hallsForDevice, routeForDevice, tablesForDevice } = await import('../src/renderer/src/lib/deviceHalls.ts')
+const { deviceHasChannel, deviceLabel, devicesForChannel, hallOwner, hallOwnerName, hallsForDevice, routeForDevice, tablesForDevice } = await import('../src/renderer/src/lib/deviceHalls.ts')
 const { cleanupDeviceOrders, decisionIsFinal, dropDeviceOrder, handOffTableOrder, markDecisionRelayed, readDecisionsToRelay, readDeviceInbox, recordDeviceDecision } = await import('../src/renderer/src/lib/tableOrderInbox.ts')
+const { claimDeviceMenuOrder, dropDeviceMenuOrder, markMenuDecisionRelayed, queueMenuOrder, readDeviceMenuInbox, readMenuDecisionsToRelay, recordDeviceMenuDecision, releaseStaleMenuClaims } = await import('../src/renderer/src/lib/menuOrderInbox.ts')
 
 const reset = () => {
   tables.device_halls.length = 0
   tables.device_table_orders.length = 0
+  tables.device_channels.length = 0
+  tables.device_menu_orders.length = 0
   queries.length = 0
 }
+
+const menuOrder = (id, overrides = {}) => ({
+  id,
+  kind: 'delivery',
+  customer_name: 'عميل',
+  customer_phone: '01000000000',
+  customer_address: 'شارع',
+  items: [{ item_id: 'p1', name: 'كشري', qty: 1, price: 60, line_total: 60, variant_id: null, variant_name: null, note: '' }],
+  lines_count: 1,
+  units_count: 1,
+  subtotal: 60,
+  total: 60,
+  service_amount: 0,
+  tax_amount: 0,
+  currency: 'EGP',
+  created_at: new Date().toISOString(),
+  expires_at: new Date(Date.now() + 8 * 60_000).toISOString(),
+  note: '',
+  ...overrides,
+})
 
 const boardOrder = (id, overrides = {}) => ({
   id,
@@ -260,6 +288,100 @@ test('شاشة الصالات بتسأل كل ثانية على بصمة صغي�
   assert.match(pos, /select\('id,table_id,total,paid_amount,printed_at'\)\.eq\('business_day_id', dayId\)\.eq\('status', 'open'\)/)
   // التحميل الكامل مابيتنادىش من السؤال غير لما البصمة تتغيّر
   assert.match(pos, /if \(stamp === openOrdersStampRef\.current\) return\n\s+openOrdersStampRef\.current = stamp\n\s+void loadOrders\(\)/)
+})
+
+test('الدليفري والتيك أواي: أكتر من جهاز على نفس النوع، ومفيش علامة = الرئيسي', () => {
+  const channels = [
+    { device_id: 'SUB-2', channel: 'delivery', device_name: 'جهاز فرعي 2' },
+    { device_id: 'SUB-3', channel: 'delivery', device_name: 'جهاز فرعي 3' },
+    { device_id: 'MAIN-1', channel: 'takeaway', device_name: 'الجهاز الرئيسي' },
+  ]
+  // النوع اللي على جهازين: الاتنين مسؤولين عنه، والطلب بيظهر عليهم كلهم
+  assert.deepEqual(devicesForChannel(channels, 'delivery'), ['SUB-2', 'SUB-3'])
+  assert.deepEqual(devicesForChannel(channels, 'takeaway'), ['MAIN-1'])
+  // نوع مش متعلم على أي جهاز: مفيش أجهزة مسؤولة، والرئيسي بيعرضه زي الأول
+  assert.deepEqual(devicesForChannel([], 'delivery'), [])
+  assert.equal(deviceHasChannel(channels, 'delivery', 'SUB-3'), true)
+  assert.equal(deviceHasChannel(channels, 'delivery', 'MAIN-1'), false)
+  assert.equal(deviceHasChannel(channels, 'delivery', ''), false)
+})
+
+test('طلب المنيو بيتسجل للأجهزة المسؤولة مرة واحدة، وكل الأجهزة بتشوفه', async () => {
+  reset()
+  const order = menuOrder('aaaaaaaa-1111-1111-1111-111111111111')
+  assert.equal((await queueMenuOrder(order, ['SUB-2', 'SUB-3'])).ok, true)
+  assert.equal(tables.device_menu_orders.length, 1)
+  assert.deepEqual(tables.device_menu_orders[0].device_ids, ['SUB-2', 'SUB-3'])
+  // الجهازين بيشوفوه، وجهاز تالت لأ
+  assert.equal((await readDeviceMenuInbox('SUB-2')).length, 1)
+  assert.equal((await readDeviceMenuInbox('SUB-3')).length, 1)
+  assert.equal((await readDeviceMenuInbox('SUB-9')).length, 0)
+  // إعادة التسجيل بعد 90 ثانية (الرئيسي بيسأل اللوحة تاني) مابتكتبش فوق قرار
+  await recordDeviceMenuDecision({ boardOrderId: order.id, accept: true, deviceId: 'SUB-2', invoiceNumber: 12, readyMinutes: 25 })
+  await queueMenuOrder(order, ['SUB-2', 'SUB-3'])
+  assert.equal(tables.device_menu_orders[0].state, 'accepted')
+  assert.equal(tables.device_menu_orders[0].invoice_number, 12)
+})
+
+test('أول جهاز يمسك الطلب بيكسب، والتاني بيتقفل عنده من غير أوردر تاني', async () => {
+  reset()
+  const order = menuOrder('bbbbbbbb-2222-2222-2222-222222222222')
+  await queueMenuOrder(order, ['SUB-2', 'SUB-3'])
+  assert.equal(await claimDeviceMenuOrder(order.id, 'SUB-2'), 'claimed')
+  assert.equal(await claimDeviceMenuOrder(order.id, 'SUB-3'), 'taken')
+  // نفس الجهاز يقدر يكمّل لو الحفظ فشل في المرة اللي فاتت
+  assert.equal(await claimDeviceMenuOrder(order.id, 'SUB-2'), 'claimed')
+  // الجهاز التاني مايشوفهوش بعد المسك
+  assert.equal((await readDeviceMenuInbox('SUB-3')).length, 0)
+  assert.equal((await readDeviceMenuInbox('SUB-2')).length, 1)
+  // طلب مش متسجل هنا خالص: الرئيسي بيتعامل معاه من اللوحة على طول
+  assert.equal(await claimDeviceMenuOrder('cccccccc-3333-3333-3333-333333333333', 'MAIN-1'), 'none')
+})
+
+test('مسك قديم محدش كمّله بيرجع للطابور، والقرار بيوصل للوحة مرة واحدة', async () => {
+  reset()
+  const order = menuOrder('dddddddd-4444-4444-4444-444444444444')
+  await queueMenuOrder(order, ['SUB-2', 'SUB-3'])
+  await claimDeviceMenuOrder(order.id, 'SUB-2')
+  // مسك من 5 دقايق ومحدش كمّله: جهاز تاني يقدر ياخده
+  tables.device_menu_orders[0].decided_at = new Date(Date.now() - 5 * 60_000).toISOString()
+  await releaseStaleMenuClaims()
+  assert.equal(tables.device_menu_orders[0].state, 'pending')
+  assert.equal(await claimDeviceMenuOrder(order.id, 'SUB-3'), 'claimed')
+
+  await recordDeviceMenuDecision({ boardOrderId: order.id, accept: true, deviceId: 'SUB-3', invoiceNumber: 44, readyMinutes: 30 })
+  const pending = await readMenuDecisionsToRelay()
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].accept, true)
+  assert.equal(pending[0].invoiceNumber, 44)
+  assert.equal(pending[0].readyMinutes, 30)
+  await markMenuDecisionRelayed(order.id)
+  assert.equal((await readMenuDecisionsToRelay()).length, 0)
+  assert.equal(tables.device_menu_orders[0].state, 'done')
+
+  // «لاحقًا» بيرجّع الطلب للطابور
+  const next = menuOrder('eeeeeeee-5555-5555-5555-555555555555')
+  await queueMenuOrder(next, ['SUB-2'])
+  assert.equal(await claimDeviceMenuOrder(next.id, 'SUB-2'), 'claimed')
+  await dropDeviceMenuOrder(next.id)
+  assert.equal((await readDeviceMenuInbox('SUB-2')).length, 0)
+})
+
+test('الرئيسي بيوصّل قرارات طلبات المنيو كمان، والترحيل الجديد متسجل', () => {
+  const relay = readFileSync(join(root, 'src', 'renderer', 'src', 'components', 'DeviceOrderRelay.tsx'), 'utf8')
+  assert.match(relay, /startDecisionRelay\(\)/)
+  assert.match(relay, /startMenuDecisionRelay\(\)/)
+  const pos = readFileSync(join(root, 'src', 'renderer', 'src', 'pages', 'PosPage.tsx'), 'utf8')
+  assert.match(pos, /devicesForChannel\(channelAccessRef\.current, order\.kind\)/)
+  assert.match(pos, /queueMenuOrder\(order, targets\)/)
+  const backend = readFileSync(join(root, 'src', 'main', 'backend.ts'), 'utf8')
+  assert.match(backend, /const MIGRATIONS = \[[^\]]*'19-device-channels\.sql'/)
+  assert.match(backend, /const REPAIR_MIGRATIONS = \[[^\]]*'19-device-channels\.sql'/)
+  const sql = readFileSync(join(root, 'resources', 'backend', 'sql', '19-device-channels.sql'), 'utf8')
+  assert.match(sql, /create table if not exists public\.device_channels/i)
+  assert.match(sql, /create table if not exists public\.device_menu_orders/i)
+  assert.match(sql, /alter table public\.device_channels enable row level security/i)
+  assert.match(sql, /alter table public\.device_menu_orders enable row level security/i)
 })
 
 test('الترحيل متسجل في الترحيلات وفي الإصلاح الذاتي، وفيه الجدولين', () => {

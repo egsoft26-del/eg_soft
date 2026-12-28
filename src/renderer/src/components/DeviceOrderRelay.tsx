@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { isMainDevice } from '../lib/deviceRole'
 import { startDecisionRelay } from '../lib/tableOrderInbox'
+import { startMenuDecisionRelay } from '../lib/menuOrderInbox'
 
 // قرارات طلبات الطاولات اللي اتاخدت على جهاز فرعي بتروح للوحة من هنا.
 // الفرعي مالوش مفتاح رفع على اللوحة، فالرئيسي هو اللي بيوصّل القرار — وده بيشتغل
@@ -8,7 +9,9 @@ import { startDecisionRelay } from '../lib/tableOrderInbox'
 export default function DeviceOrderRelay() {
   useEffect(() => {
     if (!isMainDevice()) return
-    return startDecisionRelay()
+    const stopTable = startDecisionRelay()
+    const stopMenu = startMenuDecisionRelay()
+    return () => { stopTable(); stopMenu() }
   }, [])
   return null
 }

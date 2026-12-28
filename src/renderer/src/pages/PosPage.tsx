@@ -14,7 +14,8 @@ import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
 import { acceptTableOrderDirect } from '../lib/tableOrderAccept'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
-import { currentDevice, hallsForDevice, listHallAssignments, routeForDevice, tablesForDevice, type HallAssignment } from '../lib/deviceHalls'
+import { currentDevice, devicesForChannel, hallsForDevice, listDeviceChannels, listHallAssignments, routeForDevice, tablesForDevice, type ChannelAssignment, type HallAssignment } from '../lib/deviceHalls'
+import { claimDeviceMenuOrder, dropDeviceMenuOrder, queueMenuOrder, recordDeviceMenuDecision, relayMenuDecisionNow, startDeviceMenuInboxPoll } from '../lib/menuOrderInbox'
 import { dropDeviceOrder, handOffTableOrder, recordDeviceDecision, startDeviceInboxPoll } from '../lib/tableOrderInbox'
 import MenuOrderPanel from '../components/MenuOrderPanel'
 import { decideMenuOrder, releaseMenuOrder, startMenuOrderPoll, type MenuOrder } from '../lib/menuOrders'
@@ -198,6 +199,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [deviceIdentity, setDeviceIdentity] = useState<{ deviceId: string; label: string } | null>(null)
   // الصالات المتعلمة على الجهاز ده: شاشة الصالات بتعرض طاولاتها بس.
   const [hallAccess, setHallAccess] = useState<HallAssignment[]>([])
+  // الدليفري والتيك أواي على الأجهزة: الجهاز اللي عليه العلامة هو اللي بيستقبل النوع ده.
+  const [channelAccess, setChannelAccess] = useState<ChannelAssignment[]>([])
+  const channelAccessRef = useRef<ChannelAssignment[]>([])
   const diningTablesRef = useRef<DiningTableCard[]>([])
   diningTablesRef.current = diningTables
   const hallAssignmentsRef = useRef<HallAssignment[]>([])
@@ -244,10 +248,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       // الطاولة المختارة تفضل مختارة بعد أي تحديث، طالما لسه موجودة.
       setSelectedTable(previous => rows.some(table => table.id === previous) ? previous : '')
     }
-    // الصالات على الأجهزة: بتتقري مع الطاولات، فأي تعديل من جهاز تاني بيبان بعد التحديث.
-    const assignments = await listHallAssignments()
+    // الصالات وأنواع الطلبات على الأجهزة: بتتقري مع الطاولات، فأي تعديل من جهاز
+    // تاني بيبان بعد التحديث.
+    const [assignments, channels] = await Promise.all([listHallAssignments(), listDeviceChannels()])
     hallAssignmentsRef.current = assignments
     setHallAccess(assignments)
+    channelAccessRef.current = channels
+    setChannelAccess(channels)
     } catch (error) {
       // أي خطأ غير متوقع لازم يظهر على الشاشة، ومش يسيب "جارٍ تحميل الطاولات" شغالة للأبد.
       setDiningError('تعذر تحميل الطاولات، جرب تحديث الشاشة.')
@@ -601,6 +608,24 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return stop
   }, [deviceIdentity])
 
+  // طلب المنيو اللي جاي من اللوحة: لو نوعه (دليفري/تيك أواي) متعلم على أجهزة تانية،
+  // بيتسجل للأجهزة دي وهي اللي بتعرضه، ولو الجهاز ده واحد منهم بيتعرض هنا كمان.
+  // مفيش أي علامة على أي جهاز: بيتعرض هنا زي الأول.
+  const routeIncomingMenuOrder = useCallback(async (order: MenuOrder) => {
+    const targets = devicesForChannel(channelAccessRef.current, order.kind)
+    const mine = deviceIdRef.current
+    const onlyMe = targets.length === 1 && targets[0] === mine
+    if (targets.length && !onlyMe) {
+      const queued = await queueMenuOrder(order, targets)
+      if (queued.ok) {
+        if (targets.includes(mine)) setMenuOrder(current => current || order)
+        return
+      }
+      setMenuOrderError(queued.message || 'تعذر تحويل الطلب للأجهزة المسؤولة، بيتعرض هنا.')
+    }
+    setMenuOrder(current => current || order)
+  }, [])
+
   // نفس السؤال لطلبات المنيو، وبيقف وهو فيه نافذة طاولة مفتوحة عشان الكاشير
   // يقرر طلب واحد في المرة. الطلب اللي اتساب بيرجع للطابور لوحده بعد 90 ثانية.
   useEffect(() => {
@@ -608,13 +633,24 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (menuOrderBlocked) return
     if (tableOrder) return
     const stop = startMenuOrderPoll(
-      (order, pending) => { setMenuOrder(current => current || order); setMenuOrderPending(pending) },
+      (order, pending) => { setMenuOrderPending(pending); void routeIncomingMenuOrder(order) },
       (reason) => setMenuOrderBlocked(reason),
       (reachable) => setMenuOrderUnreachable(!reachable),
       (link) => setMenuOrderLinked(link === 'linked'),
     )
     return stop
-  }, [menuOrderBlocked, tableOrder])
+  }, [menuOrderBlocked, tableOrder, routeIncomingMenuOrder])
+
+  // طلبات المنيو المتسجلة للجهاز ده (دليفري/تيك أواي): بتتقري من قاعدة الرئيسي،
+  // لأن الفرعي مالوش مفتاح رفع على اللوحة. الرئيسي بيقراها كمان لو هو واحد من
+  // الأجهزة المسؤولة، عشان مايفوتوش طلب لو سؤال اللوحة واقف.
+  useEffect(() => {
+    const deviceId = deviceIdentity?.deviceId || ''
+    if (!deviceId) return
+    if (tableOrder) return
+    const stop = startDeviceMenuInboxPoll(deviceId, (row) => { setMenuOrder(current => current || row.order) })
+    return stop
+  }, [deviceIdentity, tableOrder])
 
   useEffect(() => {
     // الصالة بس هي الشاشة اللحظية. السؤال بقى كل ثانية على بصمة صغيرة (الأوردرات المفتوحة)،
@@ -1371,11 +1407,19 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // قبول طلب منيو: اسم العميل ورقمه بيتسجلوا في قاعدة البرنامج لو الرقم جديد،
   // والأوردر بيتحفظ هنا على طول بنفس خطوات الحفظ العادي (أسعارنا، خدمة وضريبة،
   // خصم خامات، رقم فاتورة، تذاكر مطبخ) — الكاشير مابيدخلش شاشة التسجيل.
-  // القرار ووقت الجاهزية بيروحوا للموقع بعد الحفظ بس.
+  // الطلب اللي متسجل لجهاز (نوعه على أكتر من جهاز أو على جهاز تاني) بيتمسك الأول،
+  // وأول جهاز يمسكه هو اللي بيحفظ ويقرر، والقرار بيروح للموقع مرة واحدة.
   const acceptMenuOrder = async (order: MenuOrder, readyMinutes: number) => {
     if (menuOrderBusy) return
     setMenuOrderBusy(true); setMenuOrderError('')
     try {
+      const deviceId = deviceIdentity?.deviceId || ''
+      const claim = await claimDeviceMenuOrder(order.id, deviceId)
+      if (claim === 'taken') {
+        setMenuOrderError('الطلب ده اتاخد على جهاز تاني، فاتقفل هنا.')
+        setMenuOrder(null); setMenuOrderPending(0)
+        return
+      }
       let invoiceNumber = 0
       let missingStock: string[] | undefined
       let newCustomer = false
@@ -1392,6 +1436,31 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         menuOrderSavedRef.current = { orderId: order.id, invoiceNumber }
       }
 
+      const savedMessage = 'اتحفظ أوردر ' + (order.kind === 'delivery' ? 'دليفري' : 'تيك أواي') + ' لـ ' + (order.customer_name || 'عميل')
+        + (invoiceNumber ? ' · فاتورة ' + invoiceNumber : '') + ' · جاهز بعد ' + readyMinutes + ' دقيقة'
+        + (newCustomer ? ' · العميل اتسجل جديد' : '')
+        + (missingStock?.length ? ' — خامات ناقصة ما اخصمتش: ' + missingStock.join('، ') : '')
+
+      if (claim === 'claimed') {
+        const recorded = await recordDeviceMenuDecision({ boardOrderId: order.id, accept: true, deviceId, invoiceNumber, readyMinutes })
+        if (!recorded.ok) {
+          setMenuOrderError('الأوردر اتحفظ في الكاشير برقم ' + (invoiceNumber || '—') + '، لكن القرار مااتسجلش: ' + (recorded.message || 'حاول تاني') + '. دوس قبول تاني عشان يتبعت لوحده.')
+          return
+        }
+        // الرئيسي هو اللي بيوصّل القرار للوحة: بنبعته على طول بدل ما نستنى دورة التوصيل.
+        if (isMainDevice()) await relayMenuDecisionNow(order.id)
+        menuOrderSavedRef.current = null
+        setMenuOrder(null); setMenuOrderPending(0)
+        setMenuOrderSaved(savedMessage)
+        void refreshCurrentSection()
+        return
+      }
+
+      // الطلب مش متسجل هنا: الرئيسي بيتعامل مع اللوحة على طول زي الأول.
+      if (!isMainDevice()) {
+        setMenuOrderError('الطلب مش متسجل على الجهاز ده، فمش هينبع من هنا. اقفل النافذة وجرّب تاني.')
+        return
+      }
       const decision = await decideMenuOrder({ orderId: order.id, accept: true, appOrderNo: String(invoiceNumber || ''), readyMinutes })
       if (!decision.ok) {
         // الأوردر اتحفظ والعميل مستني: بنقولها صريحة بدل ما نرجع الطلب للطابور ونخاطر بأوردر تاني.
@@ -1401,10 +1470,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
 
       menuOrderSavedRef.current = null
       setMenuOrder(null); setMenuOrderPending(0)
-      setMenuOrderSaved('اتحفظ أوردر ' + (order.kind === 'delivery' ? 'دليفري' : 'تيك أواي') + ' لـ ' + (order.customer_name || 'عميل')
-        + (invoiceNumber ? ' · فاتورة ' + invoiceNumber : '') + ' · جاهز بعد ' + readyMinutes + ' دقيقة'
-        + (newCustomer ? ' · العميل اتسجل جديد' : '')
-        + (missingStock?.length ? ' — خامات ناقصة ما اخصمتش: ' + missingStock.join('، ') : ''))
+      setMenuOrderSaved(savedMessage)
       void refreshCurrentSection()
     } finally { setMenuOrderBusy(false) }
   }
@@ -1413,6 +1479,24 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const refuseMenuOrder = async (order: MenuOrder, code: string, reason: string) => {
     setMenuOrderBusy(true); setMenuOrderError('')
     try {
+      const deviceId = deviceIdentity?.deviceId || ''
+      const claim = await claimDeviceMenuOrder(order.id, deviceId)
+      if (claim === 'taken') {
+        setMenuOrderError('الطلب ده اتاخد على جهاز تاني، فاتقفل هنا.')
+        setMenuOrder(null); setMenuOrderPending(0)
+        return
+      }
+      if (claim === 'claimed') {
+        const recorded = await recordDeviceMenuDecision({ boardOrderId: order.id, accept: false, deviceId, refuseCode: code, refuseReason: reason })
+        if (!recorded.ok) { setMenuOrderError(recorded.message || 'تعذر تسجيل الرفض.'); return }
+        if (isMainDevice()) await relayMenuDecisionNow(order.id)
+        setMenuOrder(null); setMenuOrderPending(0)
+        return
+      }
+      if (!isMainDevice()) {
+        setMenuOrderError('الطلب مش متسجل على الجهاز ده، فمش هينبع من هنا.')
+        return
+      }
       const result = await decideMenuOrder({ orderId: order.id, accept: false, refuseCode: code, refuseReason: reason })
       if (!result.ok) { setMenuOrderError(result.message || 'تعذر إرسال الرفض.'); return }
       setMenuOrder(null); setMenuOrderPending(0)
@@ -1423,6 +1507,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const postponeMenuOrder = async (order: MenuOrder) => {
     setMenuOrderBusy(true); setMenuOrderError('')
     try {
+      const claim = await claimDeviceMenuOrder(order.id, deviceIdentity?.deviceId || '')
+      if (claim === 'taken') { setMenuOrder(null); setMenuOrderPending(0); return }
+      if (claim === 'claimed') {
+        await dropDeviceMenuOrder(order.id)
+        setMenuOrder(null); setMenuOrderPending(0)
+        return
+      }
+      if (!isMainDevice()) { setMenuOrder(null); setMenuOrderPending(0); return }
       const result = await releaseMenuOrder(order.id)
       if (!result.ok) { setMenuOrderError(result.message || 'تعذر إرجاع الطلب.'); return }
       setMenuOrder(null); setMenuOrderPending(0)

@@ -59,6 +59,28 @@ export const routeForDevice = (input: { hallId: string; assignments: HallAssignm
   return { route: 'handoff', deviceId: owner }
 }
 
+// الدليفري والتيك أواي: نفس فكرة الصالات، بس نوع الطلب بدل الصالة.
+//   • كل جهاز بيتعلم عليه الأنواع اللي بيستقبلها، وأكتر من جهاز يقدروا ياخدوا نفس النوع.
+//   • الطلب بيظهر على كل الأجهزة اللي عليها علامة نوعه، وأول واحد يقرر بيكسب.
+//   • مفيش أي علامة على أي جهاز: الرئيسي بيعرض كل الطلبات زي الأول.
+export type OrderChannel = 'delivery' | 'takeaway'
+
+export const orderChannels: OrderChannel[] = ['delivery', 'takeaway']
+
+export type ChannelAssignment = { device_id: string; channel: OrderChannel; device_name: string }
+
+export const channelLabel = (channel: OrderChannel): string => channel === 'delivery' ? 'الدليفري' : 'التيك أواي'
+
+// الأجهزة المسؤولة عن نوع الطلب. فاضية معناها مفيش حد مسؤول، والرئيسي بيعرضه زي الأول.
+export const devicesForChannel = (assignments: ChannelAssignment[], channel: OrderChannel): string[] => {
+  const ids = assignments.filter(row => row.channel === channel).map(row => String(row.device_id || '').trim()).filter(Boolean)
+  return Array.from(new Set(ids))
+}
+
+// الجهاز ده مسؤول عن النوع ده؟
+export const deviceHasChannel = (assignments: ChannelAssignment[], channel: OrderChannel, deviceId: string): boolean =>
+  devicesForChannel(assignments, channel).includes(String(deviceId || '').trim())
+
 // الجهاز اللي إحنا شغالين عليه: بصمته والاسم اللي بيتعرض.
 export const currentDevice = async (): Promise<{ deviceId: string; label: string }> => {
   const machineId = await currentMachineId()
@@ -107,6 +129,43 @@ export const clearHallAssignment = async (input: { hallId: string; deviceId: str
     if (String(input.deviceId || '').trim()) query = query.eq('device_id', String(input.deviceId).trim())
     const result = await query
     if (result.error) return { ok: false, message: 'تعذر شيل الصالة من الجهاز: ' + describeDbError(result.error, 'تعذر تنفيذ العملية') }
+    return { ok: true, message: '' }
+  } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
+}
+
+const channelRows = (data: unknown): ChannelAssignment[] => (Array.isArray(data) ? data : []).map((row) => {
+  const item = row as Record<string, unknown>
+  const channel = String(item.channel || '')
+  return { device_id: String(item.device_id || ''), channel: (channel === 'takeaway' ? 'takeaway' : 'delivery') as OrderChannel, device_name: String(item.device_name || '') }
+}).filter(row => row.device_id)
+
+// كل علامات الدليفري والتيك أواي في الفرع.
+export const listDeviceChannels = async (): Promise<ChannelAssignment[]> => {
+  if (!supabase) return []
+  try {
+    const result = await supabase.from('device_channels').select('device_id,channel,device_name')
+    if (result.error) return []
+    return channelRows(result.data)
+  } catch { return [] }
+}
+
+// الجهاز بيسجّل نفسه مسؤول عن نوع طلب. أكتر من جهاز مسموح على نفس النوع.
+export const setDeviceChannel = async (input: { channel: OrderChannel; deviceId: string; deviceName: string; on: boolean }): Promise<{ ok: boolean; message: string }> => {
+  if (!supabase) return { ok: false, message: 'قاعدة البيانات مش متصلة.' }
+  const deviceId = String(input.deviceId || '').trim()
+  if (!deviceId) return { ok: false, message: 'تعذر قراءة رقم الجهاز ده، فمش هينفع نحفظ عليه النوع.' }
+  try {
+    if (!input.on) {
+      const removed = await supabase.from('device_channels').delete().eq('device_id', deviceId).eq('channel', input.channel)
+      if (removed.error) return { ok: false, message: 'تعذر شيل النوع من الجهاز: ' + describeDbError(removed.error, 'تعذر تنفيذ العملية') }
+      return { ok: true, message: '' }
+    }
+    const result = await supabase.from('device_channels').upsert({
+      device_id: deviceId,
+      channel: input.channel,
+      device_name: String(input.deviceName || '').trim(),
+    }, { onConflict: 'device_id,channel' })
+    if (result.error) return { ok: false, message: 'تعذر حفظ النوع على الجهاز: ' + describeDbError(result.error, 'تعذر تنفيذ العملية') }
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
 }

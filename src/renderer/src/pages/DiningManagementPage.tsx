@@ -5,7 +5,7 @@ import { describeDbError, isTransientDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { printHeaderName, readRestaurant } from '../lib/restaurantName'
-import { assignHallToDevice, clearHallAssignment, currentDevice, hallOwner, hallOwnerName, listHallAssignments, type HallAssignment } from '../lib/deviceHalls'
+import { assignHallToDevice, channelLabel, clearHallAssignment, currentDevice, deviceHasChannel, devicesForChannel, hallOwner, hallOwnerName, listDeviceChannels, listHallAssignments, orderChannels, setDeviceChannel, type ChannelAssignment, type HallAssignment, type OrderChannel } from '../lib/deviceHalls'
 import { askConfirm } from '../lib/dialogs'
 import { isMainDevice } from '../lib/deviceRole'
 
@@ -46,6 +46,9 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const [assignments, setAssignments] = useState<HallAssignment[]>([])
   const [device, setDevice] = useState<{ deviceId: string; label: string } | null>(null)
   const [hallBusy, setHallBusy] = useState('')
+  // الدليفري والتيك أواي على الأجهزة: نفس الكارت، ونفس الجهاز ممكن ياخد النوعين.
+  const [channels, setChannels] = useState<ChannelAssignment[]>([])
+  const [channelBusy, setChannelBusy] = useState('')
   // عدد مرات إعادة المحاولة الجارية: بتتصفّر أول ما التحميل ينجح، فمافيش محاولات متلاحقة بلا نهاية.
   const retryCountRef = useRef(0)
 
@@ -98,9 +101,10 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       : { data: [], error: null }
     if (allTablesResult.error) { if (!retry('تعذر تحميل أرقام الطاولات: ', allTablesResult.error)) return } else setBranchTables(((allTablesResult.data || []) as { id: string; table_number: number }[]))
     // اختيار الصالات على الأجهزة: بيتقري من قاعدة البرنامج، فبيبان من أي جهاز.
-    const [identity, assignmentRows] = await Promise.all([currentDevice(), listHallAssignments()])
+    const [identity, assignmentRows, channelRows] = await Promise.all([currentDevice(), listHallAssignments(), listDeviceChannels()])
     setDevice(previous => previous?.deviceId === identity.deviceId && previous?.label === identity.label ? previous : identity)
     setAssignments(assignmentRows)
+    setChannels(channelRows)
     retryCountRef.current = 0
     // رسالة «بنحاول تاني» بس هي اللي بتتشال لما التحميل ينجح، مش رسالة نجاح الحفظ.
     setNotice(previous => previous === RETRY_NOTICE ? '' : previous)
@@ -196,6 +200,20 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     else setNotice(on ? 'الصالة «' + name + '» بقت على ' + device.label + '.' : 'الصالة «' + name + '» اتشالت من الجهاز ده، وطلباتها هترجع للجهاز الرئيسي.')
     await load(branchId)
     setHallBusy('')
+  }
+
+  // الدليفري والتيك أواي: التعليم هنا بيخلي الجهاز يستقبل النوع ده. أكتر من جهاز
+  // مسموح على نفس النوع، والطلب بيظهر عليهم كلهم وأول واحد يقرر بياخده.
+  const toggleChannel = async (channel: OrderChannel, on: boolean) => {
+    if (!device?.deviceId) { setError('تعذر قراءة رقم الجهاز ده، فمش هينفع نحدد الأنواع عليه. اقفل البرنامج وافتحه تاني.'); return }
+    setChannelBusy(channel); setError(''); setNotice('')
+    const result = await setDeviceChannel({ channel, deviceId: device.deviceId, deviceName: device.label, on })
+    if (!result.ok) setError(result.message)
+    else setNotice(on
+      ? 'طلبات ' + channelLabel(channel) + ' بقت تظهر على ' + device.label + '.'
+      : 'طلبات ' + channelLabel(channel) + ' اتشالت من ' + device.label + '، وهتظهر على الرئيسي لو مفيش جهاز تاني عليها.')
+    await load(branchId)
+    setChannelBusy('')
   }
 
   const saveHall = async () => {
@@ -332,6 +350,20 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
           </label>
         })}
         {!halls.length && <p className="dining-empty">أضف صالة الأول، وبعدها اختار الجهاز المسؤول عنها.</p>}
+      </div>
+      <div className="dining-devices-channels">
+        <div className="dining-column-head"><div><LayoutGrid size={17}/><b>الدليفري والتيك أواي على الجهاز ده</b><small>{device?.label || '—'}</small></div></div>
+        <p className="dining-devices-hint">علّم على أنواع الطلبات اللي الجهاز ده بيستقبلها من كود QR. النوع اللي عليه علامة على أكتر من جهاز بيظهر على كل الأجهزة دي، وأول واحد يقرر بياخد الطلب. النوع اللي مش متعلم على أي جهاز بيفضل على الجهاز الرئيسي.</p>
+        <div className="dining-devices-grid">
+          {orderChannels.map(channel => {
+            const mine = deviceHasChannel(channels, channel, device?.deviceId || '')
+            const others = channels.filter(row => row.channel === channel && row.device_id !== device?.deviceId).map(row => row.device_name || 'جهاز تاني')
+            return <label key={channel} className={'dining-device-hall' + (mine ? ' on' : '')}>
+              <input type="checkbox" checked={mine} disabled={busy || channelBusy === channel || !canOpen('tables.manage')} onChange={e => void toggleChannel(channel, e.target.checked)}/>
+              <span><b>{channelLabel(channel)}</b><small>{mine ? 'بيستقبل طلبات ' + channelLabel(channel) + ' على الجهاز ده' : others.length ? 'على: ' + others.join('، ') : 'مش متعلم على أي جهاز'}</small></span>
+            </label>
+          })}
+        </div>
       </div>
     </section>
   </div>
