@@ -15,7 +15,14 @@ export const pushBranchContacts = async (mobile: string, landline: string): Prom
       p_landline: landline || null,
       p_machine_id: await currentMachineId(),
     })
-    if (!result.ok) return { ok: false, message: result.message || 'تعذر رفع الأرقام.' }
+    if (!result.ok) {
+      // 42501: الموقع شغال، بس الدالة نفسها مش مسموحة للمفتاح المنشور (صلاحية ناقصة على
+      // المشروع). ده مش مفتاح غلط ولا نت واقف، فالجملة لازم تقول الصح بدل ما تودّي صاحب
+      // المحل يدوّر في المفتاح. الحل إن الموقع يتحدّث، وبعدها الحفظ يتكرر.
+      const code = String((result.data as { code?: string } | null)?.code || '')
+      if (code === '42501') return { ok: false, message: 'الموقع مش سامح للفرع بالأرقام دي. الموقع محتاج تحديث، وبعدها اضغط حفظ تاني.' }
+      return { ok: false, message: result.message || 'تعذر رفع الأرقام.' }
+    }
     const body = (result.data || {}) as Record<string, unknown>
     if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض الأرقام.') }
     return { ok: true, message: '' }
