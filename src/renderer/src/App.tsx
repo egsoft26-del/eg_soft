@@ -78,7 +78,7 @@ export default function App() {
   const [offline, setOffline] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [pageKey, setPageKey] = useState(0)
-  const [printNotice, setPrintNotice] = useState('')
+  const [printNotice, setPrintNotice] = useState<{ text: string; kind: 'failed' | 'queued' | 'recovered' } | null>(null)
   // شاشات المحل (مطبخ / ريسيبشن / مخزن): بتتقفل وتتفتح من الإعدادات، وبتتطبق على كل الأجهزة.
   const [screens, setScreens] = useState<ShopScreens>(() => readShopScreens())
   // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
@@ -223,10 +223,25 @@ export default function App() {
       const raw = String(detail.message || '')
       // خطأ الشبكة بييجي بالإنجليزي (ECONNREFUSED وغيره)، فبنستبدله بجملة مفهومة.
       const message = /[\u0600-\u06FF]/.test(raw) ? raw : 'الطابعة مش متاحة. اتأكد إنها متوصلة بالكهرباء والشبكة.'
-      setPrintNotice('الطباعة ماحصلتش: ' + message)
+      setPrintNotice({ text: 'الطباعة ماحصلتش: ' + message, kind: 'failed' })
+    }
+    // الطابعة مش متاحة: الورقة اتحفظت في الطابور وهتطبع لوحدها، فالكاشير ما يطبعش بإيده.
+    const onPrintQueued = (event: Event) => {
+      const count = Number((event as CustomEvent<{ count?: number }>).detail?.count || 0)
+      setPrintNotice({ text: 'الطابعة مش متاحة. ' + (count > 1 ? count + ' أوراق اتحفظوا' : 'الورقة اتحفظت') + ' في الطابور وهتطبع لوحدها أول ما الطابعة ترجع.', kind: 'queued' })
     }
     window.addEventListener('egsoft:print-failed', onPrintFailed as EventListener)
-    return () => window.removeEventListener('egsoft:print-failed', onPrintFailed as EventListener)
+    window.addEventListener('egsoft:print-queued', onPrintQueued as EventListener)
+    // الطابعة رجعت وطبعت اللي كان مستني: بنقول للكاشير إن التأخير خلص.
+    const stopRecovered = window.egsoft.onPrintRecovered?.((info) => {
+      const count = Number(info?.count) || 0
+      if (count > 0) setPrintNotice({ text: 'الطابعة رجعت: اطبع ' + count + ' ورقة كانت مستنية في الطابور.', kind: 'recovered' })
+    })
+    return () => {
+      window.removeEventListener('egsoft:print-failed', onPrintFailed as EventListener)
+      window.removeEventListener('egsoft:print-queued', onPrintQueued as EventListener)
+      if (stopRecovered) stopRecovered()
+    }
   }, [])
   useEffect(() => {
     if (!printNotice) return
@@ -419,6 +434,6 @@ export default function App() {
                     else await releaseTableOrder(draft.orderId)
                   }} onBack={() => { setExistingOrderId(''); setTableOrderDraft(null); setPage('pos') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية تنفيذ العملية المطلوبة.<button onClick={() => setPage('pos')}>رجوع</button></div>)}
     </ScreenBoundary>
-    {printNotice && <div className="print-failed-notice" dir="rtl" role="status"><span>{printNotice}</span><button onClick={() => setPrintNotice('')}>إخفاء</button></div>}
+    {printNotice && <div className={'print-failed-notice print-notice-' + printNotice.kind} dir="rtl" role="status"><span>{printNotice.text}</span><button onClick={() => setPrintNotice(null)}>إخفاء</button></div>}
   </div>
 }

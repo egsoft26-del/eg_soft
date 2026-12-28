@@ -19,7 +19,8 @@
     "test:reception-sections": "node --experimental-strip-types --test scripts/reception-sections.test.mjs",
     "dist:win": "npm run fetch-backend && electron-vite build && electron-builder --win --x64",
     "pack:win": "npm run fetch-backend && electron-vite build && electron-builder --win --dir",
-    "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1"
+    "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1",
+    "test:print-queue": "node --experimental-strip-types --test scripts/print-queue.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",

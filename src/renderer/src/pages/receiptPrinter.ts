@@ -15,6 +15,13 @@ const esc = (v: unknown) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c)
   )
 
+// الطابعة مش متاحة والورقة اتحفظت في طابور الطباعة: الكاشير لازم يعرف إن الورقة مش ضايعة،
+// وإنها هتطبع لوحدها أول ما الطابعة ترجع، عشان ما يطبعش بإيده ولا يكتب الفاتورة تاني.
+const noteQueued = (label: string, count: number) => {
+  if (count <= 0) return
+  window.dispatchEvent(new CustomEvent('egsoft:print-queued', { detail: { label, count } }))
+}
+
 export async function printAssignedOrderItems(orderId: string, orderItemIds: string[], isAddition = false) {
   if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
   if (!orderItemIds.length) return { printed: 0 }
@@ -59,6 +66,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
 
   const failures: string[] = []
   let printedCount = 0
+  let queuedCount = 0
   for (const [printerId, printerItems] of groups) {
     const printer = printerMap.get(printerId)
     if (!printer || !printer.is_active) { failures.push('طابعة أصناف غير موجودة أو غير مفعلة.'); continue }
@@ -133,11 +141,18 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
       port: Number(printer.port),
       paperWidth,
       copies: Number(printer.copies || 1),
+      // نفس الأوردر ونفس الأصناف ونفس الطابعة = نفس الورقة: ما تتحفظش في الطابور مرتين.
+      key: 'items:' + orderId + ':' + printerId + ':' + printerItems.map(item => item.id).sort().join(',') + (isAddition ? ':add' : ''),
+      label: 'أصناف المطبخ - ' + printer.name,
     })
     // رسالة الطابعة ممكن تيجي من الشبكة بالإنجليزي؛ بنعرض اللي بالعربي بس.
     if (!result.ok) failures.push('فشل الطباعة على ' + printer.name + (/[\u0600-\u06FF]/.test(String(result.message || '')) ? ': ' + result.message : ''))
-    else printedCount += 1
+    else {
+      printedCount += 1
+      if (result.queued) queuedCount += 1
+    }
   }
+  noteQueued('أصناف المطبخ', queuedCount)
   if (failures.length && !printedCount) throw new Error(failures.join(' | '))
   return { printed: printedCount, failures }
 }
@@ -288,9 +303,15 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     port: printerEndpoint.port,
     paperWidth: Number(printerEndpoint.paper_width),
     copies: Number(printerEndpoint.copies),
+    key: 'receipt:' + orderId,
+    label: 'فاتورة العميل',
   })
 
   if (!result.ok) throw new Error(result.message)
+  // الطابعة مقفولة أو الشبكة قطعت: الورقة اتحفظت في طابور الطباعة، ودي مش فشل —
+  // الطابور مضمون إنه يطبعها أول ما الطابعة ترجع، فبنكمّل تسجيل إن الأوردر اتطبع
+  // عشان الشاشات ما تفضلش تقول إنه مستني طباعة.
+  noteQueued('فاتورة العميل', result.queued ? 1 : 0)
 
   await supabase
     .from('orders')

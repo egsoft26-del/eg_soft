@@ -17,9 +17,10 @@ if (process.argv.includes('--egsoft-fresh-login')) {
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 type PrinterTestResult = { ok: boolean; message: string }
-type PrintResult = { ok: boolean; message: string; canceled?: boolean }
+type PrintResult = { ok: boolean; message: string; canceled?: boolean; queued?: boolean; duplicate?: boolean }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
-type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
+// key: مفتاح الورقة في طابور الطباعة، عشان نفس الفاتورة ما تتحفظش مرتين لو اتبعتت مرتين.
+type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number; key?: string; label?: string }
 type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; fallbackUrl: string; shopId: string; branchName: string; currency: string; problem: string }
 // نتيجة اختبار الاتصال: خطوات بالعربي البسيط، ونتيجة واحدة مفهومة، وتفاصيل تقنية تحت سطر «تفاصيل».
 type ConnectionStep = { id: string; ok: boolean; label: string }
@@ -116,6 +117,12 @@ contextBridge.exposeInMainWorld('egsoft', {
     ipcRenderer.on('egsoft:main-address', listener)
     return () => ipcRenderer.removeListener('egsoft:main-address', listener)
   },
+  // أوردرات كانت مستنية الطابعة وطبعت لما رجعت: الشاشة بتقول للكاشير إن التأخير خلص.
+  onPrintRecovered: (callback: (info: { count: number }) => void) => {
+    const listener = (_event: unknown, info: { count: number }) => callback(info)
+    ipcRenderer.on('egsoft:print-recovered', listener)
+    return () => ipcRenderer.removeListener('egsoft:print-recovered', listener)
+  },
   identityRead: (): Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-read'),
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
@@ -166,6 +173,7 @@ export type EgsoftBridge = {
   gatewayRestart: () => Promise<{ ok: boolean; mode: string; message: string }>
   gatewayInfo: () => Promise<GatewayInfo>
   onMainAddress: (callback: (address: { url: string; key: string; source: string }) => void) => () => void
+  onPrintRecovered: (callback: (info: { count: number }) => void) => () => void
   identityRead: () => Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>

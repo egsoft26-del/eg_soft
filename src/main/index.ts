@@ -16,6 +16,8 @@ import { rediscoverMain, runConnectionTest } from './connectionTest'
 import { readCachedServer, readPublishedAddress } from './mainAddress'
 import { readFirewallStatus } from './firewall'
 import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, runGatewayOnlyMode } from './gateway-daemon'
+import { receiptPrintArgsProblem, sendReceiptToPrinter, type ReceiptPrintArgs } from './printer'
+import { createPrintQueue, type PrintQueue } from './printQueue'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
@@ -153,70 +155,35 @@ ipcMain.handle('egsoft:printer-test', async (_event, args: PrinterTestArgs) => {
   })
 })
 
-type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
+type ReceiptPrintRequest = ReceiptPrintArgs & { key?: string; label?: string }
 
-ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintArgs) => {
-  if (!args || typeof args.html !== 'string' || !args.html.trim() || isIP(args.ipAddress) === 0) {
-    return { ok: false, message: 'بيانات الفاتورة أو عنوان الطابعة مش صحيح.' }
-  }
-  if (!Number.isInteger(args.port) || args.port < 1 || args.port > 65535 || ![58,80].includes(args.paperWidth)) {
-    return { ok: false, message: 'إعدادات الطابعة مش صحيحة.' }
-  }
-  const copies = Math.min(5, Math.max(1, Math.floor(args.copies || 1)))
-  const width = args.paperWidth === 58 ? 384 : 512
-  const printWindow = new BrowserWindow({
-    show: false, width, height: 1200, useContentSize: true, icon: appIconPath(),
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
-  })
-  try {
-    await printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(args.html))
-    const height = await printWindow.webContents.executeJavaScript('Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 200)')
-    printWindow.setContentSize(width, Math.min(12000, Math.ceil(height + 8)))
-    await new Promise(resolve => setTimeout(resolve, 250))
-    const capturedImage = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: Math.min(12000, Math.ceil(height + 8)) })
-    // Normalize the captured bitmap to the printer's exact dot width. Electron may
-    // capture at a different device scale factor, which can make the right edge clip.
-    const image = capturedImage.resize({ width, quality: 'best' })
-    const size = image.getSize()
-    const bitmap = image.toBitmap()
-    const bytesPerRow = Math.ceil(size.width / 8)
-    const raster = Buffer.alloc(bytesPerRow * size.height)
-    // Shift the receipt slightly to the right to compensate for the printer's
-    // physical printable-area offset, balancing the right and left side margins.
-    const horizontalShift = 16
-    for (let y = 0; y < size.height; y++) {
-      for (let x = 0; x < size.width - horizontalShift; x++) {
-        const pixel = (y * size.width + x) * 4
-        const blue = bitmap[pixel], green = bitmap[pixel + 1], red = bitmap[pixel + 2]
-        const luminance = (red * 299 + green * 587 + blue * 114) / 1000
-        if (luminance < 170) {
-          const targetX = x + horizontalShift
-          raster[y * bytesPerRow + Math.floor(targetX / 8)] |= (0x80 >> (targetX % 8))
+// طابور الطباعة: ملفه جانب بيانات المحل، فالأوردرات اللي الطابعة كانت مقفولة عليها بتفضل
+// محفوظة لو البرنامج اتقفل واتفتح تاني، وبتطبع لوحدها أول ما الطابعة ترجع.
+let printQueue: PrintQueue | null = null
+const getPrintQueue = () => {
+  if (!printQueue) {
+    printQueue = createPrintQueue({
+      filePath: join(dataRootPath(), 'print-queue.json'),
+      send: (args) => sendReceiptToPrinter(args, appIconPath()),
+      onRecovered: (count) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('egsoft:print-recovered', { count })
         }
-      }
-    }
-    const xL = bytesPerRow & 0xff, xH = (bytesPerRow >> 8) & 0xff
-    const yL = size.height & 0xff, yH = (size.height >> 8) & 0xff
-    const command = Buffer.from([0x1b,0x40,0x1d,0x76,0x30,0x00,xL,xH,yL,yH])
-    const job = Buffer.concat([command,raster,Buffer.from([0x0a,0x0a,0x0a,0x1d,0x56,0x00])])
-    const result = await new Promise<{ok:boolean;message:string}>((resolve) => {
-      const socket = new Socket()
-      let settled = false
-      const finish = (value:{ok:boolean;message:string}) => { if (settled) return; settled=true; socket.destroy(); resolve(value) }
-      socket.setTimeout(10000)
-      socket.once('timeout',()=>finish({ok:false,message:'الاتصال بالطابعة خد وقت طويل.'}))
-      socket.once('error',(error:NodeJS.ErrnoException)=>{ console.warn('[print] send failed', error.code || error.message); finish({ok:false,message:'مش قادر أبعت الفاتورة للطابعة. اتأكد من الـIP والمنفذ إن الطابعة شغالة.'}) })
-      socket.connect(args.port,args.ipAddress,()=>{
-        const jobs = Buffer.concat(Array.from({length:copies},()=>job))
-        socket.end(jobs,()=>finish({ok:true,message:'تم إرسال الفاتورة الحرارية للطابعة.'}))
-      })
+      },
     })
-    return result
-  } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) }
-  } finally {
-    if (!printWindow.isDestroyed()) printWindow.close()
   }
+  return printQueue
+}
+
+ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintRequest) => {
+  const problem = receiptPrintArgsProblem(args)
+  if (problem) return { ok: false, message: problem }
+  // مفتاح الورقة بييجي من الشاشة: نفس الفاتورة أو نفس أصناف المطبخ لنفس الأوردر بتتحفظ مرة واحدة.
+  return await getPrintQueue().enqueue({
+    key: String(args.key || '').trim(),
+    label: String(args.label || '').trim() || 'طباعة',
+    args: { html: args.html, ipAddress: args.ipAddress, port: args.port, paperWidth: args.paperWidth, copies: args.copies },
+  })
 })
 
 ipcMain.handle('egsoft:set-restaurant-name', async (_event, name: unknown) => {
@@ -611,6 +578,8 @@ app.whenReady().then(() => {
     })()
   }
   createWindow()
+  // أوردرات الطابعة اللي كانت مستنية من التشغيل اللي فات بتتعاد أول ما البرنامج يقوم.
+  getPrintQueue().start()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -620,6 +589,7 @@ app.whenReady().then(() => {
 // لما اليوم يتقفل بس. قاعدة البيانات وخدمة الاتصال بيفضلوا شغالين في الخلفية،
 // فأول ما البرنامج يتفتح تاني بيلاقيهم جاهزين من غير استنى ولا إعادة محاولة.
 app.on('before-quit', () => {
+  if (printQueue) printQueue.close()
   detachBackend()
 })
 
