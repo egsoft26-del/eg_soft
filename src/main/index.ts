@@ -380,6 +380,22 @@ ipcMain.handle('egsoft:identity-read', () => {
     return { ok: true, machineId: current, storedMachineId: stored, foreign, identity: { deviceId: String(parsed.deviceId || ''), branchCode: String(parsed.branchCode || ''), createdAt: String(parsed.createdAt || ''), machineId: stored } }
   } catch (error) { return { ok: false, machineId: machineFingerprint(), identity: null, message: String(error) } }
 })
+// كود المحل اللي على موقع المالك: الرئيسي بيكتبه في مجلد البوابة (والبوابة بترجّعه للفرع في
+// /gateway/announce). الفرعي ما بيكتبش هنا أبدًا: هو بياخد الكود من الرئيسي مش العكس.
+ipcMain.handle('egsoft:shop-code-publish', (_event, code: string) => {
+  try {
+    const device = readInstallerDevice(dataRootPath())
+    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش كود المحل.' }
+    const clean = String(code || '').trim().toUpperCase()
+    if (!/^[A-Z0-9-]{4,32}$/.test(clean)) return { ok: false, message: 'كود المحل مش مفهوم.' }
+    const dir = join(dataRootPath(), 'gateway')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'shop-code.txt'), clean, 'utf8')
+    return { ok: true, message: '' }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+})
 ipcMain.handle('egsoft:identity-write', (_event, identity: { deviceId?: string; branchCode?: string; machineId?: string }) => {
   try {
     const file = identityPath()

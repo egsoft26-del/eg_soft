@@ -382,7 +382,9 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
       </div>}
     </section>
 
-    <section className="panel devices-card devices-sync-card">
+    {/* الجهاز الفرعي مالوش دعوة بالرفع خالص: الكارت ده بيتشال من شاشته، مش بيتقفل ولا بيتعطّل،
+        عشان ما يبقاش فيه زرار بيرفض ولا كود محل بيقول حاجة غير اللي الموقع عارفه. */}
+    {role === 'server' && <section className="panel devices-card devices-sync-card">
       <h2><Database size={17}/> رفع بيانات الفرع للوحة المالك</h2>
       <p className="devices-hint">البرنامج بيرفع ملخص الفرع (المبيعات، الفواتير، الأصناف، الحضور) للوحة المالك كل ربع ساعة، ومرة على طول لما تقفل يوم التشغيل، ولما اللوحة تطلب تحديث. لو النت قطع، الرفع بيستنى ويرفع آخر حالة لما يرجع، ومش بيوقف الكاشير أبدًا.</p>
       {syncRegistered(sync) ? (
@@ -487,7 +489,7 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
         <button type="button" className="primary-btn" onClick={() => void saveSync()} disabled={syncBusy}><Save size={16}/> {syncBusy ? 'جاري التسجيل...' : 'حفظ وتسجيل الفرع'}</button>
         <button type="button" className="printer-test" onClick={() => void uploadNow()} disabled={syncBusy}>{syncBusy ? 'بيترفع...' : 'ارفع دلوقتي'}</button>
       </div>
-    </section>
+    </section>}
 
     <section className="panel devices-card devices-printer-card">
       <h2><Printer size={17}/> طابعة فاتورة العميل على الجهاز ده</h2>

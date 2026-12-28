@@ -2,7 +2,6 @@ import { app, BrowserWindow } from 'electron'
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, chmodSync, rmSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { copyFileSync } from 'node:fs'
 import crypto from 'node:crypto'
 import { randomBytes } from 'node:crypto'
 import net from 'node:net'
@@ -686,7 +685,12 @@ const writeConfigs = (secrets: Secrets) => {
 
   const gatewayDir = join(dataRoot(), 'gateway')
   mkdirSync(gatewayDir, { recursive: true })
-  copyFileSync(join(backendRoot(), 'gateway', 'server.js'), join(gatewayDir, 'server.js'))
+  // نسخة البوابة الجديدة: لو اختلفت عن اللي على الجهاز، البوابة الشغالة من تنصيب قديم لازم
+  // تقوم من جديد عشان تاخد الكود الجديد (زي كود المحل اللي بتقوله للأجهزة الفرعية).
+  const nextGatewayScript = readFileSync(join(backendRoot(), 'gateway', 'server.js'))
+  const installedGatewayScript = join(gatewayDir, 'server.js')
+  const gatewayScriptChanged = !existsSync(installedGatewayScript) || !readFileSync(installedGatewayScript).equals(nextGatewayScript)
+  writeFileSync(installedGatewayScript, nextGatewayScript)
   const gatewayConfig = join(gatewayDir, 'config.json')
   const template = readFileSync(join(backendRoot(), 'gateway', 'config.template.json'), 'utf8')
   const parsed = JSON.parse(template)
@@ -706,7 +710,7 @@ const writeConfigs = (secrets: Secrets) => {
     db: { ...parsed.db, port: PORTS.pg, database: DB.name, user: 'egsoft_api', password: secrets.apiPassword }
   }, null, 2))
   setState({ shopId: shop, hostname: machineName() })
-  return { postgrestConf, postgrestConfChanged }
+  return { postgrestConf, postgrestConfChanged, gatewayScriptChanged }
 }
 
 // رقم المحل بيتحفظ في ملف جانب البوابة، فبيفضل نفسه بعد أي إعادة تشغيل أو ترقية.
@@ -770,7 +774,7 @@ const startAddressWatch = (secrets: Secrets) => {
 }
 
 const startServices = async (secrets: Secrets) => {
-  const { postgrestConf, postgrestConfChanged } = writeConfigs(secrets)
+  const { postgrestConf, postgrestConfChanged, gatewayScriptChanged } = writeConfigs(secrets)
   setState({ step: 'تشغيل خدمة الاتصال', progress: 85, message: 'بنشغّل خدمة الاتصال...' })
   if (postgrestConfChanged && await portOpen(PORTS.postgrest)) {
     // خدمة الاتصال بتفضل شغالة بعد ما البرنامج يقفل، فتنصيب جديد بيلاقي اللي قبله شغال.
@@ -798,6 +802,13 @@ const startServices = async (secrets: Secrets) => {
   setState({ step: 'تشغيل البوابة', progress: 92, message: 'بنشغّل بوابة التطبيق...' })
   // البوابة بقت عملية مستقلة: بتفضل شغالة بعد ما البرنامج يقفل، والفرع بيفضل قادر يدخل
   // وحدش فاتح البرنامج على الجهاز الرئيسي.
+  // بوابة من تنصيب قديم بتبقى شغالة بالكود القديم، فلو ملف البوابة اتغيّر بنقفلها مرة واحدة
+  // عشان تقوم بالكود الجديد، زي ما بنعمل مع إعدادات خدمة الاتصال فوق.
+  if (gatewayScriptChanged && await portOpen(GATEWAY_PORT)) {
+    const stopped = await stopListenerOnPort(GATEWAY_PORT, runCommand)
+    log('the gateway is from an earlier build (' + stopped.pids.join(',') + '), restarting it with this build\'s files')
+    await waitForPortClosed(GATEWAY_PORT, 8000)
+  }
   const gateway = await ensureGatewayRunning(anonKeyFor(secrets))
   if (!gateway.ok) throw new StartupError('تشغيل البوابة', gateway.message || 'the gateway did not open port ' + PORTS.gateway)
   setState({ gatewayMode: gateway.mode })

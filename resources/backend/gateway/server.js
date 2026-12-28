@@ -13,6 +13,8 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const os = require('node:os');
 const { Pool } = require('pg');
 const config = require('./config.json');
@@ -80,10 +82,23 @@ function machineName() {
   }
 }
 
+// كود المحل اللي على موقع المالك: البرنامج الرئيسي بيكتبه في الملف ده بعد ما يسجّل المطعم،
+// والجهاز الفرعي بياخده من هنا عشان يبقى معاه نفس الكود اللي الموقع عارفه بدل كود من المثبّت.
+// الملف بيتقري مع كل طلب، فالكود بيوصل للفرع من غير إعادة تشغيل البوابة.
+function shopCode() {
+  try {
+    const code = fs.readFileSync(path.join(__dirname, 'shop-code.txt'), 'utf8').trim().toUpperCase();
+    return /^[A-Z0-9-]{4,32}$/.test(code) ? code : '';
+  } catch {
+    return '';
+  }
+}
+
 function identity() {
   return {
     name: 'egsoft-gateway',
     shopId: config.shopId || '',
+    shopCode: shopCode(),
     hostname: machineName(),
     port: config.port,
     addresses: localAddresses(),

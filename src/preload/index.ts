@@ -127,6 +127,8 @@ contextBridge.exposeInMainWorld('egsoft', {
     return () => ipcRenderer.removeListener('egsoft:print-recovered', listener)
   },
   identityRead: (): Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-read'),
+  // كود المحل اللي على الموقع: الرئيسي بينشره للبوابة، والفرع بيقراه من /gateway/announce.
+  publishShopCode: (code: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:shop-code-publish', code),
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
   // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
@@ -183,6 +185,7 @@ export type EgsoftBridge = {
   onPrintRecovered: (callback: (info: { count: number }) => void) => () => void
   identityRead: () => Promise<{ ok: boolean; machineId?: string; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
+  publishShopCode: (code: string) => Promise<{ ok: boolean; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   ownerPasswordChanged: () => Promise<{ ok: boolean }>
   startupGateDone: () => Promise<{ ok: boolean }>

@@ -71,6 +71,13 @@ jobs:
           node --experimental-strip-types --test scripts/native-dialogs.test.mjs
           node --experimental-strip-types --test scripts/window-focus.test.mjs
 
+      # الجهاز الفرعي مالوش أي دعوة برفع بيانات الفرع: الكارت بيتشال من شاشته، وما بيعملش
+      # تسجيل ولا رفع على الموقع، وكود المحل بتاعه بييجي من الجهاز الرئيسي.
+      - name: Check a sub device never uploads branch data
+        run: |
+          node --experimental-strip-types --test scripts/sub-device-branch-upload.test.mjs
+          node --experimental-strip-types --test scripts/device-role-network.test.mjs
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer

@@ -6,10 +6,13 @@ import { normalizeIntegerInput } from '../lib/numbers'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { printHeaderName, readRestaurant } from '../lib/restaurantName'
 import { assignHallToDevice, clearHallAssignment, currentDevice, hallOwner, hallOwnerName, listHallAssignments, type HallAssignment } from '../lib/deviceHalls'
+import { isMainDevice } from '../lib/deviceRole'
 import { askConfirm } from '../lib/dialogs'
 
 // رسالة واحدة للانتظار، عشان تتشال لوحدها لما التحميل ينجح من غير ما تمسح رسالة نجاح.
 const RETRY_NOTICE = 'قاعدة البيانات لسه بتقوم، بنحاول تاني لوحدنا...'
+// ورقة أكواد الطاولات: الأكواد بتتولد على موقع المالك، فبتتطبع من الجهاز الرئيسي.
+const QR_MAIN_ONLY = 'أكواد QR للطاولات بتتطبع من الجهاز الرئيسي، لأن الأكواد بتيجي من موقع المالك.'
 
 type Branch = { id: string; name: string }
 type Hall = { id: string; branch_id: string; name: string; sort_order: number; is_active: boolean }
@@ -115,6 +118,9 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   // النتيجة بتظهر على الشاشة دي نفسها (رسالة خطأ أو تأكيد)، مش في مكان تاني مخفي.
   const printQrSheet = async () => {
     if (qrBusy) return
+    // أكواد الطاولات بتيجي من موقع المالك، والجهاز الفرعي ما بيكلّمش الموقع أبدًا: الطبعة شغل
+    // الرئيسي. بنقولها صريحة بدل رفض «الفرع مش مربوط» اللي مالهوش حل على الجهاز ده.
+    if (!isMainDevice()) { setError(QR_MAIN_ONLY); return }
     setQrBusy(true); setError(''); setNotice('')
     try {
       const result = await fetchTableQrRows(branchTables.map(table => String(table.table_number)))
@@ -240,7 +246,9 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       <div><h2>إدارة الصالات والطاولات</h2><p>أضف الطاولات مباشرة للصالة، واستخدم المناطق فقط لو محتاج تقسيم إضافي.</p></div>
       <div className="dining-toolbar-actions">
         <select value={branchId} onChange={e => { setBranchId(e.target.value); setSelectedHall(''); setSelectedArea(''); void load(e.target.value) }}><option value="">اختر الفرع</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-        <button className="printer-refresh" onClick={() => void printQrSheet()} disabled={busy || qrBusy}><QrCode size={15}/> {qrBusy ? 'بنجهّز الأكواد...' : 'اطبع QR للطاولات'}</button>
+        {isMainDevice()
+          ? <button className="printer-refresh" onClick={() => void printQrSheet()} disabled={busy || qrBusy}><QrCode size={15}/> {qrBusy ? 'بنجهّز الأكواد...' : 'اطبع QR للطاولات'}</button>
+          : <small>{QR_MAIN_ONLY}</small>}
         <button className="printer-refresh" onClick={refresh} disabled={busy}><RefreshCw size={15}/> تحديث</button>
       </div>
     </div>

@@ -17,6 +17,7 @@
     "test:table-orders": "node --experimental-strip-types --test scripts/table-order-poll.test.mjs",
     "test:charge-rates": "node --experimental-strip-types --test scripts/charge-rates.test.mjs",
     "test:device-network": "node --experimental-strip-types --test scripts/device-role-network.test.mjs",
+    "test:sub-branch": "node --experimental-strip-types --test scripts/sub-device-branch-upload.test.mjs",
     "test:owner-reset": "node --experimental-strip-types --test scripts/owner-password-reset.test.mjs",
     "test:reception-sections": "node --experimental-strip-types --test scripts/reception-sections.test.mjs",
     "test:ready-announcement": "node --experimental-strip-types --test scripts/ready-announcement.test.mjs",
