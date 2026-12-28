@@ -4,8 +4,8 @@ import packageInfo from '../../../../package.json'
 // كل بيانات الشركة المصنعة والدعم في مكان واحد، عدّلها من هنا بس.
 export const MAKER_COMPANY = 'EG SOFT'
 // رقم الإصدار بييجي من package.json نفسه، فمفيش رقم مكتوب في أكتر من مكان.
-// الإصدار في package.json تلات أرقام (10.1.0) لأن أدوات البناء بتطلب كده،
-// واللي بيتعرض للناس رقمين (10.1) زي ما الإصدارات بتتسمى.
+// الإصدار في package.json تلات أرقام (10.2.1) لأن أدوات البناء بتطلب كده،
+// وده نفسه اللي بيتعرض للناس واللي بيتكتب في اسم الملف.
 export const MAKER_VERSION = String(packageInfo.version).replace(/\.0$/, '')
 export const MAKER_SUPPORT = ''
 export type MakerContact = { name: string; role: string; phone: string; tel: string; whatsapp: string; email: string }
