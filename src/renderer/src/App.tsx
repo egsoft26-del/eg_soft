@@ -34,6 +34,7 @@ import { createFetchWithTimeout } from './lib/fetchTimeout'
 import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
 import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
+import ShopCodeNotice from './components/ShopCodeNotice'
 import { readShopScreens, startShopScreensWatch, subscribeShopScreens, type ShopScreens } from './lib/shopScreens'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
@@ -462,6 +463,7 @@ export default function App() {
   return <div className="app-shell" dir="rtl">
     <LicenceBanner />
     <BackupNotice />
+    <ShopCodeNotice />
     <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>

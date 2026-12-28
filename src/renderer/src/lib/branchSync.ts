@@ -3,6 +3,7 @@ import { describeDbError } from './dbErrors'
 import { cairoDate } from './businessDay'
 import { isMainDevice } from './deviceRole'
 import { isOwnerAccountSignedIn } from './ownerAccount'
+import { NEW_RESTAURANT_RPC, newRestaurantRequest, readNewRestaurantResponse } from './restaurantSignup'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -67,6 +68,8 @@ export type SyncState = {
 }
 
 const CONFIG_KEY = 'egsoft.sync.config'
+// كود المطعم اللي الموقع رجّعه وقت تسجيل أول مطعم: بيتحفظ لحد ما صاحب المحل يأكده على الشاشة.
+const SHOP_CODE_NOTICE_KEY = 'egsoft.sync.shopCodeNotice'
 const STATE_KEY = 'egsoft.sync.state'
 const MINUTE = 60 * 1000
 const REPOST_EVERY = 15 * MINUTE
@@ -77,6 +80,18 @@ const readJson = <T,>(key: string): T | null => {
   try { const raw = window.localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : null } catch { return null }
 }
 const writeJson = (key: string, value: unknown) => { try { window.localStorage.setItem(key, JSON.stringify(value)) } catch { /* مساحة ممتلئة */ } }
+
+// كود المطعم اللي لسه ما اتأكدش على الشاشة. null معناها مفيش كود جديد.
+export type ShopCodeNotice = { code: string; restaurant: string; at: string }
+
+export const pendingShopCodeNotice = (): ShopCodeNotice | null => {
+  const saved = readJson<ShopCodeNotice>(SHOP_CODE_NOTICE_KEY)
+  return saved && String(saved.code || '').trim() ? saved : null
+}
+
+export const acknowledgeShopCodeNotice = () => {
+  try { window.localStorage.removeItem(SHOP_CODE_NOTICE_KEY) } catch { /* مساحة ممتلئة */ }
+}
 
 // هوية الجهاز: كود الفرع بيتولد مرة واحدة عند أول تشغيل وبيتخزن في ملف جوه مجلد بيانات البرنامج
 // (عن طريق الـmain)، ومعه نسخة في إعدادات الجهاز. إعادة التثبيت فوق نفس الجهاز بتحتفظ بالكود،
@@ -353,6 +368,57 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   return { ok: true, message: 'تم تسجيل الفرع.' }
 }
 
+// أول مطعم: بيتسجل على الموقع من البرنامج نفسه. المثبّت مالوش مفتاح ولا إنترنت، فالتسجيل
+// بيحصل أول تشغيل، والموقع بيرجع كود المطعم اللي صاحبه بيدخل بيه على الموقع.
+// نفس المرجع في كل محاولة: أول تشغيل من غير نت بيعيد بنفس المرجع فيرجع نفس المطعم
+// (existing = true) بدل ما يعمل مطعم تاني.
+export const registerNewRestaurant = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  config = await ensureBranchIdentity()
+  const device = typeof window === 'undefined' ? null : window.egsoft?.installerDevice
+  const restaurantName = String(device?.restaurantName || '').trim()
+  const branchName = String(config.siteBranchName || config.branchName || device?.branchName || '').trim()
+  if (!restaurantName) return { ok: false, message: 'اسم المطعم مش موجود. أعد التسطيب واكتبه في المثبّت.' }
+  if (!branchName) return { ok: false, message: 'اسم الفرع مش موجود. أعد التسطيب واكتبه في المثبّت.' }
+  const { identity } = await readIdentity()
+  const result = await rpc(NEW_RESTAURANT_RPC, newRestaurantRequest({
+    restaurantName,
+    branchName,
+    branchCode: config.branchCode,
+    currency: config.currency,
+    timezone: config.timezone,
+    // المرجع الثابت: رقم الجهاز اللي اتولد وقت التسطيب. مش بيتغيّر مهما أعاد.
+    deviceRef: String(identity?.deviceId || config.branchCode || ''),
+  }), config)
+  if (!result.ok) return { ok: false, message: result.message }
+  const registered = readNewRestaurantResponse(result.data)
+  if (!registered.ok) return { ok: false, message: registered.message }
+  saveSyncConfig({
+    ...config,
+    shopCode: registered.shopCode,
+    branchName: registered.branchName || branchName,
+    currency: registered.currency || config.currency,
+    branchCode: registered.branchCode || config.branchCode,
+    serverBranchCode: registered.branchCode || '',
+    branchId: registered.branchId,
+    ingestKey: registered.ingestKey,
+    menuSlug: registered.menuSlug || config.menuSlug,
+    menuUrl: registered.menuUrl || config.menuUrl,
+  })
+  // كود المطعم بيتحفظ عشان يظهر لصاحب المحل مرة واحدة مع زرار نسخ، وبعد ما يأكده بيتشال.
+  writeJson(SHOP_CODE_NOTICE_KEY, { code: registered.shopCode, restaurant: registered.shopName || restaurantName, at: new Date().toISOString() })
+  void refreshComplaintLink()
+  writeSyncState({ registeredAt: new Date().toISOString(), lastStatus: 'idle', lastError: '' })
+  return { ok: true, message: registered.existing ? 'المطعم كان متسجل بالفعل.' : 'تم تسجيل المطعم.' }
+}
+
+// التسجيل: مطعم جديد بيسجل مطعمه، وأي جهاز تاني بيسجل فرعه تحت كود مطعمه.
+const ensureRegistered = async (config: SyncConfig): Promise<{ ok: boolean; message: string }> => {
+  if (config.branchId && config.ingestKey) return { ok: true, message: '' }
+  const device = typeof window === 'undefined' ? null : window.egsoft?.installerDevice
+  if (device?.setupMode === 'new') return await registerNewRestaurant(config)
+  return await registerBranch(config)
+}
+
 // اسم بارامتر كود التنصيب في عقد register_branch. لو اللوحة سمّته غير كده، التغيير هنا وبس.
 export const INSTALL_CODE_PARAM = 'p_install_code'
 
@@ -567,7 +633,7 @@ export const toContractPayload = (payload: HourPayload) => payload
 
 export const ingestHour = async (bucket: Date, config = readSyncConfig(), businessDayId = ''): Promise<{ ok: boolean; message: string }> => {
   if (!config.branchId || !config.ingestKey) {
-    const registered = await registerBranch(config)
+    const registered = await ensureRegistered(config)
     if (!registered.ok) return registered
     config = readSyncConfig()
   }
@@ -588,7 +654,7 @@ export const ingestHour = async (bucket: Date, config = readSyncConfig(), busine
 export const ingestAttendance = async (workDate: string, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
   if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
   if (!config.branchId || !config.ingestKey) {
-    const registered = await registerBranch(config)
+    const registered = await ensureRegistered(config)
     if (!registered.ok) return registered
     config = readSyncConfig()
   }
