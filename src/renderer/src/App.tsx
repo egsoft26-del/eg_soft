@@ -14,6 +14,7 @@ import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot }
 import StartupGate from './pages/StartupGate'
 import ScreenBoundary from './components/ScreenBoundary'
 import { startBranchSync } from './lib/branchSync'
+import { startOrderDetailPoll } from './lib/orderDetails'
 import { setOwnerAccountSignedIn } from './lib/ownerAccount'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
@@ -202,6 +203,13 @@ export default function App() {
   // رفع ملخص الفرع للوحة المالك: كل ساعة، وبعد إقفال اليوم، ولما اللوحة تطلب، ولما النت يرجع.
   useEffect(() => {
     const stop = startBranchSync()
+    return stop
+  }, [])
+
+  // تفاصيل الأوردر الملغي: لوحة المالك بتطلب أوردر، والجهاز الرئيسي بيرد من قاعدته.
+  // الرد عرض للقراءة بس، والموقع بيمسحه أول ما يقراه.
+  useEffect(() => {
+    const stop = startOrderDetailPoll()
     return stop
   }, [])
 

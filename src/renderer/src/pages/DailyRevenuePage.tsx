@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/orderActions'
+import { CancelOrderDialog, cancelOrderNow, currentUserId, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
 import { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingCloseOrders, closeBlockMessage, strandedCloseOrders } from '../lib/dayClose'
 import { normalizeAmountInput } from '../lib/numbers'
@@ -611,16 +611,27 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       // المطبخ مقفول: مفيش صنف اتحضر، فكله بيرجع للمخزن (لو المخزن مفتوح).
       const inventoryOn = screenEnabled('inventory')
       const kitchenOn = screenEnabled('kitchen')
+      // مين بيراجع الطلب دلوقتي: بيتسجل مع الإلغاء عشان المالك يشوفه من الموقع.
+      const actor = await currentUserId()
+      const now = new Date().toISOString()
       if (!rows.length) {
-        const closed = await supabase.from('orders').update({ status: 'cancelled', cancel_review_status: 'reviewed', cancel_reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', order.id)
+        const closed = await supabase.from('orders').update({ status: 'cancelled', cancel_review_status: 'reviewed', cancel_reviewed_at: now, cancelled_by_user_id: actor, cancelled_at: now, updated_at: now }).eq('id', order.id)
         if (closed.error) { setReviewError('تعذر إلغاء أوردر ' + label + ': ' + describeDbError(closed.error, 'تعذر تنفيذ العملية')); return }
         setBlockedOrders(old => old.filter(row => row.id !== order.id))
         await load(); return
       }
+      let cancelled = false
       for (const row of rows) {
         const burned = !inventoryOn || (kitchenOn && madeKdsStatuses.includes(String(row.kds_status || '')))
         const result = await supabase.rpc('review_hall_order_cancel_item', { p_order_item_id: row.id, p_burned: burned })
         if (result.error) { setReviewError('تعذر تسجيل قرار أصناف أوردر ' + label + ': ' + describeDbError(result.error, 'تعذر تنفيذ العملية')); return }
+        if ((result.data as { completed?: boolean } | null)?.completed) cancelled = true
+      }
+      // الدالة بتلغي الأوردر لما آخر صنف يتقرر، وما عندهاوش المستخدم اللي عمل كده.
+      // بنكتبه هنا مرة واحدة بعد ما الإلغاء يتم، عشان «مين ألغى» ما يبقاش تخمين.
+      if (cancelled) {
+        const stamped = await supabase.from('orders').update({ cancelled_by_user_id: actor, cancelled_at: now }).eq('id', order.id)
+        if (stamped.error) setReviewError('الأوردر اتلغى، بس اسم اللي ألغاه مااتسجلش: ' + describeDbError(stamped.error, 'تعذر تنفيذ العملية'))
       }
       setBlockedOrders(old => old.filter(row => row.id !== order.id))
       await load()

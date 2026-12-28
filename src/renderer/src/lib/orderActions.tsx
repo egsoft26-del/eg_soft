@@ -30,6 +30,16 @@ const releaseKey = (orderId: string, lineId: string, quantity: number) => orderI
 // بعد نجاح العملية بنمسح مفاتيح الأوردر، فلو حصل حذف تاني بنفس الكمية بعدين الخامات ترجع عادي.
 const clearReleased = (orderId: string) => { for (const key of Array.from(releasedLines)) if (key.startsWith(orderId + ':')) releasedLines.delete(key) }
 
+// المستخدم اللي بيعمل العملية دلوقتي: بيتسجل مع الإلغاء عشان المالك يشوف مين ألغى.
+// لو قراءة الحساب فشلت، العملية بتكمل والاسم بيفضل فاضي بدل ما نوقف الكاشير.
+export async function currentUserId(): Promise<string | null> {
+  if (!supabase) return null
+  try {
+    const { data } = await supabase.auth.getUser()
+    return data?.user?.id || null
+  } catch { return null }
+}
+
 export async function recalcOrderTotals(orderId: string): Promise<ActionResult> {
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const items = await supabase.from('order_items').select('line_total,service_amount,tax_amount').eq('order_id', orderId)
@@ -137,7 +147,7 @@ export async function cancelOrderNow(orderId: string, prepared: boolean, reason:
     const byTable = await supabase.from('wifi_sessions').update(stopPayload).eq('table_id', tableId).is('order_id', null).eq('status', 'running')
     if (byTable.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + describeDbError(byTable.error, 'تعذر تنفيذ العملية') }
   }
-  const result = await supabase.from('orders').update({ status: 'cancelled', wifi_amount: 0, cancel_requested_at: null, cancel_reason: reason.trim() || null, updated_at: endedAt }).eq('id', orderId)
+  const result = await supabase.from('orders').update({ status: 'cancelled', wifi_amount: 0, cancel_requested_at: null, cancel_reason: reason.trim() || null, cancelled_by_user_id: await currentUserId(), cancelled_at: endedAt, updated_at: endedAt }).eq('id', orderId)
   if (result.error) return { error: describeDbError(result.error, 'تعذر إلغاء الأوردر.') }
   clearReleased(orderId)
   return {}
