@@ -1,17 +1,14 @@
 import { useState } from 'react'
 import { AlertTriangle, CheckCircle2, Copy, HardDriveDownload } from 'lucide-react'
+import { formatBusinessDate } from '../lib/businessDay'
 
 // نتيجة النسخة الاحتياطية اللي بتاخدها العملية الرئيسية وقت إقفال يوم التشغيل.
+// نسخة واحدة لكل يوم تشغيل، باسم تاريخ اليوم ده.
 export type ShiftCloseBackup =
   | { state: 'running' }
-  | { state: 'done'; ok: boolean; at: string; path: string; error: string; errorDetail: string }
+  | { state: 'done'; ok: boolean; date: string; path: string; error: string; errorDetail: string }
+  | { state: 'exists'; date: string }
   | { state: 'off' }
-
-const when = (iso: string) => {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('ar-EG', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', second: '2-digit' })
-}
 
 // بعد إقفال يوم التشغيل: بنقول للكاشير إن الإقفال تم، وإن النسخة الاحتياطية اتعملت (أو ليه ما اتعملتش).
 // النسخة نفسها بتتعمل في العملية الرئيسية، والشاشة دي بتستنى نتيجتها وبتعرضها بس.
@@ -37,9 +34,14 @@ export default function ShiftCloseDialog({ dayDate, backup, onClose }: { dayDate
         <span>النسخة الاحتياطية بتتاخد على جهاز الكاشير الرئيسي.</span>
       </div>}
 
+      {backup.state === 'exists' && <div className="shift-close-backup running">
+        <HardDriveDownload size={15}/>
+        <span>نسخة يوم {formatBusinessDate(backup.date)} كانت موجودة بالفعل، فمافيش نسخة تانية اتعملت.</span>
+      </div>}
+
       {backup.state === 'done' && backup.ok && <div className="shift-close-backup ok">
-        <strong><CheckCircle2 size={15}/> اتعملت نسخة احتياطية</strong>
-        <div className="shift-close-meta"><span>الساعة</span><b>{when(backup.at)}</b></div>
+        <strong><CheckCircle2 size={15}/> اتعملت نسخة احتياطية لليوم ده</strong>
+        <div className="shift-close-meta"><span>النسخة</span><b>{formatBusinessDate(backup.date)}</b></div>
         <div className="shift-close-path"><span>المكان</span><code dir="ltr">{backup.path}</code></div>
         <button type="button" className="shift-close-copy" onClick={() => void copyPath()}><Copy size={13}/> {copied ? 'اتنسخ' : 'انسخ مكان النسخة'}</button>
       </div>}
@@ -48,7 +50,7 @@ export default function ShiftCloseDialog({ dayDate, backup, onClose }: { dayDate
         <strong><AlertTriangle size={15}/> النسخة الاحتياطية ما اتعملتش</strong>
         <p>{backup.error || 'النسخة ما كملتش.'}</p>
         {backup.errorDetail && <code dir="ltr">{backup.errorDetail}</code>}
-        <small>الإقفال نفسه اتسجل عادي. جرّب «خد نسخة دلوقتي» من إعدادات الجهاز.</small>
+        <small>الإقفال نفسه اتسجل عادي. اتأكد إن فيه مساحة على القرص، وافتح مجلد النسخ من إعدادات الجهاز لو عايز تتأكد.</small>
       </div>}
 
       <div className="pos-dialog-actions"><button type="button" className="primary-btn" onClick={onClose}>تمام</button></div>

@@ -1,49 +1,44 @@
 import { app } from 'electron'
 import { spawn } from 'node:child_process'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
-// النسخ الاحتياطية لقاعدة البيانات على الجهاز الرئيسي.
-// بتشتغل بأداة pg_dump اللي جوه الحزمة، وبتتخزن في مجلد بيانات التطبيق،
-// وبنسيب آخر 14 نسخة وبنمسح الأقدم.
+// النسخ الاحتياطية اليومية لقاعدة البيانات على الجهاز الرئيسي.
+// نسخة واحدة لكل يوم تشغيل، بتتاخد لما اليوم يتقفل، واسمها تاريخ اليوم نفسه
+// (egsoft-2026-12-27.dump) عشان تتعرف من غير ما تفتحها. لو اليوم ده ليه نسخة
+// موجودة، مفيش نسخة تانية بتتاخد. بنحتفظ بآخر 30 نسخة وبنمسح الأقدم.
+// النسخ القديمة اللي كانت بالثانية في اسمها (egsoft-...-HHMMSS.dump) لسه بتتعرض عادي.
 
-const PG_PORT = 54329
-const DB_NAME = 'egsoft'
-const KEEP = 14
+export const PG_PORT = 54329
+export const DB_NAME = 'egsoft'
+const KEEP = 30
 const TIMEOUT_MS = 120000
-// وقت القفل: البرنامج مش مسموح له يستنى النسخة أكتر من كده، وبعدها بيقفل ويكتب اللي حصل.
-export const QUIT_BACKUP_MS = 6000
-const FILE_PATTERN = /^egsoft-\d{4}-\d{2}-\d{2}-\d{6}\.dump$/
+const FILE_PATTERN = /^egsoft-\d{4}-\d{2}-\d{2}(?:-\d{6})?\.dump$/
 
 export type BackupStatus = {
   running: boolean
   lastBackupAt: string
+  lastBackupDate: string
   lastBackupSize: number
   count: number
   error: string
   errorDetail: string
   path: string
   timedOut: boolean
+  // اليوم ده ليه نسخة بالفعل، فمافيش نسخة جديدة اتاخدت.
+  skipped: boolean
 }
 
-// نتيجة النسخة اللي بتتعمل وقت القفل. بتتكتب على الجهاز عشان الشاشة تقراها في الفتحة الجاية.
-export type QuitBackupReport = {
-  id: string
-  at: string
-  ok: boolean
-  path: string
-  error: string
-  timedOut: boolean
-}
+export type BackupFile = { name: string; date: string; size: number; time: number }
 
 let running = false
 let lastError = ''
 let lastErrorDetail = ''
 let lastTimedOut = false
+let lastSkipped = false
 
 const dataRoot = () => join(app.getPath('userData'), 'backend')
 export const backupsDir = () => join(dataRoot(), 'backups')
-const quitReportPath = () => join(dataRoot(), 'last-quit-backup.json')
 
 const log = (line: string) => {
   try {
@@ -57,27 +52,38 @@ const binaryPath = (name: string) => {
   return join(root, 'pgsql', 'bin', name + (process.platform === 'win32' ? '.exe' : ''))
 }
 
-const stamp = (date = new Date()) => {
-  const pad = (value: number) => String(value).padStart(2, '0')
-  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + '-' + pad(date.getHours()) + pad(date.getMinutes()) + pad(date.getSeconds())
+// تاريخ يوم التشغيل اللي في اسم النسخة.
+const dateFromName = (name: string) => {
+  const match = /^egsoft-(\d{4}-\d{2}-\d{2})/.exec(name)
+  return match ? match[1] : ''
 }
 
-export const listBackups = () => {
+// وقت النسخة بحسب اسمها (وقت محلي). النسخة اليومية تاريخها من غير ساعة، فبتبقى منتصف اليوم.
+const timeFromName = (name: string) => {
+  const match = /^egsoft-(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2})(\d{2}))?\.dump$/.exec(name)
+  if (!match) return 0
+  const [, year, month, day, hour, minute, second] = match
+  return new Date(Number(year), Number(month) - 1, Number(day), Number(hour ?? 0), Number(minute ?? 0), Number(second ?? 0)).getTime()
+}
+
+export const listBackups = (): BackupFile[] => {
   try {
     mkdirSync(backupsDir(), { recursive: true })
     return readdirSync(backupsDir())
       .filter(name => FILE_PATTERN.test(name))
       .map(name => {
         const info = statSync(join(backupsDir(), name))
-        return { name, size: info.size, time: info.mtimeMs }
+        return { name, date: dateFromName(name), size: info.size, time: info.mtimeMs }
       })
-      .sort((a, b) => b.time - a.time)
+      .sort((a, b) => (timeFromName(b.name) || b.time) - (timeFromName(a.name) || a.time))
   } catch (error) {
     log('list failed: ' + String(error))
     return []
   }
 }
 
+export const backupFileName = (businessDate: string) => 'egsoft-' + businessDate + '.dump'
+export const backupForDate = (businessDate: string) => existsSync(join(backupsDir(), backupFileName(businessDate)))
 export const lastBackupPath = () => { try { const files = listBackups(); return files.length ? join(backupsDir(), files[0].name) : '' } catch { return '' } }
 
 export const backupStatus = (): BackupStatus => {
@@ -85,13 +91,15 @@ export const backupStatus = (): BackupStatus => {
   const newest = backups[0]
   return {
     running,
-    lastBackupAt: newest ? new Date(newest.time).toISOString() : '',
+    lastBackupAt: newest ? new Date(timeFromName(newest.name) || newest.time).toISOString() : '',
+    lastBackupDate: newest ? newest.date : '',
     lastBackupSize: newest ? newest.size : 0,
     count: backups.length,
     error: lastError,
     errorDetail: lastErrorDetail,
     path: newest ? join(backupsDir(), newest.name) : '',
-    timedOut: lastTimedOut
+    timedOut: lastTimedOut,
+    skipped: lastSkipped
   }
 }
 
@@ -109,9 +117,18 @@ const reasonFrom = (text: string) => {
   return line.slice(0, 220)
 }
 
-// نسخة واحدة كاملة. لو في نسخة شغالة بالفعل، بنرجع الحالة من غير ما نبدأ واحدة تانية.
-export const runBackup = async (reason: string, timeoutMs = TIMEOUT_MS): Promise<BackupStatus> => {
+// نسخة يوم التشغيل: بتتاخد بعد الإقفال، باسم تاريخ اليوم، ومرة واحدة بس لكل يوم.
+// لو فيه نسخة شغالة بالفعل، بنرجع الحالة من غير ما نبدأ واحدة تانية.
+export const runDailyBackup = async (businessDate: string): Promise<BackupStatus> => {
+  lastSkipped = false
   if (running) return backupStatus()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
+    lastError = 'تاريخ يوم التشغيل مش صحيح.'
+    lastErrorDetail = String(businessDate)
+    lastTimedOut = false
+    log('backup asked for an invalid business date: ' + String(businessDate))
+    return backupStatus()
+  }
   const dumpTool = binaryPath('pg_dump')
   if (!existsSync(dumpTool)) {
     lastError = 'مش لاقي أداة النسخ الاحتياطي على الجهاز.'
@@ -122,13 +139,23 @@ export const runBackup = async (reason: string, timeoutMs = TIMEOUT_MS): Promise
   }
 
   mkdirSync(backupsDir(), { recursive: true })
-  const name = 'egsoft-' + stamp() + '.dump'
+  const name = backupFileName(businessDate)
   const target = join(backupsDir(), name)
+  // نسخة واحدة لكل يوم تشغيل: لو اليوم ده ليه نسخة، مفيش نسخة تانية.
+  if (existsSync(target)) {
+    lastSkipped = true
+    lastError = ''
+    lastErrorDetail = ''
+    lastTimedOut = false
+    log('a backup for ' + businessDate + ' already exists, not taking another one')
+    return backupStatus()
+  }
+
   running = true
   lastError = ''
   lastErrorDetail = ''
   lastTimedOut = false
-  log('starting backup (' + reason + ') -> ' + name)
+  log('starting the daily backup for ' + businessDate + ' -> ' + name)
 
   const result = await new Promise<{ code: number; error: string; timedOut: boolean }>((resolve) => {
     let fileHandle: number | null = null
@@ -147,9 +174,9 @@ export const runBackup = async (reason: string, timeoutMs = TIMEOUT_MS): Promise
 
     const timer = setTimeout(() => {
       timedOut = true
-      log('backup timed out after ' + timeoutMs + 'ms, stopping pg_dump')
+      log('backup timed out after ' + TIMEOUT_MS + 'ms, stopping pg_dump')
       try { child.kill() } catch (error) { log('kill failed ' + String(error)) }
-    }, timeoutMs)
+    }, TIMEOUT_MS)
 
     child.stderr?.on('data', chunk => { stderr += String(chunk) })
     child.on('error', error => { clearTimeout(timer); resolve({ code: -1, error: String(error), timedOut }) })
@@ -175,73 +202,4 @@ export const runBackup = async (reason: string, timeoutMs = TIMEOUT_MS): Promise
   log('backup done ' + name + ' (' + Math.round(size / 1024) + ' KB)')
   prune()
   return backupStatus()
-}
-
-const writeQuitReport = (report: QuitBackupReport) => {
-  try {
-    mkdirSync(dataRoot(), { recursive: true })
-    writeFileSync(quitReportPath(), JSON.stringify(report, null, 2))
-  } catch (error) { log('quit report failed: ' + String(error)) }
-}
-
-export const readQuitBackupReport = (): QuitBackupReport | null => {
-  try {
-    const parsed = JSON.parse(readFileSync(quitReportPath(), 'utf8')) as Partial<QuitBackupReport>
-    if (!parsed || typeof parsed.at !== 'string') return null
-    return {
-      id: String(parsed.id || parsed.at),
-      at: parsed.at,
-      ok: parsed.ok === true,
-      path: String(parsed.path || ''),
-      error: String(parsed.error || ''),
-      timedOut: parsed.timedOut === true
-    }
-  } catch { return null }
-}
-
-export const clearQuitBackupReport = () => { try { unlinkSync(quitReportPath()) } catch { /* مفيش حاجة تتشال */ } }
-
-// نسخة القفل: البرنامج لازم يقفل، فبنسيب للنسخة ثواني معدودة بس.
-// لو فيه نسخة شغالة بنستناها في حدود المهلة بدل ما نبدأ واحدة فوقها،
-// ولو ما خلصتش في الوقت بنقفل برضه وبنكتب السبب عشان يظهر في الفتحة الجاية.
-export const runQuitBackup = async (budgetMs = QUIT_BACKUP_MS): Promise<QuitBackupReport> => {
-  const started = Date.now()
-  const at = new Date().toISOString()
-  const sleep = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) })
-  const finish = (ok: boolean, path: string, error: string, timedOut: boolean) => {
-    const report: QuitBackupReport = { id: at, at, ok, path, error, timedOut }
-    writeQuitReport(report)
-    log('quit backup ' + (ok ? 'done ' + path : 'failed: ' + error))
-    return report
-  }
-
-  while (running && Date.now() - started < budgetMs) await sleep(100)
-  if (running) return finish(false, '', 'فيه نسخة احتياطية كانت لسه شغالة وقت القفل، فالبرنامج قفل قبل ما تخلص.', true)
-
-  const budget = Math.max(1500, budgetMs - (Date.now() - started))
-  const status = await Promise.race([
-    runBackup('quit', budget),
-    sleep(budget + 500).then((): BackupStatus => ({ ...backupStatus(), error: 'النسخة الاحتياطية خدت وقت أطول من المسموح وقت القفل.', timedOut: true }))
-  ])
-
-  // مش بنصدّق حالة النسخة وبس: لازم يكون في ملف جديد بتاريخ النهاردة عشان نعلن إنها اتعملت.
-  const newest = listBackups()[0]
-  const fresh = Boolean(newest && newest.time >= started - 2000)
-  if (status.error || !fresh) {
-    return finish(false, '', status.error || 'النسخة ما كملتش.', status.timedOut)
-  }
-  return finish(true, join(backupsDir(), newest!.name), '', false)
-}
-
-// نسخة يومية لو التطبيق فضل فاتح: بنتأكد كل نص ساعة، وبنعمل نسخة لو آخر واحدة بقالها أكتر من 22 ساعة.
-export const startDailyBackup = () => {
-  const check = () => {
-    const status = backupStatus()
-    if (status.running) return
-    const last = status.lastBackupAt ? new Date(status.lastBackupAt).getTime() : 0
-    if (Date.now() - last < 22 * 60 * 60 * 1000) return
-    void runBackup('daily')
-  }
-  setTimeout(check, 90 * 1000)
-  setInterval(check, 30 * 60 * 1000)
 }

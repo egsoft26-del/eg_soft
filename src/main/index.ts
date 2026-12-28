@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { backendState, dataRootPath, detachBackend, markOwnerPasswordChanged, resetOwnerPasswordFromFile, startBackend } from './backend'
-import { backupStatus, backupsDir, clearQuitBackupReport, lastBackupPath, QUIT_BACKUP_MS, readQuitBackupReport, runBackup, runQuitBackup, startDailyBackup } from './backup'
+import { backupStatus, backupsDir, runDailyBackup } from './backup'
+import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
@@ -313,7 +314,7 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
   }
 })
 
-type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices'
+type AppWindowPage = 'admin' | 'pos' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'devices' | 'backups'
 
 // فتح روابط الاتصال بالبريد أو التليفون من برنامج سطح المكتب، ببروتوكولات محددة بس.
 ipcMain.handle('egsoft:open-external', async (_event, target: string) => {
@@ -494,7 +495,7 @@ ipcMain.handle('egsoft:close-other-windows', (event) => {
 ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
   const stationMatch = /^kds-screen:([0-9a-f-]{36})$/i.exec(requestedPage)
   if (stationMatch) { createWindow('kds-screen', stationMatch[1]); return { ok: true } }
-  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'devices']
+  const allowedPages: AppWindowPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'devices', 'backups']
   if (!allowedPages.includes(requestedPage as AppWindowPage)) return { ok: false, message: 'الشاشة المطلوبة مش متاحة.' }
   createWindow(requestedPage as AppWindowPage)
   return { ok: true }
@@ -519,7 +520,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     minWidth: Math.min(1100, winWidth),
     minHeight: Math.min(720, winHeight),
     backgroundColor: '#f5f7fb',
-    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الجهاز' }[page]) : 'EG SOFT POS',
+    title: page ? 'EG SOFT | ' + ({ admin: 'الإدارة', pos: 'نقاط البيع', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'إدارة شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', devices: 'إعدادات الجهاز', backups: 'النسخ الاحتياطية' }[page]) : 'EG SOFT POS',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -549,24 +550,17 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
   }
 }
 
-// النسخ الاحتياطية: الحالة، نسخة فورية، وفتح المجلد.
+// النسخ الاحتياطية: الحالة، نسخة يوم التشغيل عند الإقفال، فتح المجلد، وعرض نسخة للقراءة بس.
 ipcMain.handle('egsoft:backup-status', async () => ({ ...backupStatus(), enabled: readBackendConfig().managed }))
-ipcMain.handle('egsoft:backup-now', async () => {
+// نسخة يوم التشغيل: بتتاخد بعد ما اليوم يتقفل، باسم تاريخ اليوم، ومرة واحدة لكل يوم.
+ipcMain.handle('egsoft:backup-day-close', async (_event, businessDate: string) => {
   if (!readBackendConfig().managed) return { ...backupStatus(), enabled: false }
-  return { ...(await runBackup('manual')), enabled: true }
-})
-// نسخة عند إقفال يوم التشغيل: الشاشة بتستنى النتيجة عشان تقول للكاشير إنها اتعملت وفين.
-ipcMain.handle('egsoft:backup-shift-close', async () => {
-  if (!readBackendConfig().managed) return { ...backupStatus(), enabled: false }
-  // لو فيه نسخة شغالة (يدوية أو يومية) بنستناها تخلص بدل ما نعرض نتيجتها على إنها نسخة الإقفال.
-  for (let waited = 0; waited < 60000 && backupStatus().running; waited += 500) {
+  // لو فيه نسخة شغالة (اليوم اللي قبله مثلاً) بنستناها تخلص بدل ما نرجع نتيجتها على إنها نسخة النهاردة.
+  for (let waited = 0; waited < 120000 && backupStatus().running; waited += 500) {
     await new Promise(resolve => setTimeout(resolve, 500))
   }
-  return { ...(await runBackup('shift-close')), enabled: true }
+  return { ...(await runDailyBackup(String(businessDate || ''))), enabled: true }
 })
-// نسخة القفل: نتيجتها بتتكتب على الجهاز، والشاشة بتقراها أول ما البرنامج يفتح تاني.
-ipcMain.handle('egsoft:backup-quit-report', async () => readQuitBackupReport())
-ipcMain.handle('egsoft:backup-quit-ack', async () => { clearQuitBackupReport(); return { ok: true } })
 ipcMain.handle('egsoft:backup-open-folder', async () => {
   try {
     const { shell } = await import('electron')
@@ -577,6 +571,15 @@ ipcMain.handle('egsoft:backup-open-folder', async () => {
     return { ok: false, message: String(error) }
   }
 })
+// شاشة النسخ الاحتياطية: قائمة النسخ، وفتح النسخة المختارة للقراءة بس في قاعدة مؤقتة.
+// كلها على الجهاز الرئيسي، لأن النسخ ملفات على قرصه هو، ومفيش هنا أي أمر بيكتب على قاعدة التشغيل.
+ipcMain.handle('egsoft:backup-list', async () => ({ enabled: readBackendConfig().managed, folder: backupsDir(), backups: listBackupFiles() }))
+ipcMain.handle('egsoft:backup-preview-open', async (_event, name: string) => {
+  if (!readBackendConfig().managed) return { ok: false, message: 'النسخ الاحتياطية بتتفتح على جهاز الكاشير الرئيسي بس.' }
+  return openBackupPreview(String(name || ''))
+})
+ipcMain.handle('egsoft:backup-preview-day', async (_event, token: string, dayId: string) => readBackupPreviewDay(String(token || ''), String(dayId || '')))
+ipcMain.handle('egsoft:backup-preview-close', async (_event, token: string) => closeBackupPreview(String(token || '')))
 
 app.whenReady().then(() => {
   // إعادة ضبط الباسورد بتقفل العملية بنفسها، فمافيش نافذة بتفتح في الوضع ده.
@@ -592,7 +595,7 @@ app.whenReady().then(() => {
   writeDeviceRoleMarker(dataRootChoice.root, readBackendConfig().managed ? 'main' : 'sub')
   // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.
   if (readBackendConfig().managed) {
-    void startBackend().then(() => startDailyBackup())
+    void startBackend().then(() => { void cleanupPreviewDatabases() })
     // جدار الحماية: قاعدة دخول على الشبكة المحلية عشان الأجهزة الفرعية توصل للمنفذ 8000.
     // مرة واحدة في كل تشغيل، ولو القاعدة موجودة مفيش أي طلب صلاحية ولا رسالة.
     void applyFirewallRules(true)
@@ -613,22 +616,11 @@ app.whenReady().then(() => {
   })
 })
 
-// عند القفل: بنعمل نسخة احتياطية بعد ما النوافذ تتقفل، وقاعدة البيانات بتفضل شغالة.
-// النسخة ليها ثواني معدودة بس: البرنامج بيقفل على أي حال، والنتيجة بتتكتب على الجهاز
-// عشان تتعرض للكاشير أول ما البرنامج يفتح تاني.
-// قاعدة البيانات وخدمة الاتصال مابقوش بيتقفلوا مع البرنامج: بيفضلوا شغالين في الخلفية،
+// عند القفل: مفيش نسخة احتياطية بتتاخد. النسخ بقت نسخة واحدة لكل يوم تشغيل، بتتاخد
+// لما اليوم يتقفل بس. قاعدة البيانات وخدمة الاتصال بيفضلوا شغالين في الخلفية،
 // فأول ما البرنامج يتفتح تاني بيلاقيهم جاهزين من غير استنى ولا إعادة محاولة.
-let quitting = false
-app.on('before-quit', (event) => {
-  if (gatewayOnly) { detachBackend(); return }
-  if (quitting) return
-  const managed = readBackendConfig().managed
-  if (!managed) { detachBackend(); return }
-  event.preventDefault()
-  quitting = true
-  void runQuitBackup(QUIT_BACKUP_MS)
-    .catch(error => console.warn('[backup] quit', error))
-    .finally(() => { detachBackend(); app.quit() })
+app.on('before-quit', () => {
+  detachBackend()
 })
 
 app.on('window-all-closed', () => {

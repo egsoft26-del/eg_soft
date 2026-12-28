@@ -5,22 +5,13 @@ import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrin
 import { ensureBranchIdentity, ownerUsernameProblem, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveBranchCode, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 import RestaurantNameCard from '../components/RestaurantNameCard'
 import ShopScreensCard from '../components/ShopScreensCard'
+import { formatBusinessDate } from '../lib/businessDay'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean; lanUrl: string; lanReachable: boolean; addressUrl: string; addressFallback: string; shopId: string; firewall: string; gatewayMode: string }
-type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
+type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupDate?: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
 // جدار الحماية على الجهاز الرئيسي: لو القاعدة مش موجودة، الأجهزة الفرعية مش بتوصل للمنفذ 8000.
 type FirewallStatus = { applies: boolean; allowed: boolean; state: string; message: string }
 
-const backupTime = (iso: string) => {
-  if (!iso) return 'لسه مفيش نسخة'
-  const date = new Date(iso)
-  const diffMinutes = (Date.now() - date.getTime()) / 60000
-  const label = date.toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-  if (diffMinutes < 2) return 'دلوقتي · ' + label
-  if (diffMinutes < 60) return 'من ' + Math.round(diffMinutes) + ' دقيقة · ' + label
-  if (diffMinutes < 60 * 24) return 'من ' + Math.round(diffMinutes / 60) + ' ساعة · ' + label
-  return label
-}
 const backupSize = (bytes: number) => {
   if (!bytes) return '—'
   if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' كيلوبايت'
@@ -60,7 +51,6 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   const [info, setInfo] = useState<DeviceInfo | null>(null)
   const [autostart, setAutostart] = useState(false)
   const [backup, setBackup] = useState<BackupSnapshot | null>(null)
-  const [backupBusy, setBackupBusy] = useState(false)
   // جدار الحماية: بيتبان سطر واحد بس لو الجهاز ده رئيسي والقاعدة لسه مش موجودة.
   const [firewall, setFirewall] = useState<FirewallStatus | null>(null)
   const [firewallBusy, setFirewallBusy] = useState(false)
@@ -537,22 +527,14 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
 
     {role === 'server' && <section className="panel devices-card">
       <h2><HardDriveDownload size={17}/> النسخ الاحتياطية</h2>
-      <p className="devices-hint">البرنامج بيعمل نسخة من قاعدة البيانات لوحده كل مرة تقفل يوم التشغيل، وكل مرة تقفل البرنامج، ومرة كل يوم لو سايبه فاتح. بيحتفظ بآخر 14 نسخة ويمسح الأقدم.</p>
+      <p className="devices-hint">البرنامج بيعمل نسخة واحدة كل يوم، بعد ما تقفل يوم التشغيل، وباسم تاريخ اليوم نفسه. لو اليوم ده ليه نسخة موجودة، مفيش نسخة تانية بتتاخد، وبيحتفظ بآخر 30 نسخة ويمسح الأقدم. تقدر تشوف أي نسخة من غير ما تلمس بياناتك من شاشة «النسخ الاحتياطية».</p>
       <div className="devices-summary devices-backup-summary">
-        <div><span>آخر نسخة</span><b>{backup ? backupTime(backup.lastBackupAt) : '...'}</b></div>
+        <div><span>آخر نسخة</span><b>{backup ? (backup.lastBackupDate ? formatBusinessDate(backup.lastBackupDate) : 'لسه مفيش نسخة') : '...'}</b></div>
         <div><span>حجمها</span><b>{backup ? backupSize(backup.lastBackupSize) : '...'}</b></div>
         <div><span>عدد النسخ المحفوظة</span><b>{backup ? backup.count : '...'}</b></div>
       </div>
       {backup?.error && <div className="devices-error">{backup.error}</div>}
       <div className="devices-actions">
-        <button type="button" className="printer-test" disabled={backupBusy} onClick={async () => {
-          setBackupBusy(true); setNotice(''); setError('')
-          const result = await window.egsoft?.backupNow?.()
-          if (result) setBackup(result)
-          setBackupBusy(false)
-          if (result && !result.error) setNotice('اتعملت نسخة احتياطية جديدة.')
-          else setError(result?.error || 'النسخة ما كملتش. اتأكد إن قاعدة البيانات شغالة.')
-        }}><HardDriveDownload size={15}/> {backupBusy ? 'بناخد نسخة...' : 'خد نسخة دلوقتي'}</button>
         <button type="button" className="printer-test" onClick={async () => {
           const result = await window.egsoft?.openBackupsFolder?.()
           if (result && !result.ok) setError('مش قادر أفتح المجلد: ' + (result.message || ''))

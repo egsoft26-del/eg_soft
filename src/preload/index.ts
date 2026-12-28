@@ -130,13 +130,14 @@ contextBridge.exposeInMainWorld('egsoft', {
   installerDevice,
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
-  backupNow: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-now'),
-  // نسخة عند إقفال يوم التشغيل: بترجع النتيجة والملف عشان الشاشة تعرضهم على طول.
-  backupShiftClose: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-shift-close'),
-  // نسخة القفل: الشاشة بتقراها في أول فتحة، وبعد ما الكاشير يقراها بنمسحها.
-  backupQuitReport: (): Promise<QuitBackupReport | null> => ipcRenderer.invoke('egsoft:backup-quit-report'),
-  backupQuitAck: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:backup-quit-ack'),
+  // نسخة يوم التشغيل: بتتاخد بعد الإقفال، باسم تاريخ اليوم، ومرة واحدة لكل يوم.
+  backupDayClose: (businessDate: string): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-day-close', businessDate),
   openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),
+  // شاشة النسخ الاحتياطية: قائمة النسخ، وفتح نسخة للقراءة بس في قاعدة مؤقتة.
+  backupList: (): Promise<BackupList> => ipcRenderer.invoke('egsoft:backup-list'),
+  backupPreviewOpen: (name: string): Promise<BackupPreviewOpen> => ipcRenderer.invoke('egsoft:backup-preview-open', name),
+  backupPreviewDay: (token: string, dayId: string): Promise<BackupPreviewDay> => ipcRenderer.invoke('egsoft:backup-preview-day', token, dayId),
+  backupPreviewClose: (token: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:backup-preview-close', token),
   backendStart: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-start'),
   onBackendProgress: (callback: (state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => void) => {
     const listener = (_event: unknown, state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => callback(state)
@@ -179,15 +180,29 @@ export type EgsoftBridge = {
   backendStart: () => Promise<BackendSnapshot>
   onBackendProgress: (callback: (state: BackendSnapshot) => void) => () => void
   backupStatus: () => Promise<BackupSnapshot>
-  backupNow: () => Promise<BackupSnapshot>
-  backupShiftClose: () => Promise<BackupSnapshot>
-  backupQuitReport: () => Promise<QuitBackupReport | null>
-  backupQuitAck: () => Promise<{ ok: boolean }>
+  backupDayClose: (businessDate: string) => Promise<BackupSnapshot>
   openBackupsFolder: () => Promise<{ ok: boolean; message?: string }>
+  backupList: () => Promise<BackupList>
+  backupPreviewOpen: (name: string) => Promise<BackupPreviewOpen>
+  backupPreviewDay: (token: string, dayId: string) => Promise<BackupPreviewDay>
+  backupPreviewClose: (token: string) => Promise<{ ok: boolean }>
 }
-type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupSize: number; count: number; error: string; errorDetail?: string; path?: string; timedOut?: boolean; enabled: boolean }
-type QuitBackupReport = { id: string; at: string; ok: boolean; path: string; error: string; timedOut: boolean }
+type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupDate?: string; lastBackupSize: number; count: number; error: string; errorDetail?: string; path?: string; timedOut?: boolean; skipped?: boolean; enabled: boolean }
 type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }
+// شاشة النسخ الاحتياطية: القائمة، وفتح نسخة للقراءة بس.
+type BackupFile = { name: string; date: string; size: number }
+type BackupDayRow = {
+  id: string; date: string; dayNumber: number | null; status: string; openedAt: string; closedAt: string
+  ordersCount: number; total: number; cancelledTotal: number; closingReport: Record<string, unknown> | null
+}
+type BackupPreviewOrder = {
+  id: string; number: string; type: string; status: string; createdAt: string; total: number; paid: number; customer: string
+  items: { name: string; qty: number; total: number }[]
+  payments: { method: string; amount: number }[]
+}
+type BackupList = { enabled: boolean; folder: string; backups: BackupFile[] }
+type BackupPreviewOpen = { ok: boolean; message?: string; detail?: string; token?: string; backup?: BackupFile; days?: BackupDayRow[]; warnings?: string[] }
+type BackupPreviewDay = { ok: boolean; message?: string; detail?: string; orders?: BackupPreviewOrder[] }
 
 declare global {
   interface Window {

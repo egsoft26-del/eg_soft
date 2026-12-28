@@ -5,6 +5,7 @@ import { CancelOrderDialog, cancelOrderNow, type ActionLine } from '../lib/order
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
+import { paymentKind } from '../lib/paymentKinds'
 import { screenEnabled } from '../lib/shopScreens'
 import ShiftCloseDialog, { type ShiftCloseBackup } from '../components/ShiftCloseDialog'
 
@@ -50,16 +51,6 @@ const driverOrderRemaining = (order: Order, commissionPaid = 0) => {
   const unpaid = Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0))
   const commission = Math.min(unpaid, Math.max(0, Number(order.delivery_driver_commission_amount || 0) - commissionPaid))
   return Math.max(0, unpaid - commission)
-}
-const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | 'instapay' | 'bank' | 'other' | null => {
-  if (method === 'driver_commission') return null
-  const value = method.toLowerCase()
-  if (value === 'cash' || value.includes('نقد')) return 'cash'
-  if (['visa', 'card', 'credit_card', 'debit_card', 'bank_card'].includes(value) || value.includes('فيزا') || value.includes('بطاق')) return 'visa'
-  if (['wallet', 'vodafone_cash', 'vodafone', 'mobile_wallet'].includes(value) || value.includes('محفظ') || value.includes('فودافون')) return 'wallet'
-  if (['instapay', 'insta_pay', 'insta-pay', 'ipn'].includes(value) || value.includes('انستا') || value.includes('إنستا')) return 'instapay'
-  if (['bank_transfer', 'bank-transfer', 'banktransfer', 'bank', 'transfer', 'wire'].includes(value) || value.includes('تحويل') || value.includes('بنك')) return 'bank'
-  return 'other'
 }
 
 export default function DailyRevenuePage({ onBack, canOpen }: Props) {
@@ -752,16 +743,19 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setClosing(false)
     // اليوم المقفول بيترفع للوحة المالك على طول، مش مستني رفعة الساعة.
     window.dispatchEvent(new CustomEvent('egsoft:sync-now', { detail: { reason: 'close', businessDayId: businessDay.id } }))
-    // النسخة الاحتياطية بتبدأ على طول بعد الإقفال، والشاشة بتعرض نتيجتها (وقتها ومكانها) للكاشير.
+    // النسخة الاحتياطية بتبدأ على طول بعد الإقفال، والشاشة بتعرض نتيجتها (تاريخها ومكانها) للكاشير.
     setShiftClosed({ dayDate: formatBusinessDate(businessDay.business_date), backup: { state: 'running' } })
     try {
-      const result = await window.egsoft?.backupShiftClose?.()
+      // نسخة اليوم بتتاخد هنا بس، باسم تاريخ يوم التشغيل اللي اتقفل، ومرة واحدة لكل يوم.
+      const result = await window.egsoft?.backupDayClose?.(businessDay.business_date)
       const backup: ShiftCloseBackup = !result || result.enabled === false
         ? { state: 'off' }
-        : { state: 'done', ok: !result.error, at: result.lastBackupAt || new Date().toISOString(), path: result.path || '', error: result.error || '', errorDetail: result.errorDetail || '' }
+        : result.skipped
+          ? { state: 'exists', date: businessDay.business_date }
+          : { state: 'done', ok: !result.error, date: businessDay.business_date, path: result.path || '', error: result.error || '', errorDetail: result.errorDetail || '' }
       setShiftClosed(previous => previous ? { ...previous, backup } : previous)
     } catch (failure) {
-      const backup: ShiftCloseBackup = { state: 'done', ok: false, at: new Date().toISOString(), path: '', error: 'النسخة الاحتياطية ما اتعملتش.', errorDetail: String(failure) }
+      const backup: ShiftCloseBackup = { state: 'done', ok: false, date: businessDay.business_date, path: '', error: 'النسخة الاحتياطية ما اتعملتش.', errorDetail: String(failure) }
       setShiftClosed(previous => previous ? { ...previous, backup } : previous)
     }
     } finally {

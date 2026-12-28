@@ -7,7 +7,6 @@ import AdminPage from './pages/AdminPage'
 import DevicesSettingsPage from './pages/DevicesSettingsPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LicenceBanner from './components/LicenceBanner'
-import BackupNotice from './components/BackupNotice'
 import { licenceExpired, licenceMessage } from './lib/licence'
 import LinkBanner from './components/LinkBanner'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
@@ -26,6 +25,7 @@ import UsersPermissionsPage from './pages/UsersPermissionsPage'
 import KdsManagementPage from './pages/KdsManagementPage'
 import KdsScreenPage from './pages/KdsScreenPage'
 import ComplaintsPage from './pages/ComplaintsPage'
+import BackupsPage from './pages/BackupsPage'
 import { isSupabaseConfigured, supabase } from './lib/supabase'
 import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
@@ -34,8 +34,8 @@ import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
 import { readShopScreens, startShopScreensWatch, subscribeShopScreens, type ShopScreens } from './lib/shopScreens'
 
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
-type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'complaints' | 'devices'
-const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen', 'complaints', 'devices']
+type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'complaints' | 'devices' | 'backups'
+const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen', 'complaints', 'devices', 'backups']
 
 // الشاشات اللي بتتقفل من إعدادات المحل: المطبخ والريسيبشن والمخزن.
 // الشاشة المقفولة بتختفي من القوائم ومسارها مايفتحش، وشاشة الكاشير مش منهم.
@@ -385,10 +385,9 @@ export default function App() {
   </div>
 
 
-  const screenTitles: Record<AppPage, string> = { admin: 'لوحة التحكم', pos: 'نقاط البيع', 'new-order': 'شاشة الطلب', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', complaints: 'شكاوى العملاء', devices: 'إعدادات الجهاز' }
+  const screenTitles: Record<AppPage, string> = { admin: 'لوحة التحكم', pos: 'نقاط البيع', 'new-order': 'شاشة الطلب', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', complaints: 'شكاوى العملاء', devices: 'إعدادات الجهاز', backups: 'النسخ الاحتياطية' }
   return <div className="app-shell" dir="rtl">
     <LicenceBanner />
-    <BackupNotice />
     <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
@@ -409,7 +408,8 @@ export default function App() {
       : page === 'kds' ? (canOpen('kds.manage') ? <KdsManagementPage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة شاشات التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'kds-screen' ? ((canOpen('kds.view') || canOpen('kds.manage')) ? <KdsScreenPage stationId={stationId} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح شاشة التشغيل.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'complaints' ? (isOwner ? <ComplaintsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">شكاوى العملاء بتظهر لصاحب المحل بس.<button onClick={() => setPage('admin')}>رجوع</button></div>)
-    : page === 'admin' ? <AdminPage onOpenDevices={() => setPage('devices')} onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenComplaints={() => setPage('complaints')} isOwner={isOwner} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
+    : page === 'backups' ? (isOwner ? <BackupsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">النسخ الاحتياطية بتظهر لصاحب المحل بس.<button onClick={() => setPage('admin')}>رجوع</button></div>)
+    : page === 'admin' ? <AdminPage onOpenDevices={() => setPage('devices')} onOpenBackups={() => setPage('backups')} onOpenPos={() => setPage('pos')} onOpenMenu={() => setPage('menu')} onOpenPrinters={() => setPage('printers')} onOpenInventory={() => setPage('inventory')} onOpenEmployees={() => setPage('employees')} onOpenAttendance={() => setPage('attendance')} onOpenRevenue={() => setPage('revenue')} onOpenUsers={() => setPage('users')} onOpenKds={() => setPage('kds')} onOpenComplaints={() => setPage('complaints')} isOwner={isOwner} onOpenInNewWindow={(target) => { void window.egsoft.openWindow(target) }} canOpen={canOpen} onLogout={() => void logout()} />
       : page === 'pos' ? (canOpen('pos.view') ? <PosPage key={pageKey} canOpen={canOpen} section={section} onSectionChange={setSection} onNewOrder={(tableId, orderId, requestedType) => { if (licenceExpired()) { setGlobalError(licenceMessage()); return } setNewOrderType(requestedType || (section === 'hall' ? 'صالة' : section === 'takeaway' ? 'تيك أواي' : 'دليفري')); setNewOrderTableId(tableId || ''); setExistingOrderId(orderId || ''); setPage('new-order') }} onBackToAdmin={() => setPage('admin')} onOpenInventory={() => setPage('inventory')} onAcceptTableOrder={(tableId, draft) => { if (licenceExpired()) { setGlobalError(licenceMessage()); return } setNewOrderType('صالة'); setNewOrderTableId(tableId); setExistingOrderId(draft?.existingOrderId || ''); setTableOrderDraft(draft); setPage('new-order') }} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح نقاط البيع.<button onClick={() => setPage('admin')}>رجوع</button></div>)
       : ((existingOrderId ? canOpen('orders.edit') : canOpen('orders.create')) ? <NewOrderPage canOpen={canOpen} initialType={newOrderType} initialTableId={newOrderTableId} existingOrderId={existingOrderId} initialItems={tableOrderDraft?.items || []} tableOrderId={tableOrderDraft?.orderId || ''} onTableOrderDecided={async (result) => {
                     const draft = tableOrderDraft
