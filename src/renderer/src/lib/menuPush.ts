@@ -11,7 +11,9 @@ import { currentMachineId, readSyncConfig, readSyncState, syncRpc } from './bran
 export type MenuVariant = { id: string; name: string; price: number; sort: number }
 // service_rate / tax_rate: النسبة اللي بتتطبق على الصنف ده في الصالة، محسوبة هنا من قواعد
 // الخدمة والضريبة، عشان صفحة طاولة QR تعرض نفس اللي الكاشير بيحسبه.
-export type MenuItem = { id: string; name: string; description: string; price: number; available: boolean; sort: number; service_rate: number; tax_rate: number; variants: MenuVariant[] }
+// service_rate/tax_rate = الصالة (صفحة الطاولة). والتلاتة التانية لنوع الطلب بتاعها،
+// لأن الدليفري والتيك أواي ليهم نسبهم في قواعد المطعم. صفر = مفيش نسبة، ومفيش سطر في الصفحة.
+export type MenuItem = { id: string; name: string; description: string; price: number; available: boolean; sort: number; service_rate: number; tax_rate: number; delivery_service_rate: number; delivery_tax_rate: number; takeaway_service_rate: number; takeaway_tax_rate: number; variants: MenuVariant[] }
 export type MenuCategory = { id: string; name: string; description: string; sort: number; items: MenuItem[] }
 export type MenuPayload = { currency: string; updated_at: string; categories: MenuCategory[] }
 
@@ -68,6 +70,12 @@ export const buildMenuPayload = async (): Promise<MenuPayload | null> => {
       sort: num(row.sort_order),
       service_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'dine_in' }, 'service'),
       tax_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'dine_in' }, 'tax'),
+      // نفس القواعد، بس لنوع الطلب: صفحة طلب المنيو بتحسب الخدمة والضريبة بنسب
+      // الدليفري أو التيك أواي زي ما هي متظبطة في البرنامج، مش بنسبة الصالة.
+      delivery_service_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'delivery' }, 'service'),
+      delivery_tax_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'delivery' }, 'tax'),
+      takeaway_service_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'takeaway' }, 'service'),
+      takeaway_tax_rate: resolveChargeRate(chargeRules, { productId: id, categoryId: String(row.category_id || ''), partitionId: partitionByCategory[String(row.category_id || '')] || '', orderType: 'takeaway' }, 'tax'),
       variants: (variantsByProduct.get(id) || []).map(variant => ({
         id: String(variant.id),
         name: String(variant.name || ''),
