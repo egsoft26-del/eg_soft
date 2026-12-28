@@ -34,8 +34,9 @@ test('المثبّت بيسأل عن اسم الفرع بس، وما بيكتب�
 test('البرنامج بيولّد كود الفرع على شاشة إعدادات الجهاز', () => {
   // الشاشة بتتأكد من الهوية أول ما تفتح، وده اللي بيولّد الكود لو مفيش.
   assert.match(page, /useEffect\(\(\) => \{ void ensureBranchIdentity\(\)/)
-  // والخانة اللي بتعرضه للقراءة بس، فاللي بيتعرض هو اللي الفرع هيتسجل بيه.
-  assert.match(page, /value=\{sync\.branchCode\} readOnly/)
+  // والكود بيتعرض للقراءة بس، فاللي بيتعرض هو اللي الفرع هيتسجل بيه، ومفيش خانة كتابة ليه.
+  assert.match(page, /<small>كود الفرع<\/small><b dir="ltr">\{sync\.branchCode\}<\/b>/, 'كود الفرع مش ظاهر في شاشة الأجهزة')
+  assert.doesNotMatch(page, /<input[^>]*value=\{sync\.branchCode\}/, 'كود الفرع بقى ليه خانة كتابة')
 })
 
 test('المولّد بيكتب الشكل القديم BR-XXXXXXXX', () => {

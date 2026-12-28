@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Printer, RefreshCw, Save, Server, ShieldAlert, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
-import { ensureBranchIdentity, ownerUsernameProblem, passwordProblem, readSyncConfig, readSyncState, registerBranch, saveBranchCode, saveSyncConfig, setBranchPassword, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
+import { ensureBranchIdentity, readSyncConfig, readSyncState, registerBranch, saveBranchCode, saveSyncConfig, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 import RestaurantNameCard from '../components/RestaurantNameCard'
 import ShopScreensCard from '../components/ShopScreensCard'
 import { formatBusinessDate } from '../lib/businessDay'
@@ -41,7 +41,9 @@ type ConnectionTest = {
 }
 type GatewayInfo = { hostname: string; addressUrl: string; addressFallback: string; lanUrl: string; lanReachable: boolean; firewall: string; autostart: boolean; gatewayMode: string; shopId: string }
 
-export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onBack: () => void; isOwner: boolean; signedIn: boolean }) {
+// isOwner وsignedIn بيفضلوا في الخصائص عشان الشاشة اللي بتفتحها، ومش مستخدمين هنا: قسم حساب
+// المالك اتشال من الشاشة خلاص.
+export default function DevicesSettingsPage({ onBack }: { onBack: () => void; isOwner: boolean; signedIn: boolean }) {
   // الموقع ممكن يرد إن الفرع محتاج كود تنصيب: بنطلّع الخانة فوق وقتها مع السبب.
   const [installRequired, setInstallRequired] = useState('')
   // الدور وعنوان الاتصال بيتحددوا في المثبّت بس، والبرنامج بيعرضهم هنا للقراءة.
@@ -74,11 +76,6 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
   const [syncState, setSyncState] = useState(() => readSyncState())
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncAdvanced, setSyncAdvanced] = useState(false)
-  // كلمة سر الفرع: مش بتتخزن على الجهاز ومش بتتعرض تاني بعد الحفظ.
-  const [passwordDraft, setPasswordDraft] = useState('')
-  const [passwordEditing, setPasswordEditing] = useState(false)
-  // حساب المالك (كود الفرع + اسم المستخدم + كلمة السر) بيتحفظ من زرار واحد.
-  const [ownerAccountBusy, setOwnerAccountBusy] = useState(false)
 
   // كود الفرع بيتثبت عند أول تشغيل، وبعد التسجيل بيبقى للقراءة بس.
   useEffect(() => { void ensureBranchIdentity().then(next => setSync(next)) }, [])
@@ -215,65 +212,6 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
     setSyncBusy(false)
     if (result.ok) setNotice('تم رفع بيانات الفرع دلوقتي.')
     else setError(result.status === 'offline' ? 'مفيش إنترنت دلوقتي. هنجرب لوحده لما يرجع.' : 'الرفع مافيش نجحش: ' + result.message)
-  }
-
-  // حساب المالك على الموقع: كود الفرع واسم الفرع واسم المستخدم وكلمة السر، ومعاهم علامة
-  // «إضافة فرع» اللي بتقول إن الفرع ده بيتضاف على حساب موجود ولا بيعمل الحساب أول مرة.
-  // الاسم والكود بيتحفظوا على الجهاز (مش أسرار)، وكلمة السر بتتبعت للوحة بالـingest key وبس
-  // وما بيتحفظش منها حاجة على الجهاز غير وقت آخر تغيير.
-  const saveOwnerAccount = async () => {
-    setError(''); setNotice('')
-    // صاحب المحل بس: الهوية مش صلاحية، فمستخدم معاه كل الصلاحيات ما يقدرش يبعت اسم مستخدم
-    // ولا كلمة سر لحساب المالك حتى لو الخانات اتنادات من مكان تاني.
-    if (!isOwner) { setError('حساب المالك على الموقع بيتظبط من حساب صاحب المحل بس.'); return }
-    // الجهاز الفرعي: مفيش خانات ولا حفظ. بيانات الحساب بتتظبط من الرئيسي بس.
-    if (role !== 'server') { setError('حساب موقع المالك بيتظبط من الجهاز الرئيسي، ومش من الجهاز ده.'); return }
-    const username = String(sync.ownerUsername || '').trim()
-    const usernameProblem = ownerUsernameProblem(username)
-    if (usernameProblem) { setError(usernameProblem); return }
-    const branchCode = String(sync.branchCode || '').trim().toUpperCase()
-    if (!branchCode) { setError('كود الفرع لسه بيتثبت. اقفل الشاشة وافتحها تاني وجرب.'); return }
-    const siteBranchName = String(sync.siteBranchName || '').trim() || String(branchName || '').trim()
-    if (!siteBranchName) { setError('اكتب اسم الفرع اللي هيظهر بيه على موقع المالك.'); return }
-    if (!syncConfigured(sync)) { setError('كمّل كود المحل الأول.'); return }
-    const changingPassword = Boolean(passwordDraft)
-    if (changingPassword) {
-      const problem = passwordProblem(passwordDraft)
-      if (problem) { setError(problem); return }
-    } else if (!syncState.passwordSetAt) {
-      // أول مرة على الجهاز الرئيسي: الاسم والكلمة بيتكتبوا مع بعض.
-      setError('اكتب كلمة السر اللي بتدخل بيه على موقع المالك.')
-      return
-    }
-    setOwnerAccountBusy(true)
-    try {
-      // الكود والاسم بيتحفظوا الأول، عشان لو النت قطع بعد كده القيم تفضل على الجهاز.
-      // الاسم بيتحفظ قبل الكود: saveBranchCode بيكمل على الإعدادات المحفوظة.
-      saveSyncConfig({ ...sync, ownerUsername: username, siteBranchName })
-      setSync(branchCode !== sync.branchCode ? await saveBranchCode(branchCode) : readSyncConfig())
-      let late = ''
-      if (!syncRegistered(readSyncConfig())) {
-        // أول تسجيل: اسم المستخدم بيروح مع التسجيل نفسه.
-        const registered = await registerBranch()
-        setSync(readSyncConfig()); setSyncState(readSyncState())
-        if (!registered.ok) { setError('اسم المستخدم اتحفظ على الجهاز، بس تسجيل الفرع مافيش نجحش: ' + registered.message); return }
-      } else {
-        // الفرع متسجل قبل كده: الاسم بيوصل اللوحة مع الرفع، فالرفع بيتبعت على طول بعد الحفظ.
-        const pushed = await syncNow('manual')
-        setSync(readSyncConfig()); setSyncState(readSyncState())
-        if (!pushed.ok && pushed.status !== 'skipped') late = 'اسم المستخدم اتحفظ على الجهاز وهيبعت مع أول رفع ناجح.'
-      }
-      if (changingPassword) {
-        const result = await setBranchPassword(passwordDraft)
-        setSync(readSyncConfig()); setSyncState(readSyncState())
-        setPasswordDraft('')
-        if (!result.ok) { setError(late ? late + ' ' + result.message : result.message); return }
-        setPasswordEditing(false)
-      }
-      setNotice([late, changingPassword ? 'اتحفظت بيانات الحساب واتظبطت كلمة السر على الموقع. استخدمهم مع كود الفرع على موقع المالك.' : 'اتحفظ اسم المستخدم على الجهاز.'].filter(Boolean).join(' '))
-    } finally {
-      setOwnerAccountBusy(false)
-    }
   }
 
   const saveDevicePrinter = () => {
@@ -419,7 +357,7 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
         <small className="devices-hint">العنوان والمفتاح بيتحطوا وقت بناء النسخة، والرفع ما بيشتغلش غير لو موجودين. مفتاح الخدمة (service) مش موجود في التطبيق ومش المفروض يتكتب هنا.</small>
         {syncRegistered(sync) ? null : <>
           <div className="devices-field"><label>مفتاح الرفع (ingest key) من الموقع</label><input dir="ltr" value={sync.ingestKey} onChange={e => setSync(old => ({ ...old, ingestKey: e.target.value }))} placeholder="لو الفرع اتعمل على الموقع، الصق المفتاح هنا"/></div>
-          <small className="devices-hint">لو الفرع جديد، سيب الخانة دي فاضية: البرنامج هيسجّله ويجيب المفتاح لوحده. كود الفرع اللي هيتسجل بيه فوق في خانة حساب المالك.</small>
+          <small className="devices-hint">لو الفرع جديد، سيب الخانة دي فاضية: البرنامج هيسجّله ويجيب المفتاح لوحده. الفرع بيتسجل بكود الفرع اللي فوق.</small>
         </>}
       </>}
       <div className="devices-summary">
@@ -431,59 +369,9 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
       {syncState.firstSuccessAt && <div className="devices-notice"><CheckCircle2 size={16}/> أول مرة يوصل الفرع للوحة: {syncState.firstSuccessBranch || 'الفرع'} — {new Date(syncState.firstSuccessAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
       {syncState.lastStatus === 'foreign' && <div className="devices-error">النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال عادي والرفع واقف.</div>}
       {syncState.lastError && syncState.lastStatus !== 'foreign' && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
-      {/* حساب المالك على الموقع: كود الفرع واسم الفرع واسم المستخدم وكلمة السر. أول فرع بيعمل
-          الحساب، وأي فرع تاني بيتضاف على نفس الحساب بنفس الاسم والكلمة. الفرعي مالوش أي خانة منهم.
-          وكله لصاحب المحل بس: أي مستخدم تاني — حتى لو معاه كل الصلاحيات — مايشوفش الجزء ده خالص. */}
-      {isOwner ? (role === 'server' ? <>
-        <div className="devices-subhead"><b>حساب المالك على الموقع</b></div>
-        <small className="devices-hint">كود الفرع واسم الفرع واسم المستخدم وكلمة السر دول اللي بتدخل بيهم على موقع المالك. أول فرع بيعمل الحساب، وأي فرع تاني على جهاز رئيسي تاني بيتضاف على نفس الحساب بنفس اسم المستخدم ونفس كلمة السر، والفرعين بيظهروا على الموقع تحت حساب واحد.</small>
-        {!syncRegistered(sync) && <>
-          <label className="devices-check"><input type="checkbox" checked={sync.ownerAccountExists} onChange={e => setSync(old => ({ ...old, ownerAccountExists: e.target.checked }))}/> إضافة فرع</label>
-          <small className="devices-hint">{sync.ownerAccountExists
-            ? 'عندك حساب على الموقع بالفعل: الفرع ده هيتضاف عليه بنفس اسم المستخدم وكلمة السر، وما بيتعملش حساب تاني.'
-            : 'ده أول فرع: الحساب هيتعمل على الموقع باسم المستخدم وكلمة السر اللي تحت. لو الحساب موجود بالفعل، علّم «إضافة فرع».'}</small>
-        </>}
-        {!syncRegistered(sync) && <div className="devices-field">
-          <label>كود الفرع</label>
-          {/* للقراءة بس: الكود بيتولد على الجهاز ده لوحده، واللي بيتعرض هو اللي الفرع هيتسجل بيه. */}
-          <input dir="ltr" value={sync.branchCode} readOnly placeholder="بيتولد..." onFocus={e => e.currentTarget.select()}/>
-          <small className="devices-hint">الكود ده بيتولد على الجهاز ده لوحده أول ما الشاشة تفتح، والفرع بيتسجل بيه على الموقع. مش محتاج تكتبه ولا تغيّره، وبعد التسجيل بيثبت.</small>
-        </div>}
-        {!syncRegistered(sync) && <div className="devices-field">
-          <label>اسم الفرع على الموقع</label>
-          <input value={sync.siteBranchName} onChange={e => setSync(old => ({ ...old, siteBranchName: e.target.value }))} placeholder={branchName || 'مثال: فرع المعادي'}/>
-          <small className="devices-hint">الاسم اللي هتشوف بيه الفرع على موقع المالك. لو سيبته فاضي، البرنامج بيستخدم اسم الفرع اللي اتكتب وقت التثبيت.</small>
-        </div>}
-        {syncRegistered(sync) && <div className="devices-summary">
-          <div><small>كود الفرع (بتكتبه على الموقع)</small><b dir="ltr">{sync.serverBranchCode || sync.branchCode}</b></div>
-          <div><small>اسم الفرع على الموقع</small><b>{sync.siteBranchName || branchName || '—'}</b></div>
-          <div><small>الفرع</small><b>{sync.ownerAccountExists ? 'متضاف على حساب موجود' : 'أول فرع في الحساب'}</b></div>
-        </div>}
-        <div className="devices-field">
-          <label>اسم المستخدم على موقع المالك (الإيميل أو اسم المستخدم)</label>
-          <input dir="ltr" value={sync.ownerUsername} onChange={e => setSync(old => ({ ...old, ownerUsername: e.target.value }))} placeholder="name@example.com" autoComplete="username" spellCheck={false}/>
-          <small className="devices-hint">{syncState.ownerUsernameSent && syncState.ownerUsernameSent === sync.ownerUsername ? 'اسم المستخدم ده متسجل على الموقع للفرع.' : 'اسم المستخدم مش سر: بيتحفظ مع كود الفرع، وبيتبعت مع تسجيل الفرع ومع كل رفع، والموقع بيربط بيه الفرع بحسابك.'}</small>
-        </div>
-        {syncState.passwordSetAt && !passwordEditing && <div className="devices-notice"><CheckCircle2 size={16}/> كلمة السر متظبطة — آخر تغيير {new Date(syncState.passwordSetAt).toLocaleString('ar-EG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>}
-        {(!syncState.passwordSetAt || passwordEditing) && <div className="devices-field">
-          <label>{syncState.passwordSetAt ? 'كلمة السر الجديدة' : 'كلمة السر'}</label>
-          <input type="password" dir="ltr" value={passwordDraft} onChange={e => setPasswordDraft(e.target.value)} placeholder="8 حروف أو أرقام على الأقل" autoComplete="new-password"/>
-          <small className="devices-hint">كلمة السر مش بتتخزن على الجهاز ومش بتتعرض تاني بعد الحفظ. لو نسيتها، اكتب واحدة جديدة هنا والتغيير بيسري على الموقع على طول.</small>
-        </div>}
-        <div className="devices-actions">
-          <button type="button" className="primary-btn" onClick={() => void saveOwnerAccount()} disabled={ownerAccountBusy}><Save size={16}/> {ownerAccountBusy ? 'جاري الحفظ...' : syncState.passwordSetAt && !passwordEditing ? 'حفظ اسم المستخدم' : 'حفظ بيانات الحساب'}</button>
-          {syncState.passwordSetAt && !passwordEditing && <button type="button" className="printer-test" onClick={() => { setPasswordEditing(true); setError(''); setNotice('') }}>تغيير كلمة السر</button>}
-          {passwordEditing && <button type="button" className="printer-cancel" onClick={() => { setPasswordEditing(false); setPasswordDraft('') }}>إلغاء</button>}
-        </div>
-      </> : <>
-        {/* الجهاز الفرعي: بيانات الحساب بتتظبط من الرئيسي. سطر واحد بالمعنى، ومفيش خانات ولا كود فرع. */}
-        <div className="devices-subhead"><b>حساب المالك على الموقع</b></div>
-        <small className="devices-hint">حساب المالك على الموقع (كود الفرع واسم الفرع واسم المستخدم وكلمة السر) بيتظبط من الجهاز الرئيسي، ومش بيتغيّر من الجهاز ده.</small>
-      </>) : !signedIn ? <>
-        {/* مفيش حد داخل: مفيش خانات ولا قيم، بس سطر يقول إن الجزء ده لصاحب المحل بعد الدخول. */}
-        <div className="devices-subhead"><b>حساب المالك على الموقع</b></div>
-        <small className="devices-hint">حساب المالك على الموقع بيظهر بعد تسجيل الدخول بحساب صاحب المحل.</small>
-      </> : null}
+      {/* حساب المالك على الموقع اتشال من الشاشة: الحساب بيتعمل على موقع المالك نفسه،
+          والبرنامج بيسجّل الفرع ويرفعله بياناته في الخلفية من غير ما يطلب اسم مستخدم
+          ولا كلمة سر. */}
 
       <div className="devices-actions">
         <button type="button" className="primary-btn" onClick={() => void saveSync()} disabled={syncBusy}><Save size={16}/> {syncBusy ? 'جاري التسجيل...' : 'حفظ وتسجيل الفرع'}</button>

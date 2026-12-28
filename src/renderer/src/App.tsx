@@ -369,7 +369,8 @@ export default function App() {
   const [accessAttempt, setAccessAttempt] = useState(0)
   const [accessRetrying, setAccessRetrying] = useState(false)
   const canOpen = (permission: string) => isOwner || permissionKeys.includes(permission)
-  // اللي داخل صاحب المحل ولا مستخدم تاني: ده اللي بيحدد مين يشوف حساب المالك على الموقع.
+  // اللي داخل صاحب المحل ولا مستخدم تاني: ده اللي بيحدد مين يقدر يعمل حاجات المالك (زي كلمة سر
+  // موقع المالك). الشاشة اللي كانت بتعرضها اتشالت، والعلم بيفضل صح لأي حاجة مالك تانية.
   // بيتمشي مع نفس القراءة اللي جاية من app_users.is_owner (ومن الكاش وقت انقطاع الشبكة).
   useEffect(() => { setOwnerAccountSignedIn(isOwner) }, [isOwner])
 
