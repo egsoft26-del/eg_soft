@@ -82,6 +82,10 @@ jobs:
       - name: Check the version name
         run: node scripts/check-version.mjs
 
+      # شاشة المستخدمين لازم تقول السبب الحقيقي (اسم متاخد) مش «تعذر الاتصال».
+      - name: Check the users screen reports the real reason
+        run: node --experimental-strip-types --test scripts/user-admin-messages.test.mjs
+
       # خدمة الواي فاي بقت أصناف عادية في الأوردر: حساب الشرائح والدقايق لازم يعدّي قبل البناء.
       - name: Check the WiFi slice maths
         run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs

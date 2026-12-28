@@ -254,6 +254,14 @@ const startDaemon = (label: string, command: string, args: string[], extraEnv?: 
 
 const isDaemonRunning = (label: string) => Boolean(daemons.get(label)?.running)
 
+// وقف خدمة شغّلناها إحنا في التشغيل ده (مش خدمة قديمة من تنصيب تاني: دي بتتقفل بالمنفذ).
+const stopDaemon = (label: string) => {
+  const entry = daemons.get(label)
+  if (!entry) return
+  try { entry.child.kill() } catch (error) { log('could not stop ' + label + ': ' + errorMessage(error)) }
+  entry.running = false
+}
+
 // اسم المطعم واسم الفرع والعملة اللي بيتكتبوا في المثبّت: المثبّت هو مصدرهم، والبرنامج
 // بيسجلهم في القاعدة مرة واحدة (ملف installer-identity-applied.txt بيمنع التكرار).
 // القاعدة الجديدة بتتنسخ باسم مطعم وفرع افتراضيين، واللي اتكتب في التسطيب بيغلبهم.
@@ -780,6 +788,25 @@ const startAddressWatch = (secrets: Secrets) => {
   addressWatch.unref?.()
 }
 
+// خدمة الاتصال (PostgREST) بتفتح المنفذ وبترد 200 على الجذر حتى لو اشتغلت بمفتاح تنصيب قديم،
+// وبعدها بترفض كل طلب حقيقي بـ401: الفحص بتاع الجاهزية بيعدّي، وكل شاشات البرنامج بتبقى
+// فاضية من غير رسالة تقول السبب. بنبعت مفتاح موقّع بسر التنصيب ده على جدول حقيقي: رد 401
+// معناه إن الخدمة اللي ماسكة المنفذ مش بتاعت التنصيب ده، فلازم تقوم من جديد بإعداداته.
+const postgrestAcceptsInstallKey = async (secrets: Secrets) => {
+  const now = Math.floor(Date.now() / 1000)
+  const key = signToken({ role: 'service_role', iss: 'egsoft-local', iat: now, exp: now + 60 }, secrets.jwtSecret)
+  try {
+    const response = await fetch('http://127.0.0.1:' + PORTS.postgrest + '/app_users?select=username&limit=1', {
+      headers: { apikey: key, authorization: 'Bearer ' + key }
+    })
+    return response.status !== 401
+  } catch (error) {
+    // الخدمة مش موجودة خالص: الحالة دي مش شغلنا هنا، والفحص اللي بعد كده هو اللي بيحكم.
+    log('could not check the connection service key: ' + errorMessage(error))
+    return true
+  }
+}
+
 const startServices = async (secrets: Secrets) => {
   const { postgrestConf, postgrestConfChanged, gatewayScriptChanged } = writeConfigs(secrets)
   setState({ step: 'تشغيل خدمة الاتصال', progress: 85, message: 'بنشغّل خدمة الاتصال...' })
@@ -806,6 +833,23 @@ const startServices = async (secrets: Secrets) => {
     throw new StartupError('تشغيل خدمة الاتصال', 'postgrest did not answer 200 after ' + ready.waitedMs + 'ms (last HTTP ' + ready.status + ' ' + ready.message + ')\n' + daemonTail('postgrest'))
   }
   log('the connection service is ready after ' + ready.waitedMs + 'ms')
+  if (!await postgrestAcceptsInstallKey(secrets)) {
+    log('the connection service on port ' + PORTS.postgrest + ' rejects this install\'s key, restarting it with this install\'s settings')
+    stopDaemon('postgrest')
+    await stopListenerOnPort(PORTS.postgrest, runCommand)
+    await waitForPortClosed(PORTS.postgrest, 8000)
+    startDaemon('postgrest', join(backendRoot(), 'bin', 'postgrest.exe'), [postgrestConf])
+    if (!await waitForPort(PORTS.postgrest, 30000)) {
+      throw new StartupError('تشغيل خدمة الاتصال', 'postgrest did not open port ' + PORTS.postgrest + ' after a restart\n' + daemonTail('postgrest'))
+    }
+    const afterRestart = await waitForHttpReady('http://127.0.0.1:' + PORTS.postgrest + '/', { timeoutMs: 45000, intervalMs: 300 })
+    if (!afterRestart.ok) {
+      throw new StartupError('تشغيل خدمة الاتصال', 'postgrest did not answer 200 after a restart (last HTTP ' + afterRestart.status + ' ' + afterRestart.message + ')\n' + daemonTail('postgrest'))
+    }
+    log(await postgrestAcceptsInstallKey(secrets)
+      ? 'the connection service restarted and accepts this install\'s key'
+      : 'the connection service still rejects this install\'s key after a restart')
+  }
   setState({ step: 'تشغيل البوابة', progress: 92, message: 'بنشغّل بوابة التطبيق...' })
   // البوابة بقت عملية مستقلة: بتفضل شغالة بعد ما البرنامج يقفل، والفرع بيفضل قادر يدخل
   // وحدش فاتح البرنامج على الجهاز الرئيسي.

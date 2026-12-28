@@ -217,6 +217,28 @@ function usernameEmail(username) {
   return `u-${hash}@users.egsoft.local`;
 }
 
+// اسم المستخدم اللي اتاخد قبل كده: الرسالة لازم تقول كده بالعربي بدل خطأ قاعدة بيانات
+// انجليزي (duplicate key value violates unique constraint) الشاشة بتحوّله لرسالة اتصال.
+const USERNAME_TAKEN = 'اسم المستخدم ده مستخدم بالفعل. اختار اسم مستخدم تاني.';
+
+const isDuplicateKeyError = (error) => {
+  if (!error) return false;
+  if (error.code === '23505') return true;
+  return /duplicate key value violates unique constraint/i.test(String(error.message || ''));
+};
+
+// صف auth.users اللي مالوش بروفايل في app_users (زي «نادر» اللي كان بيتزرع مع بيانات العرض
+// وبعدين البروفايل بتاعه اتمسح): بيمسك الإيميل المشتق من اسم المستخدم، فأي محاولة إنشاء
+// بنفس الاسم كانت بتفشل للأبد. بنستخدم الصف ده بدل ما نعمل واحد جديد.
+async function existingAuthUser(email) {
+  const { rows } = await pool.query(
+    `select u.id, exists (select 1 from public.app_users a where a.id = u.id) as has_profile
+       from auth.users u where u.email = $1 limit 1`,
+    [email],
+  );
+  return rows[0] || null;
+}
+
 function publicUser(row) {
   return {
     id: row.id,
@@ -446,15 +468,29 @@ async function handleUserAdmin(req, res) {
       const guard = ownerOnlyGuard(permissions);
       if (guard) return sendJson(res, 403, { error: guard });
 
+      const email = usernameEmail(username);
+      const existing = await existingAuthUser(email);
+      // الاسم متاخد بحساب شغال: رسالة مفهومة بدل خطأ قاعدة البيانات.
+      if (existing && existing.has_profile) return sendJson(res, 400, { error: USERNAME_TAKEN });
+
       const client = await pool.connect();
       try {
         await client.query('begin');
-        const { rows: createdRows } = await client.query(
-          `insert into auth.users (id, email, raw_user_meta_data)
-           values (gen_random_uuid(), $1, $2::jsonb) returning id`,
-          [usernameEmail(username), JSON.stringify({ username, display_name: displayName })],
-        );
-        const newId = createdRows[0].id;
+        let newId = existing ? existing.id : null;
+        if (newId) {
+          // صف قديم من غير بروفايل: بنكمّل عليه بدل ما نعمل صف تاني بنفس الإيميل.
+          await client.query(
+            `update auth.users set raw_user_meta_data = $2::jsonb, updated_at = now() where id = $1`,
+            [newId, JSON.stringify({ username, display_name: displayName })],
+          );
+        } else {
+          const { rows: createdRows } = await client.query(
+            `insert into auth.users (id, email, raw_user_meta_data)
+             values (gen_random_uuid(), $1, $2::jsonb) returning id`,
+            [email, JSON.stringify({ username, display_name: displayName })],
+          );
+          newId = createdRows[0].id;
+        }
         await client.query(
           `insert into public.app_users (id, username, display_name, is_owner, is_active)
            values ($1, $2, $3, false, true)`,
@@ -476,6 +512,7 @@ async function handleUserAdmin(req, res) {
       } catch (error) {
         await client.query('rollback').catch(() => {});
         console.error('user-admin create error:', error.message);
+        if (isDuplicateKeyError(error)) return sendJson(res, 400, { error: USERNAME_TAKEN });
         return sendJson(res, 400, { error: error.message });
       } finally {
         client.release();
@@ -546,6 +583,7 @@ async function handleUserAdmin(req, res) {
       } catch (error) {
         await client.query('rollback').catch(() => {});
         console.error('user-admin update error:', error.message);
+        if (isDuplicateKeyError(error)) return sendJson(res, 400, { error: USERNAME_TAKEN });
         return sendJson(res, 400, { error: error.message });
       } finally {
         client.release();

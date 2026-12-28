@@ -28,13 +28,28 @@ export default function UsersPermissionsPage({ onBack }: Props) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // رد الخطأ من الخدمة فيه السبب الحقيقي (اسم مستخدم متاخد، أو صلاحية، أو خطأ قاعدة بيانات)،
+  // والرسالة العامة «تعذر الاتصال» كانت بتخفي السبب وتخلي المشكلة تبان مشكلة شبكة.
+  const invokeErrorMessage = useCallback(async (invokeError: unknown) => {
+    const context = (invokeError as { context?: Response } | null)?.context;
+    if (context && typeof context.clone === "function") {
+      try {
+        const body = (await context.clone().json()) as { error?: unknown };
+        const message = typeof body?.error === "string" ? body.error.trim() : "";
+        if (message && hasArabic(message)) return message;
+        if (message) console.warn("user-admin:", message);
+      } catch { /* الرد مش JSON */ }
+    }
+    return "تعذر الاتصال بخدمة المستخدمين. اتأكد من الاتصال وجرب تاني.";
+  }, []);
+
   const invokeAdmin = useCallback(async (body: Record<string, unknown>) => {
     if (!supabase) throw new Error("قاعدة البيانات غير متصلة. اتأكد من إعدادات الاتصال وجرب تاني.");
     const { data, error: invokeError } = await supabase.functions.invoke("user-admin", { body });
-    if (invokeError) throw new Error("تعذر الاتصال بخدمة المستخدمين. اتأكد من الاتصال وجرب تاني.");
+    if (invokeError) throw new Error(await invokeErrorMessage(invokeError));
     if (data?.error) throw new Error(hasArabic(data.error) ? data.error : "تعذر تنفيذ العملية على المستخدم.");
     return data;
-  }, []);
+  }, [invokeErrorMessage]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true); setError("");
