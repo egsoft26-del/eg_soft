@@ -3,6 +3,7 @@ import { describeDbError } from './dbErrors'
 import { cairoDate } from './businessDay'
 import { isMainDevice } from './deviceRole'
 import { isOwnerAccountSignedIn } from './ownerAccount'
+import { newBranchCode } from './branchCode'
 import { NEW_RESTAURANT_RPC, newRestaurantRequest, readNewRestaurantResponse } from './restaurantSignup'
 import { PASSWORD_RESETS_RPC, passwordResetsRequest, readPasswordResets, type PasswordResetRequest } from './passwordResets'
 
@@ -101,26 +102,6 @@ const IDENTITY_KEY = 'egsoft.identity'
 
 type Identity = { deviceId: string; branchCode: string; createdAt: string }
 
-// كود الفرع = جزء مشتق من بصمة الجهاز + جزء عشوائي.
-// مش من عدّاد ومش من كود المحل، فجهازين مختلفين بنفس الملف مش بياخدوا نفس الكود بالتصميم.
-// الجزء العشوائي هو اللي بيمنع التصادم فعليًا، والقيد الفريد على اللوحة + إعادة المحاولة بيقفلوا الباقي.
-const fingerprintPart = (machineId: string) => {
-  if (!machineId) return ''
-  let hash = 5381
-  for (const character of machineId) hash = ((hash * 33) ^ character.charCodeAt(0)) >>> 0
-  return hash.toString(36).toUpperCase().padStart(4, '0').slice(-4)
-}
-
-const randomPart = (length: number) => {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
-  let out = ''
-  for (let index = 0; index < length; index += 1) out += alphabet[Math.floor(Math.random() * alphabet.length)]
-  return out
-}
-
-// كود الفرع: BR- وبعده 8 حروف (11 بالشرطة). الجزء الأول من بصمة الجهاز والباقي عشوائي،
-// فجهازين مختلفين بنفس الملف ما بياخدوش نفس الكود بالتصميم.
-const newBranchCode = (machineId = '') => 'BR-' + fingerprintPart(machineId) + randomPart(machineId ? 4 : 8)
 
 const readIdentity = async (): Promise<{ identity: Identity | null; machineId: string }> => {
   const bridge = window.egsoft
@@ -152,8 +133,10 @@ export const ensureBranchIdentity = async (): Promise<SyncConfig> => {
     return config
   }
   // لو مش قادرين نقرا بصمة الجهاز، بنكمل بالجزء العشوائي لوحده بدل ما نفشل الإعداد.
-  const branchCode = existing?.branchCode || newBranchCode(machineId)
-  const identity: Identity = { deviceId: existing?.deviceId || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())), branchCode, createdAt: existing?.createdAt || new Date().toISOString() }
+  // الرقم اللي الكود بيتولد منه: رقم الجهاز نفسه، ومش بيتغيّر بعد كده.
+  const deviceId = existing?.deviceId || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()))
+  const branchCode = existing?.branchCode || newBranchCode(deviceId, machineId)
+  const identity: Identity = { deviceId, branchCode, createdAt: existing?.createdAt || new Date().toISOString() }
   await writeIdentity(identity)
   const next = { ...config, branchCode }
   saveSyncConfig(next)
@@ -397,8 +380,8 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   // لو اللوحة رفضت لأن الكود مستخدم عند فرع تاني، بنولّد كود جديد ونجرب مرة واحدة لوحدنا.
   const duplicate = !result.ok && (/duplicate|unique|already exists|مسجل/i.test(result.message) || result.status === 409)
   if (duplicate) {
-    usedCode = newBranchCode(machineId)
     const { identity: current } = await readIdentity()
+    usedCode = newBranchCode(current?.deviceId || '', machineId)
     await writeIdentity({ deviceId: current?.deviceId || String(Date.now()), branchCode: usedCode, createdAt: current?.createdAt || new Date().toISOString() })
     result = await attempt(usedCode)
   }

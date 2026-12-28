@@ -39,8 +39,11 @@ test('البرنامج بيولّد كود الفرع على شاشة إعداد
   assert.doesNotMatch(page, /<input[^>]*value=\{sync\.branchCode\}/, 'كود الفرع بقى ليه خانة كتابة')
 })
 
-test('المولّد بيكتب الشكل القديم BR-XXXXXXXX', () => {
-  assert.match(branchSync, /const newBranchCode = \(machineId = ''\) => 'BR-' \+ fingerprintPart\(machineId\) \+ randomPart\(machineId \? 4 : 8\)/)
+test('المولّد في ملفه، والكود جاي من رقم الجهاز', () => {
+  const generator = read('../src/renderer/src/lib/branchCode.ts')
+  // الكود = BR- وجزء من رقم الجهاز نفسه: جهازين ما ياخدوش نفس الكود.
+  assert.match(generator, /BR-/)
+  assert.match(generator, /deviceId/)
   // الكود المحفوظ من تسطيب قديم بيفضل زي ما هو (الترقية ما تغيّرش كود فرع اتسجل على الموقع).
-  assert.match(branchSync, /const branchCode = existing\?\.branchCode \|\| newBranchCode\(machineId\)/)
+  assert.match(branchSync, /const branchCode = existing\?\.branchCode \|\| newBranchCode\(deviceId, machineId\)/)
 })
