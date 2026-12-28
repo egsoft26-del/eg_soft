@@ -1,16 +1,23 @@
 ; ---------------------------------------------------------------------------------------------
-; اختيار دور الجهاز وقت التثبيت، وبيانات الفرع.
+; التسطيب على ثلاث خطوات: كود التثبيت، بيانات المطعم والفرع، وبعدها شريط التقدم.
 ;
-; المثبّت بيسأل مرة واحدة: الجهاز ده رئيسي ولا فرعي؟
-;   رئيسي: زي ما هو، قاعدة البيانات والخدمة بيتثبتوا على الجهاز ده، وبيسأل كمان عن اسم الفرع
-;          وعملته (أي كود عملة بيكتبه، زي EGP أو AED) عشان أول تشغيل يرفع بيانات الفرع من غير ما حد يكتبهم تاني.
-;   فرعي: بناخد كود الاتصال من الجهاز الرئيسي (egsoft://connect?url=...&key=...&branch=...&currency=...)،
-;          واسم الفرع والعملة بييجوا جوه الكود نفسه، وبعد نسخ الملفات بنشيل مجلد قاعدة البيانات
-;          من مجلد التثبيت، فالجهاز يبقى خفيف ومفيش عليه postgres ولا postgrest خالص.
+; 1) كود التثبيت: أول صفحة، وخانة نجوم. الكود هو نفسه باسورد اللايسنس، ولو غلط التسطيب مش بيكمل.
+;    بيتأكد منه قبل ما أي ملف يتنسخ، وبيتكتب إثبات في install-code.ini عشان البرنامج يفتح من
+;    غير ما يسأل تاني (src/main/installProof.ts و installGate.ts).
 ;
-; الاختيار بيتكتب في C:\ProgramData\EGSOFT\installer-device.ini، والبرنامج بيقراه أول تشغيل
+; 2) بيانات المطعم والفرع: بتتسأل مرة واحدة هنا ومش بتتغيّر من جوه البرنامج بعد كده.
+;      مطعم جديد (الجهاز الرئيسي): اسم المطعم، اسم الفرع/المكان، كود الفرع، كود العملة
+;          (أي كود بيكتبه، زي EGP أو AED).
+;      فرع تابع لمطعم موجود: كود الاتصال من الجهاز الرئيسي (egsoft://connect?url=...&key=...)،
+;          ومعاه اسم الفرع وكود الفرع. وبعد نسخ الملفات بنشيل مجلد قاعدة البيانات من مجلد
+;          التثبيت، فالجهاز يبقى خفيف ومفيش عليه postgres ولا postgrest خالص.
+;
+; 3) شريط التقدم: بيعرض الخطوات بالعربي وهي بتتنفّذ (بيحفظ البيانات، بيجهّز الجهاز، بيفتح المنفذ).
+;    تجهيز قاعدة البيانات نفسها بيحصل أول ما البرنامج يفتح، وشاشته بتعرض خطواته هناك.
+;
+; البيانات بتتكتب في C:\ProgramData\EGSOFT\installer-device.ini، والبرنامج بيقراها أول تشغيل
 ; (src/main/installerDevice.ts). مفيش شاشة جوه البرنامج بتغيّر الدور ولا العنوان ولا المفتاح
-; ولا اسم الفرع ولا عملته.
+; ولا اسم المطعم ولا اسم الفرع ولا كوده ولا عملته.
 ;
 ; الملف ده بيتضمن قبل MUI2 في السكربت اللي electron-builder بيبنيه، فمفيش أي ماكرو من MUI
 ; مستخدم هنا: عنوان الصفحة بيتكتب مباشرة في كنترولات الهيدر (1037 و 1038).
@@ -19,6 +26,11 @@
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "WinMessages.nsh"
+
+; شريط التقدم: بيتعرض بالتفاصيل مفتوحة، وكل خطوة بتتكتب بالعربي قبل ما تتنفّذ
+; (customInstall تحت). شكل الشريط ملوّن زي برامج التسطيب المعروفة.
+ShowInstDetails show
+!define MUI_INSTFILESPAGE_PROGRESSBAR colored
 
 !define EGSOFT_DIR "$EgsoftDataDir\EGSOFT"
 !define EGSOFT_DEVICE_INI "$EgsoftDataDir\EGSOFT\installer-device.ini"
@@ -61,6 +73,14 @@ Var EgsoftRole
 Var EgsoftLink
 Var EgsoftBranch
 Var EgsoftCurrency
+; بيانات المطعم والفرع اللي بتتسأل هنا مرة واحدة ومش بتتغيّر من جوه البرنامج بعد كده.
+Var EgsoftRestaurantLabel
+Var EgsoftRestaurantInput
+Var EgsoftRestaurant
+Var EgsoftBranchCodeLabel
+Var EgsoftBranchCodeInput
+Var EgsoftBranchCode
+Var EgsoftSetupMode
 
 ; ---------------------------------------------------------------------------------------------
 ; كود التثبيت: أول صفحة في المثبّت.
@@ -250,20 +270,21 @@ FunctionEnd
   Page custom EgsoftDevicePageCreate EgsoftDevicePageLeave
 !macroend
 
-; كل دور بيشوف خاناته هو بس، والباقي بيتشال من الصفحة خالص (مش بيتعطّل):
-; الرئيسي: اسم الفرع وكود العملة. الفرعي: كود الاتصال. عشان الصفحة تفضل قصيرة ومفيش حاجة زيادة.
+; كل اختيار بيشوف خاناته هو بس، والباقي بيتشال من الصفحة خالص (مش بيتعطّل):
+; مطعم جديد: اسم المطعم وكود العملة. فرع تابع لمطعم موجود: كود الاتصال.
+; اسم الفرع وكود الفرع بيتسألوا في الحالتين، فالصفحة تفضل قصيرة ومفيش خانة زيادة.
 Function EgsoftRoleChanged
   ${NSD_GetState} $EgsoftRoleSub $0
   ${If} $0 == ${BST_CHECKED}
-    ShowWindow $EgsoftBranchLabel ${SW_HIDE}
-    ShowWindow $EgsoftBranchInput ${SW_HIDE}
+    ShowWindow $EgsoftRestaurantLabel ${SW_HIDE}
+    ShowWindow $EgsoftRestaurantInput ${SW_HIDE}
     ShowWindow $EgsoftCurrencyLabel ${SW_HIDE}
     ShowWindow $EgsoftCurrencyInput ${SW_HIDE}
     ShowWindow $EgsoftLinkLabel ${SW_SHOW}
     ShowWindow $EgsoftLinkInput ${SW_SHOW}
   ${Else}
-    ShowWindow $EgsoftBranchLabel ${SW_SHOW}
-    ShowWindow $EgsoftBranchInput ${SW_SHOW}
+    ShowWindow $EgsoftRestaurantLabel ${SW_SHOW}
+    ShowWindow $EgsoftRestaurantInput ${SW_SHOW}
     ShowWindow $EgsoftCurrencyLabel ${SW_SHOW}
     ShowWindow $EgsoftCurrencyInput ${SW_SHOW}
     ShowWindow $EgsoftLinkLabel ${SW_HIDE}
@@ -371,14 +392,19 @@ Function EgsoftDevicePageCreate
   StrCpy $EgsoftLink ""
   StrCpy $EgsoftBranch ""
   StrCpy $EgsoftCurrency "EGP"
+  StrCpy $EgsoftRestaurant ""
+  StrCpy $EgsoftBranchCode ""
   ReadINIStr $0 "${EGSOFT_DEVICE_INI}" "device" "role"
   ${If} $0 == ""
     ; نسخة اتنصبت قبل التغيير ده: بناخد الدور اللي البرنامج شغال بيه دلوقتي.
     ReadINIStr $0 "${EGSOFT_ROLE_MARKER}" "device" "role"
   ${EndIf}
+  ReadINIStr $EgsoftRestaurant "${EGSOFT_DEVICE_INI}" "device" "restaurantName"
+  ReadINIStr $EgsoftBranchCode "${EGSOFT_DEVICE_INI}" "device" "branchCode"
   ${If} $0 == "sub"
     StrCpy $EgsoftRole "sub"
     ReadINIStr $EgsoftLink "${EGSOFT_DEVICE_INI}" "device" "link"
+    ReadINIStr $EgsoftBranch "${EGSOFT_DEVICE_INI}" "device" "branchName"
   ${Else}
     ReadINIStr $EgsoftBranch "${EGSOFT_DEVICE_INI}" "device" "branchName"
     ReadINIStr $1 "${EGSOFT_DEVICE_INI}" "device" "currency"
@@ -397,13 +423,13 @@ Function EgsoftDevicePageCreate
 
   ; عنوان الصفحة في شريط الهيدر، والسؤال نفسه تحته مباشرة. مفيش شرح زيادة على الصفحة.
   GetDlgItem $0 $HWNDPARENT 1037
-  SendMessage $0 ${WM_SETTEXT} 0 "STR:نوع الجهاز"
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:بيانات المطعم والفرع"
   GetDlgItem $0 $HWNDPARENT 1038
-  SendMessage $0 ${WM_SETTEXT} 0 "STR:الجهاز ده رئيسي ولا فرعي؟"
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:البيانات دي بتتكتب هنا مرة واحدة ومش بتتغيّر من جوه البرنامج."
 
-  ${NSD_CreateRadioButton} 0 0 100% 12u "جهاز رئيسي (Main)"
+  ${NSD_CreateRadioButton} 0 0 100% 12u "مطعم جديد (قاعدة البيانات على الجهاز ده)"
   Pop $EgsoftRoleMain
-  ${NSD_CreateRadioButton} 0 16u 100% 12u "جهاز فرعي (Sub)"
+  ${NSD_CreateRadioButton} 0 16u 100% 12u "فرع تابع لمطعم موجود (بيتصل بالجهاز الرئيسي)"
   Pop $EgsoftRoleSub
 
   ${If} $EgsoftRole == "sub"
@@ -412,15 +438,26 @@ Function EgsoftDevicePageCreate
     ${NSD_Check} $EgsoftRoleMain
   ${EndIf}
 
-  ; خانات الجهاز الرئيسي. نفس المكان اللي فيه خانة الاتصال، فأي دور بياخد نفس المساحة من غير فراغ.
-  ${NSD_CreateLabel} 0 40u 100% 10u "اسم الفرع"
+  ; اسم المطعم: على «مطعم جديد» بس، لأن الفرع مالوش قاعدة بيانات ولا فواتير على الجهاز.
+  ${NSD_CreateLabel} 0 36u 100% 10u "اسم المطعم"
+  Pop $EgsoftRestaurantLabel
+  ${NSD_CreateText} 0 46u 100% 12u "$EgsoftRestaurant"
+  Pop $EgsoftRestaurantInput
+
+  ; اسم الفرع/المكان وكود الفرع: في الحالتين، جنب بعض عشان الصفحة تفضل قصيرة.
+  ${NSD_CreateLabel} 0 62u 48% 10u "اسم الفرع / المكان"
   Pop $EgsoftBranchLabel
-  ${NSD_CreateText} 0 50u 100% 12u "$EgsoftBranch"
+  ${NSD_CreateText} 0 72u 48% 12u "$EgsoftBranch"
   Pop $EgsoftBranchInput
-  ${NSD_CreateLabel} 0 68u 100% 10u "كود العملة"
+  ${NSD_CreateLabel} 52% 62u 48% 10u "كود الفرع"
+  Pop $EgsoftBranchCodeLabel
+  ${NSD_CreateText} 52% 72u 48% 12u "$EgsoftBranchCode"
+  Pop $EgsoftBranchCodeInput
+
+  ${NSD_CreateLabel} 0 88u 100% 10u "كود العملة"
   Pop $EgsoftCurrencyLabel
   ; قائمة قابلة للكتابة (CBS_DROPDOWN): فيها الأكواد الشائعة، والمستخدم بيكتب أي كود تاني بنفسه.
-  ${NSD_CreateComboBox} 0 78u 100% 90u
+  ${NSD_CreateComboBox} 0 98u 100% 90u
   Pop $EgsoftCurrencyInput
   ${NSD_CB_AddString} $EgsoftCurrencyInput "EGP"
   ${NSD_CB_AddString} $EgsoftCurrencyInput "SAR"
@@ -441,9 +478,9 @@ Function EgsoftDevicePageCreate
   ${NSD_SetText} $EgsoftCurrencyInput "$EgsoftCurrency"
 
   ; خانة الجهاز الفرعي بس: كود الاتصال من الجهاز الرئيسي.
-  ${NSD_CreateLabel} 0 40u 100% 10u "كود الاتصال من الجهاز الرئيسي"
+  ${NSD_CreateLabel} 0 88u 100% 10u "كود الاتصال من الجهاز الرئيسي"
   Pop $EgsoftLinkLabel
-  ${NSD_CreateText} 0 50u 100% 12u "$EgsoftLink"
+  ${NSD_CreateText} 0 98u 100% 12u "$EgsoftLink"
   Pop $EgsoftLinkInput
 
   ${NSD_OnClick} $EgsoftRoleMain EgsoftRoleChanged
@@ -457,8 +494,9 @@ Function EgsoftDevicePageLeave
   ${NSD_GetState} $EgsoftRoleSub $0
   ${If} $0 == ${BST_CHECKED}
     StrCpy $EgsoftRole "sub"
+    StrCpy $EgsoftSetupMode "branch"
     ${NSD_GetText} $EgsoftLinkInput $EgsoftLink
-    StrCpy $EgsoftBranch ""
+    StrCpy $EgsoftRestaurant ""
     StrCpy $EgsoftCurrency ""
 
     ; بنشيل المسافات اللي بتيجي مع اللصق.
@@ -480,7 +518,7 @@ Function EgsoftDevicePageLeave
     ${Loop}
 
     ${If} $EgsoftLink == ""
-      MessageBox MB_ICONEXCLAMATION|MB_OK "الجهاز ده فرعي، فلازم تلصق كود الاتصال من الجهاز الرئيسي. لو الجهاز رئيسي، اختار «جهاز رئيسي»."
+      MessageBox MB_ICONEXCLAMATION|MB_OK "الجهاز ده فرع، فلازم تلصق كود الاتصال من الجهاز الرئيسي. لو المطعم جديد، اختار «مطعم جديد»."
       Abort
     ${EndIf}
 
@@ -488,7 +526,7 @@ Function EgsoftDevicePageLeave
     ; العنوان هو أول حاجة بعد علامة الاستفهام (البرنامج بيبنيه كده دايمًا).
     StrCpy $1 $EgsoftLink 21
     ${If} $1 != "egsoft://connect?url="
-      MessageBox MB_ICONEXCLAMATION|MB_OK "الكود لازم يبدأ بـ egsoft://connect?url=http://...&key=... — انسخه من شاشة «إعدادات الجهاز ده» على الجهاز الرئيسي زي ما هو."
+      MessageBox MB_ICONEXCLAMATION|MB_OK "الكود لازم يبدأ بـ egsoft://connect?url=http://...&key=... — انسخه من شاشة «إعدادات الجهاز» على الجهاز الرئيسي زي ما هو."
       Abort
     ${EndIf}
 
@@ -530,34 +568,90 @@ Function EgsoftDevicePageLeave
     ${EndIf}
   ${Else}
     StrCpy $EgsoftRole "main"
+    StrCpy $EgsoftSetupMode "new"
     StrCpy $EgsoftLink ""
 
-    ; اسم الفرع مطلوب على الجهاز الرئيسي: الرفع للوحة بيستخدمه، والبرنامج مش هيسأل عنه تاني.
-    ${NSD_GetText} $EgsoftBranchInput $EgsoftBranch
+    ; اسم المطعم: بيتحفظ في قاعدة البيانات أول تشغيل، ومفيش شاشة جوه البرنامج بتغيّره.
+    ${NSD_GetText} $EgsoftRestaurantInput $EgsoftRestaurant
     ${Do}
-      StrCpy $1 $EgsoftBranch 1
+      StrCpy $1 $EgsoftRestaurant 1
       ${If} $1 == " "
-        StrCpy $EgsoftBranch $EgsoftBranch "" 1
+        StrCpy $EgsoftRestaurant $EgsoftRestaurant "" 1
       ${Else}
         ${ExitDo}
       ${EndIf}
     ${Loop}
     ${Do}
-      StrCpy $1 $EgsoftBranch "" -1
+      StrCpy $1 $EgsoftRestaurant "" -1
       ${If} $1 == " "
-        StrCpy $EgsoftBranch $EgsoftBranch -1
+        StrCpy $EgsoftRestaurant $EgsoftRestaurant -1
       ${Else}
         ${ExitDo}
       ${EndIf}
     ${Loop}
-    ${If} $EgsoftBranch == ""
-      MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب اسم الفرع (زي «الفرع الرئيسي»). الاسم ده بيظهر على لوحة المالك، ومش هيتسأل تاني من جوه البرنامج."
+    ${If} $EgsoftRestaurant == ""
+      MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب اسم المطعم. الاسم ده بيظهر على عنوان البرنامج وعلى فاتورة العميل، ومش هيتسأل تاني من جوه البرنامج."
       Abort
     ${EndIf}
 
     ; الخانة قابلة للكتابة: بنشيل المسافات وبنحوّل الحروف لكبيرة، والفاضي يبقى EGP.
     ${NSD_GetText} $EgsoftCurrencyInput $EgsoftCurrency
     Call EgsoftCurrencyNormalize
+  ${EndIf}
+
+  ; اسم الفرع وكود الفرع: في الحالتين. الاتنين بيتحفظوا هنا ومش بيتغيّروا من جوه البرنامج.
+  ${NSD_GetText} $EgsoftBranchInput $EgsoftBranch
+  ${Do}
+    StrCpy $1 $EgsoftBranch 1
+    ${If} $1 == " "
+      StrCpy $EgsoftBranch $EgsoftBranch "" 1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${Do}
+    StrCpy $1 $EgsoftBranch "" -1
+    ${If} $1 == " "
+      StrCpy $EgsoftBranch $EgsoftBranch -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${If} $EgsoftBranch == ""
+    MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب اسم الفرع / المكان (زي «الفرع الرئيسي»). الاسم ده بيظهر على لوحة المالك، ومش هيتسأل تاني من جوه البرنامج."
+    Abort
+  ${EndIf}
+
+  ; كود الفرع: بيتشال منه المسافات بس، والحروف الكبيرة البرنامج بيعملها لما يقراه.
+  ${NSD_GetText} $EgsoftBranchCodeInput $EgsoftBranchCode
+  ${Do}
+    StrCpy $1 $EgsoftBranchCode 1
+    ${If} $1 == " "
+      StrCpy $EgsoftBranchCode $EgsoftBranchCode "" 1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${Do}
+    StrCpy $1 $EgsoftBranchCode "" -1
+    ${If} $1 == " "
+      StrCpy $EgsoftBranchCode $EgsoftBranchCode -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  StrLen $1 $EgsoftBranchCode
+  ${If} $1 == 0
+    MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب كود الفرع (زي BR-1234ABCD). الكود ده بيظهر على موقع المالك، ومش هيتغيّر بعد كده."
+    Abort
+  ${EndIf}
+  ${If} $1 < 3
+    MessageBox MB_ICONEXCLAMATION|MB_OK "كود الفرع قصير أوي: 3 حروف على الأقل."
+    Abort
+  ${EndIf}
+  ${If} $1 > 24
+    MessageBox MB_ICONEXCLAMATION|MB_OK "كود الفرع طويل أوي: 24 حرف كحد أقصى."
+    Abort
   ${EndIf}
 FunctionEnd
 
@@ -605,6 +699,9 @@ Function EgsoftEnsureFirewallRule
 FunctionEnd
 
 !macro customInstall
+  ; خطوات التسطيب بالعربي في شريط التقدم، خطوة ورا خطوة، زي برامج التسطيب المعروفة.
+  SetDetailsPrint both
+  DetailPrint "بيحفظ بيانات المطعم والفرع..."
   ; اختيار المثبّت بيتكتب في المكان اللي البرنامج بيقراه منه أول تشغيل.
   ; الملف UTF-16LE مع BOM، عشان اسم الفرع بالعربي يتقرا صح، وReadINIStr بيقراه عادي في الترقية.
   Call EgsoftDataDirInit
@@ -619,6 +716,9 @@ FunctionEnd
   FileWriteUTF16LE $0 "link=$EgsoftLink$\r$\n"
   FileWriteUTF16LE $0 "branchName=$EgsoftBranch$\r$\n"
   FileWriteUTF16LE $0 "currency=$EgsoftCurrency$\r$\n"
+  FileWriteUTF16LE $0 "restaurantName=$EgsoftRestaurant$\r$\n"
+  FileWriteUTF16LE $0 "branchCode=$EgsoftBranchCode$\r$\n"
+  FileWriteUTF16LE $0 "setupMode=$EgsoftSetupMode$\r$\n"
   FileClose $0
   Goto egsoft_ini_done
   egsoft_ini_failed:
@@ -645,13 +745,19 @@ FunctionEnd
   ; جهاز فرعي: مفيش قاعدة بيانات على الجهاز خالص. بنشيل مجلد الباك اند اللي اتنسخ مع الملفات،
   ; فالجهاز بيبقى خفيف ومفيش عليه postgres ولا postgrest.
   ${If} $EgsoftRole == "sub"
+    DetailPrint "بيجهّز الجهاز كفرع: بيشيل قاعدة البيانات المحلية..."
     RMDir /r "$INSTDIR\resources\backend"
   ${EndIf}
 
   ; الجهاز الرئيسي بس هو اللي بيستقبل اتصال الأجهزة الفرعية على المنفذ 8000.
   ${If} $EgsoftRole == "main"
+    DetailPrint "بيفتح المنفذ 8000 للأجهزة الفرعية على الشبكة المحلية..."
     Call EgsoftEnsureFirewallRule
   ${EndIf}
+
+  ; قاعدة البيانات نفسها بتتجهّز أول ما البرنامج يفتح، والشاشة بتوريه الخطوات هناك
+  ; (بيجهّز قاعدة البيانات، بيشغّل الخدمة، بيرفع بيانات الفرع).
+  DetailPrint "خلصت خطوات التسطيب. البرنامج هيكمّل تجهيز قاعدة البيانات أول ما يفتح."
 !macroend
 
 !endif

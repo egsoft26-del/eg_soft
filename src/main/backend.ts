@@ -22,6 +22,7 @@ import { readFirewallStatus } from './firewall'
 import { machineName, preferredLanAddress, probeGateway, urlForHost } from './netAddress'
 import { publishAddress, type PublishedAddress } from './mainAddress'
 import { verifyLicencePassword } from './licence-password'
+import { readInstallerDevice } from './installerDevice'
 import {
   checkOwnerPassword,
   newOwnerPassword as generateOwnerPassword,
@@ -240,6 +241,41 @@ const startDaemon = (label: string, command: string, args: string[], extraEnv?: 
 }
 
 const isDaemonRunning = (label: string) => Boolean(daemons.get(label)?.running)
+
+// اسم المطعم واسم الفرع والعملة اللي بيتكتبوا في المثبّت: المثبّت هو مصدرهم، والبرنامج
+// بيسجلهم في القاعدة مرة واحدة (ملف installer-identity-applied.txt بيمنع التكرار).
+// القاعدة الجديدة بتتنسخ باسم مطعم وفرع افتراضيين، واللي اتكتب في التسطيب بيغلبهم.
+const installerIdentityMarker = () => join(dataRoot(), 'installer-identity-applied.txt')
+
+// نص جوه استعلام SQL: علامة التنصيص بتتضاعف، وده كل اللي محتاجينه لاسم بيكتبه المستخدم.
+const sqlLiteral = (value: string) => "'" + String(value).replace(/'/g, "''") + "'"
+
+const applyInstallerIdentity = async () => {
+  const device = readInstallerDevice(dataRoot())
+  if (!device) return
+  const restaurantName = String(device.restaurantName || '').trim()
+  const branchName = String(device.branchName || '').trim()
+  const currency = String(device.currency || '').trim().toUpperCase()
+  if (!restaurantName && !branchName && !currency) return
+  const marker = installerIdentityMarker()
+  if (existsSync(marker)) return
+
+  const restaurantRow = '(select id from public.restaurants order by created_at limit 1)'
+  const statements: string[] = []
+  if (restaurantName) statements.push('update public.restaurants set name = ' + sqlLiteral(restaurantName) + ' where id = ' + restaurantRow + ';')
+  if (currency) statements.push('update public.restaurants set currency_code = ' + sqlLiteral(currency) + ' where id = ' + restaurantRow + ';')
+  if (branchName) statements.push('update public.branches set name = ' + sqlLiteral(branchName) + ' where id = (select id from public.branches order by created_at limit 1);')
+  if (!statements.length) return
+
+  setState({ step: 'بيانات المطعم والفرع', progress: 82, message: 'بنسجّل اسم المطعم والفرع اللي اتكتبوا وقت التسطيب...' })
+  const result = await psqlScript(statements.join('\n'))
+  if (result.code !== 0) {
+    log('installer identity not applied: ' + result.output.slice(-300))
+    return
+  }
+  try { writeFileSync(marker, new Date().toISOString()) } catch (error) { log('could not write installer identity marker: ' + errorMessage(error)) }
+  log('installer identity applied: restaurant=' + (restaurantName || '-') + ', branch=' + (branchName || '-') + ', currency=' + (currency || '-'))
+}
 
 const psql = (sql: string, file?: string, database = DB.name, flags: string[] = []) => runToEnd(winExe('psql'), [
   '-h', '127.0.0.1', '-p', String(PORTS.pg), '-U', 'postgres', '-d', database,
@@ -516,6 +552,10 @@ const prepareDatabase = async (remainingMs: number) => {
     const repair = await psql('', repairPath, DB.name, [])
     log('schema repair ' + (repair.code === 0 ? 'ok' : 'with errors: ' + repair.output.slice(-400)))
   }
+
+  // بيانات المطعم والفرع اللي اتكتبت في المثبّت وقت التسطيب: بتتطبق مرة واحدة على القاعدة،
+  // وبعدها أي تعديل من جوه البرنامج هو اللي ماشي (مفيش كتابة كل تشغيل).
+  await applyInstallerIdentity()
 
   // بعد ما السكيما بقت محدّثة: باسورد المالك في القاعدة هو اللي بيحدد تعرض إيه الشاشات.
   await reconcileOwnerPassword(secrets)

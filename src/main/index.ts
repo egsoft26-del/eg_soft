@@ -12,6 +12,7 @@ import { deviceRunsLocalDatabase, readInstallerDevice, writeDeviceRoleMarker } f
 import { applyFirewallRules, firewallStatusNow } from './firewall'
 import { verifyLicencePassword } from './licence-password'
 import { installCodeAccepted } from './installProof.ts'
+import { seedInstalledBranchCode } from './installerBranchCode.ts'
 import { startInstallGate } from './installGate.ts'
 import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
 import { rediscoverMain, runConnectionTest } from './connectionTest'
@@ -307,7 +308,7 @@ ipcMain.handle('egsoft:firewall-status', () => firewallStatusNow(readBackendConf
 ipcMain.handle('egsoft:firewall-apply', () => applyFirewallRules(readBackendConfig().managed))
 ipcMain.on('egsoft:installer-device', (event) => {
   event.returnValue = installerDevice
-    ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, branchName: installerDevice.branchName, currency: installerDevice.currency, problem: installerDevice.problem }
+    ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, branchName: installerDevice.branchName, currency: installerDevice.currency, restaurantName: installerDevice.restaurantName, branchCode: installerDevice.branchCode, setupMode: installerDevice.setupMode, problem: installerDevice.problem }
     : null
 })
 ipcMain.handle('egsoft:backend-state', () => backendState())
@@ -577,6 +578,9 @@ app.whenReady().then(async () => {
     app.quit()
     return
   }
+  // كود الفرع اللي اتكتب في المثبّت: بيتحفظ في ملف الهوية أول تشغيل، فالبرنامج ما يولّدش
+  // كود تاني مكانه. لو الملف فيه كود بالفعل، القديم بيفضل زي ما هو.
+  seedInstalledBranchCode(identityPath(), installerDevice?.branchCode || '', machineFingerprint())
   // علامة الدور: المثبّت بيقراها في الترقية لو مفيش ملف اختيار.
   writeDeviceRoleMarker(dataRootChoice.root, readBackendConfig().managed ? 'main' : 'sub')
   // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.

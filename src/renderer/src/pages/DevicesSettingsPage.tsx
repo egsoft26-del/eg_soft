@@ -336,7 +336,9 @@ export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onB
   }
 
   return <div className="devices-page" dir="rtl">
-      <RestaurantNameCard />
+      {/* اسم المطعم اللي اتكتب في المثبّت مش بيتغيّر من هنا: الخانة بتظهر بس للنسخ القديمة
+          اللي اتسطبت قبل ما المثبّت يسأل عنه. */}
+      {installed?.restaurantName ? null : <RestaurantNameCard />}
       <ShopScreensCard />
     <header className="devices-header">
       <button className="printer-back" onClick={onBack}><ArrowRight size={17}/> رجوع للوحة الإدارة</button>

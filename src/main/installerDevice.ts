@@ -18,6 +18,8 @@ import { join } from 'node:path'
 //   link=egsoft://connect?url=http://192.168.1.20:8000&key=...&branch=...&currency=EGP
 
 export type InstallerDeviceRole = 'main' | 'sub'
+// اختيار التسطيب: أول مطعم بيتبني على الجهاز ده، ولا فرع بيتصل بمطعم موجود.
+export type InstallerSetupMode = 'new' | 'branch'
 
 export type InstallerDevice = {
   role: InstallerDeviceRole
@@ -31,6 +33,11 @@ export type InstallerDevice = {
   // بيانات الفرع: الجهاز الرئيسي بيتسأل عنها وقت التثبيت، والفرعي بياخدها من كود الاتصال.
   branchName: string
   currency: string
+  // بيانات المطعم والفرع اللي اتكتبت في المثبّت مرة واحدة. البرنامج بيعرضها ومش بيغيّرها
+  // من جوه: اسم المطعم وكود الفرع (اللي بيتسجل بيه الفرع على موقع المالك).
+  restaurantName: string
+  branchCode: string
+  setupMode: InstallerSetupMode
   // رسالة للمستخدم لو الكود اللي اتقرا وقت التثبيت مش مفهوم. فاضية لو كل حاجة تمام.
   problem: string
   // مسار الملف اللي الاختيار اتقرا منه.
@@ -131,6 +138,12 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
     let values: Record<string, string>
     try { values = readIni(file) } catch { continue }
     const role: InstallerDeviceRole = values.role === 'sub' ? 'sub' : 'main'
+    // كود الفرع بيتكتب في المثبّت بحروف كبيرة؛ لو اتكتب صغير بنكبّره هنا (نفس اللي الشاشات بتعمله).
+    const branchCode = String(values.branchcode || '').trim().toUpperCase()
+    const restaurantName = String(values.restaurantname || '').trim()
+    const setupMode: InstallerSetupMode = values.setupmode === 'branch' || values.setupmode === 'new'
+      ? values.setupmode
+      : (role === 'sub' ? 'branch' : 'new')
     if (role === 'main') {
       return {
         role,
@@ -141,6 +154,9 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
         shopId: '',
         branchName: String(values.branchname || '').trim(),
         currency: normalizeCurrency(values.currency || null),
+        restaurantName,
+        branchCode,
+        setupMode,
         problem: '',
         source: file
       }
@@ -154,8 +170,13 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
       link,
       fallbackUrl: parsed?.fallbackUrl || '',
       shopId: parsed?.shopId || '',
-      branchName: parsed?.branchName || '',
-      currency: parsed?.currency || '',
+      // اسم الفرع اللي اتكتب في المثبّت بيغلب اللي جوه كود الاتصال: ده اسم المكان اللي
+      // صاحب المحل كتبه بنفسه، واللي جوه الكود اسم فرع الجهاز الرئيسي.
+      branchName: String(values.branchname || '').trim() || parsed?.branchName || '',
+      currency: normalizeCurrency(values.currency || null) || parsed?.currency || '',
+      restaurantName,
+      branchCode,
+      setupMode,
       problem: parsed ? '' : 'كود الاتصال اللي اتقرا وقت التثبيت مش مفهوم. أعد التثبيت بكود الجهاز الرئيسي.',
       source: file
     }
