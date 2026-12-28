@@ -9,6 +9,7 @@ import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/nu
 import { screenEnabled } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
 import { showMessage } from '../lib/dialogs'
+import { currentDevice, listHallAssignments, tablesForDevice } from '../lib/deviceHalls'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean
   // طلب طاولة جاي من QR: أصنافه بتتملا في السلة، والقرار بيرجع بعد الحفظ أو التراجع.
@@ -136,8 +137,18 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
         setBranchId(branch.data.id)
         const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branch.data.id).eq('is_active', true)
         if (halls.data?.length) {
-          const tableRows = await supabase.from('dining_tables').select('id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
-          if (!tableRows.error && tableRows.data) { setTables(tableRows.data as DiningTable[]); setTableId(initialTableId || tableRows.data[0]?.id || '') }
+          const tableRows = await supabase.from('dining_tables').select('id,hall_id,table_number,table_name').in('hall_id', halls.data.map(h => h.id)).eq('is_active', true).order('table_number')
+          if (!tableRows.error && tableRows.data) {
+            // نفس قاعدة شاشة الصالات: الجهاز بيفتح أوردر على طاولات صالاته بس،
+            // والجهاز اللي مفيش عليه ولا صالة بيفتح على كل الطاولات زي الأول.
+            const [identity, assignments] = await Promise.all([currentDevice(), listHallAssignments()])
+            const rows = (tableRows.data as { id: string; hall_id: string; table_number: number; table_name: string | null }[])
+              .map(row => ({ id: row.id, hallId: String(row.hall_id || ''), table_number: row.table_number, table_name: row.table_name }))
+            const mine = tablesForDevice(rows, assignments, identity.deviceId)
+            setTables(mine.map(row => ({ id: row.id, table_number: row.table_number, table_name: row.table_name })))
+            // الطاولة اللي جاية من شاشة الصالات تفضل مختارة لو هي من صالات الجهاز.
+            setTableId(initialTableId && mine.some(row => row.id === initialTableId) ? initialTableId : (mine[0]?.id || ''))
+          }
         }
       }
       if (!cats.error && cats.data) { const loadedCategories = cats.data as (Category & {partition_id:string})[]; setCategories(loadedCategories); setCategoryPartitionIds(Object.fromEntries(loadedCategories.map(row=>[row.id,row.partition_id]))); setCategory(old => old || loadedCategories[0]?.id || '') }
