@@ -7,6 +7,7 @@ import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { printHeaderName, readRestaurant } from '../lib/restaurantName'
 import { assignHallToDevice, clearHallAssignment, currentDevice, hallOwner, hallOwnerName, listHallAssignments, type HallAssignment } from '../lib/deviceHalls'
 import { askConfirm } from '../lib/dialogs'
+import { isMainDevice } from '../lib/deviceRole'
 
 // رسالة واحدة للانتظار، عشان تتشال لوحدها لما التحميل ينجح من غير ما تمسح رسالة نجاح.
 const RETRY_NOTICE = 'قاعدة البيانات لسه بتقوم، بنحاول تاني لوحدنا...'
@@ -143,7 +144,9 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       + (sheet.unknown.length ? '. على الموقع طاولات مش في الفرع ومش مطبوعة: ' + sheet.unknown.join('، ') : '') + '.')
     const warnings = []
     if (sheet.changed.length) warnings.push('أكواد طاولات اتغيرت على الموقع عن آخر مرة طبعت فيها: ' + sheet.changed.join('، ') + '. الكود القديم الملزوق مش هيفتح الطاولة، استبدله بالجديد.')
-    if (sheet.missing.length) warnings.push('الموقع مرجّعش كود للطاولات: ' + sheet.missing.join('، ') + '. دول مش مطبوعين.')
+    if (sheet.missing.length) warnings.push(isMainDevice()
+      ? 'الموقع مرجّعش كود للطاولات: ' + sheet.missing.join('، ') + '. دول مش مطبوعين.'
+      : 'الطاولات دي لسه مالهاش كود على الجهاز ده: ' + sheet.missing.join('، ') + '. افتح البرنامج على الجهاز الرئيسي واضغط «اطبع QR للطاولات» مرة، وبعدها هتظهر هنا.')
     if (warnings.length) setError(warnings.join(' '))
   }
 

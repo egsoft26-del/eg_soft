@@ -17,8 +17,8 @@ const read = (relative) => readFileSync(join(root, relative), 'utf8')
 const CONFIG_KEY = 'egsoft.sync.config'
 const MAIN_URL = 'http://desk-main:8000'
 
-const { publishBranchLink, readMainBranch, readMainShopCode, readSyncConfig, registerBranch, syncBranchFromMain, syncNow } = await import('../src/renderer/src/lib/branchSync.ts')
-const { fetchTableQrRows } = await import('../src/renderer/src/lib/tableQr.ts')
+const { publishShopCode, readMainShopCode, readSyncConfig, registerBranch, syncNow, syncShopCodeFromMain } = await import('../src/renderer/src/lib/branchSync.ts')
+const { fetchTableQrRows, readMainQrCache } = await import('../src/renderer/src/lib/tableQr.ts')
 
 const makeStorage = (entries) => {
   const map = new Map(Object.entries(entries))
@@ -36,7 +36,7 @@ const mainBranch = { shopCode: 'EE0819800E', branchId: 'branch-1', ingestKey: 'i
 
 const installedConfig = { shopCode: 'WRONGSHOP1', branchCode: 'BR-TEST0001', branchName: 'فرع الصالة' }
 
-const installBrowser = ({ role = 'sub', url = '', config = installedConfig, announce = null, bridgeExtra = {} }) => {
+const installBrowser = ({ role = 'sub', url = '', config = installedConfig, announce = null, qrCache = null, bridgeExtra = {} }) => {
   const calls = []
   globalThis.window = {
     localStorage: makeStorage(config ? { [CONFIG_KEY]: JSON.stringify(config) } : {}),
@@ -55,9 +55,12 @@ const installBrowser = ({ role = 'sub', url = '', config = installedConfig, anno
   globalThis.fetch = async (input) => {
     const address = String(input)
     calls.push(address)
-    if (address.endsWith('/gateway/branch')) {
+    if (address.endsWith('/gateway/announce')) {
       if (announce === 'offline') throw new Error('EHOSTUNREACH')
       return new Response(JSON.stringify(announce || {}), { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    if (address.endsWith('/gateway/table-qr')) {
+      return new Response(JSON.stringify(qrCache || { rows: [], changed: [], missing: [], at: '' }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
     if (address.includes('/rest/v1/rpc/sync_dining_tables')) {
       return new Response(JSON.stringify({ ok: true, created: 0, tables: [{ label: '1', url: 'https://site/#/t/abc', active: true }, { label: '2', url: 'https://site/#/t/def', active: true }] }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -85,27 +88,24 @@ test('الفرع: ولا رفع ولا تسجيل، ومفيش أي طلب عل�
 })
 
 test('الفرع: كود المحل بييجي من الرئيسي، مش من المثبّت', async () => {
-  installBrowser({ url: MAIN_URL, announce: mainBranch })
+  installBrowser({ url: MAIN_URL, announce: { shopCode: 'EE0819800E' } })
   assert.equal(readSyncConfig().shopCode, 'WRONGSHOP1')
-  const link = await syncBranchFromMain()
-  assert.equal(link.shopCode, 'EE0819800E')
+  const code = await syncShopCodeFromMain()
+  assert.equal(code, 'EE0819800E')
   assert.equal(readMainShopCode(), 'EE0819800E')
-  assert.equal(readMainBranch().branchId, 'branch-1')
   assert.equal(readSyncConfig().shopCode, 'EE0819800E', 'الفرع لسه شايل كود المثبّت')
 })
 
 test('الفرع: الرئيسي مش سامع، بيفضل على اللي معاه من غير ما يفشل', async () => {
   installBrowser({ url: MAIN_URL, announce: 'offline' })
-  const link = await syncBranchFromMain()
-  assert.equal(link, null)
-  assert.equal(readSyncConfig().shopCode, 'WRONGSHOP1')
+  const code = await syncShopCodeFromMain()
+  assert.equal(code, 'WRONGSHOP1')
   assert.equal(readMainShopCode(), '')
 })
 
 test('الفرع: الرئيسي بيرد بكود مش مفهوم، ما بيتحفظش', async () => {
-  installBrowser({ url: MAIN_URL, announce: { shopCode: '  ', branchId: '', ingestKey: '' } })
-  const link = await syncBranchFromMain()
-  assert.equal(link.branchId, '')
+  installBrowser({ url: MAIN_URL, announce: { shopCode: '  ' } })
+  await syncShopCodeFromMain()
   assert.equal(readSyncConfig().shopCode, 'WRONGSHOP1')
 })
 
@@ -115,46 +115,54 @@ test('الرئيسي: بيحتفظ بكوده وبينشره للفرع، وما
     role: 'main',
     url: MAIN_URL,
     config: { shopCode: 'EE0819800E', branchCode: 'BR-TEST0001', branchId: 'branch-1', ingestKey: 'ingest-1' },
-    announce: mainBranch,
-    bridgeExtra: { publishBranchLink: async (link) => { published.push(link); return { ok: true } } },
+    announce: { shopCode: 'SOMETHING1' },
+    bridgeExtra: { publishShopCode: async (code) => { published.push(code); return { ok: true } } },
   })
-  const link = await syncBranchFromMain()
-  assert.equal(link, null)
-  assert.equal(readSyncConfig().shopCode, 'EE0819800E')
+  const code = await syncShopCodeFromMain()
+  assert.equal(code, 'EE0819800E')
   assert.deepEqual(env.calls, [], 'الرئيسي سأل حد عن كوده')
-  await publishBranchLink()
-  assert.deepEqual(published, [{ shopCode: 'EE0819800E', branchId: 'branch-1', ingestKey: 'ingest-1', machineId: '' }])
+  publishShopCode()
+  assert.deepEqual(published, ['EE0819800E'])
 })
 
-test('الرئيسي قبل التسجيل ما بينشرش ربط ناقص، والفرع ما بينشرش أبدًا', async () => {
+test('الفرع ما بينشرش كود المحل أبدًا', async () => {
   const published = []
-  installBrowser({ role: 'main', url: MAIN_URL, config: { shopCode: 'EE0819800E', branchCode: 'BR-TEST0001' }, bridgeExtra: { publishBranchLink: async (link) => { published.push(link); return { ok: true } } } })
-  await publishBranchLink()
-  assert.deepEqual(published, [], 'الرئيسي نشر ربط قبل ما الفرع يتسجل')
-  installBrowser({ url: MAIN_URL, config: { shopCode: 'EE0819800E', branchCode: 'BR-TEST0001', branchId: 'branch-1', ingestKey: 'ingest-1' }, bridgeExtra: { publishBranchLink: async (link) => { published.push(link); return { ok: true } } } })
-  await publishBranchLink()
-  assert.deepEqual(published, [], 'الفرع نشر ربط')
+  installBrowser({ url: MAIN_URL, config: { shopCode: 'EE0819800E', branchCode: 'BR-TEST0001', branchId: 'branch-1', ingestKey: 'ingest-1' }, bridgeExtra: { publishShopCode: async (code) => { published.push(code); return { ok: true } } } })
+  publishShopCode()
+  assert.deepEqual(published, [], 'الفرع نشر كود المحل')
 })
 
-test('البوابة بتقول ربط الفرع للأجهزة الفرعية، والبرنامج الرئيسي هو اللي بيكتبه', () => {
+test('البوابة بتنشر كود المحل وأكواد الطاولات، ومفيش مفتاح رفع على الشبكة', () => {
   const gateway = read('resources/backend/gateway/server.js')
-  assert.match(gateway, /branch-link\.json/, 'البوابة مش بتقرا ربط الفرع')
-  assert.match(gateway, /'\/gateway\/branch'/, 'مفيش مسار بيرجّع ربط الفرع')
+  assert.match(gateway, /shop-code\.txt/, 'البوابة مش بتقرا كود المحل')
   assert.match(gateway, /shopCode: shopCode\(\)/, 'الهوية اللي البوابة بتقولها مالهاش كود محل')
+  assert.match(gateway, /'\/gateway\/table-qr'/, 'مفيش مسار بيرجّع أكواد الطاولات للفرع')
+  assert.doesNotMatch(gateway, /ingestKey|ingest_key/, 'البوابة بترجّع مفتاح رفع للفرع')
   const main = read('src/main/index.ts')
-  assert.match(main, /egsoft:branch-publish/)
-  assert.match(main, /role === 'sub'\) return \{ ok: false, message: 'الجهاز الفرعي ما بينشرش ربط الفرع/, 'الفرعي يقدر ينشر ربط الفرع')
+  assert.match(main, /egsoft:shop-code-publish/)
+  assert.match(main, /egsoft:table-qr-publish/)
+  assert.match(main, /role === 'sub'\) return \{ ok: false, message: 'الجهاز الفرعي ما بينشرش كود المحل/, 'الفرعي يقدر ينشر كود المحل')
+  assert.doesNotMatch(read('src/renderer/src/lib/tableQr.ts'), /p_ingest_key[\s\S]{0,200}isMainDevice/, 'الفرع بيبعت مفتاح رفع للموقع')
   const backend = read('src/main/backend.ts')
   assert.match(backend, /gatewayScriptChanged/, 'البوابة القديمة مش بتقوم بالكود الجديد')
 })
 
-test('ورقة أكواد الطاولات: بتتطبع من الفرع بربط الرئيسي، مش مرفوضة', async () => {
-  const env = installBrowser({ url: MAIN_URL, announce: mainBranch })
-  const sheet = await fetchTableQrRows(['1', '2'])
+test('ورقة أكواد الطاولات: الفرع بيرسمها من كاش الرئيسي، ومن غير أي طلب للموقع', async () => {
+  const cache = { rows: [{ label: '1', url: 'https://site/#/t/abc', active: true }, { label: '2', url: 'https://site/#/t/def', active: true }], changed: [], missing: [], at: '2026-12-28T16:00:00.000Z' }
+  const env = installBrowser({ url: MAIN_URL, qrCache: cache })
+  const sheet = await fetchTableQrRows(['1', '2', '3'])
   assert.equal(sheet.ok, true, sheet.message)
   assert.equal(sheet.rows.length, 2)
-  const call = env.calls.find(url => url.includes('/rest/v1/rpc/sync_dining_tables'))
-  assert.ok(call, 'الفرع ما طلبش الأكواد من الموقع: ' + env.calls.join(', '))
+  assert.deepEqual(sheet.missing, ['3'], 'الطاولة اللي مش في الكاش المفروض تتقال')
+  assert.equal(readMainQrCache().rows.length, 2)
+  assert.deepEqual(env.calls.filter(url => url.includes('/rest/v1')), [], 'الفرع كلّم الموقع: ' + env.calls.join(', '))
+})
+
+test('ورقة أكواد الطاولات: الفرع من غير كاش بيقول إنها بتتجهّز على الرئيسي', async () => {
+  installBrowser({ url: MAIN_URL, qrCache: { rows: [], changed: [], missing: [], at: '' } })
+  const sheet = await fetchTableQrRows(['1'])
+  assert.equal(sheet.ok, false)
+  assert.match(sheet.message, /الجهاز الرئيسي/)
 })
 
 test('ورقة أكواد الطاولات: شاشة الصالات فيها طباعة وحفظ PDF من أي جهاز', () => {

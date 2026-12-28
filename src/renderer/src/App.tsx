@@ -14,7 +14,8 @@ import DeviceOrderRelay from './components/DeviceOrderRelay'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
 import StartupGate from './pages/StartupGate'
 import ScreenBoundary from './components/ScreenBoundary'
-import { startBranchSync, syncBranchFromMain } from './lib/branchSync'
+import { startBranchSync, syncShopCodeFromMain } from './lib/branchSync'
+import { startTableQrCache } from './lib/tableQr'
 import { startMenuPush } from './lib/menuPush'
 import { startOrderDetailPoll } from './lib/orderDetails'
 import { setOwnerAccountSignedIn } from './lib/ownerAccount'
@@ -244,12 +245,15 @@ export default function App() {
   // رفع ملخص الفرع للوحة المالك: كل ساعة، وبعد إقفال اليوم، ولما اللوحة تطلب، ولما النت يرجع.
   useEffect(() => {
     const stop = startBranchSync()
-    // الفرع بياخد ربط الفرع (كود المحل ورقم الفرع) من الرئيسي مع الفتح، ومرة تانية بعد شوية
-    // لو الرئيسي كان لسه بيقوم.
-    void syncBranchFromMain()
-    const retry = window.setTimeout(() => { void syncBranchFromMain() }, 20000)
+    // الفرع بياخد كود المحل من الرئيسي مع الفتح، ومرة تانية بعد شوية لو الرئيسي كان لسه بيقوم.
+    void syncShopCodeFromMain()
+    const retry = window.setTimeout(() => { void syncShopCodeFromMain() }, 20000)
     return () => { window.clearTimeout(retry); stop() }
   }, [])
+
+  // أكواد طاولات الفرع: الرئيسي بيجيبها من الموقع ويحفظها للأجهزة التانية، فأي جهاز يطبع
+  // ورقة الأكواد من غير ما يبقى هو مربوط بالموقع.
+  useEffect(() => startTableQrCache(), [])
 
   // منيو الموقع بيشيل نسبة الخدمة والضريبة مع كل صنف، والنسب دي بتتحسب من قواعد المحل.
   // الرفع بيبدأ مع البرنامج نفسه (مش مع شاشة المنيو بس)، فأول ما النسب تتغير الموقع

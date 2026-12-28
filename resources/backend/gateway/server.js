@@ -82,27 +82,33 @@ function machineName() {
   }
 }
 
-// ربط الفرع بموقع المالك: البرنامج الرئيسي بيكتبه في الملف ده بعد ما يسجّل الفرع (كود المحل،
-// ورقم الفرع ومفتاحه، ورقم الجهاز المعتمد). الجهاز الفرعي بيقراه من هنا عشان يبقى معاه نفس
-// اللي الرئيسي معاه: كود محل صح، وأكواد طاولات تتطبع منه زي ما بتتطبع من الرئيسي.
-// الملف بيتقري مع كل طلب، فالجديد بيوصل للفرع من غير إعادة تشغيل البوابة.
-function branchLink() {
+// كود المحل اللي على موقع المالك: البرنامج الرئيسي بيكتبه في الملف ده بعد ما يسجّل المطعم،
+// والجهاز الفرعي بياخده من هنا عشان يبقى معاه نفس الكود اللي الموقع عارفه بدل كود من المثبّت.
+// الملف بيتقري مع كل طلب، فالكود بيوصل للفرع من غير إعادة تشغيل البوابة.
+function shopCode() {
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'branch-link.json'), 'utf8'));
-    return {
-      shopCode: String(raw.shopCode || '').trim().toUpperCase(),
-      branchId: String(raw.branchId || '').trim(),
-      ingestKey: String(raw.ingestKey || '').trim(),
-      machineId: String(raw.machineId || '').trim(),
-    };
+    const code = fs.readFileSync(path.join(__dirname, 'shop-code.txt'), 'utf8').trim().toUpperCase();
+    return /^[A-Z0-9-]{4,32}$/.test(code) ? code : '';
   } catch {
-    return { shopCode: '', branchId: '', ingestKey: '', machineId: '' };
+    return '';
   }
 }
 
-function shopCode() {
-  const code = branchLink().shopCode;
-  return /^[A-Z0-9-]{4,32}$/.test(code) ? code : '';
+// أكواد طاولات الفرع زي ما الرئيسي جابها من الموقع: الاسم والرابط والحالة، ومعه اللي اتغيّر
+// واللي لسه مالوش كود. الفرع بيرسم الورقة منها، فمافيش أي مفتاح رفع بيعدّي على الشبكة.
+// الملف بيتقري مع كل طلب، فالورقة على الفرع بتتحدّث أول ما الرئيسي يحدّثها.
+function tableQr() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'table-qr.json'), 'utf8'));
+    return {
+      rows: Array.isArray(raw.rows) ? raw.rows : [],
+      changed: Array.isArray(raw.changed) ? raw.changed : [],
+      missing: Array.isArray(raw.missing) ? raw.missing : [],
+      at: String(raw.at || ''),
+    };
+  } catch {
+    return { rows: [], changed: [], missing: [], at: '' };
+  }
 }
 
 function identity() {
@@ -640,9 +646,9 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/functions/v1/user-admin') return await handleUserAdmin(req, res);
     // هوية الجهاز: الفرع بيسأل عنها وهو بيدوّر على الرئيسي في الشبكة.
     if (url.pathname === '/gateway/announce') return sendJson(res, 200, identity());
-    // ربط الفرع: الفرع بياخد منه رقم الفرع ومفتاحه وكود المحل، عشان يشتغل بنفس بيانات
-    // الرئيسي (زي ورقة أكواد الطاولات) من غير ما يبقى مربوط بالموقع بنفسه.
-    if (url.pathname === '/gateway/branch') return sendJson(res, 200, branchLink());
+    // أكواد طاولات الفرع اللي الرئيسي جابها من الموقع: الفرع بيرسم ورقة QR منها،
+    // من غير أي مفتاح ولا طلب للموقع من جهاز الفرع.
+    if (url.pathname === '/gateway/table-qr') return sendJson(res, 200, tableQr());
     if (url.pathname === '/health') {
       // الاختبار الحقيقي اللي الكاشير بيعمله: الجهاز بيرد؟ الخدمة هي خدمة البرنامج؟
       // المفتاح مقبول؟ قاعدة البيانات شغالة؟ الخدمة بترد 200 حتى لو القاعدة واقعة،

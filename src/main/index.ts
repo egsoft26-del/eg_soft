@@ -383,21 +383,37 @@ ipcMain.handle('egsoft:identity-read', () => {
     return { ok: true, machineId: current, storedMachineId: stored, foreign, identity: { deviceId: String(parsed.deviceId || ''), branchCode: String(parsed.branchCode || ''), createdAt: String(parsed.createdAt || ''), machineId: stored } }
   } catch (error) { return { ok: false, machineId: machineFingerprint(), identity: null, message: String(error) } }
 })
-// ربط الفرع اللي على موقع المالك: الرئيسي بيكتبه في مجلد البوابة، والبوابة بترجّعه للفرع في
-// /gateway/branch. الفرعي ما بيكتبش هنا أبدًا: هو بياخد الربط من الرئيسي مش العكس.
-ipcMain.handle('egsoft:branch-publish', (_event, link: { shopCode?: string; branchId?: string; ingestKey?: string; machineId?: string }) => {
+// كود المحل اللي على موقع المالك: الرئيسي بيكتبه في مجلد البوابة (والبوابة بترجّعه للفرع في
+// /gateway/announce). الفرعي ما بيكتبش هنا أبدًا: هو بياخد الكود من الرئيسي مش العكس.
+ipcMain.handle('egsoft:shop-code-publish', (_event, code: string) => {
   try {
     const device = readInstallerDevice(dataRootPath())
-    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش ربط الفرع.' }
-    const shopCode = String(link?.shopCode || '').trim().toUpperCase()
-    const branchId = String(link?.branchId || '').trim()
-    const ingestKey = String(link?.ingestKey || '').trim()
-    const machineId = String(link?.machineId || '').trim()
-    if (!/^[A-Z0-9-]{4,32}$/.test(shopCode)) return { ok: false, message: 'كود المحل مش مفهوم.' }
-    if (!branchId || !ingestKey) return { ok: false, message: 'الفرع لسه ما اتسجلش على الموقع.' }
+    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش كود المحل.' }
+    const clean = String(code || '').trim().toUpperCase()
+    if (!/^[A-Z0-9-]{4,32}$/.test(clean)) return { ok: false, message: 'كود المحل مش مفهوم.' }
     const dir = join(dataRootPath(), 'gateway')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'branch-link.json'), JSON.stringify({ shopCode, branchId, ingestKey, machineId, publishedAt: new Date().toISOString() }), 'utf8')
+    writeFileSync(join(dir, 'shop-code.txt'), clean, 'utf8')
+    return { ok: true, message: '' }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+})
+// أكواد طاولات الفرع اللي الرئيسي جابها من الموقع: بتتحفظ في مجلد البوابة، والفرع بيقراها من
+// /gateway/table-qr ويرسم الورقة بنفسه. مفيش مفتاح رفع ولا رقم فرع بيتبعت للفرع.
+ipcMain.handle('egsoft:table-qr-publish', (_event, payload: { rows?: unknown[]; changed?: unknown[]; missing?: unknown[] }) => {
+  try {
+    const device = readInstallerDevice(dataRootPath())
+    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش أكواد الطاولات.' }
+    const rows = (Array.isArray(payload?.rows) ? payload.rows : [])
+      .map(row => row as Record<string, unknown>)
+      .map(row => ({ label: String(row?.label || '').trim(), url: String(row?.url || '').trim(), active: row?.active !== false }))
+      .filter(row => row.label && row.url)
+    const changed = (Array.isArray(payload?.changed) ? payload.changed : []).map(value => String(value))
+    const missing = (Array.isArray(payload?.missing) ? payload.missing : []).map(value => String(value))
+    const dir = join(dataRootPath(), 'gateway')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'table-qr.json'), JSON.stringify({ rows, changed, missing, at: new Date().toISOString() }), 'utf8')
     return { ok: true, message: '' }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }

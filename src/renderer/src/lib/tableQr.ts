@@ -1,5 +1,6 @@
-import { currentMachineId, readMainBranch, readSyncConfig, syncBranchFromMain, syncRegistered, syncRpc } from './branchSync'
+import { currentMachineId, readMainShopCode, readSyncConfig, syncRegistered, syncRpc } from './branchSync'
 import { isMainDevice } from './deviceRole'
+import { supabase } from './supabase'
 import { qrSvg } from './qr'
 
 // جدول أكواد QR للطاولات: كل طاولة ليها كود بيودي على صفحة الطاولة على الموقع،
@@ -67,22 +68,86 @@ const failureText = (message: string, status: number, data: unknown) => {
 // بأرقامها وتوكنها ورابطها الجاهز. اللي اتقفل من اللوحة بيرجع active=false.
 // الدالة دي على لوحة الموقع (زي دوال طلبات الطاولات)، مش على قاعدة الجهاز:
 // القاعدة المحلية مالهاش توكنات ولا روابط صفحات.
+// أكواد الطاولات اللي الرئيسي جابها من الموقع وبيشاركها مع باقي الأجهزة: الاسم والرابط والحالة،
+// ومعه اللي اتغيّر واللي لسه مالوش كود. الفرع بيرسم الورقة من الكاش ده، فمافيش مفتاح رفع ولا رقم
+// فرع بيعدّي على الشبكة، والفرع ما بيكلّمش الموقع أبدًا.
+const MAIN_QR_KEY = 'egsoft.tableqr.main'
+const QR_REFRESH_EVERY = 15 * 60 * 1000
+
+export type MainQrCache = { rows: TableQrRow[]; changed: string[]; missing: string[]; at: string }
+
+const cleanCache = (value: unknown): MainQrCache | null => {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  const rows = (Array.isArray(raw.rows) ? raw.rows : []).map(row => row as Record<string, unknown>).map(row => ({
+    label: String(row?.label || '').trim(),
+    url: String(row?.url || '').trim(),
+    active: row?.active !== false,
+  })).filter(row => row.label && row.url)
+  const list = (value: unknown) => (Array.isArray(value) ? value.map(item => String(item)) : [])
+  return { rows, changed: list(raw.changed), missing: list(raw.missing), at: String(raw.at || '') }
+}
+
+export const readMainQrCache = (): MainQrCache | null => {
+  if (typeof window === 'undefined') return null
+  try { return cleanCache(JSON.parse(window.localStorage.getItem(MAIN_QR_KEY) || 'null')) } catch { return null }
+}
+
+// آخر طلب للرئيسي: لو الكاش مش موجود (أول مرة على الفرع) بنسأله عليه مرة واحدة.
+const pullMainQrCache = async (): Promise<MainQrCache | null> => {
+  const installed = window.egsoft?.installerDevice
+  const base = String(window.localStorage.getItem('egsoft.server.url') || installed?.url || '').replace(/\/+$/, '')
+  if (!base) return readMainQrCache()
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 4000)
+  try {
+    const response = await fetch(base + '/gateway/table-qr', { signal: controller.signal })
+    if (!response.ok) return readMainQrCache()
+    const next = cleanCache(await response.json())
+    if (!next) return readMainQrCache()
+    if (next.rows.length) {
+      try { window.localStorage.setItem(MAIN_QR_KEY, JSON.stringify(next)) } catch { /* مساحة ممتلئة */ }
+      return next
+    }
+    return readMainQrCache() || next
+  } catch { return readMainQrCache() } finally { window.clearTimeout(timer) }
+}
+
+// ورقة من كاش الرئيسي: نفس الفلترة والتحذيرات اللي بتتعمل على الرئيسي، بس من غير أي طلب للموقع.
+const rowsFromMainCache = (cleaned: string[], cache: MainQrCache | null): TableQrFetch => {
+  if (!cache || !cache.rows.length) {
+    return emptyFetch('أكواد الطاولات بتتجهّز على الجهاز الرئيسي. افتح البرنامج عليه مرة واضغط «اطبع QR للطاولات» هناك، وبعدها الورقة هتتطبع من هنا زي ما بتتطبع منه.')
+  }
+  const mine = new Set(cleaned)
+  const rows = cache.rows.filter(row => mine.has(row.label))
+  const returned = new Set(rows.map(row => row.label))
+  const missing = cleaned.filter(label => !returned.has(label))
+  const unknown = cache.rows.filter(row => !mine.has(row.label)).map(row => row.label)
+  const cacheKey = readSyncConfig().branchId || readMainShopCode() || 'main'
+  const printed = readUrlCache()[cacheKey] || {}
+  const changed = rows.filter(row => printed[row.label] && printed[row.label] !== row.url).map(row => row.label)
+  const remember = () => {
+    const stored = readUrlCache()
+    const next: Record<string, string> = { ...(stored[cacheKey] || {}) }
+    for (const row of rows) next[row.label] = row.url
+    stored[cacheKey] = next
+    writeUrlCache(stored)
+  }
+  return { ok: true, rows, created: 0, message: '', missing, changed, unknown, remember }
+}
+
 export const fetchTableQrRows = async (labels: string[]): Promise<TableQrFetch> => {
   const config = readSyncConfig()
-  // الفرع ما بيسجّلش على الموقع، فبياخد ربط الفرع من الرئيسي: رقم الفرع ومفتاحه ورقم الجهاز
-  // المعتمد. بكده ورقة الأكواد بتتطبع من أي جهاز في المحل، مش من الجهاز اللي اتسجل بس.
-  const linked = syncRegistered(config) ? null : (isMainDevice() ? null : (readMainBranch() || await syncBranchFromMain()))
-  const branchId = linked?.branchId || config.branchId
-  const ingestKey = linked?.ingestKey || config.ingestKey
-  const machineId = linked?.machineId || await currentMachineId()
-  if (!branchId || !ingestKey) return emptyFetch('الفرع لسه مش مربوط بحساب صاحب المطعم على الموقع، فمفيش أكواد تتطبع. اربط الفرع من شاشة الأجهزة وبعدها اضغط الزرار تاني.')
   const cleaned = labels.map(label => String(label).trim()).filter(Boolean)
   if (!cleaned.length) return emptyFetch('مفيش طاولات مسجلة في الفرع، فمفيش أكواد تتطبع. ضيف الطاولات الأول.')
+  // الفرع: الورقة من كاش الرئيسي، من غير أي مفتاح ولا طلب للموقع.
+  if (!isMainDevice()) return rowsFromMainCache(cleaned, readMainQrCache() || await pullMainQrCache())
+  if (!syncRegistered(config)) return emptyFetch('الفرع لسه مش مربوط بحساب صاحب المطعم على الموقع، فمفيش أكواد تتطبع. اربط الفرع من شاشة الأجهزة وبعدها اضغط الزرار تاني.')
   try {
     const result = await syncRpc('sync_dining_tables', {
-      p_branch_id: branchId,
-      p_ingest_key: ingestKey,
-      p_machine_id: machineId,
+      p_branch_id: config.branchId,
+      p_ingest_key: config.ingestKey,
+      p_machine_id: await currentMachineId(),
       p_labels: cleaned,
     })
     if (!result.ok) return emptyFetch(failureText(result.message, result.status, result.data))
@@ -103,17 +168,52 @@ export const fetchTableQrRows = async (labels: string[]): Promise<TableQrFetch> 
     const unknown = siteRows.filter(row => !mine.has(row.label)).map(row => row.label)
     // مقارنة بأكواد آخر طبعة على الجهاز ده: أي كود اتغير بيبقى ملزوق على طاولة ومش شغال.
     const cache = readUrlCache()
-    const printed = cache[branchId] || {}
+    const printed = cache[config.branchId] || {}
     const changed = rows.filter(row => printed[row.label] && printed[row.label] !== row.url).map(row => row.label)
     const remember = () => {
       const cache = readUrlCache()
-      const next: Record<string, string> = { ...(cache[branchId] || {}) }
+      const next: Record<string, string> = { ...(cache[config.branchId] || {}) }
       for (const row of rows) next[row.label] = row.url
-      cache[branchId] = next
+      cache[config.branchId] = next
       writeUrlCache(cache)
     }
+    // الرئيسي بينشر اللي جابه من الموقع، فأي جهاز تاني في المحل يرسم نفس الورقة منه.
+    void window.egsoft?.publishTableQr?.({ rows, changed, missing })
     return { ok: true, rows, created: Number(body.created || 0) || 0, message: '', missing, changed, unknown, remember }
   } catch (error) { return emptyFetch(error instanceof Error ? error.message : String(error)) }
+}
+
+// أرقام كل طاولات الفرع الشغالة، من قاعدة البرنامج.
+const branchTableLabels = async (): Promise<string[]> => {
+  if (!supabase) return []
+  const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+  const branchId = String((branch.data as { id?: string } | null)?.id || '')
+  if (!branchId) return []
+  const halls = await supabase.from('dining_halls').select('id').eq('branch_id', branchId)
+  const hallIds = ((halls.data || []) as { id: string }[]).map(row => String(row.id))
+  if (!hallIds.length) return []
+  const tables = await supabase.from('dining_tables').select('table_number').in('hall_id', hallIds).eq('is_active', true)
+  return ((tables.data || []) as { table_number: number }[]).map(row => String(row.table_number)).filter(Boolean)
+}
+
+// الرئيسي بيحدّث الكاش اللي الأجهزة التانية بتطبع منه: مع الفتح، وكل ربع ساعة. الطاولة اللي
+// بتتضاف على الفرع بتوصل الموقع مع أول تحديث للرئيسي، وبعدها بتظهر في الورقة على أي جهاز.
+export const startTableQrCache = () => {
+  if (typeof window === 'undefined' || !isMainDevice()) return () => {}
+  let stopped = false
+  const run = async () => {
+    if (stopped) return
+    try {
+      const config = readSyncConfig()
+      if (!syncRegistered(config)) return
+      const labels = await branchTableLabels()
+      if (!labels.length) return
+      await fetchTableQrRows(labels)
+    } catch { /* الشبكة أو الموقع مش سامعين: التحديث اللي بعده */ }
+  }
+  void run()
+  const timer = window.setInterval(() => { void run() }, QR_REFRESH_EVERY)
+  return () => { stopped = true; window.clearInterval(timer) }
 }
 
 // الأكواد المتقفلة من اللوحة ما بتتطبعش، عشان ما حدش يلزق كود مش شغال.
