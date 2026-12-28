@@ -14,6 +14,8 @@ import {
   runWithRetries,
   sleep,
   StartupError,
+  stopListenerOnPort,
+  waitForHttpReady,
   type RetryInfo
 } from './startup'
 import { registerDatabaseAutostart } from './autostart-db'
@@ -221,6 +223,9 @@ const runToEnd = (command: string, args: string[], extraEnv?: NodeJS.ProcessEnv)
   child.on('error', error => resolve({ code: -1, output: String(error) }))
   child.on('close', code => resolve({ code: code ?? -1, output: decodeOutput(Buffer.concat(chunks)) }))
 })
+
+// نفس المشغّل، بشكل بسيط تستخدمه أدوات الشبكة (netstat / taskkill).
+const runCommand = (command: string, args: string[]) => runToEnd(command, args)
 
 const startDaemon = (label: string, command: string, args: string[], extraEnv?: NodeJS.ProcessEnv) => {
   // بنقرا مخرجات الخدمة بدل ما نرميها: من غيرها السبب الحقيقي للفشل ماكانش بيوصل لا للشاشة ولا للوج.
@@ -664,7 +669,7 @@ export const markOwnerPasswordChanged = () => {
 
 const writeConfigs = (secrets: Secrets) => {
   const postgrestConf = join(dataRoot(), 'postgrest.conf')
-  writeFileSync(postgrestConf, [
+  const nextPostgrestConf = [
     'db-uri = "postgres://authenticator:' + secrets.authenticatorPassword + '@127.0.0.1:' + PORTS.pg + '/' + DB.name + '"',
     'db-schemas = "public"',
     'db-anon-role = "anon"',
@@ -672,7 +677,12 @@ const writeConfigs = (secrets: Secrets) => {
     'server-host = "127.0.0.1"',
     'server-port = ' + PORTS.postgrest,
     'db-pool = 10'
-  ].join('\n'))
+  ].join('\n')
+  // إعداد خدمة الاتصال اتغير (تنصيب جديد بعد مسح، أو أسرار جديدة): الخدمة الشغالة من قبل
+  // مش بتاعة التنصيب ده، ومفتاحها وباسورد قاعدتها قديمين، فلازم تتقفل وتقوم من جديد.
+  const previousPostgrestConf = existsSync(postgrestConf) ? readFileSync(postgrestConf, 'utf8') : ''
+  const postgrestConfChanged = previousPostgrestConf !== nextPostgrestConf
+  writeFileSync(postgrestConf, nextPostgrestConf)
 
   const gatewayDir = join(dataRoot(), 'gateway')
   mkdirSync(gatewayDir, { recursive: true })
@@ -696,7 +706,7 @@ const writeConfigs = (secrets: Secrets) => {
     db: { ...parsed.db, port: PORTS.pg, database: DB.name, user: 'egsoft_api', password: secrets.apiPassword }
   }, null, 2))
   setState({ shopId: shop, hostname: machineName() })
-  return postgrestConf
+  return { postgrestConf, postgrestConfChanged }
 }
 
 // رقم المحل بيتحفظ في ملف جانب البوابة، فبيفضل نفسه بعد أي إعادة تشغيل أو ترقية.
@@ -760,13 +770,31 @@ const startAddressWatch = (secrets: Secrets) => {
 }
 
 const startServices = async (secrets: Secrets) => {
-  const postgrestConf = writeConfigs(secrets)
+  const { postgrestConf, postgrestConfChanged } = writeConfigs(secrets)
   setState({ step: 'تشغيل خدمة الاتصال', progress: 85, message: 'بنشغّل خدمة الاتصال...' })
+  if (postgrestConfChanged && await portOpen(PORTS.postgrest)) {
+    // خدمة الاتصال بتفضل شغالة بعد ما البرنامج يقفل، فتنصيب جديد بيلاقي اللي قبله شغال.
+    // خدمة قديمة = مفتاح قديم وباسورد قاعدة قديم = 401 و503 على كل طلب، فبنقفلها الأول.
+    const stopped = await stopListenerOnPort(PORTS.postgrest, runCommand)
+    log('the connection service was started by an earlier install (' + stopped.pids.join(',') + '), restarting it with this install\'s settings')
+    await waitForPortClosed(PORTS.postgrest, 8000)
+  }
   if (!await portOpen(PORTS.postgrest)) {
     // خدمة الاتصال بتفضل شغالة بعد ما البرنامج يقفل، فبنشغّلها بس لو مش موجودة.
     if (!isDaemonRunning('postgrest')) startDaemon('postgrest', join(backendRoot(), 'bin', 'postgrest.exe'), [postgrestConf])
     if (!await waitForPort(PORTS.postgrest, 30000)) throw new StartupError('تشغيل خدمة الاتصال', 'postgrest did not open port ' + PORTS.postgrest + '\n' + daemonTail('postgrest'))
   }
+  // المنفذ مفتوح مش معناه إنها بترد: PostgREST بيحمّل كاش السكيما بعد ما بيفتح المنفذ،
+  // وطول الوقت ده بيرد 503. لو دخلنا الشاشات على الحالة دي، أول طلب في كل شاشة بيفشل.
+  const ready = await waitForHttpReady('http://127.0.0.1:' + PORTS.postgrest + '/', {
+    timeoutMs: 45000,
+    intervalMs: 300,
+    shouldAbort: () => isDaemonRunning('postgrest') === false && daemonTail('postgrest').length > 0
+  })
+  if (!ready.ok) {
+    throw new StartupError('تشغيل خدمة الاتصال', 'postgrest did not answer 200 after ' + ready.waitedMs + 'ms (last HTTP ' + ready.status + ' ' + ready.message + ')\n' + daemonTail('postgrest'))
+  }
+  log('the connection service is ready after ' + ready.waitedMs + 'ms')
   setState({ step: 'تشغيل البوابة', progress: 92, message: 'بنشغّل بوابة التطبيق...' })
   // البوابة بقت عملية مستقلة: بتفضل شغالة بعد ما البرنامج يقفل، والفرع بيفضل قادر يدخل
   // وحدش فاتح البرنامج على الجهاز الرئيسي.

@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { probeGateway, urlForHost } from './netAddress'
+import { stopListenerOnPort } from './startup'
 
 // بوابة الاتصال (البورت اللي الأجهزة الفرعية بتتكلم معاه) كانت بتشتغل جوه البرنامج نفسه،
 // فكانت بتموت أول ما البرنامج يقفل على الجهاز الرئيسي — والفرع يبقى مش لاقي حاجة يشتغل عليها
@@ -106,6 +107,18 @@ export const waitForGateway = async (timeoutMs: number, apikey?: string): Promis
   return false
 }
 
+// البوابة القديمة بتسيب المنفذ بالتدريج بعد taskkill: بنستنى لحد ما المنفذ يفضى فعلاً
+// قبل ما نشغّل الجديدة، وإلا الجديدة تطلع EADDRINUSE وتقعد من غير بوابة.
+const waitForGatewayClosed = async (timeoutMs: number): Promise<boolean> => {
+  const startedAt = Date.now()
+  while (Date.now() - startedAt < timeoutMs) {
+    const probe = await probeGateway(urlForHost('127.0.0.1', GATEWAY_PORT), { timeoutMs: 800 })
+    if (!probe.reachable) return true
+    await new Promise(resolve => setTimeout(resolve, 300))
+  }
+  return false
+}
+
 export type GatewayStartResult = { ok: boolean; mode: 'already' | 'daemon' | 'in-app' | 'none'; message: string }
 
 // البوابة شغالة؟ بنسألها بنفسها، وبعدها بنشغّلها كعملية مستقلة، ولو فشلت بنشغّلها جوه البرنامج.
@@ -115,7 +128,16 @@ export const ensureGatewayRunning = async (apikey?: string): Promise<GatewayStar
     return { ok: up, mode: up ? 'daemon' : 'none', message: up ? '' : 'gateway did not answer' }
   }
   const probe = await probeGateway(urlForHost('127.0.0.1', GATEWAY_PORT), { apikey, timeoutMs: 1500 })
-  if (probe.reachable) return { ok: true, mode: 'already', message: '' }
+  if (probe.reachable && probe.key !== 'rejected') return { ok: true, mode: 'already', message: '' }
+  // بوابة شغالة من تنصيب سابق (بعد مسح مجلد البيانات أو إعادة تسجيل) بتوقّع التوكنات بمفتاح تاني.
+  // لو قبلناها زي ما هي، كل تسجيل دخول بينجح وكل طلب بعده بيرجع 401، فبنقفلها ونقوم بواحدة بمفتاح التنصيب ده.
+  if (probe.reachable) {
+    log('the gateway on port ' + GATEWAY_PORT + ' signs with a different key (an earlier install), restarting it')
+    stopGateway()
+    await stopListenerOnPort(GATEWAY_PORT, run)
+    const closed = await waitForGatewayClosed(8000)
+    log('the earlier gateway was stopped: ' + closed)
+  }
 
   starting = true
   try {

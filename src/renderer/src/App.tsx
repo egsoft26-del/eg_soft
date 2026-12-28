@@ -218,13 +218,19 @@ export default function App() {
       // أول ما الحزمة المحلية تجهز، بنوجّه التطبيق عليها لوحده من غير ما حد يكتب حاجة.
       const applyLocalServer = (state: { phase: string; apiUrl: string; apiKey?: string }) => {
         if (state.phase !== 'ready' || !state.apiUrl) return
-        const current = window.localStorage.getItem('egsoft.server.url') || ''
-        if (current === state.apiUrl) return
-        if (window.sessionStorage.getItem('egsoft.localServerApplied') === state.apiUrl) return
+        const nextKey = state.apiKey || 'egsoft-local-gateway'
+        const currentUrl = window.localStorage.getItem('egsoft.server.url') || ''
+        const currentKey = window.localStorage.getItem('egsoft.server.key') || ''
+        if (currentUrl === state.apiUrl && currentKey === nextKey) return
+        // نفس العنوان بمفتاح جديد (تنصيب جديد بعد مسح، أو أسرار جديدة): المفتاح المحفوظ من
+        // التنصيب القديم مش بتاع قاعدة البيانات دي، وخدمة الاتصال بترفضه بـ401 على كل طلب.
+        // بنحفظ المفتاح اللي التنصيب ده ولّده ونعيد التحميل عشان الاتصال يتبني بيه.
+        const fingerprint = state.apiUrl + '|' + nextKey
+        if (window.sessionStorage.getItem('egsoft.localServerApplied') === fingerprint) return
         window.localStorage.setItem('egsoft.server.url', state.apiUrl)
-        window.localStorage.setItem('egsoft.server.key', state.apiKey || 'egsoft-local-gateway')
+        window.localStorage.setItem('egsoft.server.key', nextKey)
         window.localStorage.setItem('egsoft.device.role', 'server')
-        window.sessionStorage.setItem('egsoft.localServerApplied', state.apiUrl)
+        window.sessionStorage.setItem('egsoft.localServerApplied', fingerprint)
         window.location.reload()
       }
       const offApply = bridge.onBackendProgress?.(applyLocalServer)
@@ -259,10 +265,17 @@ export default function App() {
     return () => window.removeEventListener(REQUEST_FAILED_EVENT, onRequestFailed)
   }, [])
 
-  const probeConnection = async () => {
-    if (!supabase) return false
-    const result = await supabase.from('restaurants').select('id').limit(1)
-    return !result.error || !looksLikeNetworkError(result.error)
+  // نتيجة فحص الاتصال: السيرفر رد ولا لأ، ولو رد هل رد بنجاح ولا بخطأ.
+  // «رد بخطأ» مش اتصال راجع: الشاشة لو اتعملت من جديد في اللحظة دي مش هتلاقي بيانات،
+  // وإعادة تركيبها كل خمس ثواني بتقفل أي خانة المستخدم بيكتب فيها، فمش بنعيد التركيب
+  // غير لما الطلب ينجح فعلًا. أي خطأ تاني (503 أو 401) بيتعامل معاه الشاشة نفسها.
+  const probeConnection = async (): Promise<'ok' | 'answered' | 'down'> => {
+    if (!supabase) return 'down'
+    try {
+      const result = await supabase.from('restaurants').select('id').limit(1)
+      if (!result.error) return 'ok'
+      return looksLikeNetworkError(result.error) ? 'down' : 'answered'
+    } catch { return 'down' }
   }
 
   const comeBackOnline = () => {
@@ -274,13 +287,21 @@ export default function App() {
     setPageKey(key => key + 1)
   }
 
+  // السيرفر رد لكن بخطأ: الاتصال رجع، والشاشة تسيب الشريط وتوري خطأها بنفسها من غير ما تتمسح.
+  const serverAnswered = () => {
+    reportConnectionRestored()
+    setOffline(false)
+    setAccessAttempt(attempt => attempt + 1)
+  }
+
   useEffect(() => {
     if (!offline) return
     let alive = true
     const tick = async () => {
-      const ok = await probeConnection()
-      if (!alive) return
-      if (ok) comeBackOnline()
+      const outcome = await probeConnection()
+      if (!alive || outcome === 'down') return
+      if (outcome === 'ok') comeBackOnline()
+      else serverAnswered()
     }
     void tick()
     const timer = window.setInterval(() => void tick(), 5000)
@@ -393,7 +414,9 @@ export default function App() {
       setPermissionKeys(cachedAtStart.keys);
       setAccessUserId(session.user.id);
       setAccessLoading(false);
-    } else {
+    } else if (accessAttempt === 0) {
+      // شاشة التحميل الكاملة بتحل الشاشة الحالية: لما تكون دي إعادة محاولة في الخلفية
+      // (بعد انقطاع) مش بنعملها، عشان الشاشة اللي المستخدم بيكتب فيها ما تتقفلش تحت إيده.
       setAccessLoading(true);
     }
     const loadAccount = () => Promise.all([
@@ -518,7 +541,7 @@ export default function App() {
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
       <span>بنجرب نوصل تاني لوحدنا كل ٥ ثواني، وأول ما يرجع الشاشة هتحمّل بياناتها من جديد.</span>
-      <button type="button" onClick={async () => { setRetrying(true); const ok = await probeConnection(); setRetrying(false); if (ok) comeBackOnline() }}>{retrying ? 'بجرب...' : 'جرب دلوقتي'}</button>
+      <button type="button" onClick={async () => { setRetrying(true); const outcome = await probeConnection(); setRetrying(false); if (outcome === 'ok') comeBackOnline(); else if (outcome === 'answered') serverAnswered() }}>{retrying ? 'بجرب...' : 'جرب دلوقتي'}</button>
     </div>}
     {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
     {accessOffline && <div className="app-access-warning" role="status"><strong>شغالين بآخر صلاحيات معروفة</strong><span>{accessOffline}</span></div>}

@@ -12,6 +12,17 @@ export const isUniqueViolation = (error: DbErrorLike) => {
   return error?.code === '23505' || /duplicate key|unique constraint|already exists/i.test(message)
 }
 
+// خطأ مؤقت معناه «الخدمة لسه بتقوم» مش «فيه مشكلة في البيانات»: خدمة الاتصال بترد 503
+// لحد ما تحمّل السكيما، والطلب اللي بيوصل قبل كده بيفشل من غير أي غلطة من المستخدم.
+// الشاشات بتعيد المحاولة لوحدها على الأخطاء دي، وما بتقلقش المستخدم برسالة حمراء.
+export const isTransientDbError = (error: DbErrorLike) => {
+  const message = textOf(error)
+  const code = String(error?.code || '').trim().toUpperCase()
+  if (code === 'PGRST002' || code === 'PGRST000' || code === 'PGRST001') return true
+  if (code === '503' || code === '502' || code === '504') return true
+  return /service unavailable|schema cache|could not query the database|failed to fetch|networkerror|load failed|econnrefused|econnreset|etimedout|fetch failed|aborterror/i.test(message)
+}
+
 export const describeDbError = (error: DbErrorLike, fallback: string) => {
   const message = textOf(error)
   if (error?.code === LICENCE_CODE) return String(error?.message || '').trim() || 'انتهت صلاحية ترخيص البرنامج، فالأوردرات موقوفة.'

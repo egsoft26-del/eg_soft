@@ -48,6 +48,71 @@ export const waitUntil = async (
   }
 }
 
+// خدمة الاتصال (PostgREST) بتفتح المنفذ قبل ما تبقى قادرة تخدم: لحد ما تحمّل كاش السكيما
+// كل طلب بيرجع 503. فالجاهزية بتتقاس برد فعلي 200 على الجذر، مش بإن المنفذ مفتوح.
+export type HttpReadyResult = { ok: boolean; status: number; message: string; waitedMs: number }
+
+export const waitForHttpReady = async (
+  url: string,
+  options: {
+    timeoutMs: number
+    intervalMs?: number
+    sleep?: Sleep
+    fetchImpl?: (input: string, init?: { method?: string }) => Promise<{ status: number; text: () => Promise<string> }>
+    shouldAbort?: () => boolean
+  }
+): Promise<HttpReadyResult> => {
+  const intervalMs = options.intervalMs ?? 300
+  const nap = options.sleep ?? sleep
+  const fetchImpl = options.fetchImpl ?? (fetch as unknown as NonNullable<typeof options.fetchImpl>)
+  const startedAt = Date.now()
+  let status = 0
+  let message = ''
+  for (;;) {
+    try {
+      const response = await fetchImpl(url, { method: 'GET' })
+      status = response.status
+      if (status === 200) return { ok: true, status, message: '', waitedMs: Date.now() - startedAt }
+      message = (await response.text().catch(() => '')).slice(0, 300)
+    } catch (error) {
+      status = 0
+      message = errorMessage(error)
+    }
+    if (options.shouldAbort?.()) break
+    const elapsedMs = Date.now() - startedAt
+    if (elapsedMs >= options.timeoutMs) break
+    await nap(Math.max(1, Math.min(intervalMs, options.timeoutMs - elapsedMs)))
+  }
+  return { ok: false, status, message, waitedMs: Date.now() - startedAt }
+}
+
+// خدمة قديمة من تنصيب سابق ماسكة المنفذ: لازم تتقفل قبل ما نشغّل نسخة بإعدادات التنصيب ده،
+// وإلا البرنامج بيتبنى على مفتاح وباسورد قاعدة مش بتوعه (401 على كل طلب).
+export type CommandRunner = (command: string, args: string[]) => Promise<{ code: number; output: string }>
+
+export const listeningPidsOnPort = (netstatOutput: string, port: number): string[] => {
+  const pids = new Set<string>()
+  for (const line of String(netstatOutput || '').split(/\r?\n/)) {
+    const match = /^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)/i.exec(line)
+    if (!match) continue
+    if (Number(match[1]) !== port) continue
+    if (match[2] && match[2] !== '0') pids.add(match[2])
+  }
+  return [...pids]
+}
+
+export const stopListenerOnPort = async (
+  port: number,
+  run: CommandRunner,
+  platform: string = process.platform
+): Promise<{ stopped: boolean; pids: string[] }> => {
+  if (platform !== 'win32') return { stopped: false, pids: [] }
+  const netstat = await run('netstat', ['-ano', '-p', 'tcp'])
+  const pids = listeningPidsOnPort(netstat.output, port)
+  for (const pid of pids) await run('taskkill', ['/PID', pid, '/F'])
+  return { stopped: pids.length > 0, pids }
+}
+
 // الفواصل قبل كل محاولة بعد الأولى: 5 محاولات في حدود دقيقة ونص تقريباً.
 export const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 8000, 15000]
 export const DEFAULT_RETRY_DEADLINE_MS = 75000

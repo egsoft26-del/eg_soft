@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Pencil, Trash2, Armchair, Layers3, LayoutGrid, X, RefreshCw, AlertCircle, QrCode } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
-import { describeDbError } from '../lib/dbErrors'
+import { describeDbError, isTransientDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { printHeaderName, readRestaurant } from '../lib/restaurantName'
 import { assignHallToDevice, clearHallAssignment, currentDevice, hallOwner, hallOwnerName, listHallAssignments, type HallAssignment } from '../lib/deviceHalls'
+
+// رسالة واحدة للانتظار، عشان تتشال لوحدها لما التحميل ينجح من غير ما تمسح رسالة نجاح.
+const RETRY_NOTICE = 'قاعدة البيانات لسه بتقوم، بنحاول تاني لوحدنا...'
 
 type Branch = { id: string; name: string }
 type Hall = { id: string; branch_id: string; name: string; sort_order: number; is_active: boolean }
@@ -41,19 +44,35 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const [assignments, setAssignments] = useState<HallAssignment[]>([])
   const [device, setDevice] = useState<{ deviceId: string; label: string } | null>(null)
   const [hallBusy, setHallBusy] = useState('')
+  // عدد مرات إعادة المحاولة الجارية: بتتصفّر أول ما التحميل ينجح، فمافيش محاولات متلاحقة بلا نهاية.
+  const retryCountRef = useRef(0)
 
   const load = async (preferredBranch?: string, preferredHall?: string, preferredArea?: string) => {
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
     setBusy(true); setError('')
+    // قاعدة البيانات المحلية بتفتح المنفذ قبل ما تبقى جاهزة، فأول طلب بعد التشغيل ممكن يرجع 503.
+    // الشاشة بتعيد المحاولة لوحدها بدل ما تفضل فاضية لحد ما المستخدم يدوس «تحديث».
+    const retry = (message: string, error: unknown): boolean => {
+      if (isTransientDbError(error as never) && retryCountRef.current < 4) {
+        retryCountRef.current += 1
+        setNotice(RETRY_NOTICE)
+        window.setTimeout(() => void load(preferredBranch, preferredHall, preferredArea), 700 * retryCountRef.current)
+        setBusy(false)
+        return true
+      }
+      setError(message + describeDbError(error as never, 'تعذر تنفيذ العملية'))
+      setBusy(false)
+      return false
+    }
     const branchResult = await supabase.from('branches').select('id,name').eq('is_active', true).order('created_at')
-    if (branchResult.error) { setError('تعذر تحميل الفروع: ' + describeDbError(branchResult.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    if (branchResult.error) { retry('تعذر تحميل الفروع: ', branchResult.error); return }
     const branchRows = (branchResult.data || []) as Branch[]
     setBranches(branchRows)
     const activeBranch = preferredBranch || branchId || branchRows[0]?.id || ''
     setBranchId(activeBranch)
     if (!activeBranch) { setHalls([]); setAreas([]); setTables([]); setBusy(false); return }
     const hallResult = await supabase.from('dining_halls').select('id,branch_id,name,sort_order,is_active').eq('branch_id', activeBranch).order('sort_order').order('name')
-    if (hallResult.error) { setError('تعذر تحميل الصالات: ' + describeDbError(hallResult.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    if (hallResult.error) { retry('تعذر تحميل الصالات: ', hallResult.error); return }
     const hallRows = (hallResult.data || []) as Hall[]
     setHalls(hallRows)
     const wantedHall = preferredHall ?? selectedHall
@@ -61,7 +80,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     setSelectedHall(hallId)
     if (!hallId) { setAreas([]); setTables([]); setSelectedArea(''); setBusy(false); return }
     const areaResult = await supabase.from('dining_areas').select('id,hall_id,name,sort_order,is_active').eq('hall_id', hallId).order('sort_order').order('name')
-    if (areaResult.error) { setError('تعذر تحميل المناطق: ' + describeDbError(areaResult.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    if (areaResult.error) { retry('تعذر تحميل المناطق: ', areaResult.error); return }
     const areaRows = (areaResult.data || []) as Area[]
     setAreas(areaRows)
     const wantedArea = preferredArea ?? selectedArea
@@ -70,17 +89,19 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     let tableQuery = supabase.from('dining_tables').select('id,hall_id,area_id,table_number,table_name,seats,sort_order,is_active').eq('hall_id', hallId)
     tableQuery = areaId ? tableQuery.eq('area_id', areaId) : tableQuery.is('area_id', null)
     const tableResult = await tableQuery.order('table_number', { ascending: true })
-    if (tableResult.error) setError('تعذر تحميل الطاولات: ' + describeDbError(tableResult.error, 'تعذر تنفيذ العملية'))
-    else setTables((tableResult.data || []) as DiningTable[])
+    if (tableResult.error) { if (!retry('تعذر تحميل الطاولات: ', tableResult.error)) return } else setTables((tableResult.data || []) as DiningTable[])
     // أرقام كل طاولات الفرع: الرقم ميتكررش في أي صالة، مش في الصالة دي بس.
     const allTablesResult = hallRows.length
       ? await supabase.from('dining_tables').select('id,table_number').in('hall_id', hallRows.map(hall => hall.id)).eq('is_active', true)
       : { data: [], error: null }
-    if (!allTablesResult.error) setBranchTables(((allTablesResult.data || []) as { id: string; table_number: number }[]))
+    if (allTablesResult.error) { if (!retry('تعذر تحميل أرقام الطاولات: ', allTablesResult.error)) return } else setBranchTables(((allTablesResult.data || []) as { id: string; table_number: number }[]))
     // اختيار الصالات على الأجهزة: بيتقري من قاعدة البرنامج، فبيبان من أي جهاز.
     const [identity, assignmentRows] = await Promise.all([currentDevice(), listHallAssignments()])
     setDevice(previous => previous?.deviceId === identity.deviceId && previous?.label === identity.label ? previous : identity)
     setAssignments(assignmentRows)
+    retryCountRef.current = 0
+    // رسالة «بنحاول تاني» بس هي اللي بتتشال لما التحميل ينجح، مش رسالة نجاح الحفظ.
+    setNotice(previous => previous === RETRY_NOTICE ? '' : previous)
     setBusy(false)
   }
 
@@ -228,8 +249,8 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     {form && <section className="printer-form">
       <div className="printer-form-title"><div><h2>{form === 'hall' ? (editingHall ? 'تعديل الصالة' : 'إضافة صالة') : form === 'area' ? (editingArea ? 'تعديل المنطقة' : 'إضافة منطقة') : form === 'bulk' ? 'إنشاء مجموعة طاولات' : (editingTable ? 'تعديل الطاولة' : 'إضافة طاولة')}</h2><p>كل التغييرات تُحفظ مباشرة في قاعدة البيانات.</p></div><button onClick={() => { setForm(null); setEditingHall(null); setEditingArea(null); setEditingTable(null) }}><X size={17}/></button></div>
       <div className="printer-form-grid">
-        {form === 'hall' && <label>اسم الصالة *<input value={hallName} onChange={e => setHallName(e.target.value)} placeholder="مثال: الصالة الرئيسية"/></label>}
-        {form === 'area' && <label>اسم المنطقة *<input value={areaName} onChange={e => setAreaName(e.target.value)} placeholder="مثال: المنطقة A أو الدور الأول"/></label>}
+        {form === 'hall' && <label>اسم الصالة *<input autoFocus value={hallName} onChange={e => setHallName(e.target.value)} placeholder="مثال: الصالة الرئيسية"/></label>}
+        {form === 'area' && <label>اسم المنطقة *<input autoFocus value={areaName} onChange={e => setAreaName(e.target.value)} placeholder="مثال: المنطقة A أو الدور الأول"/></label>}
         {(form === 'table' || form === 'bulk') && <>
           <label>الصالة *<select value={selectedHall} onChange={e => { setSelectedArea(''); void load(branchId, e.target.value, '') }}><option value="">اختر الصالة</option>{halls.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select></label>
           <label>المنطقة (اختياري)<select value={selectedArea} onChange={e => { setSelectedArea(e.target.value); void load(branchId, selectedHall, e.target.value) }}><option value="">بدون منطقة — طاولات الصالة مباشرة</option>{areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
