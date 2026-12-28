@@ -22,7 +22,7 @@ import { decideMenuOrder, releaseMenuOrder, startMenuOrderPoll, type MenuOrder }
 import { acceptMenuOrderDirect } from '../lib/menuOrderAccept'
 import { isMainDevice } from '../lib/deviceRole'
 import { useShopScreens } from '../lib/shopScreens'
-import logoUrl from '../assets/egsoft-logo.svg'
+import logoUrl from '../assets/egsoft-logo.png'
 import {
   closeWifiForOrder,
   formatWifiElapsed,

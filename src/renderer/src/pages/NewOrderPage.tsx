@@ -7,7 +7,7 @@ import { LiveClock } from '../components/LiveClock'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/numbers'
 import { screenEnabled } from '../lib/shopScreens'
-import logoUrl from '../assets/egsoft-logo.svg'
+import logoUrl from '../assets/egsoft-logo.png'
 import { showMessage } from '../lib/dialogs'
 import { currentDevice, listHallAssignments, tablesForDevice } from '../lib/deviceHalls'
 import {

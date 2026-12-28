@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { LayoutDashboard, Store, Users, Package, ShieldCheck, ChevronLeft, LogOut, Printer, Warehouse, Calculator, Clock3, Wallet, ExternalLink, Monitor, Laptop, BadgeCheck, MessageSquareWarning, DatabaseBackup } from 'lucide-react'
 import { fetchUnreadComplaints } from '../lib/complaints'
 import { useShopScreens } from '../lib/shopScreens'
-import logoUrl from '../assets/egsoft-logo.svg'
+import logoUrl from '../assets/egsoft-logo.png'
 
 type Props = { onOpenDevices: () => void; onOpenBackups: () => void; onOpenPos: () => void; onOpenMenu: () => void; onOpenPrinters: () => void; onOpenInventory: () => void; onOpenEmployees: () => void; onOpenAttendance: () => void; onOpenRevenue: () => void; onOpenUsers: () => void; onOpenKds: () => void; onOpenComplaints: () => void; isOwner: boolean; onOpenInNewWindow: (page: string) => void; onLogout: () => void; canOpen: (permission: string) => boolean }
 
