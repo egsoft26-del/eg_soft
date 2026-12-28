@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid, ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark, UserRound, ChevronDown, Filter, CalendarDays, QrCode } from 'lucide-react'
+import { Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid, ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark, UserRound, ChevronDown, Filter, CalendarDays } from 'lucide-react'
 import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
@@ -14,7 +14,6 @@ import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
 import { isMainDevice } from '../lib/deviceRole'
-import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { useShopScreens } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
 
@@ -1152,17 +1151,6 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
     onAcceptTableOrder(table.id, { orderId: order.id, existingOrderId: openOrder?.id, tableLabel: order.table_label, items: order.items.map(item => ({ productId: item.item_id, variantId: item.variant_id, qty: Math.max(1, Math.round(item.qty)) })) })
   }
 
-  // جدول أكواد QR للطاولات: الأرقام من الفرع، والروابط من اللوحة (كل طاولة ليها توكن).
-  const printTableQrSheet = async () => {
-    setTableOrderError('')
-    const labels = diningTables.map(table => String(table.number))
-    const result = await fetchTableQrRows(labels)
-    if (!result.ok) { setTableOrderError(result.message || 'تعذر جلب أكواد الطاولات.'); return }
-    if (!result.rows.length) { setTableOrderError('مفيش طاولات لسه، فمفيش أكواد تتطبع.'); return }
-    const printed = await window.egsoft.printDocument(buildTableQrSheetHtml({ shopName: restaurantName || 'الفرع', rows: result.rows }))
-    if (!printed.ok && !printed.canceled) setTableOrderError(printed.message || 'تعذر فتح الطباعة.')
-  }
-
   // رفض الطلب: بيتسجل السبب عندنا وعند الموقع، والعميل بيشوف الجملة المكتوبة جنبه.
   const refuseTableOrder = async (order: TableOrder, code: string, reason: string) => {
     setTableOrderBusy(true); setTableOrderError('')
@@ -1384,7 +1372,6 @@ export default function PosPage({ onAcceptTableOrder, section, onSectionChange, 
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         {screens.inventory && canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
-        <button className="rail-action" onClick={() => void printTableQrSheet()}><QrCode/> أكواد QR للطاولات</button>
         {tableOrderNoticeKind === 'unreachable' && <div className="rail-notice">طلبات الطاولات مش واصلة دلوقتي. بنحاول نوصل للموقع تاني، والكاشير ياخد الطلبات من الشاشة عادي.</div>}
         {tableOrderNoticeKind === 'setup' && <div className="rail-notice">طلبات الطاولات هتشتغل بعد ما الفرع يتربط بحساب صاحب المطعم من شاشة الأجهزة.</div>}
         <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>

@@ -29,7 +29,8 @@
     "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1",
     "test:print-queue": "node --experimental-strip-types --test scripts/print-queue.test.mjs",
     "test:print-shop-name": "node --experimental-strip-types --test scripts/print-shop-name.test.mjs",
-    "test:sections-from-menu": "node --experimental-strip-types --test scripts/sections-from-menu.test.mjs"
+    "test:sections-from-menu": "node --experimental-strip-types --test scripts/sections-from-menu.test.mjs",
+    "test:table-qr": "node --experimental-strip-types --test scripts/table-qr-sheet.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",

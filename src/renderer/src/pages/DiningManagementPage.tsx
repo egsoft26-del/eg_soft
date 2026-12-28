@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, Pencil, Trash2, Armchair, Layers3, LayoutGrid, X, RefreshCw, AlertCircle } from 'lucide-react'
+import { Plus, Pencil, Trash2, Armchair, Layers3, LayoutGrid, X, RefreshCw, AlertCircle, QrCode } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
+import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
+import { printHeaderName, readRestaurant } from '../lib/restaurantName'
 
 type Branch = { id: string; name: string }
 type Hall = { id: string; branch_id: string; name: string; sort_order: number; is_active: boolean }
@@ -30,6 +32,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const [editingTable, setEditingTable] = useState<string | null>(null)
   const [form, setForm] = useState<'hall' | 'area' | 'table' | 'bulk' | null>(null)
   const [busy, setBusy] = useState(false)
+  const [qrBusy, setQrBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -75,6 +78,27 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
 
   const nextNumber = useMemo(() => (branchTables.length ? branchTables : tables).reduce((max, t) => Math.max(max, t.table_number), 0) + 1, [branchTables, tables])
   const refresh = () => void load(branchId)
+
+  // ورقة أكواد QR: كل طاولات الفرع في ورقة واحدة، والرابط لكل طاولة بييجي من لوحة الموقع.
+  // النتيجة بتظهر على الشاشة دي نفسها (رسالة خطأ أو تأكيد)، مش في مكان تاني مخفي.
+  const printQrSheet = async () => {
+    if (qrBusy) return
+    setQrBusy(true); setError(''); setNotice('')
+    try {
+      const result = await fetchTableQrRows(branchTables.map(table => String(table.table_number)))
+      if (!result.ok) { setError(result.message || 'تعذر جلب أكواد الطاولات.'); return }
+      const printable = result.rows.filter(row => row.active && row.url)
+      if (!printable.length) { setError('مفيش أكواد تتطبع: كل طاولات الفرع مقفولة من الموقع.'); return }
+      const restaurant = await readRestaurant()
+      const printed = await window.egsoft.printDocument(buildTableQrSheetHtml({ shopName: printHeaderName(restaurant?.name), rows: result.rows }))
+      if (printed.canceled) { setNotice('الطباعة اتلغت، مفيش ورقة اتطبعتها.'); return }
+      if (!printed.ok) { setError(printed.message || 'تعذر فتح الطباعة.'); return }
+      const skipped = result.rows.length - printable.length
+      setNotice('تم إرسال ورقة أكواد QR للطباعة: ' + printable.length + ' طاولة'
+        + (skipped > 0 ? '، و' + skipped + ' طاولة مقفولة من الموقع مش مطبوعة' : '')
+        + (result.created > 0 ? ' (اتعمل ' + result.created + ' طاولة جديدة على الموقع)' : '') + '.')
+    } finally { setQrBusy(false) }
+  }
 
   const saveHall = async () => {
     if (!supabase || !branchId || !hallName.trim()) return setError('اكتب اسم الصالة أولاً.')
@@ -157,6 +181,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       <div><h2>إدارة الصالات والطاولات</h2><p>أضف الطاولات مباشرة للصالة، واستخدم المناطق فقط لو محتاج تقسيم إضافي.</p></div>
       <div className="dining-toolbar-actions">
         <select value={branchId} onChange={e => { setBranchId(e.target.value); setSelectedHall(''); setSelectedArea(''); void load(e.target.value) }}><option value="">اختر الفرع</option>{branches.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+        <button className="printer-refresh" onClick={() => void printQrSheet()} disabled={busy || qrBusy}><QrCode size={15}/> {qrBusy ? 'بنجهّز الأكواد...' : 'اطبع QR للطاولات'}</button>
         <button className="printer-refresh" onClick={refresh} disabled={busy}><RefreshCw size={15}/> تحديث</button>
       </div>
     </div>
