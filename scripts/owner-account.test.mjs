@@ -7,23 +7,28 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import './harness/register-renderer-harness.mjs'
 
-// بديل لعميل قاعدة البيانات المحلية: بيرد فاضي، عشان نختبر شكل الحمولة بس.
-// لازم يتحط قبل أول استيراد لكود الواجهة، لأن موديول قاعدة البيانات بيتحمّل مرة واحدة.
-const emptySupabase = () => {
-  const builder = {
-    select: () => builder,
-    order: () => builder,
-    limit: () => builder,
-    eq: () => builder,
-    gte: () => builder,
-    lt: () => builder,
-    in: () => builder,
-    maybeSingle: async () => ({ data: null, error: null }),
-    then: (resolve) => resolve({ data: [], error: null }),
+// بديل لعميل قاعدة البيانات المحلية: بيرد من الجدول اللي في db، وأي جدول فاضي بيرد فاضي.
+// لازم يتحط قبل أول استيراد لكود الواجهة، لأن موديول قاعدة البيانات بيتحمّل مرة واحدة،
+// فبنخليه قابل للتغيير من الاختبار بدل ما نستورد الموديول تاني.
+const db = { business_days: [] }
+const fakeSupabase = () => ({
+  from(table) {
+    const rows = () => db[table] ?? []
+    const builder = {
+      select: () => builder,
+      order: () => builder,
+      limit: () => builder,
+      eq: () => builder,
+      gte: () => builder,
+      lt: () => builder,
+      in: () => builder,
+      maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
+      then: (resolve) => resolve({ data: rows(), error: null }),
+    }
+    return builder
   }
-  return { from: () => builder }
-}
-globalThis.__supabaseFake = emptySupabase()
+})
+globalThis.__supabaseFake = fakeSupabase()
 
 const CONFIG_KEY = 'egsoft.sync.config'
 const STATE_KEY = 'egsoft.sync.state'
@@ -107,7 +112,14 @@ test('الفرع اللي من غير اسم مستخدم بيتسجل زي ال
   assert.equal(readSyncState().ownerUsernameSent, '')
 })
 
+// يوم التشغيل اللي الحمولة بتتبني عليه. من غيره مفيش حمولة خالص: التطبيق مش بيخترع تاريخ.
+const openDay = () => {
+  db.branches = [{ id: 'branch-1', is_active: true, name: 'الفرع الرئيسي' }]
+  db.business_days = [{ id: 'day-1', branch_id: 'branch-1', status: 'open', business_date: '2026-12-27', opened_at: '2026-12-27T08:00:00Z', closed_at: null }]
+}
+
 test('كل رفع ساعة بيشيل اسم المستخدم عشان الموقع يربط الفرع بالحساب', async () => {
+  openDay()
   installBrowser({ config: { ...baseConfig, ownerUsername: 'owner@nakheel.com' } })
   const { buildHourPayload, toContractPayload } = await import('../src/renderer/src/lib/branchSync.ts')
   const payload = await buildHourPayload(new Date('2026-12-27T10:00:00Z'))
@@ -118,6 +130,7 @@ test('كل رفع ساعة بيشيل اسم المستخدم عشان المو�
 })
 
 test('علامة «إضافة فرع» بتوصل للوحة مع التسجيل ومع كل رفع', async () => {
+  openDay()
   const { registerBranch, buildHourPayload } = await import('../src/renderer/src/lib/branchSync.ts')
   // فرع تاني على جهاز رئيسي تاني: نفس اسم المستخدم، وعلامة «إضافة فرع» معلّمة.
   const second = installBrowser({ config: { ...baseConfig, ownerUsername: 'owner@nakheel.com', ownerAccountExists: true } })

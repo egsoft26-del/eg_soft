@@ -440,17 +440,23 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
     day = { data: (pinned.data || null) as Record<string, unknown> | null }
   }
   if (!day.data) {
-    const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+    // نفس الفرع اللي شاشة الإيراد بتشتغل عليه بالظبط، ونفس قاعدة اختيار اليوم المفتوح:
+    // آخر يوم مفتوح بوقت الفتح. لو الاتنين اختلفوا، اللوحة بتاخد يوم غير اللي المحل شايفه.
+    const branch = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
     // يوم التشغيل المفتوح هو اللي الشاشة بتحسب عليه. لو مفيش مفتوح (بعد الإقفال) بناخد آخر يوم.
     const openDay = branch.data?.id
-      ? await supabase.from('business_days').select('id,business_date,status,opened_at,closed_at').eq('branch_id', branch.data.id).eq('status', 'open').order('business_date', { ascending: false }).limit(1).maybeSingle()
+      ? await supabase.from('business_days').select('id,business_date,status,opened_at,closed_at').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
       : { data: null }
     day = openDay.data
       ? { data: openDay.data as Record<string, unknown> }
       : branch.data?.id
-        ? await supabase.from('business_days').select('id,business_date,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('business_date', { ascending: false }).limit(1).maybeSingle()
+        ? await supabase.from('business_days').select('id,business_date,status,opened_at,closed_at').eq('branch_id', branch.data.id).order('opened_at', { ascending: false }).limit(1).maybeSingle()
         : { data: null }
   }
+  // مفيش يوم تشغيل مقروء؟ مفيش رفع. التاريخ الميلادي مش بديل: يوم التشغيل بيتسلسل من أول تنصيب،
+  // ومش بالضرورة تاريخ النهارده، فلو اخترعنا تاريخ من الساعة، اللوحة تفتح يوم غلط وتحته صفر.
+  const dayDate = String(day.data?.business_date || '')
+  if (!dayDate) return null
   const dayId = String(day.data?.id || '')
   let ordersQuery = supabase
     .from('orders')
@@ -525,7 +531,7 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   const syncConfig = readSyncConfig()
   return {
     currency: String(restaurant.data?.currency_code || 'EGP'),
-    business_date: String(day.data?.business_date || (day.data?.opened_at ? cairoDate(new Date(String(day.data.opened_at))) : cairoDate(bucket))),
+    business_date: dayDate,
     owner_username: syncConfig.ownerUsername,
     owner_new_account: !syncConfig.ownerAccountExists,
     sales_total: money2(billed),
@@ -564,7 +570,7 @@ export const ingestHour = async (bucket: Date, config = readSyncConfig(), busine
     config = readSyncConfig()
   }
   const payload = await buildHourPayload(bucket, businessDayId)
-  if (!payload) return { ok: false, message: 'مش قادر أجهّز بيانات الساعة.' }
+  if (!payload) return { ok: false, message: 'مش قادر أقرا يوم التشغيل بتاع الفرع، فمش هرفع بيانات الساعة.' }
   const result = await rpc('ingest_hourly_summary', {
     p_branch_id: config.branchId,
     p_ingest_key: config.ingestKey,
@@ -821,13 +827,38 @@ const resolveBusinessDayId = async (): Promise<string> => {
   return String(latest.data?.id || '')
 }
 
+// ---- الساعات اللي وصلت للوحة
+// الرفع الدوري بيبعت الساعة الحالية بس. أي ساعة البرنامج كان مقفول فيها (أو النت كان قاطع)
+// عمرها ما كانت بتتبعت، ورقم اليوم على اللوحة يفضل ناقص لحد ما اللوحة تطلب تحديث أو اليوم يتقفل.
+// فبنحفظ الساعات اللي وصلت لكل يوم تشغيل، وكل نبضة بتبعت اللي لسه ناقص من الساعات اللي فيها أوردرات.
+const HOURS_KEY = 'egsoft.sync.hours'
+type UploadedHours = { dayId: string; hours: string[] }
+const readUploadedHours = (): UploadedHours => {
+  const saved = readJson<Partial<UploadedHours>>(HOURS_KEY) || {}
+  return {
+    dayId: String(saved.dayId || ''),
+    hours: Array.isArray(saved.hours) ? saved.hours.filter((key): key is string => typeof key === 'string') : [],
+  }
+}
+const isHourUploaded = (dayId: string, key: string) => {
+  const saved = readUploadedHours()
+  return saved.dayId === dayId && saved.hours.includes(key)
+}
+const markHourUploaded = (dayId: string, key: string) => {
+  const saved = readUploadedHours()
+  const hours = saved.dayId === dayId ? saved.hours : []
+  if (!hours.includes(key)) hours.push(key)
+  // يوم جديد بيبدأ بقايمة فاضية لوحده، فمفيش داعي نمسح حاجة.
+  writeJson(HOURS_KEY, { dayId, hours } satisfies UploadedHours)
+}
+
 // إعادة رفع ساعات يوم تشغيل كامل مرة واحدة.
 // السبب: التحصيل بيوصل بعد ساعة الأوردر. الطيار بيسلّم فلوسه في تصفية آخر اليوم، فالدفعة بتتسجل
 // في ساعة متأخرة، وساعة الأوردر كانت اترفعت بدري وهي ناقصة تحصيل. ولحد دلوقتي الساعة القديمة
 // ما كانتش بتترفع تاني أبدًا، فالمحصّل على اللوحة يفضل ناقص للأبد. فبنعيد رفع ساعات اليوم
 // في اللحظتين اللي الرقم فيهما مهم: لما اللوحة تطلب تحديث، ولما اليوم يتقفل.
 // الرفع upsert على نفس الساعة، فالتكرار مش بيعمل صفوف زيادة.
-export const repostBusinessDay = async (businessDayId: string): Promise<{ ok: boolean; hours: number; failed: number; message: string }> => {
+const uploadDayHours = async (businessDayId: string, onlyMissing: boolean): Promise<{ ok: boolean; hours: number; failed: number; message: string }> => {
   if (!supabase || !businessDayId) return { ok: true, hours: 0, failed: 0, message: '' }
   const config = readSyncConfig()
   if (!config.branchId || !config.ingestKey) return { ok: true, hours: 0, failed: 0, message: '' }
@@ -849,12 +880,32 @@ export const repostBusinessDay = async (businessDayId: string): Promise<{ ok: bo
     buckets.add(hourKey(hourStart(new Date(at))))
   }
   const keys = [...buckets].sort()
+  const currentKey = hourKey(hourStart())
+  let sent = 0
   let failed = 0
   for (const key of keys) {
+    // الساعة الحالية بيبعتها الرفع الدوري بنفسه في نفس النبضة، فمش محتاجة تتبعت مرتين.
+    if (onlyMissing && (key === currentKey || isHourUploaded(businessDayId, key))) continue
     const result = await ingestHour(new Date(key), readSyncConfig(), businessDayId)
-    if (!result.ok) failed += 1
+    if (result.ok) {
+      sent += 1
+      markHourUploaded(businessDayId, key)
+    } else {
+      failed += 1
+    }
   }
-  return { ok: failed === 0, hours: keys.length, failed, message: failed ? 'فيه ' + failed + ' ساعة من اليوم ما اترفعتش على اللوحة.' : '' }
+  return { ok: failed === 0, hours: sent, failed, message: failed ? 'فيه ' + failed + ' ساعة من اليوم ما اترفعتش على اللوحة.' : '' }
+}
+
+// إعادة رفع اليوم كله: لما اللوحة تطلب تحديث أو اليوم يتقفل. الرفع upsert على نفس الساعة.
+export const repostBusinessDay = (businessDayId: string) => uploadDayHours(businessDayId, false)
+
+// اللي لسه ماوصلش: بيتنادى في كل نبضة (وأول ما البرنامج يفتح) عشان ساعة اتقفل البرنامج فيها
+// توصل لوحدها من غير ما حد يضغط حاجة على اللوحة.
+export const syncMissingDayHours = async (): Promise<{ ok: boolean; hours: number; failed: number; message: string }> => {
+  const businessDayId = await resolveBusinessDayId()
+  if (!businessDayId) return { ok: true, hours: 0, failed: 0, message: '' }
+  return uploadDayHours(businessDayId, true)
 }
 
 export const startBranchSync = () => {
@@ -866,11 +917,15 @@ export const startBranchSync = () => {
   const safe = (task: () => Promise<unknown>) => { void task().catch(() => { /* الفشل بيتسجل في الحالة */ }) }
 
   // أول رفعة بعد دقيقة، وبعدها إعادة رفع الساعة الحالية كل ربع ساعة.
-  timers.push(window.setTimeout(() => { if (!stopped) safe(() => syncNow('start')) }, MINUTE))
+  // أول رفعة بعد دقيقة، وبعدها الساعة الحالية كل ربع ساعة، ومعه أي ساعة من اليوم لسه ماوصلتش.
+  timers.push(window.setTimeout(() => {
+    if (stopped) return
+    safe(async () => { await syncNow('start'); await syncMissingDayHours() })
+  }, MINUTE))
   timers.push(window.setInterval(() => {
     if (stopped) return
     if (failureCount && Date.now() - lastPostAt < syncBackoffMs()) return
-    safe(() => syncNow('quarter'))
+    safe(async () => { await syncNow('quarter'); await syncMissingDayHours() })
   }, REPOST_EVERY))
 
   // سؤال اللوحة: كل دقيقة، ولو فيه طلب بنرفع على طول. مع الطلب بنعيد رفع ساعات اليوم كلها،
