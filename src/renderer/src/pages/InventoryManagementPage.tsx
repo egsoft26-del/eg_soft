@@ -6,6 +6,7 @@ import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate } from '../lib/businessDay'
 import { printHeaderName } from '../lib/restaurantName'
 import PreparedItemsPanel from './PreparedItemsPanel'
+import { askConfirm } from '../lib/dialogs'
 
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; notes: string | null; quantity: number }
 type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string }
@@ -287,7 +288,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   // حارس كتابة للمخزن: دبل كليك على الاستلام أو اعتماد الجرد كان بيبعت الطلب مرتين.
   const writeGuardRef = useRef(false)
   const receiveOrder = async (order: PurchaseOrder) => {
-    if (!supabase || writeGuardRef.current || !window.confirm('تأكيد استلام الطلبية وإضافة كمياتها لرصيد المخزن؟')) return
+    if (!supabase || writeGuardRef.current || !await askConfirm('تأكيد استلام الطلبية وإضافة كمياتها لرصيد المخزن؟')) return
     writeGuardRef.current = true
     setBusy(true); setError(''); setNotice('')
     try {
@@ -392,7 +393,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   }
 
   const cancelStocktake = async (stocktake: Stocktake) => {
-    if (!supabase || !window.confirm('إلغاء مسودة الجرد؟')) return
+    if (!supabase || !await askConfirm('إلغاء مسودة الجرد؟')) return
     const result = await supabase.from('inventory_stocktakes').update({ status: 'cancelled' }).eq('id', stocktake.id).eq('status', 'draft')
     if (result.error) setError('تعذر إلغاء الجرد: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setActiveStocktakeId(null); setStocktakeLines([]); setNotice('تم إلغاء مسودة الجرد'); await load() }
@@ -408,7 +409,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     if (Number(wasteQuantity) > selectedItem.quantity) {
       setError(`كمية الهالك أكبر من الرصيد الحالي للصنف (${selectedItem.quantity} ${selectedItem.base_unit}).`); return
     }
-    if (!window.confirm(`تأكيد تسجيل هالك ${wasteQuantity} ${selectedItem.base_unit} من ${selectedItem.name}؟ سيتم خصم الكمية من المخزون.`)) return
+    if (!await askConfirm(`تأكيد تسجيل هالك ${wasteQuantity} ${selectedItem.base_unit} من ${selectedItem.name}؟ سيتم خصم الكمية من المخزون.`)) return
     setBusy(true); setError(''); setNotice('')
     const result = await supabase.rpc('record_inventory_waste', {
       p_inventory_item_id: wasteItemId,
@@ -427,7 +428,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   }
 
   const cancelOrder = async (order: PurchaseOrder) => {
-    if (!supabase || !window.confirm('إلغاء الطلبية؟')) return
+    if (!supabase || !await askConfirm('إلغاء الطلبية؟')) return
     const result = await supabase.from('purchase_orders').update({ status: 'cancelled' }).eq('id', order.id).eq('status', 'draft')
     if (result.error) setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم إلغاء الطلبية'); await load() }
@@ -570,7 +571,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         </tbody></table></div>
         <div className="inventory-form-actions">
           <button className="inventory-secondary" disabled={busy || !canOpen('inventory.stocktake')} onClick={() => void saveStocktake(activeStocktakeId, false)}>حفظ كمسودة</button>
-          <button className="inventory-primary" disabled={busy || !canOpen('inventory.stocktake') || !stocktakeLines.length} onClick={() => { if (window.confirm('اعتماد الجرد؟ سيتم تسجيل فروق الكميات كتسويات وتحديث أرصدة المخزن.')) void saveStocktake(activeStocktakeId, true) }}>{busy ? 'جارٍ الحفظ...' : 'اعتماد الجرد والتسوية'}</button>
+          <button className="inventory-primary" disabled={busy || !canOpen('inventory.stocktake') || !stocktakeLines.length} onClick={() => { void askConfirm('اعتماد الجرد؟ سيتم تسجيل فروق الكميات كتسويات وتحديث أرصدة المخزن.').then(confirmed => { if (confirmed) void saveStocktake(activeStocktakeId, true) }) }}>{busy ? 'جارٍ الحفظ...' : 'اعتماد الجرد والتسوية'}</button>
         </div>
       </div>}
       <div className="inventory-stocktakes-list">

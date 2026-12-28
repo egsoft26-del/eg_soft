@@ -12,6 +12,7 @@ import { ArrowRight, Plus, Pencil, Trash2, Search, Tags, RefreshCw, Power, X, La
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
+import { askConfirm } from '../lib/dialogs'
 
 type Partition = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; restaurant_id: string }
 type Category = { id: string; name: string; description: string | null; sort_order: number; is_active: boolean; partition_id: string }
@@ -114,7 +115,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
   const editPartition = (p: Partition) => { setEditingPartition(p.id); setPartitionName(p.name); setPartitionEditorOpen(true) }
   const deletePartition = async (p: Partition) => {
     const db = supabase
-    if (!db || !window.confirm('حذف البارتشن «' + p.name + '»؟ يجب نقل أو حذف الأقسام التابعة له أولاً.')) return
+    if (!db || !await askConfirm('حذف البارتشن «' + p.name + '»؟ يجب نقل أو حذف الأقسام التابعة له أولاً.')) return
     const r = await db.from('menu_partitions').delete().eq('id', p.id)
     if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم حذف البارتشن'); if (activePartition === p.id) setActivePartition(''); markMenuDirty(); await load() }
@@ -137,7 +138,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
   const editCategory = (c: Category) => { setEditingCategory(c.id); setCategoryName(c.name); setCategoryPartition(c.partition_id); setCategoryEditorOpen(true) }
   const deleteCategory = async (c: Category) => {
     const db = supabase
-    if (!db || !window.confirm('حذف القسم «' + c.name + '»؟ لا يمكن حذفه إذا كان يحتوي على أصناف.')) return
+    if (!db || !await askConfirm('حذف القسم «' + c.name + '»؟ لا يمكن حذفه إذا كان يحتوي على أصناف.')) return
     const r = await db.from('menu_categories').delete().eq('id', c.id)
     if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم حذف القسم'); markMenuDirty(); await load() }
@@ -203,7 +204,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
   const toggleProduct = async (p: Product) => { const db = supabase; if (!db) return; const r = await db.from('products').update({ is_active: !p.is_active }).eq('id', p.id); if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية')); else { markMenuDirty(); await load() } }
   const deleteProduct = async (p: Product) => {
     const db = supabase
-    if (!db || !window.confirm('حذف الصنف «' + p.name + '» نهائياً؟')) return
+    if (!db || !await askConfirm('حذف الصنف «' + p.name + '» نهائياً؟')) return
     const r = await db.from('products').delete().eq('id', p.id)
     if (r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم حذف الصنف'); markMenuDirty(); await load() }

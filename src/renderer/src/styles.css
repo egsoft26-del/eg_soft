@@ -2245,3 +2245,16 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .delivery-fee-field{display:flex;flex-direction:column;gap:7px;margin:0 0 10px;font-size:12px;color:#596779}
 .delivery-fee-field input{width:100%;height:40px;box-sizing:border-box;border:1px solid #dce3eb;border-radius:7px;padding:0 10px;background:#fff;color:#26364b;font:inherit}
 .delivery-fee-field small{font-size:11px;color:#7c8797;line-height:1.5}
+
+/* رسائل وتأكيدات البرنامج: جوه الشاشة نفسها، مش صندوق من ويندوز.
+   صناديق ويندوز (alert / confirm) كانت بتسيب تركيز النافذة معلّق والكتابة بتقف في البرنامج كله. */
+.app-dialog-backdrop{position:fixed;inset:0;z-index:20000;background:#14223599;display:grid;place-items:center;padding:20px;direction:rtl}
+.app-dialog{width:min(520px,calc(100vw - 40px));background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:20px 22px;box-shadow:0 24px 60px #0f172a4d;color:#1f2a3a}
+.app-dialog h2{margin:0 0 10px;font-size:15px;color:#12325c}
+.app-dialog-message{margin:0;font-size:13px;line-height:1.9;white-space:pre-line;color:#3b4759}
+.app-dialog-actions{display:flex;gap:10px;justify-content:flex-start;margin-top:18px}
+.app-dialog button{height:40px;padding:0 18px;border-radius:9px;font-size:12px;font-weight:700;cursor:pointer}
+.app-dialog-cancel{background:#f1f4f8;color:#55637a;border:1px solid #dde4ee}
+.app-dialog-confirm{background:#1478d4;color:#fff;border:1px solid #1478d4}
+.app-dialog-danger .app-dialog-confirm{background:#c83d3d;border-color:#c83d3d}
+.app-dialog button:focus-visible{outline:2px solid #1478d4;outline-offset:2px}

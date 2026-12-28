@@ -64,6 +64,13 @@ jobs:
       - name: Check the recorded announcement clips
         run: node scripts/check-announcer-clips.mjs
 
+      # الخانات اللي مش بتاخد كتابة: البرنامج ما بيفتحش أي صندوق رسالة من النظام (ده اللي
+      # بيكسر التركيز على ويندوز)، وكل نافذة بتفتح بتمسك التركيز والكتابة.
+      - name: Check the app never opens a native message box
+        run: |
+          node --experimental-strip-types --test scripts/native-dialogs.test.mjs
+          node --experimental-strip-types --test scripts/window-focus.test.mjs
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer

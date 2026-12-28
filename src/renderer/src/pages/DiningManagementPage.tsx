@@ -6,6 +6,7 @@ import { normalizeIntegerInput } from '../lib/numbers'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { printHeaderName, readRestaurant } from '../lib/restaurantName'
 import { assignHallToDevice, clearHallAssignment, currentDevice, hallOwner, hallOwnerName, listHallAssignments, type HallAssignment } from '../lib/deviceHalls'
+import { askConfirm } from '../lib/dialogs'
 
 // رسالة واحدة للانتظار، عشان تتشال لوحدها لما التحميل ينجح من غير ما تمسح رسالة نجاح.
 const RETRY_NOTICE = 'قاعدة البيانات لسه بتقوم، بنحاول تاني لوحدنا...'
@@ -146,7 +147,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
     const owner = hallOwner(assignments, hallId)
     if (on && owner && owner !== device.deviceId) {
       const ownerName = hallOwnerName(assignments, hallId) || 'جهاز تاني'
-      if (!window.confirm('الصالة «' + name + '» على ' + ownerName + '. تنقلها للجهاز ده؟ طلبات طاولات الصالة هتظهر هنا.')) return
+      if (!await askConfirm('الصالة «' + name + '» على ' + ownerName + '. تنقلها للجهاز ده؟ طلبات طاولات الصالة هتظهر هنا.')) return
     }
     setHallBusy(hallId); setError(''); setNotice('')
     const result = on
@@ -227,7 +228,7 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       const openOrders = await supabase.from('orders').select('id').in('table_id', tableIds).not('status','in','("paid","cancelled")').limit(1)
       if ((openOrders.data || []).length) { setError('مش ممكن تحذف ' + label + ' لأن عليها أوردر مفتوح. اقفل الأوردر الأول.'); setBusy(false); return }
     }
-    if (!window.confirm('هل تريد حذف ' + label + '؟' + (table !== 'dining_tables' ? ' سيتم حذف العناصر التابعة لها أيضاً.' : ''))) { setBusy(false); return }
+    if (!await askConfirm('هل تريد حذف ' + label + '؟' + (table !== 'dining_tables' ? ' سيتم حذف العناصر التابعة لها أيضاً.' : ''))) { setBusy(false); return }
     const result = await supabase.from(table).delete().eq('id', id)
     if (result.error) setError('تعذر الحذف: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else { setNotice('تم الحذف.'); if (table === 'dining_halls' && selectedHall === id) setSelectedHall(''); if (table === 'dining_areas' && selectedArea === id) setSelectedArea(''); await load(branchId) }

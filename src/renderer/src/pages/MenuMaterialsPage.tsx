@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2, RefreshCw, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
+import { askConfirm } from '../lib/dialogs'
 
 type Material = { id: string; name: string; base_unit: string; is_active: boolean }
 type InventoryName = { name: string }
@@ -66,7 +67,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
     if(r.error)setError(describeDbError(r.error, 'تعذر تنفيذ العملية'));else await load()
   }
   const remove=async(item:Material)=>{
-    if(!supabase||!window.confirm('حذف خامة المنيو «'+item.name+'»؟'))return
+    if(!supabase||!await askConfirm('حذف خامة المنيو «'+item.name+'»؟'))return
     const r=await supabase.from('menu_ingredients').delete().eq('id',item.id)
     if(r.error)setError('لا يمكن حذف الخامة لأنها مستخدمة في وصفة، أو حدث خطأ: ' + describeDbError(r.error, 'تعذر تنفيذ العملية'))
     else{setNotice('تم حذف الخامة');await load()}

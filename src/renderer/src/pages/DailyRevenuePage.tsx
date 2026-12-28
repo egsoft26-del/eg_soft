@@ -11,6 +11,7 @@ import { paymentKind } from '../lib/paymentKinds'
 import { screenEnabled } from '../lib/shopScreens'
 import ShiftCloseDialog from '../components/ShiftCloseDialog'
 import { backupNotice, publishBackupNotice } from '../lib/backupNotice'
+import { askConfirm, showMessage } from '../lib/dialogs'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
@@ -391,7 +392,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const exportHistoryPdf = async () => {
     const result = await window.egsoft.exportPdf(buildHistoryOrdersHtml(), 'EGSOFT-Orders-' + fromDate + '-to-' + toDate)
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ تقرير الأوردرات PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ تقرير الأوردرات PDF بنجاح.')
   }
 
   const exportHistoryExcel = async () => {
@@ -432,7 +433,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       '<Worksheet ss:Name="Orders"><Table>' + rowXml + '</Table></Worksheet></Workbook>'
     const result = await window.egsoft.exportExcel(workbook, 'EGSOFT-Orders-' + fromDate + '-to-' + toDate)
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ شيت Excel بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ شيت Excel بنجاح.')
   }
 
   const buildClosingHtml = () => {
@@ -489,7 +490,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const fileName = 'EGSOFT-Closing-Day-' + (businessDay?.business_date ?? 'Report')
     const result = await window.egsoft.exportPdf(buildClosingHtml(), fileName)
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
   }
 
   const openDriverSettlement = (driver: DriverSettlement) => {
@@ -513,7 +514,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if (total + 0.01 < due) {
       setError('مجموع المحفظة والنقدي والفيزا مينفعش يكون أقل من المتبقي على الطيار: ' + money(due)); return
     }
-    if (!window.confirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
+    if (!await askConfirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
     settlingRef.current = true
     setSavingDriverSettlement(true); setError('')
     try {
@@ -531,7 +532,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const closedCount = Number((result.data as { orders_closed?: number } | null)?.orders_closed || 0)
     setSettlingDriver(null)
     await load()
-    window.alert('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.')
+    await showMessage('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.')
     } finally {
       settlingRef.current = false
       setSavingDriverSettlement(false)
@@ -552,7 +553,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const exportDriverSettlementPdf = async (driver: DriverSettlement) => {
     const result = await window.egsoft.exportPdf(buildDriverSettlementHtml(driver), 'EGSOFT-Driver-' + driver.name.replace(/[^a-zA-Z0-9ء-ي]+/g, '-') + '-Day-' + (businessDay?.business_date ?? 'Report'))
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
   const buildArchivedDriverHtml = (entry: ArchivedDriverSettlement) => {
@@ -567,7 +568,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const exportArchivedDriverSettlementPdf = async (entry: ArchivedDriverSettlement) => {
     const result = await window.egsoft.exportPdf(buildArchivedDriverHtml(entry), 'EGSOFT-Driver-' + entry.dayDate + '-' + entry.driverName.replace(/[^a-zA-Z0-9ء-ي]+/g, '-'))
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
   const openCancelBlocked = async (order: { id: string; label: string }) => {
@@ -601,7 +602,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const approveCancelRequest = async (order: Order) => {
     if (!supabase || reviewBusyId) return
     const label = orderLabel(order)
-    if (!window.confirm('قبول إلغاء أوردر ' + label + '؟ الأوردر هيتلغى، والأصناف اللي اتحضرت خاماتها بتتحرق.')) return
+    if (!await askConfirm('قبول إلغاء أوردر ' + label + '؟ الأوردر هيتلغى، والأصناف اللي اتحضرت خاماتها بتتحرق.')) return
     setReviewBusyId(order.id); setReviewError('')
     try {
       const itemsResult = await supabase.from('order_items').select('id,kds_status').eq('order_id', order.id)
@@ -642,7 +643,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const rejectCancelRequest = async (order: Order) => {
     if (!supabase || reviewBusyId) return
     const label = orderLabel(order)
-    if (!window.confirm('رفض طلب إلغاء أوردر ' + label + '؟ الأوردر هيفضل مفتوح وبيتكمل عادي.')) return
+    if (!await askConfirm('رفض طلب إلغاء أوردر ' + label + '؟ الأوردر هيفضل مفتوح وبيتكمل عادي.')) return
     setReviewBusyId(order.id); setReviewError('')
     try {
       const now = new Date().toISOString()
@@ -666,7 +667,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const closeDay = async () => {
     if (!supabase || !businessDay || closingRef.current) return
     const db = supabase
-    if (!window.confirm('تأكيد إقفال يوم التشغيل ' + formatBusinessDate(businessDay.business_date) + '؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل ' + formatBusinessDate(nextBusinessDate(businessDay.business_date)) + '.')) return
+    if (!await askConfirm('تأكيد إقفال يوم التشغيل ' + formatBusinessDate(businessDay.business_date) + '؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل ' + formatBusinessDate(nextBusinessDate(businessDay.business_date)) + '.')) return
     closingRef.current = true
     setClosing(true); setError('')
     try {

@@ -7,6 +7,7 @@ import { useShopScreens } from '../lib/shopScreens'
 import { allOrderSections, buildProductSections, countItemsPerSection, normalizeOrderSections, orderSectionLabel, sectionsLabel, toggleOrderSection, type OrderSection } from '../lib/kdsSections'
 import { announceOrderReady, canAnnounce, resolveAnnouncementLanguage, type AnnouncementLanguagePreference } from '../lib/readyAnnouncement'
 import { clipFiles } from '../lib/announcerClipFiles'
+import { askConfirm } from '../lib/dialogs'
 
 type Partition = { id: string; name: string }
 type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; order_types: string[] | null; announce_ready: boolean; announce_language: string; is_active: boolean; sort_order: number; grid_columns: number; grid_rows: number; alert_after_minutes: number }
@@ -104,7 +105,7 @@ export default function KdsManagementPage({ onBack, canOpen }: { onBack: () => v
   // مفتوحة على الشاشة دي بتقول «الشاشة غير موجودة» وتتوقف.
   const deleteStation = async (station: Station) => {
     if (!supabase) return
-    const confirmed = window.confirm('تأكيد حذف شاشة «' + station.name + '»؟\n\nالشاشة هتقف على طول، وأي نافذة مفتوحة عليها هتقول إنها مش موجودة. الأوردرات والطابعات مش بتتأثر لأنها مربوطة بالأقسام مش بالشاشة.')
+    const confirmed = await askConfirm('تأكيد حذف شاشة «' + station.name + '»؟\n\nالشاشة هتقف على طول، وأي نافذة مفتوحة عليها هتقول إنها مش موجودة. الأوردرات والطابعات مش بتتأثر لأنها مربوطة بالأقسام مش بالشاشة.')
     if (!confirmed) return
     setBusy(true); setError(''); setNotice('')
     const result = await supabase.from('kds_stations').delete().eq('id', station.id)

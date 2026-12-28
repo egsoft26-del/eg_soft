@@ -8,6 +8,7 @@ import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/numbers'
 import { screenEnabled } from '../lib/shopScreens'
 import logoUrl from '../assets/egsoft-logo.svg'
+import { showMessage } from '../lib/dialogs'
 
 type Props = { onBack: () => void; initialType?: 'صالة' | 'تيك أواي' | 'دليفري'; initialTableId?: string; existingOrderId?: string; canOpen: (permission:string)=>boolean
   // طلب طاولة جاي من QR: أصنافه بتتملا في السلة، والقرار بيرجع بعد الحفظ أو التراجع.
@@ -773,7 +774,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       const invoice = await supabase.from('orders').select('invoice_number').eq('id', orderId).single()
       onTableOrderDecided({ saved: true, invoiceNumber: Number(invoice.data?.invoice_number || 0) })
     }
-    window.alert(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
+    await showMessage(existingOrderId ? 'تمت إضافة الأصناف للطلب بنجاح' : 'تم حفظ الطلب بنجاح')
     onBack()
   }
 

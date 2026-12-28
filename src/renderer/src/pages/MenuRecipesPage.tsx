@@ -3,6 +3,7 @@ import { ChefHat, Plus, Pencil, Trash2, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
+import { askConfirm } from '../lib/dialogs'
 
 type Product={id:string;name:string;category_id:string;is_active:boolean}
 type Variant={id:string;product_id:string;name:string;is_active:boolean}
@@ -87,7 +88,7 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
   setNotice(editing?'تم تحديث الوصفة':'تمت إضافة الوصفة');reset();await load();setBusy(false)
  }
  const remove=async(r:Recipe)=>{
-  if(!supabase||!window.confirm('حذف الوصفة دي؟'))return
+  if(!supabase||!await askConfirm('حذف الوصفة دي؟'))return
   setBusy(true);const d=await supabase.from('recipes').delete().eq('id',r.id)
   if(d.error)setError('تعذر حذف الوصفة: ' + describeDbError(d.error, 'تعذر تنفيذ العملية'));else{setNotice('تم حذف الوصفة');await load()}
   setBusy(false)

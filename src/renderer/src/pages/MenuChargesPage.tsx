@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import { markMenuDirty } from '../lib/menuPush'
+import { askConfirm } from '../lib/dialogs'
 
 type ChargeType = 'service' | 'tax'
 type ScopeType = 'all' | 'order_type' | 'partition' | 'category' | 'product'
@@ -91,7 +92,7 @@ export default function MenuChargesPage({ canOpen }: { canOpen: (permission: str
     setOrderType(rule.order_type||'');setRate(String(rule.rate));setEnabled(rule.is_enabled);setEditingId(rule.id)
   }
   const remove=async(rule:Rule)=>{
-    if(!supabase||!window.confirm('حذف قاعدة النسبة المحددة؟'))return
+    if(!supabase||!await askConfirm('حذف قاعدة النسبة المحددة؟'))return
     const result=await supabase.from('restaurant_charge_rules').delete().eq('id',rule.id)
     if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setMessage('تم حذف القاعدة');markMenuDirty();await load()}
   }

@@ -21,6 +21,7 @@ import { readFirewallStatus } from './firewall'
 import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, runGatewayOnlyMode } from './gateway-daemon'
 import { receiptPrintArgsProblem, sendReceiptToPrinter, type ReceiptPrintArgs } from './printer'
 import { createPrintQueue, type PrintQueue } from './printQueue'
+import { focusWindow, repairWindowFocus } from './windowFocus'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 
@@ -198,10 +199,20 @@ ipcMain.handle('egsoft:set-restaurant-name', async (_event, name: unknown) => {
   return { ok: true }
 })
 
-ipcMain.handle('egsoft:print', async (_event, html: string) => {
+// تركيز النافذة: أي صندوق حوار من ويندوز (رسالة، تأكيد، طباعة، حفظ) بيسيب تركيز النافذة
+// معلّق، فبعدها الخانات بتاخد كليك ومش بتاخد كتابة لحد ما التركيز يرجع. الواجهة بتطلب ده
+// من هنا، وده نفس الحل المعروف للمشكلة دي على ويندوز: نشيل التركيز ونرجّعه.
+ipcMain.on('egsoft:focus-fix', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  repairWindowFocus(win)
+})
+
+ipcMain.handle('egsoft:print', async (event, html: string) => {
   if (typeof html !== 'string' || !html.trim()) {
     return { ok: false, message: 'مفيش بيانات جاهزة للطباعة.' }
   }
+  // صندوق الطباعة بتاع ويندوز بياخد التركيز، وبنرجّعه للنافذة اللي طلبت الطباعة بعده.
+  const requester = BrowserWindow.fromWebContents(event.sender)
 
   const printWindow = new BrowserWindow({
     width: 1000,
@@ -223,6 +234,7 @@ ipcMain.handle('egsoft:print', async (_event, html: string) => {
     return await new Promise<{ ok: boolean; message: string }>((resolve) => {
       printWindow.webContents.print({ silent: false, printBackground: true }, (success, failureReason) => {
         if (!printWindow.isDestroyed()) printWindow.close()
+        repairWindowFocus(requester)
         resolve(success
           ? { ok: true, message: 'تم إرسال مستند الطباعة.' }
           : { ok: false, message: failureReason === 'Print job canceled' ? 'تم إلغاء الطباعة.' : 'الطباعة ماحصلتش. راجع الطابعة وجرب تاني.' })
@@ -230,11 +242,12 @@ ipcMain.handle('egsoft:print', async (_event, html: string) => {
     })
   } catch (error) {
     if (!printWindow.isDestroyed()) printWindow.close()
+    repairWindowFocus(requester)
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
   }
 })
 
-ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggestedName: string) => {
+ipcMain.handle('egsoft:export-excel', async (event, workbook: string, suggestedName: string) => {
   if (typeof workbook !== 'string' || !workbook.trim()) return { ok: false, message: 'مفيش بيانات جاهزة للتصدير.' }
   const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Orders').replace(/[\\/:*?"<>|]/g, '-')
   const choice = await dialog.showSaveDialog({
@@ -242,6 +255,8 @@ ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggested
     defaultPath: join(app.getPath('documents'), safeName + '.xml'),
     filters: [{ name: 'Excel XML Workbook', extensions: ['xml'] }]
   })
+  // صندوق الحفظ بتاع ويندوز بياخد التركيز، وبنرجّعه للنافذة اللي طلبت التصدير.
+  repairWindowFocus(BrowserWindow.fromWebContents(event.sender))
   if (choice.canceled || !choice.filePath) return { ok: false, canceled: true, message: 'تم إلغاء التصدير.' }
   try {
     const { writeFile } = await import('node:fs/promises')
@@ -252,7 +267,7 @@ ipcMain.handle('egsoft:export-excel', async (_event, workbook: string, suggested
   }
 })
 
-ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: string) => {
+ipcMain.handle('egsoft:export-pdf', async (event, html: string, suggestedName: string) => {
   if (typeof html !== 'string' || !html.trim()) return { ok: false, message: 'مفيش بيانات جاهزة للتصدير.' }
   const safeName = (typeof suggestedName === 'string' ? suggestedName : 'EGSOFT-Inventory').replace(/[\\/:*?"<>|]/g, '-')
   const choice = await dialog.showSaveDialog({
@@ -260,6 +275,7 @@ ipcMain.handle('egsoft:export-pdf', async (_event, html: string, suggestedName: 
     defaultPath: join(app.getPath('documents'), safeName + '.pdf'),
     filters: [{ name: 'PDF', extensions: ['pdf'] }]
   })
+  repairWindowFocus(BrowserWindow.fromWebContents(event.sender))
   if (choice.canceled || !choice.filePath) return { ok: false, canceled: true, message: 'تم إلغاء التصدير.' }
 
   const pdfWindow = new BrowserWindow({
@@ -521,6 +537,9 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
       win.maximize()
     }
     win.show()
+    // النافذة اللي بتفتح هي اللي بتمسك التركيز والكتابة. من غير السطر ده الشاشة بتظهر
+    // والنافذة مش ماسكة التركيز، فالخانات بتاخد كليك ومش بتاخد حرف.
+    focusWindow(win)
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
@@ -531,6 +550,8 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
   } else {
     void win.loadFile(join(__dirname, '../renderer/index.html'), page ? { query: { egsoftWindow: page, ...(stationId ? { egsoftStation: stationId } : {}) } } : undefined)
   }
+
+  return win
 }
 
 // النسخ الاحتياطية: الحالة، نسخة يوم التشغيل عند الإقفال، فتح المجلد، وعرض نسخة للقراءة بس.
@@ -610,9 +631,11 @@ app.whenReady().then(async () => {
       }
     })()
   }
-  createWindow()
+  const mainWindow = createWindow()
   // نافذة كود التثبيت بتتقفل بعد ما الشاشة الرئيسية تفتح (مش قبلها، عشان البرنامج ما يقفلش).
+  // وقفلها بياخد التركيز معاها، فبنرجّعه للشاشة الرئيسية بعدها.
   installGate.close()
+  focusWindow(mainWindow)
   // أوردرات الطابعة اللي كانت مستنية من التشغيل اللي فات بتتعاد أول ما البرنامج يقوم.
   getPrintQueue().start()
   app.on('activate', () => {

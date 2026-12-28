@@ -5,6 +5,7 @@ import DiningManagementPage from './DiningManagementPage'
 import ReceiptDesignSettings from './ReceiptDesignSettings'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
+import { askConfirm } from '../lib/dialogs'
 
 type PrinterType = 'cashier' | 'kitchen' | 'bar' | 'delivery' | 'other'
 type PrinterRow = {
@@ -86,7 +87,7 @@ export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () 
       supabase.from('product_variants').select('id').eq('printer_id', p.id).limit(1)
     ])
     if ((linked.data || []).length || (linkedVariants.data || []).length) { setError('مش ممكن تحذف the printer \"' + p.name + '» لأن فيه أصناف أو اختيارات مربوطة بيها. حوّلها لطابعة تانية الأول.'); return }
-    if(!window.confirm('حذف الطابعة «'+p.name+'»؟')) return
+    if(!await askConfirm('حذف الطابعة «'+p.name+'»؟')) return
     const r=await supabase.from('printers').delete().eq('id',p.id)
     if(r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية')); else {setNotice('تم حذف الطابعة'); await load()}
   }

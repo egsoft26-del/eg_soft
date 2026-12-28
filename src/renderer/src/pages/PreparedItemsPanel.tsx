@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatQuantity, previewBatch, describeRecipe, type RecipeLine, type StockItem } from '../lib/preparedItems'
+import { askConfirm } from '../lib/dialogs'
 
 // الأصناف المحضّرة: صنف ليه وصفة (خامات داخلة وكمية ناتجة)، ولما تتحضّر دفعة
 // الخامات بتتخصم من المخزن والناتج بيتضاف لرصيده، فيبقى ليه رصيد لوحده.
@@ -91,7 +92,7 @@ export default function PreparedItemsPanel({ items, recipes, lines, batches, mov
     const recipe = recipeOf(itemId)
     if (!supabase || !recipe) return
     const item = itemById.get(itemId)
-    if (!window.confirm('حذف وصفة «' + (item?.name || 'الصنف') + '»؟ رصيد الصنف وحركاته مش هيتغيروا.')) return
+    if (!await askConfirm('حذف وصفة «' + (item?.name || 'الصنف') + '»؟ رصيد الصنف وحركاته مش هيتغيروا.')) return
     setSaving(true); setError(''); setNotice('')
     const result = await supabase.from('prepared_item_recipes').delete().eq('id', recipe.id)
     if (result.error) setError('تعذر حذف الوصفة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
@@ -113,7 +114,7 @@ export default function PreparedItemsPanel({ items, recipes, lines, batches, mov
       setError('مش كفاية خامات للدفعة دي: ' + short.map(line => line.name + ' محتاج ' + formatQuantity(line.required) + ' ' + line.unit + ' والمتاح ' + formatQuantity(line.available)).join('، '))
       return
     }
-    if (!window.confirm('تحضير ' + formatQuantity(preview.outputQuantity) + ' ' + item.base_unit + ' من ' + item.name + '؟ هتتخصم الخامات من المخزن ويتضاف الناتج للرصيد.')) return
+    if (!await askConfirm('تحضير ' + formatQuantity(preview.outputQuantity) + ' ' + item.base_unit + ' من ' + item.name + '؟ هتتخصم الخامات من المخزن ويتضاف الناتج للرصيد.')) return
     setSaving(true); setError(''); setNotice('')
     const result = await supabase.rpc('prepare_inventory_batch', {
       p_inventory_item_id: prepItemId,

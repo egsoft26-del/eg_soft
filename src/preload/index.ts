@@ -92,6 +92,9 @@ contextBridge.exposeInMainWorld('egsoft', {
   openWindow: (page: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-window', page),
   closeOtherWindows: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:close-other-windows'),
   setFullscreen: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-fullscreen', enabled),
+  // تركيز النافذة: بعد أي صندوق من ويندوز (رسالة/تأكيد/طباعة/حفظ) الكتابة بتقف لحد ما
+  // التركيز يرجع. الواجهة بتطلب من العملية الرئيسية تشيله وترجّعه (blur + focus).
+  focusFix: (): void => ipcRenderer.send('egsoft:focus-fix'),
   appName: 'EGSOFT',
   openExternal: (url: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-external', url),
   sessionLaunchId,
@@ -160,6 +163,7 @@ export type EgsoftBridge = {
   openWindow: (page: string) => Promise<{ ok: boolean; message?: string }>;
   closeOtherWindows: () => Promise<{ ok: boolean }>;
   setFullscreen: (enabled: boolean) => Promise<{ ok: boolean }>;
+  focusFix: () => void;
   appName: string;
   openExternal: (url: string) => Promise<{ ok: boolean; message?: string }>;
   sessionLaunchId: string;

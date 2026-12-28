@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput } from '../lib/numbers'
 import { printHeaderName } from '../lib/restaurantName'
+import { askConfirm } from '../lib/dialogs'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 // بيانات الراتب وعمولة الطيار مش في جدول الموظفين نفسه للـAPI: السكيما بتقفل الأعمدة دي
@@ -169,7 +170,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   }
   const deleteEmployee=async(employee:Employee)=>{
     if(!supabase)return
-    const confirmed=window.confirm(`هل أنت متأكد من حذف الموظف «${employee.name}» نهائيًا؟ سيتم حذف سجل حضوره وانصرافه وكود PIN الخاص به، ولا يمكن التراجع عن الحذف.`)
+    const confirmed=await askConfirm(`هل أنت متأكد من حذف الموظف «${employee.name}» نهائيًا؟ سيتم حذف سجل حضوره وانصرافه وكود PIN الخاص به، ولا يمكن التراجع عن الحذف.`)
     if(!confirmed)return
     setError('');setMessage('')
     const result=await supabase.from('employees').delete().eq('id',employee.id).eq('restaurant_id',restaurantId)

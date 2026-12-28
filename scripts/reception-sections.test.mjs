@@ -162,7 +162,8 @@ test('الشاشة بتفلتر على الأقسام اللي بتخدمها ق
 
 test('حذف شاشة: بيتأكد الأول، ومحتاج صلاحية، وبيحذف الشاشة نفسها بس', () => {
   const page = readFileSync(join(root, 'src', 'renderer', 'src', 'pages', 'KdsManagementPage.tsx'), 'utf8')
-  assert.match(page, /window\.confirm\(/, 'لازم تأكيد قبل الحذف')
+  // التأكيد بقى جوه البرنامج (مش صندوق من ويندوز) عشان الكتابة ما تتكسرش بعده.
+  assert.match(page, /await askConfirm\(/, 'لازم تأكيد قبل الحذف')
   assert.match(page, /canOpen\('kds\.manage'\)/, 'الحذف محتاج صلاحية إدارة الشاشات')
   assert.match(page, /from\('kds_stations'\)\.delete\(\)\.eq\('id', station\.id\)/, 'الحذف بيتم على صف الشاشة نفسه')
   // مفيش أي حذف بيلمس الأوردرات أو الطابعات
