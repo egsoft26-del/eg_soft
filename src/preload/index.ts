@@ -128,6 +128,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
   // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
   ownerPasswordChanged: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:owner-password-changed'),
+  // شاشة التشغيل خلصت في التشغيل ده: النوافذ اللي تتفتح بعد كده ما بتعيدهاش.
+  startupGateDone: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:startup-gate-done'),
   // كلمة سر موقع المالك: الكتابة بتمر بالعملية الرئيسية، والجهاز الفرعي بيترفض فيها.
   ownerSitePassword: (request: OwnerSitePasswordRequest): Promise<OwnerSitePasswordResult> => ipcRenderer.invoke('egsoft:owner-site-password', request),
   reloadApp: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:reload-app'),
@@ -179,6 +181,7 @@ export type EgsoftBridge = {
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   ownerPasswordChanged: () => Promise<{ ok: boolean }>
+  startupGateDone: () => Promise<{ ok: boolean }>
   ownerSitePassword: (request: OwnerSitePasswordRequest) => Promise<OwnerSitePasswordResult>
   reloadApp: () => Promise<{ ok: boolean }>
   backendManaged: () => Promise<{ managed: boolean }>
@@ -197,7 +200,7 @@ export type EgsoftBridge = {
   backupPreviewClose: (token: string) => Promise<{ ok: boolean }>
 }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupDate?: string; lastBackupSize: number; count: number; error: string; errorDetail?: string; path?: string; timedOut?: boolean; skipped?: boolean; enabled: boolean }
-type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }
+type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; ownerPassword?: string; ownerPasswordResetHint?: boolean; startupGateDone?: boolean; attempt?: number; attempts?: number }
 // شاشة النسخ الاحتياطية: القائمة، وفتح نسخة للقراءة بس.
 type BackupFile = { name: string; date: string; size: number }
 type BackupDayRow = {

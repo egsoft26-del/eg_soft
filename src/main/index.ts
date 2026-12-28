@@ -3,7 +3,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, dataRootPath, detachBackend, markOwnerPasswordChanged, resetOwnerPasswordFromFile, startBackend } from './backend'
+import { backendState, dataRootPath, detachBackend, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, startBackend } from './backend'
 import { backupStatus, backupsDir, runDailyBackup } from './backup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
@@ -335,8 +335,18 @@ const machineFingerprint = () => {
   } catch { /* مش مقروء: بنكمل باسم الجهاز */ }
   try { return hostname() } catch { return '' }
 }
-ipcMain.handle('egsoft:owner-password-changed', () => {
-  try { markOwnerPasswordChanged(); return { ok: true } } catch (error) { return { ok: false, message: String(error) } }
+ipcMain.handle('egsoft:owner-password-changed', async () => {
+  try {
+    markOwnerPasswordChanged()
+    // القاعدة هي اللي بتقرر: بنسألها من جديد بدل ما نفضل شايلين الباسورد المؤقت في الذاكرة،
+    // فأي نافذة تتفتح بعد التغيير ما تلاقيهوش معروض تاني.
+    await refreshOwnerPasswordState()
+    return { ok: true }
+  } catch (error) { return { ok: false, message: String(error) } }
+})
+// شاشة التشغيل خلصت في التشغيل ده: كل النوافذ تعتبرها خلصت، وكلمة السر الأولى تتشال من الحالة.
+ipcMain.handle('egsoft:startup-gate-done', () => {
+  try { finishLaunchStartup(); return { ok: true } } catch (error) { return { ok: false, message: String(error) } }
 })
 // كلمة سر موقع المالك: كل الكتابة بتمر من هنا. الجهاز الفرعي بيترفض قبل ما أي طلب يخرج للنت،
 // فالشاشة المخفية مش الحماية الوحيدة.

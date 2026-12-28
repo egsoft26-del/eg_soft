@@ -1,5 +1,5 @@
 import { clearOrdersCache } from './pages/OrdersPage'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import PosPage from './pages/PosPage'
 import NewOrderPage from './pages/NewOrderPage'
@@ -43,6 +43,27 @@ import { readShopScreens, startShopScreensWatch, subscribeShopScreens, type Shop
 export type PosSection = 'hall' | 'takeaway' | 'delivery' | 'all'
 type AppPage = 'admin' | 'pos' | 'new-order' | 'menu' | 'printers' | 'inventory' | 'billing' | 'employees' | 'attendance' | 'revenue' | 'users' | 'kds' | 'kds-screen' | 'complaints' | 'devices' | 'backups'
 const appWindowPages: AppPage[] = ['admin', 'pos', 'menu', 'printers', 'inventory', 'billing', 'employees', 'attendance', 'revenue', 'users', 'kds', 'kds-screen', 'complaints', 'devices', 'backups']
+
+// نافذة شاشة: البرنامج فتحها على شاشة معيّنة (كاشير، مطبخ، عرض...).
+// النوافذ دي بتفتح على طول من غير خطوات تشغيل ولا باسورد: الباسورد بتاع فتح البرنامج نفسه.
+const openedAsScreen = () => Boolean(new URLSearchParams(window.location.search).get('egsoftWindow'))
+
+// نافذة شاشة فتحت والبرنامج لسه ما سجلش دخول: بنستنى في سكوت لحد ما الدخول يحصل من نافذة
+// البرنامج، وبعدها الشاشة بتفتح لوحدها. مفيش خانة باسورد هنا خالص.
+function ScreenAwaitingSignIn() {
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      // البرنامج لسه ما ظبطش عنوان الجهاز الرئيسي في النافذة دي: أول ما يتظبط بنعيد التحميل.
+      if (!isSupabaseConfigured) {
+        if (window.localStorage.getItem('egsoft.server.url')) window.location.reload()
+        return
+      }
+      void supabase?.auth.getSession().then(({ data }) => { if (data.session) window.location.reload() })
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <div className="auth-loading" dir="rtl">الشاشة دي بتفتح لوحدها بعد ما تسجّل الدخول من نافذة البرنامج.</div>
+}
 
 // الشاشات اللي بتتقفل من إعدادات المحل: المطبخ والريسيبشن والمخزن.
 // الشاشة المقفولة بتختفي من القوائم ومسارها مايفتحش، وشاشة الكاشير مش منهم.
@@ -114,7 +135,9 @@ export default function App() {
   // شاشات المحل (مطبخ / ريسيبشن / مخزن): بتتقفل وتتفتح من الإعدادات، وبتتطبق على كل الأجهزة.
   const [screens, setScreens] = useState<ShopScreens>(() => readShopScreens())
   // شاشة التشغيل بتظهر بس لو الجهاز ده بيدير قاعدة البيانات بنفسه.
-  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string; ownerPassword?: string; ownerPasswordResetHint?: boolean; attempt?: number; attempts?: number } | null>(null)
+  const [backend, setBackend] = useState<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; reason?: string; dataRoot?: string; ownerPassword?: string; ownerPasswordResetHint?: boolean; startupGateDone?: boolean; attempt?: number; attempts?: number } | null>(null)
+  // نافذة الشاشة دي مش بتشترك في شاشة التشغيل ولا في طلب الباسورد (فوق).
+  const [screenWindow] = useState(openedAsScreen)
   // شاشة التشغيل بتفضل ظاهرة بكلمة سر المالك لحد ما يقر إنه كتبها.
   const [ownerPasswordSeen, setOwnerPasswordSeen] = useState(false)
   // أول دخول بعد التنصيب: لازم يتغيّر الباسورد قبل أي شاشة تانية.
@@ -126,6 +149,16 @@ export default function App() {
   useEffect(() => {
     void (async () => { const restaurant = await readRestaurant(); if (restaurant) applyWindowTitle(restaurant.name) })()
   }, [])
+
+  // شاشة التشغيل بتاعت التشغيل كله: أول ما قاعدة البيانات تبقى جاهزة ومفيش كلمة سر أول معروضة،
+  // بنقول للعملية الرئيسية إن التشغيل خلص، فأي نافذة تتفتح بعد كده ما تعيدش الخطوات.
+  const gateClosed = useRef(false)
+  useEffect(() => {
+    if (!backend || backend.startupGateDone === true || gateClosed.current) return
+    if (backend.phase !== 'ready' || backend.ownerPassword) return
+    gateClosed.current = true
+    void window.egsoft?.startupGateDone?.()
+  }, [backend])
 
   useEffect(() => {
     const unsubscribe = subscribeShopScreens(setScreens)
@@ -448,10 +481,15 @@ export default function App() {
   // قاعدة البيانات لسه بتقوم: بنعرض التقدم بدل شاشة الدخول.
   // وشاشة التشغيل بتفضل كمان لو فيها كلمة سر المالك الأول، لحد ما يضغط «كتبتها»:
   // كلمة السر دي بتتعرض مرة واحدة، وما ينفعش تفلت منه وهو مش واخد باله.
-  if (backend && (backend.phase !== 'ready' || (backend.ownerPassword && !ownerPasswordSeen))) return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} onOwnerPasswordSeen={() => setOwnerPasswordSeen(true)} />
-  if (!isSupabaseConfigured || !session) return <AuthPage onOpenDevices={() => setPage('devices')} initialError={globalError} onConsumeInitialError={() => setGlobalError('')} passwordResetHint={backend?.ownerPasswordResetHint === true} />
+  // الشاشة دي بتاعة نافذة البرنامج بس: نافذة شاشة (كاشير، مطبخ، عرض) بتفتح على طول،
+  // وما بتعيدش خطوات التشغيل ولا بتسأل عن باسورد، حتى لو اتقفلت واتفتحت تاني.
+  if (!screenWindow && backend && backend.startupGateDone !== true && (backend.phase !== 'ready' || (backend.ownerPassword && !ownerPasswordSeen))) return <StartupGate snapshot={backend} onRetry={() => { void window.egsoft?.backendStart?.() }} onOwnerPasswordSeen={() => { setOwnerPasswordSeen(true); void window.egsoft?.startupGateDone?.() }} />
+  if (!isSupabaseConfigured || !session) return screenWindow
+    ? <ScreenAwaitingSignIn/>
+    : <AuthPage onOpenDevices={() => setPage('devices')} initialError={globalError} onConsumeInitialError={() => setGlobalError('')} passwordResetHint={backend?.ownerPasswordResetHint === true} />
   // الباسورد الأول لازم يتغيّر قبل أي شاشة. الفشل في التغيير بيسيب المستخدم داخل ومش بيقفله.
-  if (mustChangePassword) return <ChangePasswordPage
+  // ونافذة الشاشة ما بتوقفش على التغيير ده: البرنامج نفسه هو اللي بيطلبه أول ما حد يدخل.
+  if (!screenWindow && mustChangePassword) return <ChangePasswordPage
     userName={String((session.user.user_metadata as { display_name?: string } | undefined)?.display_name || '')}
     onDone={() => setMustChangePassword(false)}
     onLogout={() => void logout()}

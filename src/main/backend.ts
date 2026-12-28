@@ -23,6 +23,7 @@ import { machineName, preferredLanAddress, probeGateway, urlForHost } from './ne
 import { publishAddress, type PublishedAddress } from './mainAddress'
 import { verifyLicencePassword } from './licence-password'
 import { readInstallerDevice } from './installerDevice'
+import { finishStartupGate, startupGateDone } from './launchGate'
 import {
   checkOwnerPassword,
   newOwnerPassword as generateOwnerPassword,
@@ -42,6 +43,9 @@ export type BackendState = { phase: BackendPhase; step: string; progress: number
   // صاحب المحل عنده باسورد بتاعه في القاعدة، واللي في ملف الأسرار مختلف عنه: شاشة الدخول بتقول
   // بصراحة إن أداة egsoft-tools.bat موجودة جنب البرنامج، بدل ما تسيب المحل واقف من غير كلام.
   ownerPasswordResetHint?: boolean
+  // شاشة التشغيل خلصت في التشغيل ده: أول نافذة بتخلصها بتعلّم التشغيل كله، فالنوافذ اللي
+  // تتفتح بعدها ما بتعيدش خطوات التشغيل ولا تطلب كلمة سر المالك تاني (launchGate.ts).
+  startupGateDone?: boolean
   // عنوان الشبكة اللي الأجهزة الفرعية بتوصل منه، وحالته: بيتحسب بعد كل تشغيل وعشان شاشة الجهاز تعرضه.
   lanUrl?: string; lanReachable?: boolean; firewall?: string; firewallAllowed?: boolean; gatewayMode?: string; hostname?: string; shopId?: string; addressUrl?: string; addressFallback?: string }
 
@@ -81,9 +85,13 @@ const logFile = () => join(dataRoot(), 'backend.log')
 const winExe = (name: string) => join(backendRoot(), 'pgsql', 'bin', name + '.exe')
 const isWindows = process.platform === 'win32'
 
+// الحالة اللي بتتبعت للنوافذ: نفس حالة التشغيل + هل شاشة التشغيل خلصت في التشغيل ده.
+const stateSnapshot = (): BackendState => ({ ...state, startupGateDone: startupGateDone() })
+
 const broadcast = () => {
+  const snapshot = stateSnapshot()
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) win.webContents.send('egsoft:backend-progress', { ...state })
+    if (!win.isDestroyed()) win.webContents.send('egsoft:backend-progress', snapshot)
   }
 }
 
@@ -586,6 +594,13 @@ const reconcileOwnerPassword = async (secrets: Secrets) => {
     return
   }
   log('owner password check: ' + check.state)
+  // صاحب المحل بقى عنده باسورده هو (اختاره بنفسه أو غيّره من شاشة التغيير): الباسورد
+  // المؤقت مش في اللعب خلاص. بنثبّت العلامة على الجهاز، ومالوش لازمة يتعرض تاني ولا
+  // يظهر تنبيه إعادة الضبط — ولا في التشغيل ده ولا في اللي بعده.
+  if (check.ownerHasOwnPassword) {
+    if (!ownerPasswordChangedMarker()) markOwnerPasswordChanged()
+    return
+  }
   if (check.showPassword) {
     ownerPasswordOnScreen = password
     return
@@ -594,6 +609,30 @@ const reconcileOwnerPassword = async (secrets: Secrets) => {
   // هو اللي غيّره: بنقولها على شاشة الدخول بدل ما نسيبه يدوّر على حل.
   if (check.state === 'changed' && !ownerPasswordChangedMarker()) ownerPasswordResetHint = true
   if (check.state === 'pending-chosen') ownerPasswordResetHint = true
+}
+
+// شاشة التشغيل خلصت في التشغيل ده: بنعلّم التشغيل كله ونشيل كلمة السر الأولى من الحالة
+// اللي بتتبعت للنوافذ، فأي نافذة تتفتح بعد كده بتفتح على الشاشة نفسها من غير خطوات
+// ومن غير كلمة سر. القاعدة لسه هي اللي بتقرر لو الباسورد لسه أول مرة، فقفل البرنامج
+// وفتحه تاني بيرجّع العرض لو كان صاحب المحل ما كتبهاش.
+export const finishLaunchStartup = (): BackendState => {
+  finishStartupGate()
+  ownerPasswordOnScreen = ''
+  setState({ ownerPassword: '', ownerPasswordResetHint })
+  return stateSnapshot()
+}
+
+// صاحب المحل غيّر باسورده: بنسأل قاعدة البيانات من جديد بدل ما نفضل شايلين الباسورد المؤقت
+// في الذاكرة. من غير كده كل نافذة كانت بتتفتح بعد التغيير وتلاقي الباسورد الأول لسه معروض.
+export const refreshOwnerPasswordState = async (): Promise<void> => {
+  try {
+    await reconcileOwnerPassword(loadSecrets())
+  } catch (error) {
+    log('could not re-check the owner password after the change: ' + errorMessage(error))
+    return
+  }
+  if (startupGateDone()) ownerPasswordOnScreen = ''
+  setState({ ownerPassword: ownerPasswordOnScreen, ownerPasswordResetHint })
 }
 
 // إعادة ضبط باسورد المالك من أداة egsoft-tools.bat. باسورد الترخيص بيتأكد جوه البرنامج
@@ -754,7 +793,7 @@ const failureReasonFor = (error: unknown) => {
   return 'قاعدة البيانات ماقامتش في الوقت المتوقع. البرنامج جرّب لوحده كذا مرة. اضغط «إعادة المحاولة»، ولو حصل تاني ابعت التفاصيل للمسؤول.'
 }
 
-export const backendState = () => ({ ...state })
+export const backendState = () => stateSnapshot()
 
 export const startBackend = async (): Promise<BackendState> => {
   if (state.phase === 'starting' || state.phase === 'ready') return backendState()
