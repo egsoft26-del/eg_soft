@@ -3,11 +3,16 @@
 -- ترخيص البرنامج: صف لكل جهاز، مربوط ببصمة الجهاز (MachineGuid في ويندوز).
 -- كل جهاز (رئيسي أو فرعي) ليه فترته هو، وفترة جهاز ما بتأثرش على جهاز تاني.
 --
--- الفترة بتتخزن في قاعدة البيانات نفسها، مش في واجهة البرنامج. اللي بيحددها صاحب المحل
--- من ملف licence.bat اللي جنب البرنامج على الجهاز نفسه، بعد ما يكتب باسورد المالك.
--- البرنامج بيقرا فترة الجهاز اللي شغال عليه وبس، وما بيعرضش أي خانة لتعديلها.
+-- فترة الترخيص (أول يوم وآخر يوم) بتتخزن في قاعدة البيانات نفسها، مش في واجهة البرنامج.
+-- اللي بيحددها صاحب المحل من ملف licence.bat اللي جنب البرنامج على الجهاز نفسه، بعد ما
+-- يكتب باسورد المالك. البرنامج بيقرا فترة الجهاز اللي شغال عليه وبس، وما بيعرضش أي خانة
+-- لتعديلها. التواريخ دي بتاعة الترخيص، مالهاش علاقة بيوم التشغيل ولا بالفترة المالية.
 --
--- الحسم: أي أوردر جديد، وأي أوردر بيتقفل بالسداد، بيترفض لو ترخيص الجهاز اللي عمله خلص.
+-- الأيام الباقية والانتهاء بيتحسبوا من تاريخ النهارده الحقيقي على الجهاز بتوقيت القاهرة
+-- (current_local_date)، مش من تاريخ يوم التشغيل اللي ممكن يتأخر أو يسبق التاريخ الحقيقي.
+--
+-- الحسم: الترخيص مابيوقفش المحل في نص يوم التشغيل. اليوم المفتوح بيكمّل لحد ما يتقفل،
+-- وأول يوم تشغيل جديد بعد تاريخ الانتهاء هو اللي بيترفض (الفحص في assign_order_business_day).
 -- الجهاز التاني بيفضل شغال عادي.
 --
 -- أول مرة الجهاز يسأل عن ترخيصه بياخد 14 يوم تجربة. الملف آمن لو اشتغل أكتر من مرة.
@@ -34,19 +39,19 @@ $$;
 
 create table if not exists public.app_licence (
   device_id    text primary key,
-  installed_on date not null default current_date,
+  installed_on date not null default (now() at time zone 'Africa/Cairo')::date,
   ends_on      date not null,
   updated_at   timestamptz not null default now()
 );
 
 comment on table public.app_licence is
-  'ترخيص لكل جهاز: أول يوم وآخر يوم في الفترة المالية، مربوط ببصمة الجهاز. بيتعدل من licence.bat على الجهاز نفسه، مش من داخل البرنامج.';
+  'ترخيص لكل جهاز: أول يوم وآخر يوم في فترة الترخيص، مربوط ببصمة الجهاز. بيتعدل من licence.bat على الجهاز نفسه، مش من داخل البرنامج.';
 comment on column public.app_licence.device_id is
   'بصمة الجهاز (MachineGuid في ويندوز). كل جهاز ليه صف واحد.';
 comment on column public.app_licence.installed_on is
-  'أول يوم في الفترة المالية للجهاز. في التنصيب الجديد بيبقى يوم التنصيب.';
+  'أول يوم في فترة الترخيص للجهاز. في التنصيب الجديد بيبقى يوم التنصيب.';
 comment on column public.app_licence.ends_on is
-  'آخر يوم في الفترة المالية للجهاز. أوردرات الجهاز ده بتترفض بعد اليوم ده.';
+  'آخر يوم في فترة الترخيص للجهاز. أول يوم تشغيل جديد بعد اليوم ده بيترفض.';
 
 alter table public.app_licence enable row level security;
 -- مفيش أي سياسة على الجدول: مش مقروء ولا مكتوب من الـAPI خالص.
@@ -56,10 +61,22 @@ revoke all on table public.app_licence from anon;
 revoke all on table public.app_licence from authenticated;
 grant select, insert, update on table public.app_licence to egsoft_api;
 
--- ---------- 2) حالة الترخيص لجهاز ----------
+-- ---------- 2) تاريخ النهارده الحقيقي، وحالة الترخيص لجهاز ----------
+-- تاريخ النهارده الحقيقي في القاهرة. الترخيص بيتحسب بيه، مش بتاريخ يوم التشغيل.
+create or replace function public.current_local_date() returns date
+    language sql stable
+    set search_path to 'public'
+    as $$ select (now() at time zone 'Africa/Cairo')::date $$;
+
+comment on function public.current_local_date() is
+  'تاريخ النهارده الحقيقي في القاهرة: بيتستخدم في حساب أيام الترخيص، مش تاريخ يوم التشغيل.';
+
 -- بترجع أول يوم، آخر يوم، الباقي بالأيام، وهل خلص ولا لأ، للجهاز اللي بصمته بتيجي هنا.
+-- الباقي بيتحسب من التاريخ الحقيقي النهارده، ويوم التشغيل مالوش دعوة بيه.
 -- أول مرة الجهاز يسأل: بياخد صف الترخيص القديم لو موجود (نسخة قبل الترخيص-لكل-جهاز)،
 -- وإلا بياخد 14 يوم تجربة من النهارده.
+-- blocks_orders معناها إن الأوردرات هتترفض فعلاً دلوقتي: الترخيص خلص ومفيش يوم تشغيل مفتوح
+-- اتفتح والترخيص لسه ساري. طول ما فيه يوم مفتوح، المحل بيكمّل فيه عادي.
 create or replace function public.licence_state(p_device text)
 returns jsonb
 language plpgsql
@@ -69,6 +86,8 @@ as $$
 declare
   v_device text := btrim(coalesce(p_device, ''));
   v_row    public.app_licence;
+  v_today  date := public.current_local_date();
+  v_blocks boolean;
 begin
   if v_device = '' then
     return jsonb_build_object('known', false, 'reason', 'no_device');
@@ -86,7 +105,7 @@ begin
     end if;
 
     insert into public.app_licence (device_id, installed_on, ends_on)
-    values (v_device, current_date, current_date + 14)
+    values (v_device, v_today, v_today + 14)
     on conflict (device_id) do nothing;
 
     select * into v_row from public.app_licence where device_id = v_device;
@@ -95,76 +114,48 @@ begin
     end if;
   end if;
 
+  v_blocks := (v_today > v_row.ends_on) and not exists (
+    select 1
+    from public.business_days bd
+    where bd.status = 'open'
+      and (bd.opened_at at time zone 'Africa/Cairo')::date <= v_row.ends_on
+  );
+
   return jsonb_build_object(
-    'known',        true,
-    'device_id',    v_row.device_id,
-    'installed_on', v_row.installed_on,
-    'ends_on',      v_row.ends_on,
-    'days_left',    (v_row.ends_on - current_date),
-    'expired',      (current_date > v_row.ends_on),
-    'today',        current_date
+    'known',         true,
+    'device_id',     v_row.device_id,
+    'installed_on',  v_row.installed_on,
+    'ends_on',       v_row.ends_on,
+    'days_left',     (v_row.ends_on - v_today),
+    'expired',       (v_today > v_row.ends_on),
+    'today',         v_today,
+    'blocks_orders', v_blocks
   );
 end;
 $$;
 
 comment on function public.licence_state(text) is
-  'حالة ترخيص جهاز واحد: للقراءة بس. التعديل من licence.bat على الجهاز.';
+  'حالة ترخيص جهاز واحد: للقراءة بس، والأيام بتتحسب من التاريخ الحقيقي في القاهرة. التعديل من licence.bat على الجهاز.';
 
 revoke all on function public.licence_state(text) from public;
 grant execute on function public.licence_state(text) to anon;
 grant execute on function public.licence_state(text) to authenticated;
 grant execute on function public.licence_state(text) to egsoft_api;
 
--- ---------- 3) الحسم: القاعدة بترفض البيع بعد نهاية ترخيص الجهاز ----------
--- كل أوردر بيسجّل بصمة الجهاز اللي عمله، والقاعدة بترفض الأوردر لو ترخيص الجهاز ده خلص.
--- أوردر من غير بصمة جهاز (بيانات قديمة أو شغل إداري من psql) ما بيتوقفش.
+-- ---------- 3) الفحص عند فتح يوم التشغيل ----------
+-- كل أوردر بيسجّل بصمة الجهاز اللي عمله (device_id تحت)، والفحص بيحصل لما الأوردر ياخد
+-- يوم تشغيل: اليوم المفتوح اللي اتفتح والترخيص لسه ساري بيكمّل لآخره، وأول يوم تشغيل جديد
+-- بعد تاريخ الانتهاء هو اللي بيترفض. كده المحل مابيتوقفش في نص يوم التشغيل.
 -- كود الخطأ LIC01 هو اللي البرنامج بيتعرف بيه على الرسالة دي.
 alter table public.orders add column if not exists device_id text;
 comment on column public.orders.device_id is
   'بصمة الجهاز اللي عمل الأوردر. القاعدة بتستخدمها في فحص ترخيص الجهاز.';
 
-create or replace function private.enforce_licence_on_orders()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_device text := nullif(btrim(coalesce(new.device_id, '')), '');
-  v_ends_on date;
-begin
-  -- الأوردر الجديد كله بيتحاسب. والتعديل بيتحاسب بس لما يكون إقفال بالسداد
-  -- (paid أو confirmed)؛ تعديل أصناف أوردر مفتوح أو إلغاؤه مش بيع، فمايتوقفش.
-  if tg_op = 'UPDATE'
-     and not (new.status in ('paid', 'confirmed') and new.status is distinct from old.status) then
-    return new;
-  end if;
-
-  if v_device is null then
-    return new;
-  end if;
-
-  select l.ends_on into v_ends_on from public.app_licence l where l.device_id = v_device;
-
-  if v_ends_on is null then
-    raise exception 'مفيش ترخيص مسجل للجهاز ده. شغّل ملف licence.bat اللي جنب البرنامج على الجهاز ده واكتب فترة الترخيص.'
-      using errcode = 'LIC01';
-  end if;
-
-  if current_date > v_ends_on then
-    raise exception 'انتهت صلاحية ترخيص البرنامج على الجهاز ده في %. الأوردرات على الجهاز ده موقوفة لحد التجديد، والمحل لازم يكلم المورّد.',
-      to_char(v_ends_on, 'YYYY-MM-DD')
-      using errcode = 'LIC01';
-  end if;
-
-  return new;
-end;
-$$;
-
+-- النسخة القديمة كان فيها trigger بيرفض كل أوردر بعد تاريخ الانتهاء (وكل إقفال بالسداد)،
+-- وده اللي كان بيوقف المحل في نص الفترة. اتشال، والفحص بقى في assign_order_business_day
+-- (التعريف الكامل في 02-schema.sql و 14-licence-dates.sql).
 drop trigger if exists orders_enforce_licence on public.orders;
-create trigger orders_enforce_licence
-  before insert or update on public.orders
-  for each row execute function private.enforce_licence_on_orders();
+drop function if exists private.enforce_licence_on_orders();
 
 -- ---------- 4) ضبط فترة جهاز: بيتنادى من licence.bat وبس ----------
 -- الأداة بتسأل باسورد المالك الأول (التحقق منه في البرنامج نفسه، مش هنا)، ولو صح بتسأل

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ShieldAlert } from 'lucide-react'
-import { LICENCE_WARN_DAYS, licenceMessage, startLicenceWatch, subscribeLicence, type LicenceState } from '../lib/licence'
+import { LICENCE_WARN_DAYS, UNKNOWN_LICENCE, licenceMessage, startLicenceWatch, subscribeLicence, type LicenceState } from '../lib/licence'
 
 // شريط الترخيص: بيظهر لما الترخيص يخلص (أحمر) أو يبقى فاضل له أسبوع (أصفر).
 // مفيش هنا أي خانة لتعديل التاريخ: الترخيص بيتظبط من ملف licence.bat على قاعدة البيانات،
@@ -12,7 +12,7 @@ const bar = (background: string, color: string) => ({
 })
 
 export default function LicenceBanner() {
-  const [state, setState] = useState<LicenceState>({ known: false, installedOn: '', endsOn: '', daysLeft: 0, expired: false })
+  const [state, setState] = useState<LicenceState>(UNKNOWN_LICENCE)
   useEffect(() => {
     const unsubscribe = subscribeLicence(setState)
     const stop = startLicenceWatch()

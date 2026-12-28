@@ -1,27 +1,20 @@
-// ترخيص البرنامج: تاريخ النهاية في قاعدة البيانات، والبرنامج بيقراه وبس.
+// ترخيص البرنامج: تاريخ البداية وتاريخ النهاية في قاعدة البيانات، والبرنامج بيقراه وبس.
 // مفيش أي شاشة في البرنامج بتعدّل الترخيص: صاحب المحل بيحدده من ملف licence.bat اللي جنب
-// البرنامج، والقاعدة نفسها هي اللي بترفض الأوردرات بعد التاريخ. اللي هنا للعرض بس:
-// بنقول للكاشير إن الترخيص خلص، وبنمنع فتح شاشة طلب جديد من غير ما نستنى رد القاعدة.
+// البرنامج، والقاعدة نفسها هي اللي بترفض الأوردرات. اللي هنا للعرض بس: بنقول للكاشير إن
+// الترخيص خلص، وبنمنع فتح شاشة طلب جديد لما القاعدة فعلاً بترفض.
+//
+// الأيام الباقية والانتهاء بيتحسبوا من تاريخ النهارده الحقيقي على الجهاز (بتوقيت القاهرة)
+// في lib/licenceDates.ts، مش من يوم التشغيل ولا من الفترة المالية.
 import { supabase } from './supabase'
 import { currentDeviceId } from './deviceId'
+import { licenceMessageFor, licenceStateFromRaw, UNKNOWN_LICENCE, type LicenceState } from './licenceDates'
 
-export type LicenceState = {
-  known: boolean
-  // installedOn هو أول يوم في الفترة المالية، و endsOn آخر يوم فيها.
-  installedOn: string
-  endsOn: string
-  daysLeft: number
-  expired: boolean
-}
+export { LICENCE_ENDED_MESSAGE, UNKNOWN_LICENCE, licenceDaysLeft, licenceExpiredOn, licenceMessageFor, licenceStateFromRaw } from './licenceDates'
+export type { LicenceState } from './licenceDates'
 
-const UNKNOWN: LicenceState = { known: false, installedOn: '', endsOn: '', daysLeft: 0, expired: false }
+export const licenceMessage = (state: LicenceState = current) => licenceMessageFor(state)
 
-// رسالة واحدة، مكتوبة هنا مرة واحدة، عشان كل الشاشات تقول نفس الكلام للكاشير.
-export const LICENCE_ENDED_MESSAGE = 'انتهت صلاحية ترخيص البرنامج، فالأوردرات موقوفة. المحل لازم يكلم المورّد لتجديد الترخيص.'
-export const licenceMessage = (state: LicenceState = current) =>
-  state.endsOn ? LICENCE_ENDED_MESSAGE + ' (الترخيص كان لحد ' + state.endsOn + ')' : LICENCE_ENDED_MESSAGE
-
-let current: LicenceState = UNKNOWN
+let current: LicenceState = UNKNOWN_LICENCE
 const listeners = new Set<(state: LicenceState) => void>()
 
 const publish = (next: LicenceState) => {
@@ -31,37 +24,26 @@ const publish = (next: LicenceState) => {
 
 export const licenceState = () => current
 export const licenceExpired = () => current.expired
+// لما القاعدة فعلاً بترفض الأوردرات: الترخيص خلص ومفيش يوم تشغيل مفتوح من قبل الانتهاء.
+// الترخيص ممكن يبقى منتهي والمحل لسه بيكمّل في يومه، وساعتها دي بتبقى false.
+export const licenceBlocksOrders = () => current.blocksOrders
 
 // أقل من الأيام دي يعني الترخيص قرب يخلص، والشريط والكارت بيلوّنوا نفسه.
 export const LICENCE_WARN_DAYS = 7
 
-type RawState = { installed_on?: string; ends_on?: string; days_left?: number | string; expired?: boolean }
-
-const parse = (raw: RawState | null): LicenceState => {
-  if (!raw || !raw.ends_on) return UNKNOWN
-  const daysLeft = Number(raw.days_left)
-  return {
-    known: true,
-    installedOn: String(raw.installed_on || ''),
-    endsOn: String(raw.ends_on || ''),
-    daysLeft: Number.isFinite(daysLeft) ? daysLeft : 0,
-    expired: raw.expired === true || (Number.isFinite(daysLeft) && daysLeft < 0),
-  }
-}
-
 // بنسأل الدالة اللي في القاعدة. أي فشل معناه «مش عارف»: الشاشة ما بتقفلش المحل،
 // والقاعدة نفسها هي اللي بتمنع البيع في الآخر.
 export const readLicence = async (): Promise<LicenceState> => {
-  if (!supabase) return UNKNOWN
+  if (!supabase) return UNKNOWN_LICENCE
   // الترخيص بقى لكل جهاز: بنسأل عن ترخيص الجهاز اللي شغال عليه البرنامج دلوقتي.
   const device = await currentDeviceId()
-  if (!device) return UNKNOWN
+  if (!device) return UNKNOWN_LICENCE
   try {
     const result = await supabase.rpc('licence_state', { p_device: device })
-    if (result.error) return UNKNOWN
-    const row = (Array.isArray(result.data) ? result.data[0] : result.data) as RawState | null
-    return parse(row)
-  } catch { return UNKNOWN }
+    if (result.error) return UNKNOWN_LICENCE
+    const row = (Array.isArray(result.data) ? result.data[0] : result.data) as Parameters<typeof licenceStateFromRaw>[0]
+    return licenceStateFromRaw(row)
+  } catch { return UNKNOWN_LICENCE }
 }
 
 export const refreshLicence = async () => {

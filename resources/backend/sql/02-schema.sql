@@ -485,6 +485,9 @@ CREATE OR REPLACE FUNCTION "public"."assign_order_business_day"() RETURNS "trigg
     AS $$
 declare
   v_day public.business_days;
+  v_device text := nullif(btrim(coalesce(new.device_id, '')), '');
+  v_ends_on date;
+  v_opened_on date;
 begin
   if new.business_day_id is null then
     select * into v_day
@@ -510,6 +513,25 @@ begin
     end if;
     if v_day.status <> 'open' then
       raise exception 'Cannot create an order in a closed business day';
+    end if;
+  end if;
+
+  -- الترخيص بيتحاسب على يوم التشغيل اللي الأوردر بيتسجل فيه، مش على تاريخ النهارده:
+  -- اليوم المفتوح بيكمّل لحد ما يتقفل، وأول يوم جديد بعد الانتهاء هو اللي بيترفض.
+  if v_device is not null then
+    select l.ends_on into v_ends_on from public.app_licence l where l.device_id = v_device;
+
+    if v_ends_on is null then
+      raise exception 'مفيش ترخيص مسجل للجهاز ده. شغّل ملف licence.bat اللي جنب البرنامج على الجهاز ده واكتب فترة الترخيص.'
+        using errcode = 'LIC01';
+    end if;
+
+    v_opened_on := (v_day.opened_at at time zone 'Africa/Cairo')::date;
+
+    if v_opened_on > v_ends_on then
+      raise exception 'انتهت صلاحية ترخيص البرنامج على الجهاز ده في %. أول يوم تشغيل جديد بعد التاريخ ده مابيفتحش غير بعد التجديد، والمحل لازم يكلم المورّد.',
+        to_char(v_ends_on, 'YYYY-MM-DD')
+        using errcode = 'LIC01';
     end if;
   end if;
 

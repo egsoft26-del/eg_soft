@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react'
-import { LICENCE_WARN_DAYS, startLicenceWatch, subscribeLicence, type LicenceState } from '../lib/licence'
+import { LICENCE_WARN_DAYS, UNKNOWN_LICENCE, startLicenceWatch, subscribeLicence, type LicenceState } from '../lib/licence'
 
 // كارت الترخيص في شاشة الإدارة: للعرض بس.
-// الفترة المالية بتتقرا من صف الترخيص اللي في قاعدة البيانات، واللي بيحددها المورّد من
-// أداة الترخيص اللي جنب البرنامج. مفيش هنا أي خانة ولا زر بيعدّل التاريخ.
-const UNKNOWN: LicenceState = { known: false, installedOn: '', endsOn: '', daysLeft: 0, expired: false }
+// فترة الترخيص بتتقرا من صف الترخيص اللي في قاعدة البيانات، واللي بيحددها المورّد من أداة
+// الترخيص اللي جنب البرنامج. التواريخ دي بتاعة الترخيص مش يوم التشغيل، والأيام الباقية
+// بتتحسب من تاريخ النهارده الحقيقي. مفيش هنا أي خانة ولا زر بيعدّل التاريخ.
 
 const dateLabel = (iso: string) => {
   if (!iso) return '—'
@@ -31,7 +31,7 @@ const daysLabel = (days: number) => {
 }
 
 export default function LicenceCard() {
-  const [state, setState] = useState<LicenceState>(UNKNOWN)
+  const [state, setState] = useState<LicenceState>(UNKNOWN_LICENCE)
   useEffect(() => {
     const unsubscribe = subscribeLicence(setState)
     const stop = startLicenceWatch()
@@ -54,9 +54,11 @@ export default function LicenceCard() {
     : 'فاضل ' + daysLabel(state.daysLeft)
   const note = !state.known
     ? 'مش قادرين نقرا حالة الترخيص دلوقتي. لو فضلت كده اتأكد إن قاعدة البيانات شغالة.'
-    : state.expired
+    : state.expired && state.blocksOrders
       ? 'الأوردرات الجديدة موقوفة لحد التجديد، والمحل لازم يكلم المورّد.'
-      : 'الفترة دي متسجلة على قاعدة البيانات من الشركة المصنعة، والكارت للعرض بس. مفيش تعديل من البرنامج.'
+      : state.expired
+        ? 'الترخيص خلص، لكن يوم التشغيل المفتوح بيكمّل لحد ما تقفله؛ أول يوم تشغيل جديد بعد كده مش هيفتح غير بعد التجديد.'
+        : 'فترة الترخيص دي متسجلة على قاعدة البيانات من الشركة المصنعة، والكارت للعرض بس. مفيش تعديل من البرنامج.'
 
   return <section className={'admin-licence ' + tone} dir="rtl" aria-label="ترخيص البرنامج">
     <div className="admin-licence-head">
@@ -74,7 +76,7 @@ export default function LicenceCard() {
     </div>}
     <div className="admin-licence-period">
       <CalendarDays size={16}/>
-      <span>الفترة المالية</span>
+      <span>فترة الترخيص</span>
       <b>{state.known ? 'من ' + dateLabel(state.installedOn) + ' إلى ' + dateLabel(state.endsOn) : 'مش متاحة'}</b>
       {total > 0 && <em>{total} يوم</em>}
     </div>
