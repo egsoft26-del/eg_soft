@@ -97,7 +97,6 @@ export const createPrintQueue = (options: {
   const syncTimer = () => {
     if (jobs.length && !timer) {
       timer = setInterval(() => { void drain() }, tickMs)
-      if (typeof timer.unref === 'function') timer.unref()
     } else if (!jobs.length && timer) {
       clearInterval(timer)
       timer = null
