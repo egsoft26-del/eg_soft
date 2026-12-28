@@ -166,6 +166,9 @@ contextBridge.exposeInMainWorld('egsoft', {
   backupPreviewOpen: (name: string): Promise<BackupPreviewOpen> => ipcRenderer.invoke('egsoft:backup-preview-open', name),
   backupPreviewDay: (token: string, dayId: string): Promise<BackupPreviewDay> => ipcRenderer.invoke('egsoft:backup-preview-day', token, dayId),
   backupPreviewClose: (token: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:backup-preview-close', token),
+  // إعادة ضبط المصنع: الجداول والعلاقات بتفضل، وكل الصفوف بتتمسح ما عدا رخصة الجهاز،
+  // وبعدها المحل ومدير النظام بيتعملوا من جديد بباسورد جديد بيرجع للشاشة.
+  wipeData: (): Promise<WipeDataResult> => ipcRenderer.invoke('egsoft:wipe-data'),
   backendStart: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-start'),
   onBackendProgress: (callback: (state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => void) => {
     const listener = (_event: unknown, state: { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string }) => callback(state)
@@ -221,6 +224,7 @@ export type EgsoftBridge = {
   backupPreviewOpen: (name: string) => Promise<BackupPreviewOpen>
   backupPreviewDay: (token: string, dayId: string) => Promise<BackupPreviewDay>
   backupPreviewClose: (token: string) => Promise<{ ok: boolean }>
+  wipeData: () => Promise<WipeDataResult>
 }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupDate?: string; lastBackupSize: number; count: number; error: string; errorDetail?: string; path?: string; timedOut?: boolean; skipped?: boolean; enabled: boolean }
 type BackendSnapshot = { phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; ownerPassword?: string; ownerPasswordResetHint?: boolean; startupGateDone?: boolean; attempt?: number; attempts?: number }
@@ -238,6 +242,19 @@ type BackupPreviewOrder = {
 type BackupList = { enabled: boolean; folder: string; backups: BackupFile[] }
 type BackupPreviewOpen = { ok: boolean; message?: string; detail?: string; token?: string; backup?: BackupFile; days?: BackupDayRow[]; warnings?: string[] }
 type BackupPreviewDay = { ok: boolean; message?: string; detail?: string; orders?: BackupPreviewOrder[] }
+// إعادة ضبط المصنع: كل الصفوف بتتمسح، والمحل بيتعمل من جديد بنفس التنصيب، والباسورد
+// الجديد لمدير النظام بيرجع هنا عشان يتعرض على الشاشة مرة واحدة.
+type WipeDataResult = {
+  ok: boolean
+  message: string
+  tables?: number
+  rows?: number
+  ownerPassword?: string
+  restaurantName?: string
+  branchName?: string
+  currency?: string
+  fromInstaller?: boolean
+}
 
 declare global {
   interface Window {

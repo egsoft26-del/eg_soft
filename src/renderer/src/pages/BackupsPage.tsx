@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight, Banknote, Bike, CircleDollarSign, CreditCard, DatabaseBackup, Eye, FolderOpen, Landmark, Layers3, LockKeyhole,
-  RefreshCw, Search, ShieldCheck, ShoppingBag, TriangleAlert, Utensils, Wallet, X, Zap, Clock3
+  RefreshCw, Search, ShieldCheck, ShoppingBag, TriangleAlert, Trash2, Utensils, Wallet, X, Zap, Clock3
 } from 'lucide-react'
 import { formatBusinessDate } from '../lib/businessDay'
 import { paymentKind } from '../lib/paymentKinds'
+import { askConfirm } from '../lib/dialogs'
 
 type BackupFile = { name: string; date: string; size: number }
 type ClosingReport = {
@@ -72,6 +73,11 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [dayError, setDayError] = useState('')
   const [filter, setFilter] = useState('')
+  // تصفير البيانات: بيتمسح كل حاجة، والمحل وحساب مدير النظام بيتعملوا من جديد.
+  const [wiping, setWiping] = useState(false)
+  const [wiped, setWiped] = useState(false)
+  // الباسورد الجديد لمدير النظام: بيتعرض مرة واحدة بعد الضبط، ومش بيتحفظ في الشاشة بعد كده.
+  const [newPassword, setNewPassword] = useState('')
   // القاعدة المؤقتة بتتقفل بنفس التوكن اللي اتفتحت بيه، حتى لو الشاشة اتقفلت في النص.
   const openToken = useRef('')
 
@@ -134,6 +140,28 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
     if (result && !result.ok) setError('مش قادر أفتح المجلد: ' + (result.message || ''))
   }
 
+  // تصفير البيانات: تأكيدين، والتاني بيقول إن الخطوة دي مش بترجع. المسح وإعادة بناء المحل
+  // ومدير النظام بيتموا في العملية الرئيسية في معاملة واحدة، والباسورد الجديد بيرجع هنا
+  // ويتعرض على الشاشة مرة واحدة زي أول تشغيل.
+  const wipeAllData = async () => {
+    if (wiping) return
+    setError(''); setNotice(''); setWiped(false); setNewPassword('')
+    if (!await askConfirm('إعادة ضبط المصنع بتمسح كل البيانات: الأوردرات والمنيو والأقسام والأصناف والموظفين والمستخدمين والطابعات وأيام التشغيل. بعدها البرنامج بيعمل المحل من جديد، وحساب «مدير النظام» بياخد باسورد جديد. تحب نكمّل؟', { title: 'إعادة ضبط المصنع' })) return
+    if (!await askConfirm('الخطوة دي مش بترجع، ومفيش استرجاع للبيانات اللي هتتمسح من البرنامج. متأكد إنك عايز تمسح كل حاجة وتبدأ من الأول؟', { title: 'تأكيد أخير', confirmLabel: 'امسح وابدأ من الأول', tone: 'danger' })) return
+    setWiping(true)
+    try {
+      const result = await window.egsoft?.wipeData?.()
+      if (!result) { setError('تصفير البيانات مش متاح في النسخة دي من البرنامج.'); return }
+      if (!result.ok) { setError(result.message || 'التصفير ما تمش.'); return }
+      setNotice(result.message)
+      setNewPassword(result.ownerPassword || '')
+      setWiped(true)
+      if (openToken.current) await closePreview(openToken.current)
+    } catch (failure) {
+      setError('تعذر تصفير البيانات: ' + String(failure))
+    } finally { setWiping(false) }
+  }
+
   const backups = useMemo(() => {
     const all = list?.backups || []
     const needle = filter.trim()
@@ -184,7 +212,7 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
       <ShieldCheck size={18}/>
       <div>
         <b>الشاشة دي للعرض بس</b>
-        <p>النسخة بتتفتح في نسخة مؤقتة منفصلة، وبتشوف فيها أوردرات اليوم وإيراده وإقفاله. مفيش أي حاجة هنا بتتغيّر في بياناتك الحالية ولا في مبيعاتك.</p>
+        <p>النسخة بتتفتح في نسخة مؤقتة منفصلة، وبتشوف فيها أوردرات اليوم وإيراده وإقفاله، ومفيش حاجة في النسخ نفسها بتتغيّر.</p>
       </div>
     </section>
 
@@ -228,6 +256,26 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
         </div>}
       <p className="backups-footnote">مجلد النسخ: <code dir="ltr">{list.folder}</code></p>
     </>}
+
+    {list?.enabled && <section className="backups-wipe">
+      <div className="backups-wipe-text">
+        <b><Trash2 size={15}/> إعادة ضبط المصنع</b>
+        <p>بيمسح كل حاجة في القاعدة: الأوردرات والمنيو والأقسام والأصناف والموظفين والمستخدمين والطابعات وأيام التشغيل. الجداول والعلاقات بتفضل، وبعدها البرنامج بيعمل المحل من جديد بنفس طريقة التنصيب: اسم المطعم والفرع من بيانات التسطيب، وحساب «مدير النظام» بباسورد جديد بيتعرض هنا مرة واحدة.</p>
+        <small>مفيش استرجاع للبيانات بعد الضبط من البرنامج، ورخصة الجهاز ما بتتغيرش. لو محتاج تحتفظ بحاجة، خد نسخة احتياطية الأول.</small>
+      </div>
+      <div className="backups-wipe-actions">
+        <button className="backups-wipe-button" onClick={() => void wipeAllData()} disabled={wiping}><Trash2 size={15}/>{wiping ? 'بنمسح البيانات...' : 'إعادة ضبط المصنع'}</button>
+        {wiped && <button className="backups-wipe-reload" onClick={() => void window.egsoft?.reloadApp?.()}><RefreshCw size={14}/> إعادة تحميل الشاشات</button>}
+      </div>
+    </section>}
+
+    {newPassword && <section className="backups-wipe-password">
+      <div>
+        <b>باسورد «مدير النظام» الجديد</b>
+        <code dir="ltr">{newPassword}</code>
+      </div>
+      <small>اكتبه زي ما هو عشان تسجّل الدخول، وبعدها غيّره من شاشة تغيير الباسورد. الباسورد ده بيتعرض هنا مرة واحدة بس.</small>
+    </section>}
 
     {preview && <div className="backups-preview" role="dialog" aria-modal="true" aria-label="عرض نسخة احتياطية">
       <div className="backups-preview-bar">

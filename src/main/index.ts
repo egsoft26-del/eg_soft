@@ -3,7 +3,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, dataRootPath, detachBackend, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, startBackend } from './backend'
+import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, startBackend } from './backend'
 import { backupStatus, backupsDir, runDailyBackup } from './backup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
@@ -657,6 +657,12 @@ ipcMain.handle('egsoft:backup-open-folder', async () => {
 // شاشة النسخ الاحتياطية: قائمة النسخ، وفتح النسخة المختارة للقراءة بس في قاعدة مؤقتة.
 // كلها على الجهاز الرئيسي، لأن النسخ ملفات على قرصه هو، ومفيش هنا أي أمر بيكتب على قاعدة التشغيل.
 ipcMain.handle('egsoft:backup-list', async () => ({ enabled: readBackendConfig().managed, folder: backupsDir(), backups: listBackupFiles() }))
+// إعادة ضبط المصنع: كل الصفوف بتتمسح، وبعدها المطعم والفرع ومدير النظام بيتعملوا من جديد
+// بباسورد جديد بيرجع للشاشة عشان يتعرض مرة واحدة. بيتم على الجهاز الرئيسي اللي عليه القاعدة.
+ipcMain.handle('egsoft:wipe-data', async () => {
+  if (!readBackendConfig().managed) return { ok: false, message: 'تصفير البيانات بيتعمل من الجهاز الرئيسي اللي عليه قاعدة البيانات.' }
+  return factoryResetLocalData()
+})
 ipcMain.handle('egsoft:backup-preview-open', async (_event, name: string) => {
   if (!readBackendConfig().managed) return { ok: false, message: 'النسخ الاحتياطية بتتفتح على جهاز الكاشير الرئيسي بس.' }
   return openBackupPreview(String(name || ''))

@@ -23,8 +23,9 @@ import { readFirewallStatus } from './firewall'
 import { machineName, preferredLanAddress, probeGateway, urlForHost } from './netAddress'
 import { publishAddress, type PublishedAddress } from './mainAddress'
 import { verifyLicencePassword } from './licence-password'
-import { readInstallerDevice } from './installerDevice'
+import { readInstallerDevice, installerIdentityStatements } from './installerDevice'
 import { finishStartupGate, startupGateDone } from './launchGate'
+import { buildFactoryResetSql, parseWipeReport, wipeResultMessage } from './dataWipe'
 import {
   checkOwnerPassword,
   newOwnerPassword as generateOwnerPassword,
@@ -267,9 +268,6 @@ const stopDaemon = (label: string) => {
 // القاعدة الجديدة بتتنسخ باسم مطعم وفرع افتراضيين، واللي اتكتب في التسطيب بيغلبهم.
 const installerIdentityMarker = () => join(dataRoot(), 'installer-identity-applied.txt')
 
-// نص جوه استعلام SQL: علامة التنصيص بتتضاعف، وده كل اللي محتاجينه لاسم بيكتبه المستخدم.
-const sqlLiteral = (value: string) => "'" + String(value).replace(/'/g, "''") + "'"
-
 const applyInstallerIdentity = async () => {
   const device = readInstallerDevice(dataRoot())
   if (!device) return
@@ -280,11 +278,7 @@ const applyInstallerIdentity = async () => {
   const marker = installerIdentityMarker()
   if (existsSync(marker)) return
 
-  const restaurantRow = '(select id from public.restaurants order by created_at limit 1)'
-  const statements: string[] = []
-  if (restaurantName) statements.push('update public.restaurants set name = ' + sqlLiteral(restaurantName) + ' where id = ' + restaurantRow + ';')
-  if (currency) statements.push('update public.restaurants set currency_code = ' + sqlLiteral(currency) + ' where id = ' + restaurantRow + ';')
-  if (branchName) statements.push('update public.branches set name = ' + sqlLiteral(branchName) + ' where id = (select id from public.branches order by created_at limit 1);')
+  const statements = installerIdentityStatements(device)
   if (!statements.length) return
 
   setState({ step: 'بيانات المطعم والفرع', progress: 82, message: 'بنسجّل اسم المطعم والفرع اللي اتكتبوا وقت التسطيب...' })
@@ -987,6 +981,75 @@ export const startBackend = async (): Promise<BackendState> => {
 export const detachBackend = () => {
   children.length = 0
   daemons.clear()
+}
+
+// إعادة ضبط المصنع: كل الصفوف بتتمسح من كل الجداول (ما عدا رخصة الجهاز)، وبعدها المحل
+// بيتبني من جديد بنفس ملفات التنصيب: 03-data-inserts.sql للمطعم والفرع ومدير النظام،
+// و04-credentials.sql لباسورد مدير النظام الجديد. كله في معاملة واحدة، والباسورد الجديد
+// بيرجع للشاشة عشان يتعرض مرة واحدة زي أول تشغيل، ومش بيتكتب في اللوج.
+export type FactoryResetResult = {
+  ok: boolean
+  message: string
+  tables?: number
+  rows?: number
+  ownerPassword?: string
+  restaurantName?: string
+  branchName?: string
+  currency?: string
+  fromInstaller?: boolean
+}
+
+export const factoryResetLocalData = async (): Promise<FactoryResetResult> => {
+  const secrets = loadSecrets()
+  const ownerPassword = newOwnerPassword()
+  const dataInsertsSql = readFileSync(join(backendRoot(), 'sql', '03-data-inserts.sql'), 'utf8')
+  const credentialsSql = readFileSync(join(backendRoot(), 'sql', '04-credentials.sql'), 'utf8')
+    .split(SQL_OWNER_PASSWORD).join(ownerPassword)
+  const result = await psqlScript(buildFactoryResetSql({ dataInsertsSql, credentialsSql }))
+  if (result.code !== 0) {
+    // الباسورد الجديد بيتبعت جوه نص الـSQL، فأي رسالة خطأ بتتعرض أو بتتسجل بتتشال منها.
+    const detail = result.output.split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(-3).join(' · ').split(ownerPassword).join('***')
+    log('factory reset failed: ' + detail)
+    return { ok: false, message: 'التصفير ما تمش، ومفيش أي حاجة اتغيرت: ' + (detail || 'قاعدة البيانات مش بترد') }
+  }
+  const report = parseWipeReport(result.output)
+  if (!report) {
+    log('factory reset report unreadable: ' + result.output.slice(-400))
+    return { ok: false, message: 'التصفير ما تمش، ومفيش أي حاجة اتغيرت: نتيجة قاعدة البيانات مش مفهومة.' }
+  }
+
+  // الباسورد الجديد بيتحفظ في ملف أسرار الجهاز زي التنصيب بالظبط، عشان لو البرنامج اتقفل
+  // واتفتح تاني يتعرض على شاشة التشغيل الأولى. مش بيتكتب في اللوج ولا في أي ملف تاني.
+  const nextSecrets: Secrets = { ...secrets, ownerPassword }
+  try {
+    writeFileSync(join(dataRoot(), 'secrets.json'), JSON.stringify(nextSecrets, null, 2))
+    chmodSync(join(dataRoot(), 'secrets.json'), 0o600)
+  } catch (error) { log('could not save the new owner password: ' + errorMessage(error)) }
+
+  // اسم المطعم والفرع والعملة من ملف التسطيب، بنفس دالة التنصيب (والعلامة بتتشال عشان تتطبق تاني).
+  const device = readInstallerDevice(dataRoot())
+  const fromInstaller = Boolean(device && (device.restaurantName || device.branchName || device.currency))
+  if (fromInstaller) {
+    try { rmSync(installerIdentityMarker(), { force: true }) } catch (error) { log('could not clear the installer identity marker: ' + errorMessage(error)) }
+    await applyInstallerIdentity()
+  }
+  const restaurantName = await psqlValue('select name from public.restaurants order by created_at limit 1')
+  const branchName = await psqlValue('select name from public.branches order by created_at limit 1')
+  const currency = await psqlValue('select currency_code from public.restaurants order by created_at limit 1')
+
+  await reconcileOwnerPassword(nextSecrets)
+  log('factory reset done: ' + report.tables + ' tables, ' + report.rows + ' rows, shop=' + restaurantName + '/' + branchName + (fromInstaller ? ' (installer)' : ' (defaults)'))
+  return {
+    ok: true,
+    message: wipeResultMessage(report, { restaurantName, branchName, fromInstaller }),
+    tables: report.tables,
+    rows: report.rows,
+    ownerPassword,
+    restaurantName,
+    branchName,
+    currency,
+    fromInstaller
+  }
 }
 
 // إيقاف حقيقي للخدمات. بيتنادى بس لما يكون مطلوب صراحة (إلغاء التثبيت مثلاً)،

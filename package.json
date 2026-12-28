@@ -53,7 +53,8 @@
     "test:device-address": "node --experimental-strip-types --test scripts/device-address.test.mjs",
     "test:wifi-slices": "node --experimental-strip-types --test scripts/wifi-slices.test.mjs",
     "test:user-admin": "node --experimental-strip-types --test scripts/user-admin-messages.test.mjs",
-    "test:category-clash": "node --experimental-strip-types --test scripts/category-clash.test.mjs"
+    "test:category-clash": "node --experimental-strip-types --test scripts/category-clash.test.mjs",
+    "test:data-wipe": "node --experimental-strip-types --test scripts/data-wipe.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",

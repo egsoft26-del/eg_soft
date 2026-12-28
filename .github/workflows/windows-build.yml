@@ -91,6 +91,11 @@ jobs:
       - name: Check the section name clash is explained before saving
         run: node --experimental-strip-types --test scripts/category-clash.test.mjs
 
+      # تصفير البيانات: الجداول والعلاقات بتفضل، وكل الصفوف بتتمسح ما عدا هوية المطعم والفرع
+      # ورخصة الجهاز وحساب المالك وإعدادات البرنامج.
+      - name: Check the data wipe keeps the shop identity and the owner login
+        run: node --experimental-strip-types --test scripts/data-wipe.test.mjs
+
       # خدمة الواي فاي بقت أصناف عادية في الأوردر: حساب الشرائح والدقايق لازم يعدّي قبل البناء.
       - name: Check the WiFi slice maths
         run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs

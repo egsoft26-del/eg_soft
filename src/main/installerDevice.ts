@@ -206,3 +206,23 @@ export const readInstallerDevice = (dataRoot: string): InstallerDevice | null =>
   }
   return null
 }
+
+// أوامر تحديث صف المطعم والفرع اللي بيتكتبوا وقت التنصيب، من بيانات المثبّت.
+// البرنامج بيسجلهم في القاعدة مرة واحدة (applyInstallerIdentity في backend.ts)،
+// وإعادة ضبط المصنع بتعيد نفس الأوامر عشان المحل يرجع بنفس الاسم والعملة.
+// نص جوه استعلام SQL: علامة التنصيص بتتضاعف.
+const sqlText = (value: string) => "'" + String(value).replace(/'/g, "''") + "'"
+
+export const installerIdentityStatements = (device: InstallerDevice | null): string[] => {
+  if (!device) return []
+  const restaurantName = String(device.restaurantName || '').trim()
+  const branchName = String(device.branchName || '').trim()
+  const currency = String(device.currency || '').trim().toUpperCase()
+  if (!restaurantName && !branchName && !currency) return []
+  const restaurantRow = '(select id from public.restaurants order by created_at limit 1)'
+  const statements: string[] = []
+  if (restaurantName) statements.push('update public.restaurants set name = ' + sqlText(restaurantName) + ' where id = ' + restaurantRow + ';')
+  if (currency) statements.push('update public.restaurants set currency_code = ' + sqlText(currency) + ' where id = ' + restaurantRow + ';')
+  if (branchName) statements.push('update public.branches set name = ' + sqlText(branchName) + ' where id = (select id from public.branches order by created_at limit 1);')
+  return statements
+}
