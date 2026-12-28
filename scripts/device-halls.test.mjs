@@ -1,0 +1,231 @@
+// الصالات على الأجهزة: كل جهاز مسؤول عن صالات معينة، وطلب الطاولة من كود QR بيظهر
+// على الجهاز المسؤول عن صالة الطاولة بس. الاختبار بيغطي:
+//   • اسم الجهاز ومين مسؤول عن الصالة، وقرار «أعرضه هنا ولا حوّله».
+//   • الطابور اللي الرئيسي بيسجّل فيه طلب جهاز تاني: مابيتكتبش فوق قرار اتاخد،
+//     والطلب اللي وقته فات بيتشال.
+//   • القرار اللي الجهاز خده، والرد اللي الرئيسي بيوصّله للوحة، وإنه مايعيدش
+//     محاولة على طلب بقى مالوش لازمة.
+//   • إن الترحيل متسجل في قائمة الترحيلات وفي الإصلاح الذاتي.
+// التشغيل: npm run test:device-halls
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import './harness/register-renderer-harness.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = join(here, '..')
+
+// ---------- بديل عميل قاعدة البيانات ----------
+// الجداول بتتخزن في مصفوفات، والاستعلامات اللي الكود بيستخدمها بس هي اللي متعمولة.
+const tables = { device_halls: [], device_table_orders: [] }
+const queries = []
+
+const matchRow = (row, filters) => filters.every(([op, column, value]) => {
+  const cell = row[column]
+  if (op === 'eq') return cell === value
+  if (op === 'in') return Array.isArray(value) && value.includes(cell)
+  if (op === 'is') return value === null ? cell === null || cell === undefined : cell === value
+  if (op === 'lt') return String(cell) < String(value)
+  return true
+})
+
+const makeQuery = (table, action, payload, options) => {
+  const filters = []
+  const state = { order: null, limit: null }
+  const run = () => {
+    const rows = tables[table] || []
+    if (action === 'select') {
+      let picked = rows.filter(row => matchRow(row, filters))
+      if (state.order) picked = [...picked].sort((a, b) => String(a[state.order.column] || '').localeCompare(String(b[state.order.column] || '')) * (state.order.ascending === false ? -1 : 1))
+      if (state.limit) picked = picked.slice(0, state.limit)
+      return { data: picked.map(row => ({ ...row })), error: null }
+    }
+    if (action === 'upsert') {
+      const existing = rows.find(row => row[options?.onConflict || 'id'] === payload[options?.onConflict || 'id'])
+      if (existing) { if (!options?.ignoreDuplicates) Object.assign(existing, payload) }
+      else rows.push({ ...payload })
+      return { data: null, error: null }
+    }
+    if (action === 'update') {
+      for (const row of rows) if (matchRow(row, filters)) Object.assign(row, payload)
+      return { data: null, error: null }
+    }
+    if (action === 'delete') {
+      const keep = rows.filter(row => !matchRow(row, filters))
+      tables[table].length = 0
+      tables[table].push(...keep)
+      return { data: null, error: null }
+    }
+    return { data: null, error: null }
+  }
+  const builder = {
+    eq(column, value) { filters.push(['eq', column, value]); return builder },
+    in(column, value) { filters.push(['in', column, value]); return builder },
+    is(column, value) { filters.push(['is', column, value]); return builder },
+    lt(column, value) { filters.push(['lt', column, value]); return builder },
+    order(column, settings) { state.order = { column, ascending: settings?.ascending !== false }; return builder },
+    limit(value) { state.limit = value; return builder },
+    then(resolve, reject) { try { resolve(run()) } catch (error) { reject(error) } },
+  }
+  return builder
+}
+
+globalThis.__supabaseFake = {
+  from(table) {
+    const base = { table, rows: tables[table] }
+    return {
+      select() { queries.push(['select', table]); return makeQuery(table, 'select') },
+      upsert(payload, options) { queries.push(['upsert', table]); return makeQuery(table, 'upsert', payload, options) },
+      update(payload) { queries.push(['update', table]); return makeQuery(table, 'update', payload) },
+      delete() { queries.push(['delete', table]); return makeQuery(table, 'delete') },
+      insert(payload) { queries.push(['insert', table]); return makeQuery(table, 'upsert', payload) },
+      ...base,
+    }
+  },
+}
+
+const { deviceLabel, hallOwner, hallOwnerName, routeForDevice } = await import('../src/renderer/src/lib/deviceHalls.ts')
+const { cleanupDeviceOrders, decisionIsFinal, dropDeviceOrder, handOffTableOrder, markDecisionRelayed, readDecisionsToRelay, readDeviceInbox, recordDeviceDecision } = await import('../src/renderer/src/lib/tableOrderInbox.ts')
+
+const reset = () => {
+  tables.device_halls.length = 0
+  tables.device_table_orders.length = 0
+  queries.length = 0
+}
+
+const boardOrder = (id, overrides = {}) => ({
+  id,
+  table_label: '5',
+  items: [{ item_id: 'p1', name: 'كشري', qty: 1, price: 60, line_total: 60, variant_id: null, variant_name: null, note: '' }],
+  total: 60,
+  service_amount: 0,
+  tax_amount: 0,
+  currency: 'EGP',
+  created_at: new Date().toISOString(),
+  expires_at: new Date(Date.now() + 4 * 60_000).toISOString(),
+  note: '',
+  lines_count: 1,
+  units_count: 1,
+  ...overrides,
+})
+
+const assignments = [
+  { hall_id: 'hall-a', device_id: 'MAIN-1', device_name: 'الجهاز الرئيسي' },
+  { hall_id: 'hall-b', device_id: 'SUB-2', device_name: 'جهاز فرعي 2' },
+]
+
+test('اسم الجهاز: الرئيسي باسمه، والفرعي بآخر حرفين من بصمته', () => {
+  assert.equal(deviceLabel('main', 'abc'), 'الجهاز الرئيسي')
+  assert.equal(deviceLabel('sub', 'ABCD-1234'), 'جهاز فرعي 1234')
+  assert.equal(deviceLabel('sub', ''), 'جهاز فرعي')
+})
+
+test('مين مسؤول عن الصالة', () => {
+  assert.equal(hallOwner(assignments, 'hall-b'), 'SUB-2')
+  assert.equal(hallOwner(assignments, 'hall-c'), '')
+  assert.equal(hallOwner(assignments, ''), '')
+  assert.equal(hallOwnerName(assignments, 'hall-b'), 'جهاز فرعي 2')
+  assert.equal(hallOwnerName(assignments, 'hall-c'), '')
+})
+
+test('الطلب بيتعرض على الجهاز المسؤول بس، والصالة اللي على أي جهاز بتفضل على الرئيسي', () => {
+  // صالة على الجهاز ده: يتعرض هنا
+  assert.deepEqual(routeForDevice({ hallId: 'hall-b', assignments, myDeviceId: 'SUB-2' }), { route: 'show', deviceId: 'SUB-2' })
+  // صالة على جهاز تاني: بيتحول للجهاز ده
+  assert.deepEqual(routeForDevice({ hallId: 'hall-b', assignments, myDeviceId: 'MAIN-1' }), { route: 'handoff', deviceId: 'SUB-2' })
+  // صالة مش متعلمة على أي جهاز: الرئيسي بيعرضها زي الأول
+  assert.deepEqual(routeForDevice({ hallId: 'hall-z', assignments, myDeviceId: 'MAIN-1' }), { route: 'show', deviceId: 'MAIN-1' })
+  // طاولة مش موجودة (مفيش صالة): تتعرض على اللي ماسك الطلب
+  assert.deepEqual(routeForDevice({ hallId: '', assignments, myDeviceId: 'MAIN-1' }), { route: 'show', deviceId: 'MAIN-1' })
+})
+
+test('الطلب بيتسجل للجهاز المسؤول مرة واحدة، والقرار اللي اتاخد مايتكتبش فوقه', async () => {
+  reset()
+  const order = boardOrder('11111111-1111-1111-1111-111111111111')
+  assert.equal((await handOffTableOrder(order, 'SUB-2')).ok, true)
+  assert.equal(tables.device_table_orders.length, 1)
+  assert.equal(tables.device_table_orders[0].state, 'pending')
+  assert.equal(tables.device_table_orders[0].device_id, 'SUB-2')
+
+  // الجهاز قرر، والرئيسي سأل اللوحة تاني وسجّل نفس الطلب: القرار بيفضل زي ما هو
+  await recordDeviceDecision({ boardOrderId: order.id, accept: true, invoiceNumber: 42, tableOpen: false })
+  assert.equal(tables.device_table_orders[0].state, 'accepted')
+  await handOffTableOrder(order, 'SUB-2')
+  assert.equal(tables.device_table_orders.length, 1)
+  assert.equal(tables.device_table_orders[0].state, 'accepted')
+  assert.equal(tables.device_table_orders[0].invoice_number, 42)
+})
+
+test('الطابور بيرجّع الطلبات المستنية بس، والطلب اللي وقته فات بيتشال', async () => {
+  reset()
+  await handOffTableOrder(boardOrder('22222222-2222-2222-2222-222222222222'), 'SUB-2')
+  await handOffTableOrder(boardOrder('33333333-3333-3333-3333-333333333333', { expires_at: new Date(Date.now() - 60_000).toISOString() }), 'SUB-2')
+  await handOffTableOrder(boardOrder('44444444-4444-4444-4444-444444444444'), 'OTHER-9')
+  const rows = await readDeviceInbox('SUB-2')
+  assert.deepEqual(rows.map(row => row.boardOrderId), ['22222222-2222-2222-2222-222222222222'])
+  assert.equal(rows[0].order.table_label, '5')
+  // الطلب اللي وقته فات اتشال من الجدول
+  assert.equal(tables.device_table_orders.some(row => row.board_order_id === '33333333-3333-3333-3333-333333333333'), false)
+})
+
+test('قرار الجهاز: القبول بيروح برقم الفاتورة، والرفض بكود معروف', async () => {
+  reset()
+  await handOffTableOrder(boardOrder('55555555-5555-5555-5555-555555555555'), 'SUB-2')
+  await recordDeviceDecision({ boardOrderId: '55555555-5555-5555-5555-555555555555', accept: false, refuseCode: 'sold_out', refuseReason: 'خلص', tableOpen: true })
+  const row = tables.device_table_orders[0]
+  assert.equal(row.state, 'refused')
+  assert.equal(row.refuse_code, 'sold_out')
+  assert.equal(row.table_open, true)
+  assert.equal(row.invoice_number, null)
+  const pending = await readDecisionsToRelay()
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].accept, false)
+  assert.equal(pending[0].refuseCode, 'sold_out')
+})
+
+test('الرد اللي وصل للوحة مابيتعادش، واللي بقى مالوش لازمة بيتقفل', async () => {
+  reset()
+  await handOffTableOrder(boardOrder('66666666-6666-6666-6666-666666666666'), 'SUB-2')
+  await recordDeviceDecision({ boardOrderId: '66666666-6666-6666-6666-666666666666', accept: true, invoiceNumber: 7 })
+  assert.equal((await readDecisionsToRelay()).length, 1)
+  await markDecisionRelayed('66666666-6666-6666-6666-666666666666')
+  assert.equal((await readDecisionsToRelay()).length, 0)
+  assert.equal(tables.device_table_orders[0].state, 'done')
+
+  assert.equal(decisionIsFinal('الطلب ده اتقرر خلاص.'), true)
+  assert.equal(decisionIsFinal('وقت الطلب فات.'), true)
+  assert.equal(decisionIsFinal('الطلب مش موجود.'), true)
+  assert.equal(decisionIsFinal('تعذر إرسال القرار.'), false)
+})
+
+test('«لاحقًا» بيرجّع الطلب للطابور', async () => {
+  reset()
+  await handOffTableOrder(boardOrder('77777777-7777-7777-7777-777777777777'), 'SUB-2')
+  assert.equal((await readDeviceInbox('SUB-2')).length, 1)
+  assert.equal((await dropDeviceOrder('77777777-7777-7777-7777-777777777777')).ok, true)
+  assert.equal((await readDeviceInbox('SUB-2')).length, 0)
+})
+
+test('الطلبات القديمة بتتشال من الجدول', async () => {
+  reset()
+  tables.device_table_orders.push({ board_order_id: 'old', device_id: 'SUB-2', payload: {}, state: 'done', created_at: new Date(Date.now() - 3 * 60 * 60_000).toISOString() })
+  tables.device_table_orders.push({ board_order_id: 'new', device_id: 'SUB-2', payload: {}, state: 'pending', created_at: new Date().toISOString() })
+  await cleanupDeviceOrders()
+  assert.deepEqual(tables.device_table_orders.map(row => row.board_order_id), ['new'])
+})
+
+test('الترحيل متسجل في الترحيلات وفي الإصلاح الذاتي، وفيه الجدولين', () => {
+  const backend = readFileSync(join(root, 'src', 'main', 'backend.ts'), 'utf8')
+  assert.match(backend, /const MIGRATIONS = \[[^\]]*'18-device-halls\.sql'/)
+  assert.match(backend, /const REPAIR_MIGRATIONS = \[[^\]]*'18-device-halls\.sql'/)
+  const sql = readFileSync(join(root, 'resources', 'backend', 'sql', '18-device-halls.sql'), 'utf8')
+  assert.match(sql, /create table if not exists public\.device_halls/i)
+  assert.match(sql, /create table if not exists public\.device_table_orders/i)
+  // الصالة على جهاز واحد: مفتاح أساسي على الصالة
+  assert.match(sql, /hall_id uuid primary key references public\.dining_halls/i)
+  assert.match(sql, /alter table public\.device_halls enable row level security/i)
+  assert.match(sql, /alter table public\.device_table_orders enable row level security/i)
+})

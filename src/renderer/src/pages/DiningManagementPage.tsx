@@ -5,6 +5,7 @@ import { describeDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
 import { buildTableQrSheetHtml, fetchTableQrRows } from '../lib/tableQr'
 import { printHeaderName, readRestaurant } from '../lib/restaurantName'
+import { assignHallToDevice, clearHallAssignment, currentDevice, hallOwner, hallOwnerName, listHallAssignments, type HallAssignment } from '../lib/deviceHalls'
 
 type Branch = { id: string; name: string }
 type Hall = { id: string; branch_id: string; name: string; sort_order: number; is_active: boolean }
@@ -35,6 +36,11 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
   const [qrBusy, setQrBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  // الصالات اللي كل جهاز مسؤول عنها، والجهاز اللي إحنا شغالين عليه.
+  // طلب الطاولة من كود QR بيظهر على الجهاز المسؤول عن صالة الطاولة بس.
+  const [assignments, setAssignments] = useState<HallAssignment[]>([])
+  const [device, setDevice] = useState<{ deviceId: string; label: string } | null>(null)
+  const [hallBusy, setHallBusy] = useState('')
 
   const load = async (preferredBranch?: string, preferredHall?: string, preferredArea?: string) => {
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
@@ -71,6 +77,10 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       ? await supabase.from('dining_tables').select('id,table_number').in('hall_id', hallRows.map(hall => hall.id)).eq('is_active', true)
       : { data: [], error: null }
     if (!allTablesResult.error) setBranchTables(((allTablesResult.data || []) as { id: string; table_number: number }[]))
+    // اختيار الصالات على الأجهزة: بيتقري من قاعدة البرنامج، فبيبان من أي جهاز.
+    const [identity, assignmentRows] = await Promise.all([currentDevice(), listHallAssignments()])
+    setDevice(previous => previous?.deviceId === identity.deviceId && previous?.label === identity.label ? previous : identity)
+    setAssignments(assignmentRows)
     setBusy(false)
   }
 
@@ -106,6 +116,25 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
       if (result.missing.length) warnings.push('الموقع مرجّعش كود للطاولات: ' + result.missing.join('، ') + '. دول مش مطبوعين.')
       if (warnings.length) setError(warnings.join(' '))
     } finally { setQrBusy(false) }
+  }
+
+  // الصالة على جهاز واحد: التعليم هنا بيخليها على الجهاز ده، ولو كانت على جهاز تاني
+  // بنسأل الأول، لأن معناها إن طلبات طاولات الصالة دي هتتحول للجهاز ده.
+  const toggleHallDevice = async (hallId: string, name: string, on: boolean) => {
+    if (!device?.deviceId) { setError('تعذر قراءة رقم الجهاز ده، فمش هينفع نحدد الصالات عليه. اقفل البرنامج وافتحه تاني.'); return }
+    const owner = hallOwner(assignments, hallId)
+    if (on && owner && owner !== device.deviceId) {
+      const ownerName = hallOwnerName(assignments, hallId) || 'جهاز تاني'
+      if (!window.confirm('الصالة «' + name + '» على ' + ownerName + '. تنقلها للجهاز ده؟ طلبات طاولات الصالة هتظهر هنا.')) return
+    }
+    setHallBusy(hallId); setError(''); setNotice('')
+    const result = on
+      ? await assignHallToDevice({ hallId, deviceId: device.deviceId, deviceName: device.label })
+      : await clearHallAssignment({ hallId, deviceId: device.deviceId })
+    if (!result.ok) setError(result.message)
+    else setNotice(on ? 'الصالة «' + name + '» بقت على ' + device.label + '.' : 'الصالة «' + name + '» اتشالت من الجهاز ده، وطلباتها هترجع للجهاز الرئيسي.')
+    await load(branchId)
+    setHallBusy('')
   }
 
   const saveHall = async () => {
@@ -227,5 +256,21 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
         {!tables.length && <p className="dining-empty">اختار صالة، ويمكنك إضافة الطاولات مباشرة أو بعد اختيار منطقة.</p>}
       </section>
     </div>
+    <section className="dining-devices">
+      <div className="dining-column-head"><div><LayoutGrid size={17}/><b>الصالات على الجهاز ده</b><small>{device?.label || '—'}</small></div></div>
+      <p className="dining-devices-hint">علّم على الصالات اللي الجهاز ده مسؤول عنها. طلب الطاولة من كود QR بيظهر على جهاز واحد بس: الجهاز المسؤول عن صالة الطاولة. الصالة اللي مش متعلمة على أي جهاز بتفضل على الجهاز الرئيسي.</p>
+      <div className="dining-devices-grid">
+        {halls.map(h => {
+          const owner = hallOwner(assignments, h.id)
+          const mine = Boolean(device?.deviceId) && owner === device?.deviceId
+          const other = owner && owner !== device?.deviceId ? (hallOwnerName(assignments, h.id) || 'جهاز تاني') : ''
+          return <label key={h.id} className={'dining-device-hall' + (mine ? ' on' : '')}>
+            <input type="checkbox" checked={mine} disabled={busy || hallBusy === h.id || !canOpen('tables.manage')} onChange={e => void toggleHallDevice(h.id, h.name, e.target.checked)}/>
+            <span><b>{h.name}</b><small>{mine ? 'مسؤول عنها الجهاز ده' : other ? 'على ' + other : 'مش متعلمة على أي جهاز'}</small></span>
+          </label>
+        })}
+        {!halls.length && <p className="dining-empty">أضف صالة الأول، وبعدها اختار الجهاز المسؤول عنها.</p>}
+      </div>
+    </section>
   </div>
 }

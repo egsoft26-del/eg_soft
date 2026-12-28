@@ -10,6 +10,7 @@ import LicenceBanner from './components/LicenceBanner'
 import BackupNotice from './components/BackupNotice'
 import { licenceBlocksOrders, licenceMessage } from './lib/licence'
 import LinkBanner from './components/LinkBanner'
+import DeviceOrderRelay from './components/DeviceOrderRelay'
 import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot } from './lib/link'
 import StartupGate from './pages/StartupGate'
 import ScreenBoundary from './components/ScreenBoundary'
@@ -475,6 +476,7 @@ export default function App() {
     <ShopCodeNotice />
     <PasswordResetNotice onOpenDevices={() => setPage('devices')} />
     <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
+    <DeviceOrderRelay />
     {offline && <div className="app-global-error app-offline-banner" role="alert">
       <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
       <span>بنجرب نوصل تاني لوحدنا كل ٥ ثواني، وأول ما يرجع الشاشة هتحمّل بياناتها من جديد.</span>

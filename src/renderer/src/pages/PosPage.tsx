@@ -14,6 +14,8 @@ import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
 import { acceptTableOrderDirect } from '../lib/tableOrderAccept'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
+import { currentDevice, listHallAssignments, routeForDevice, type HallAssignment } from '../lib/deviceHalls'
+import { dropDeviceOrder, handOffTableOrder, recordDeviceDecision, startDeviceInboxPoll } from '../lib/tableOrderInbox'
 import MenuOrderPanel from '../components/MenuOrderPanel'
 import { decideMenuOrder, releaseMenuOrder, startMenuOrderPoll, type MenuOrder } from '../lib/menuOrders'
 import { acceptMenuOrderDirect } from '../lib/menuOrderAccept'
@@ -30,7 +32,7 @@ type Props = {
   canOpen: (permission: string) => boolean
 }
 
-type DiningTableCard = { id: string; number: number; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
+type DiningTableCard = { id: string; number: number; hallId: string; hallName: string; name: string | null; seats: number; occupied: boolean; amount: number; guests: number }
 type PosWifiSession = { id:string; table_id:string; order_id:string|null; started_at:string; ended_at:string|null; status:string; device_count:number; billing_scope:'table'|'device'; charged_amount:number ; price_snapshot?: PosWifiTier[] | null}
 type PosWifiTier = { id:string; from_minute:number; to_minute:number|null; price:number; is_free:boolean; sort_order:number }
 
@@ -191,6 +193,13 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [tableOrderSaved, setTableOrderSaved] = useState('')
   // طلب اتحفظ محليًا والقرار ماوصلش للموقع: بنعيد القرار بس، من غير أوردر تاني.
   const tableOrderSavedRef = useRef<{ orderId: string; invoiceNumber: number } | null>(null)
+  // الصالات على الأجهزة: الطلب بيظهر على الجهاز المسؤول عن صالة الطاولة بس.
+  // الاختيار والجهاز بيتقروا من قاعدة البرنامج (اللي كل الأجهزة بتشترك فيها).
+  const [deviceIdentity, setDeviceIdentity] = useState<{ deviceId: string; label: string } | null>(null)
+  const diningTablesRef = useRef<DiningTableCard[]>([])
+  diningTablesRef.current = diningTables
+  const hallAssignmentsRef = useRef<HallAssignment[]>([])
+  const deviceIdRef = useRef('')
   // طلبات المنيو (دليفري/تيك أواي) من كود QR: نفس الفكرة، بس الطلب مالوش طاولة
   // وفيه اسم ورقم وعنوان العميل، والكاشير بيحدد وقت الجاهزية مع القبول.
   const [menuOrder, setMenuOrder] = useState<MenuOrder | null>(null)
@@ -497,19 +506,61 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       ordersInFlightRef.current = false
     }
   }
+  // هوية الجهاز والصالات اللي هو مسؤول عنها: بتتقري مرة عند فتح الشاشة، وبتتحدّث مع التحديث.
+  // الجهاز اللي مش مختار عليه أي صالة ما بياخدش أي طلب طاولة، والصالة اللي على جهاز تاني
+  // بتتبعت للجهاز ده. صالة من غير جهاز مسؤول بتفضل على الرئيسي زي الأول.
+  useEffect(() => {
+    let stopped = false
+    const load = async () => {
+      const identity = await currentDevice()
+      const assignments = await listHallAssignments()
+      if (stopped) return
+      deviceIdRef.current = identity.deviceId
+      hallAssignmentsRef.current = assignments
+      setDeviceIdentity(previous => previous?.deviceId === identity.deviceId && previous?.label === identity.label ? previous : identity)
+    }
+    void load()
+    return () => { stopped = true }
+  }, [])
+
+  // الطلب اللي جاي من اللوحة بيتعرض هنا إلا لو صالة الطاولة على جهاز تاني: وقتها بيتسجّل
+  // للجهاز ده، وهو اللي بيعرضه ويقرر، والرئيسي هو اللي بيوصّل القرار للوحة.
+  const routeIncomingTableOrder = useCallback(async (order: TableOrder) => {
+    const label = String(order.table_label).trim()
+    const table = diningTablesRef.current.find(row => String(row.number) === label || String(row.name || '').trim() === label)
+    const target = routeForDevice({ hallId: table?.hallId || '', assignments: hallAssignmentsRef.current, myDeviceId: deviceIdRef.current })
+    if (target.route === 'handoff' && target.deviceId) {
+      const result = await handOffTableOrder(order, target.deviceId)
+      if (result.ok) return
+      // التحويل فشل: بنعرضه هنا بدل ما يضيع الطلب، وبنقول السبب للكاشير.
+      setTableOrderError(result.message || 'تعذر تحويل الطلب للجهاز المسؤول، بيتعرض هنا.')
+    }
+    setTableOrder(current => current || order)
+  }, [])
+
   // سؤال اللوحة عن طلب طاولة مستني: الجهاز الرئيسي بس هو اللي بيسأل، والفرعي بياخد الطلبات
   // من قاعدة الرئيسي فمايبدأش سؤال خالص. والسؤال بيقف لوحده لو الجهاز مش معتمد.
   useEffect(() => {
     if (!isMainDevice()) return
     if (tableOrderBlocked) return
     const stop = startTableOrderPoll(
-      (order, pending) => { setTableOrder(current => current || order); setTableOrderPending(pending) },
+      (order, pending) => { setTableOrderPending(pending); void routeIncomingTableOrder(order) },
       (reason) => setTableOrderBlocked(reason),
       (reachable) => setTableOrderUnreachable(!reachable),
       (link) => setTableOrderLinked(link === 'linked'),
     )
     return stop
-  }, [tableOrderBlocked])
+  }, [tableOrderBlocked, routeIncomingTableOrder])
+
+  // الجهاز الفرعي: طلبات صالاته بتيجي من قاعدة الرئيسي (الطابور اللي الرئيسي بيسجّلها فيه)،
+  // لأنه مالوش مفتاح رفع على اللوحة. ما بيسألش اللوحة خالص.
+  useEffect(() => {
+    if (isMainDevice()) return
+    const deviceId = deviceIdentity?.deviceId || ''
+    if (!deviceId) return
+    const stop = startDeviceInboxPoll(deviceId, (row) => { setTableOrder(current => current || row.order) })
+    return stop
+  }, [deviceIdentity])
 
   // نفس السؤال لطلبات المنيو، وبيقف وهو فيه نافذة طاولة مفتوحة عشان الكاشير
   // يقرر طلب واحد في المرة. الطلب اللي اتساب بيرجع للطابور لوحده بعد 90 ثانية.
@@ -1198,6 +1249,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         tableOrderSavedRef.current = { orderId: order.id, invoiceNumber }
       }
 
+      // الجهاز الفرعي مابيكلمش اللوحة: القرار بيتسجل في قاعدة الرئيسي، والرئيسي هو اللي
+      // بيوصّله للوحة وبيعيد المحاولة لو النت قطع.
+      if (!isMainDevice()) {
+        const recorded = await recordDeviceDecision({ boardOrderId: order.id, accept: true, invoiceNumber, tableOpen: Boolean(openOrder) })
+        if (!recorded.ok) {
+          setTableOrderError('الأوردر اتحفظ في الكاشير برقم ' + (invoiceNumber ? 'SH' + invoiceNumber : '—') + '، لكن القرار مااتسجلش: ' + (recorded.message || 'حاول تاني') + '. دوس قبول تاني عشان يتبعت لوحده.')
+          return
+        }
+        tableOrderSavedRef.current = null
+        setTableOrder(null); setTableOrderPending(0)
+        setTableOrderSaved('اتحفظ أوردر طاولة ' + (order.table_label || '—') + (invoiceNumber ? ' · SH' + invoiceNumber : '') + (missingStock?.length ? ' — خامات ناقصة ما اخصمتش: ' + missingStock.join('، ') : ''))
+        void refreshCurrentSection()
+        return
+      }
+
       const decision = await decideTableOrder({ orderId: order.id, accept: true, appOrderNo: String(invoiceNumber || ''), tableOpen: Boolean(openOrder) })
       if (!decision.ok) {
         // الأوردر اتحفظ في الكاشير، والعميل لسه مستني: بنقولها صريحة بدل ما نرجّع الطلب للطابور
@@ -1220,6 +1286,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     try {
       const table = diningTables.find(row => String(row.number) === String(order.table_label).trim() || String(row.name || '').trim() === String(order.table_label).trim())
       const tableOpen = Boolean(table && orders.some(row => row.table_id === table.id && row.status === 'مفتوحة'))
+      if (!isMainDevice()) {
+        const recorded = await recordDeviceDecision({ boardOrderId: order.id, accept: false, refuseCode: code, refuseReason: reason, tableOpen })
+        if (!recorded.ok) { setTableOrderError(recorded.message || 'تعذر تسجيل الرفض.'); return }
+        setTableOrder(null); setTableOrderPending(0)
+        return
+      }
       const result = await decideTableOrder({ orderId: order.id, accept: false, refuseCode: code, refuseReason: reason, tableOpen })
       if (!result.ok) { setTableOrderError(result.message || 'تعذر إرسال الرفض.'); return }
       setTableOrder(null); setTableOrderPending(0)
@@ -1230,7 +1302,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const postponeTableOrder = async (order: TableOrder) => {
     setTableOrderBusy(true); setTableOrderError('')
     try {
-      const result = await releaseTableOrder(order.id)
+      // على الجهاز الفرعي: الطلب بيتشال من طابور الجهاز، والرئيسي هيسجّله تاني في الدورة الجاية.
+      const result = isMainDevice() ? await releaseTableOrder(order.id) : await dropDeviceOrder(order.id)
       if (!result.ok) { setTableOrderError(result.message || 'تعذر إرجاع الطلب.'); return }
       setTableOrder(null); setTableOrderPending(0)
     } finally { setTableOrderBusy(false) }
