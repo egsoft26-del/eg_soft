@@ -31,7 +31,7 @@ begin
       check (
         order_types is not null
         and order_types <@ array['dine_in', 'takeaway', 'delivery']::text[]
-        and array_length(order_types, 1) >= 1
+        and coalesce(array_length(order_types, 1), 0) >= 1
       );
   end if;
 end $$;

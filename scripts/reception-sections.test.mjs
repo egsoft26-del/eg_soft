@@ -78,7 +78,7 @@ test('الترحيل موجود، آمن التكرار، ومسجل في قائ
   const migration = readFileSync(join(root, 'resources', 'backend', 'sql', '11-reception-sections.sql'), 'utf8')
   assert.match(migration, /add column if not exists order_types text\[\] not null/)
   assert.match(migration, /kds_stations_order_types_check/)
-  assert.match(migration, /array_length\(order_types, 1\) >= 1/)
+  assert.match(migration, /coalesce\(array_length\(order_types, 1\), 0\) >= 1/)
   const backend = readFileSync(join(root, 'src', 'main', 'backend.ts'), 'utf8')
   const list = backend.match(/const MIGRATIONS = \[([^\]]*)\]/)
   assert.ok(list, 'قائمة الترحيلات مش موجودة')

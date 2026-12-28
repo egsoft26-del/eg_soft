@@ -3045,7 +3045,7 @@ CREATE TABLE IF NOT EXISTS "public"."kds_stations" (
     "alert_after_minutes" integer DEFAULT 10 NOT NULL,
     "order_types" "text"[] DEFAULT ARRAY['dine_in'::"text", 'takeaway'::"text", 'delivery'::"text"] NOT NULL,
     CONSTRAINT "kds_station_partition_check" CHECK (((("station_type" = 'department'::"text") AND ("partition_id" IS NOT NULL)) OR (("station_type" = 'reception'::"text") AND ("partition_id" IS NULL)))),
-    CONSTRAINT "kds_stations_order_types_check" CHECK ((("order_types" IS NOT NULL) AND ("order_types" <@ ARRAY['dine_in'::"text", 'takeaway'::"text", 'delivery'::"text"]) AND (array_length("order_types", 1) >= 1))),
+    CONSTRAINT "kds_stations_order_types_check" CHECK ((("order_types" IS NOT NULL) AND ("order_types" <@ ARRAY['dine_in'::"text", 'takeaway'::"text", 'delivery'::"text"]) AND (COALESCE(array_length("order_types", 1), 0) >= 1))),
     CONSTRAINT "kds_stations_alert_after_minutes_check" CHECK ((("alert_after_minutes" >= 1) AND ("alert_after_minutes" <= 240))),
     CONSTRAINT "kds_stations_grid_columns_check" CHECK ((("grid_columns" >= 1) AND ("grid_columns" <= 8))),
     CONSTRAINT "kds_stations_grid_rows_check" CHECK ((("grid_rows" >= 1) AND ("grid_rows" <= 6))),
