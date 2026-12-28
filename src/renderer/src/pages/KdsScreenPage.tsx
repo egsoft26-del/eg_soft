@@ -3,9 +3,10 @@ import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { screenEnabled, useShopScreens } from '../lib/shopScreens'
+import { announceOrderReady, warmUpVoices, type AnnouncementLanguagePreference } from '../lib/readyAnnouncement'
 import { compareReceptionOrders, normalizeOrderSections, orderAllSectionsDone, orderFinishedAt, orderHasFinishedSection, orderInSections, orderSectionStates, sectionStateLabel, sectionsLabel } from '../lib/kdsSections'
 
-type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; order_types: string[] | null; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
+type Station = { id: string; name: string; station_type: 'department' | 'reception'; partition_id: string | null; order_types: string[] | null; announce_ready: boolean; announce_language: string; branch_id: string; is_active: boolean; grid_columns: number; grid_rows: number; alert_after_minutes: number }
 type OrderRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; table_id: string | null; status: string; kds_completed_at: string | null; cancel_reason: string | null; cancel_requested_at: string | null }
 type ItemRow = { id: string; order_id: string; product_name: string; variant_name: string | null; quantity: number; notes: string | null; kds_status: string; kds_partition_id: string | null; kds_started_at: string | null; kds_ready_at: string | null; kds_delivered_at: string | null; cancel_burned: boolean | null }
 type TableRow = { id: string; table_number: number; table_name: string | null }
@@ -37,7 +38,7 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   const loadInner = useCallback(async () => {
     if (!supabase || !stationId) { setError('بيانات الشاشة غير مكتملة'); setLoading(false); return }
     setError('')
-    const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,order_types,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
+    const stationResult = await supabase.from('kds_stations').select('id,name,station_type,partition_id,order_types,announce_ready,announce_language,branch_id,is_active,grid_columns,grid_rows,alert_after_minutes').eq('id', stationId).maybeSingle()
     if (stationResult.error || !stationResult.data) { setError(describeDbError(stationResult.error, 'الشاشة غير موجودة')); setLoading(false); return }
     const currentStation = stationResult.data as Station
     setStation(previous => keepIfSame(previous, currentStation))
@@ -109,6 +110,8 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     try { await loadInner() } finally { inFlightRef.current = false }
   }, [loadInner])
   useEffect(() => { void load() }, [load])
+  // أصوات الجهاز بتتحمّل مرة واحدة، عشان أول أوردر مايتكلمش بالجرس بالغلط.
+  useEffect(() => warmUpVoices(), [])
   useEffect(() => {
     if (!supabase) return
     const clockTimer = window.setInterval(() => setClock(Date.now()), 1000)
@@ -138,6 +141,28 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   }).sort((a, b) => station?.station_type === 'reception'
     ? compareReceptionOrders(a, b)
     : Date.parse(a.created_at) - Date.parse(b.created_at)), [orders, items, station?.station_type, station?.alert_after_minutes, screens.kitchen, sectionNames, clock])
+
+  // الإعلان الصوتي: لما أوردر يبقى خلص في كل أقسامه الشاشة تقوله مرة واحدة.
+  // أول ما الشاشة تفتح بنسجّل اللي خلص بالفعل من غير كلام، عشان مايتقريش اليوم كله،
+  // وكل أوردر بيتعلن مرة واحدة بس مهما اتحدّثت الشاشة.
+  const announcedRef = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    if (station?.station_type !== 'reception') return
+    const readyOrders = visibleOrders.filter(order => order.isFullyPrepared)
+    if (!announcedRef.current) { announcedRef.current = new Set(readyOrders.map(order => order.id)); return }
+    const fresh = readyOrders.filter(order => !announcedRef.current!.has(order.id))
+    if (!fresh.length) return
+    for (const order of fresh) announcedRef.current.add(order.id)
+    if (!station.announce_ready) return
+    for (const order of fresh) {
+      const table = tables.find(row => row.id === order.table_id)
+      // الصالة بتنادي بالترابيزة، والتيك أواي والدليفري برقم الأوردر بس.
+      announceOrderReady(
+        { order_number: order.order_number, table_number: table?.table_number ?? null },
+        { withTable: order.order_type === 'dine_in', language: station.announce_language as AnnouncementLanguagePreference }
+      )
+    }
+  }, [visibleOrders, station, tables])
 
   const handoffDepartment = async (orderId: string) => {
     if (!supabase || !station?.partition_id) return

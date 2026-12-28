@@ -2160,3 +2160,16 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .kds-section-chip.done{background:#123a25;color:#6ee7a8}
 .kds-section-chip.ready{background:#3a2f12;color:#f4c96b}
 .kds-section-chip.pending{background:#2b3444;color:#9eacc0}
+
+/* الإعلان الصوتي في إعدادات شاشة الريسيبشن */
+.kds-announce-box{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 100%}
+.kds-announce-toggle{display:flex;flex-direction:row;align-items:center;gap:5px;height:30px;padding:0 9px;border:1px solid #dce2eb;border-radius:7px;background:#fff;color:#475569;font-size:11px;white-space:nowrap;cursor:pointer;user-select:none}
+.kds-announce-toggle input{width:13px;height:13px;margin:0;accent-color:#1769d2;cursor:pointer}
+.kds-announce-box select{height:30px;border:1px solid #dce2eb;border-radius:7px;padding:0 6px;font:inherit;font-size:11px;color:#172033;background:#fff}
+.kds-voice-test{height:30px;padding:0 10px;border:1px solid #dce2eb;border-radius:7px;background:#fff;color:#1769d2;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
+.kds-voice-missing{font-size:10px;color:#b45309}
+
+/* صف الشاشة بقى فيه اختيار أقسام ومفتاح صوت: شبكة عشان الإعدادات تاخد عرض الصف كله */
+.kds-station-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px}
+.kds-station-info{min-width:0}
+.kds-grid-settings{min-width:0}
