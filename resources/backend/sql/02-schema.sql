@@ -802,17 +802,18 @@ begin
     raise exception 'يوم التشغيل غير موجود أو تم إقفاله بالفعل';
   end if;
 
-  -- اللي بيمنع الإقفال بس: أوردر صالة لسه مفتوح، أو أوردر دليفري استلمه الطيار ولسه مفتوح.
-  -- التيك أواي وأوردر دليفري لسه ما اداّش لطيار مابيمنعوش الإقفال، وكذلك جلسات الواي فاي
-  -- وطلبات الإلغاء المستنية. نفس القاعدة موجودة في الواجهة في lib/dayClose.ts.
+  -- اللي بيمنع الإقفال بس: أي أوردر صالة لسه مفتوح، وأي أوردر دليفري لسه مفتوح (سواء الطيار
+  -- استلمه أو لسه)، لأن الدليفري بيتقفل لما يحصل حساب مع الطيار. التيك أواي مابيمنعش الإقفال،
+  -- وكذلك جلسات الواي فاي وطلبات الإلغاء المستنية.
+  -- نفس القاعدة موجودة في الواجهة في lib/dayClose.ts.
   select count(*) into v_open_orders_count
   from public.orders
   where business_day_id = p_business_day_id
     and status not in ('paid', 'cancelled')
-    and (order_type = 'dine_in' or (order_type = 'delivery' and delivery_driver_received is true));
+    and order_type in ('dine_in', 'delivery');
 
   if v_open_orders_count > 0 then
-    raise exception 'مينفعش تقفل اليوم؛ فيه % أوردر صالة أو دليفري مستلم من الطيار لسه مفتوح. اقفلهم الأول.', v_open_orders_count;
+    raise exception 'مينفعش تقفل اليوم؛ فيه % أوردر صالة أو دليفري لسه مفتوح. اقفلهم الأول.', v_open_orders_count;
   end if;
 
   select jsonb_build_object(

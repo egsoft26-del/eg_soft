@@ -668,7 +668,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       return
     }
     const openOrdersResult = await supabase.from('orders')
-      .select('id,invoice_number,order_number,total,order_type,delivery_driver_received')
+      .select('id,invoice_number,order_number,total,paid_amount,order_type,delivery_driver_received')
       .eq('business_day_id', businessDay.id)
       .neq('status', 'paid')
       .neq('status', 'cancelled')
@@ -724,7 +724,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         if (closed.error) { setError('تعذر إغلاق الأوردرات المفتوحة قبل الإقفال: ' + describeDbError(closed.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
       }
       // لو الاختيار «مدفوع»: كل أوردر بياخد سداده المسجل بنفس قيمته، وإلا الدرج مايتفقش.
-      const payments = stranded.map(order => autoClosePayment(AUTO_CLOSE_DISPOSITION, Number(order.total || 0), order.id)).filter((row): row is NonNullable<typeof row> => Boolean(row))
+      const payments = stranded.map(order => autoClosePayment(AUTO_CLOSE_DISPOSITION, Number(order.total || 0), order.id, Number(order.paid_amount || 0))).filter((row): row is NonNullable<typeof row> => Boolean(row))
       for (let start = 0; start < payments.length; start += IN_CHUNK) {
         const inserted = await supabase.from('order_payments').insert(payments.slice(start, start + IN_CHUNK))
         if (inserted.error) { setError('تعذر تسجيل سداد الأوردرات اللي اتقفلت مع اليوم: ' + describeDbError(inserted.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
