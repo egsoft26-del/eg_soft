@@ -99,4 +99,6 @@ test('الاختيار الحالي واحد من الاتنين، والتقر�
   assert.match(page, /auto_closed_orders: autoClosed/)
   assert.match(page, /strandedCloseOrders\(openOrders\)/)
   assert.match(page, /autoClosePayment\(AUTO_CLOSE_DISPOSITION/)
+  // المدفوع لازم ياخد إجمالي كل أوردر، مش صفر
+  assert.match(page, /autoClosePatch\(AUTO_CLOSE_DISPOSITION, Number\(order\.total \|\| 0\)\)/)
 })

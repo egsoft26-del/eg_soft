@@ -718,9 +718,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     let autoClosed = { count: 0, how: AUTO_CLOSE_DISPOSITION, orders: [] as Array<{ id: string; order_number: number; order_type: string; total: number }> }
     if (stranded.length) {
       const now = new Date().toISOString()
-      const ids = stranded.map(order => order.id)
-      for (let start = 0; start < ids.length; start += IN_CHUNK) {
-        const closed = await supabase.from('orders').update({ ...autoClosePatch(AUTO_CLOSE_DISPOSITION, 0), updated_at: now }).in('id', ids.slice(start, start + IN_CHUNK))
+      // كل أوردر بيتقفل بقيمته هو: المدفوع لازم ياخد paid_amount = إجمالي أوردره، مش صفر.
+      for (const order of stranded) {
+        const closed = await supabase.from('orders').update({ ...autoClosePatch(AUTO_CLOSE_DISPOSITION, Number(order.total || 0)), updated_at: now }).eq('id', order.id)
         if (closed.error) { setError('تعذر إغلاق الأوردرات المفتوحة قبل الإقفال: ' + describeDbError(closed.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
       }
       // لو الاختيار «مدفوع»: كل أوردر بياخد سداده المسجل بنفس قيمته، وإلا الدرج مايتفقش.

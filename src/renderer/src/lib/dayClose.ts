@@ -41,7 +41,7 @@ export type AutoCloseDisposition = 'paid' | 'cancelled'
 
 // طريقة إقفال الأوردرات دي: مدفوع (يدخل في إيراد اليوم) أو ملغي.
 // القيمة دي هي الحاجة الوحيدة اللي بتتغير لما صاحب المحل يختار.
-export const AUTO_CLOSE_DISPOSITION: AutoCloseDisposition = 'cancelled'
+export const AUTO_CLOSE_DISPOSITION: AutoCloseDisposition = 'paid'
 
 export const autoClosePatch = (disposition: AutoCloseDisposition, total: number) => disposition === 'paid'
   ? { status: 'paid', paid_amount: Math.max(0, Number(total) || 0) }
