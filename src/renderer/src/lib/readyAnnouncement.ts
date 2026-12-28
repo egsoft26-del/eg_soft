@@ -80,12 +80,24 @@ export const playReadyChime = () => {
 
 const clipCache = new Map<string, { duration: number }>()
 
+// استنى مدة زمنية حقيقية. الإعلان مابيرجعش غير لما صوته يخلص، عشان طابور
+// الإعلانات (announcementQueue.ts) يعرف يبدأ اللي بعده بعد الفاصل بالظبط.
+const waitMs = (ms: number) => new Promise<void>(resolve => {
+  if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') { window.setTimeout(() => resolve(), ms); return }
+  setTimeout(() => resolve(), ms)
+})
+
+// مدة الجرس لوحده، لما المقاطع تكون ناقصة: الشاشة بتضرب جرس وبس.
+const chimeMs = 900
+
 // تشغيل المقاطع ورا بعضها بنفس السياق: جرس، سكتة قصيرة، وبعدها الكلام.
-const playClips = async (files: ClipFileMap, clips: string[], language: AnnouncementLanguage): Promise<boolean> => {
+// بترجع مدة الإعلان كله بالميللي ثانية، وبعد ما تستنى الصوت يخلص فعلاً؛ وبترجع
+// null لو الجهاز مابيدعمش الصوت أو مقطع ناقص.
+const playClips = async (files: ClipFileMap, clips: string[], language: AnnouncementLanguage): Promise<number | null> => {
   const api = audioWindow()
-  if (!api?.AudioContext) return false
+  if (!api?.AudioContext) return null
   const urls = clips.map(key => clipUrl(files, language, key))
-  if (urls.some(url => !url)) return false
+  if (urls.some(url => !url)) return null
   try {
     const context = new api.AudioContext()
     const buffers: { duration: number }[] = []
@@ -107,9 +119,12 @@ const playClips = async (files: ClipFileMap, clips: string[], language: Announce
       source.start(at)
       at += buffer.duration
     }
-    window.setTimeout(() => { try { context.close?.() } catch { /* القفل مش مشكلة */ } }, Math.max(0, (at - context.currentTime) * 1000) + 800)
-    return true
-  } catch { return false }
+    const durationMs = Math.max(0, (at - context.currentTime) * 1000)
+    // 300 مللي زيادة أمان عشان آخر مقطع مايتقطعش، وبعدها نقفل السياق.
+    await waitMs(durationMs + 300)
+    try { context.close?.() } catch { /* القفل مش مشكلة */ }
+    return durationMs
+  } catch { return null }
 }
 
 export type AnnounceResult = {
@@ -117,6 +132,8 @@ export type AnnounceResult = {
   chime: boolean
   language: AnnouncementLanguage
   reason?: 'clips-missing' | 'unsupported'
+  // مدة الصوت بالميللي ثانية لما الإعلان اشتغل فعلاً.
+  durationMs?: number
 }
 
 // الإعلان نفسه. بيرجع اللي حصل بالظبط عشان شاشة الإعدادات تقوله للمحل.
@@ -127,11 +144,14 @@ export const announceOrderReady = async (
   const language = resolveAnnouncementLanguage(options.language)
   const clips = announcementClips(order, { language, withTable: options.withTable })
   if (!clipsAvailable(options.files, language) || !clips.every(key => clipUrl(options.files, language, key))) {
-    return { spoken: false, chime: playReadyChime(), language, reason: 'clips-missing' }
+    const chime = playReadyChime()
+    // الجرس ليه مدة برضه: الإعلان اللي بعده مايبدأش وهو شغال.
+    if (chime) await waitMs(chimeMs)
+    return { spoken: false, chime, language, reason: 'clips-missing' }
   }
-  const played = await playClips(options.files, clips, language)
-  if (!played) return { spoken: false, chime: playReadyChime(), language, reason: 'unsupported' }
-  return { spoken: true, chime: true, language }
+  const durationMs = await playClips(options.files, clips, language)
+  if (durationMs === null) return { spoken: false, chime: playReadyChime(), language, reason: 'unsupported' }
+  return { spoken: true, chime: true, language, durationMs }
 }
 
 export const canAnnounce = (files: ClipFileMap, language: AnnouncementLanguage) => clipsAvailable(files, language)

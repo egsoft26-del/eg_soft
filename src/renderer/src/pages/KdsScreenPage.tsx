@@ -3,7 +3,8 @@ import { Clock3, RefreshCw, Utensils } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { screenEnabled, useShopScreens } from '../lib/shopScreens'
-import { announceOrderReady, type AnnouncementLanguagePreference } from '../lib/readyAnnouncement'
+import type { AnnouncementLanguagePreference } from '../lib/readyAnnouncement'
+import { readyAnnouncementQueue } from '../lib/announcementQueue'
 import { clipFiles } from '../lib/announcerClipFiles'
 import { buildProductSections, compareReceptionOrders, countItemsInSection, itemsForSection, normalizeOrderSections, orderAllSectionsDone, orderFinishedAt, orderHasFinishedSection, orderInSections, orderSectionStates, resolveItemSection, sectionStateLabel, sectionsLabel } from '../lib/kdsSections'
 
@@ -204,6 +205,8 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
   // الإعلان الصوتي: لما أوردر يبقى خلص في كل أقسامه الشاشة تقوله مرة واحدة.
   // أول ما الشاشة تفتح بنسجّل اللي خلص بالفعل من غير كلام، عشان مايتقريش اليوم كله،
   // وكل أوردر بيتعلن مرة واحدة بس مهما اتحدّثت الشاشة.
+  // الإعلانات بتدخل طابور واحد (announcementQueue): إعلان ورا إعلان بفاصل 5 ثواني،
+  // بنفس ترتيب ما الأوردرات خلصت، فمفيش إعلانين بيتكلموا فوق بعض.
   const announcedRef = useRef<Set<string> | null>(null)
   useEffect(() => {
     if (station?.station_type !== 'reception') return
@@ -213,13 +216,16 @@ export default function KdsScreenPage({ stationId }: { stationId: string }) {
     if (!fresh.length) return
     for (const order of fresh) announcedRef.current.add(order.id)
     if (!station.announce_ready) return
-    for (const order of fresh) {
+    // الترتيب اللي بيتقال بيه هو ترتيب ما الأوردر خلص، مش ترتيب وصوله ولا ترتيب
+    // عرضه على الشاشة. الأوردر اللي جه وإحنا بنعلن بيتحط في آخر الطابور.
+    const byReadyTime = [...fresh].sort((a, b) => a.completedAt - b.completedAt)
+    for (const order of byReadyTime) {
       const table = tables.find(row => row.id === order.table_id)
       // الصالة بتنادي بالترابيزة، والتيك أواي والدليفري برقم الأوردر بس.
-      void announceOrderReady(
-        { order_number: order.order_number, table_number: table?.table_number ?? null },
-        { files: clipFiles, withTable: order.order_type === 'dine_in', language: station.announce_language as AnnouncementLanguagePreference }
-      )
+      readyAnnouncementQueue.enqueue({
+        order: { order_number: order.order_number, table_number: table?.table_number ?? null },
+        options: { files: clipFiles, withTable: order.order_type === 'dine_in', language: station.announce_language as AnnouncementLanguagePreference }
+      })
     }
   }, [visibleOrders, station, tables])
 
