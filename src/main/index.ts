@@ -468,12 +468,16 @@ ipcMain.handle('egsoft:open-window', (_event, requestedPage: string) => {
   return { ok: true }
 })
 
-let firstWindowCreated = false
+// رقم التشغيل: بيتولد مرة واحدة كل ما البرنامج يقوم، وكل نوافذ نفس التشغيل بتاخده.
+// الواجهة بتحفظ جلسة الدخول تحت الرقم ده، فتشغيل جديد مابيشوفش جلسة اللي قبله
+// (المستخدم بيسجل دخول من الأول)، والنوافذ اللي بتتفتح بعد كده بتشارك نفس الجلسة.
+// بيتقرا بطلب متزامن من الـpreload، لأن معاملات سطر الأوامر مش مضمونة جوه النافذة المعزولة.
+const sessionLaunchId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+ipcMain.on('egsoft:session-launch-id', (event) => {
+  event.returnValue = sessionLaunchId
+})
 
 function createWindow(page?: AppWindowPage, stationId?: string) {
-  // أول نافذة بس هي اللي بتمسح جلسة الدخول القديمة، وباقي النوافذ بتشارك نفس الجلسة.
-  const freshLogin = !firstWindowCreated
-  firstWindowCreated = true
   // النافذة ما تبقاش أكبر من شاشة الجهاز، وإلا المحتوى بيتقص من فوق ومن تحت.
   // على شاشة أصغر من الحد الأدنى، الحد الأدنى نفسه بينزل مع الشاشة بدل ما يكبّر النافذة برهها.
   const work = screen.getPrimaryDisplay().workAreaSize
@@ -493,8 +497,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
-      additionalArguments: freshLogin ? ['--egsoft-fresh-login'] : []
+      sandbox: true
     }
   })
 

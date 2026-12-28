@@ -1,16 +1,15 @@
 import { createClient } from '@supabase/supabase-js'
 import { createFetchWithTimeout } from './fetchTimeout'
+import { clearStaleSessions, launchScopedStorage } from './sessionScope'
 
-// أول نافذة في كل تشغيل للتطبيق بتنسى جلسة الدخول القديمة، فالمستخدم بيسجل دخول من جديد بعد أي إغلاق.
-// النوافذ التانية في نفس التشغيل بتكمل بنفس الجلسة، والإعدادات المحفوظة (زي ارتفاع الشريط) مبتتمسحش.
-if (typeof window !== 'undefined' && window.egsoft?.freshLogin) {
+// جلسة الدخول بتتحفظ تحت رقم التشغيل اللي العملية الرئيسية بتديه لكل نافذة، فكل مرة البرنامج
+// يتقفل ويتفتح تاني بيبدأ من شاشة الدخول ويطلب المستخدم والباسورد من الأول.
+// النوافذ التانية في نفس التشغيل بتشارك نفس الجلسة، وإعدادات الجهاز (عنوان الجهاز الرئيسي،
+// المفتاح، الدور، الاسم) مالهاش علاقة بالجلسة وبتفضل زي ما هي.
+const sessionLaunchId = typeof window === 'undefined' ? '' : String(window.egsoft?.sessionLaunchId || '')
+if (typeof window !== 'undefined' && sessionLaunchId) {
   try {
-    const authKeys: string[] = []
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index)
-      if (key && /^sb-.*-auth-token/.test(key)) authKeys.push(key)
-    }
-    authKeys.forEach(key => window.localStorage.removeItem(key))
+    clearStaleSessions(window.localStorage, sessionLaunchId)
   } catch (error) {
     console.warn('تعذر مسح جلسة الدخول القديمة', error)
   }
@@ -50,5 +49,9 @@ export const isSupabaseConfigured = Boolean(url && publishableKey)
 
 export const supabase = isSupabaseConfigured
   // كل طلب ليه سقف انتظار، فأي طلب بيعلق بيرجع خطأ اتصال والشاشة بتقول السبب بدل ما تفضل واقفة.
-  ? createClient(url, publishableKey, { global: { fetch: createFetchWithTimeout() } })
+  ? createClient(url, publishableKey, {
+      // الجلسة بتتحفظ في نطاق التشغيل بس، فالتشغيل الجديد مابيلاقيش جلسة قديمة يفتحها.
+      ...(sessionLaunchId ? { auth: { storage: launchScopedStorage(window.localStorage, sessionLaunchId), persistSession: true, autoRefreshToken: true } } : {}),
+      global: { fetch: createFetchWithTimeout() }
+    })
   : null

@@ -1,19 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-// أول نافذة بتتفتح في كل تشغيل للتطبيق بتمسح جلسة الدخول المحفوظة، فالمستخدم بيسجل دخول من جديد
-// بعد أي إغلاق أو إنهاء للبرنامج. النوافذ التانية في نفس التشغيل بتشارك نفس الجلسة عادي.
-if (process.argv.includes('--egsoft-fresh-login')) {
+// رقم التشغيل الحالي، جاي من العملية الرئيسية. الواجهة بتحفظ جلسة الدخول تحته،
+// فكل تشغيل بيبدأ من شاشة الدخول، وكل نوافذ نفس التشغيل بتشارك نفس الجلسة.
+// الطلب متزامن لأنه لازم يكون جاهز قبل ما الواجهة تبني اتصال قاعدة البيانات.
+const sessionLaunchId = (() => {
   try {
-    const keys: string[] = []
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index)
-      if (key && /^sb-.*-auth-token/.test(key)) keys.push(key)
-    }
-    keys.forEach(key => window.localStorage.removeItem(key))
+    const value = ipcRenderer.sendSync('egsoft:session-launch-id')
+    return typeof value === 'string' ? value : ''
   } catch (error) {
-    console.warn('تعذر مسح جلسة الدخول القديمة', error)
+    console.warn('تعذر قراءة رقم التشغيل', error)
+    return ''
   }
-}
+})()
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
 type PrinterTestResult = { ok: boolean; message: string }
@@ -96,7 +94,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   setFullscreen: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-fullscreen', enabled),
   appName: 'EGSOFT',
   openExternal: (url: string): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:open-external', url),
-  freshLogin: process.argv.includes('--egsoft-fresh-login'),
+  sessionLaunchId,
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
@@ -160,7 +158,7 @@ export type EgsoftBridge = {
   setFullscreen: (enabled: boolean) => Promise<{ ok: boolean }>;
   appName: string;
   openExternal: (url: string) => Promise<{ ok: boolean; message?: string }>;
-  freshLogin: boolean;
+  sessionLaunchId: string;
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
   printDocument: (html: string) => Promise<PrintResult>
