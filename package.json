@@ -24,6 +24,7 @@
     "test:licence-dates": "node --experimental-strip-types --test scripts/licence-dates.test.mjs",
     "test:install-code": "node --experimental-strip-types --test scripts/install-code.test.mjs",
     "test:installer-setup": "node --experimental-strip-types --test scripts/installer-setup.test.mjs",
+    "test:branch-code": "node --test scripts/branch-code-field.test.mjs",
     "test:restaurant-signup": "node --experimental-strip-types --test scripts/restaurant-signup.test.mjs",
     "test:password-resets": "node --experimental-strip-types --test scripts/password-resets.test.mjs",
     "test:backup-notice": "node --experimental-strip-types --test scripts/backup-notice.test.mjs",

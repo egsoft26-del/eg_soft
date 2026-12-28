@@ -8,6 +8,8 @@
 ; 2) بيانات المطعم والفرع: بتتسأل مرة واحدة هنا ومش بتتغيّر من جوه البرنامج بعد كده.
 ;      مطعم جديد (الجهاز الرئيسي): اسم المطعم، اسم الفرع/المكان، كود الفرع، كود العملة
 ;          (أي كود بيكتبه، زي EGP أو AED).
+;      كود الفرع بيتولد في الصفحة نفسها أول ما تفتح، وبيتعرض للقراءة بس: مفيش حد بيكتبه بإيده،
+;      واللي بيظهر على الشاشة هو نفسه اللي بيتحفظ في installer-device.ini.
 ;      فرع تابع لمطعم موجود: كود المطعم اللي الفرع تابع له، وكود الاتصال من الجهاز الرئيسي
 ;          (egsoft://connect?url=...&key=...)، ومعاهم اسم الفرع وكود الفرع. وبعد نسخ الملفات
 ;          بنشيل مجلد قاعدة البيانات من مجلد التثبيت، فالجهاز يبقى خفيف ومفيش عليه postgres
@@ -32,6 +34,9 @@
 ; (customInstall تحت). شكل الشريط ملوّن زي برامج التسطيب المعروفة.
 ShowInstDetails show
 !define MUI_INSTFILESPAGE_PROGRESSBAR colored
+
+; EM_SETREADONLY: بتخلّي خانة الكتابة للقراءة بس (WinMessages.nsh مش بيجيبه في كل نسخة).
+!define EGSOFT_EM_SETREADONLY 0x00CF
 
 !define EGSOFT_DIR "$EgsoftDataDir\EGSOFT"
 !define EGSOFT_DEVICE_INI "$EgsoftDataDir\EGSOFT\installer-device.ini"
@@ -81,6 +86,15 @@ Var EgsoftRestaurant
 Var EgsoftBranchCodeLabel
 Var EgsoftBranchCodeInput
 Var EgsoftBranchCode
+; كود الفرع بيتحسب قبل ما الصفحة تتعرض، فمحتاج متغيرات مساعدة للحساب.
+Var EgsoftHexMap
+Var EgsoftHexOut
+Var EgsoftRandByte
+Var EgsoftRandomOk
+Var EgsoftByte1
+Var EgsoftByte2
+Var EgsoftByte3
+Var EgsoftByte4
 ; كود المطعم: الفرع التابع لمطعم موجود بيدخله عشان يتسجل تحت المطعم الصح على الموقع.
 Var EgsoftShopCodeLabel
 Var EgsoftShopCodeInput
@@ -277,7 +291,8 @@ FunctionEnd
 
 ; كل اختيار بيشوف خاناته هو بس، والباقي بيتشال من الصفحة خالص (مش بيتعطّل):
 ; مطعم جديد: اسم المطعم وكود العملة. فرع تابع لمطعم موجود: كود الاتصال.
-; اسم الفرع وكود الفرع بيتسألوا في الحالتين، فالصفحة تفضل قصيرة ومفيش خانة زيادة.
+; اسم الفرع بيتسأل في الحالتين، وكود الفرع بيتولد لوحده وبيتعرض للقراءة بس في الحالتين،
+; فالصفحة تفضل قصيرة ومفيش خانة زيادة.
 Function EgsoftRoleChanged
   ${NSD_GetState} $EgsoftRoleSub $0
   ${If} $0 == ${BST_CHECKED}
@@ -394,6 +409,145 @@ Function EgsoftCurrencyNormalize
     ${EndIf}
 FunctionEnd
 
+; ---------------------------------------------------------------------------------------------
+; كود الفرع: بيتولد أول ما صفحة بيانات المطعم والفرع تفتح، فالخانة ما تفضلش فاضية أبدًا واللي
+; بيتعرض على الشاشة هو نفسه اللي بيتحفظ في installer-device.ini. الشكل زي القديم: BR-XXXXXXXX.
+;
+; مفيش نت: الكود بيتولد من الجهاز نفسه.
+;
+; الترقية: لو installer-device.ini فيه كود فرع من تسطيب قديم، مش بنولّد واحد جديد — الفرع ممكن
+; يكون اتسجل على الموقع بالكود ده، وتغييره بيلخبطه مع فرع تاني.
+; ---------------------------------------------------------------------------------------------
+
+; بيحوّل بايت واحد ($EgsoftRandByte) لحرفين hex وبيضيفهم في آخر $EgsoftHexOut.
+Function EgsoftBranchCodeHexAppend
+  StrCpy $2 $EgsoftRandByte
+  IntOp $3 $2 / 16
+  IntOp $2 $2 % 16
+  StrCpy $4 $EgsoftHexMap 1 $3
+  StrCpy $5 $EgsoftHexMap 1 $2
+  StrCpy $EgsoftHexOut "$EgsoftHexOut$4$5"
+FunctionEnd
+
+; المصدر الأول: أربعة بايت من مولّد الأرقام العشوائية اللي جوه ويندوز (advapi32!SystemFunction036).
+; مفيش ملفات ولا PowerShell. لو فشل، بنجيب GUID من PowerShell. ولو ده كمان فشل، بنكمّل من عدّاد
+; التشغيل ورقم العملية. التلاتة بيكتبوا 8 خانات hex، فالخانة ما تفضلش فاضية في أي حالة.
+Function EgsoftBranchCodeFromSystem
+  StrCpy $EgsoftHexOut ""
+  StrCpy $EgsoftRandomOk 0
+
+  System::Alloc 4
+  Pop $3
+  ${If} $3 != 0
+    System::Call 'advapi32::SystemFunction036(p r3, i 4)i .r4'
+    ${If} $4 == 1
+      System::Call '*$3(&i1 .r5, &i1 .r6, &i1 .r7, &i1 .r8)'
+      StrCpy $EgsoftByte1 $5
+      StrCpy $EgsoftByte2 $6
+      StrCpy $EgsoftByte3 $7
+      StrCpy $EgsoftByte4 $8
+      StrCpy $EgsoftRandomOk 1
+    ${EndIf}
+    System::Free $3
+  ${EndIf}
+
+  ${If} $EgsoftRandomOk == 1
+    StrCpy $EgsoftRandByte $EgsoftByte1
+    Call EgsoftBranchCodeHexAppend
+    StrCpy $EgsoftRandByte $EgsoftByte2
+    Call EgsoftBranchCodeHexAppend
+    StrCpy $EgsoftRandByte $EgsoftByte3
+    Call EgsoftBranchCodeHexAppend
+    StrCpy $EgsoftRandByte $EgsoftByte4
+    Call EgsoftBranchCodeHexAppend
+  ${EndIf}
+FunctionEnd
+
+Function EgsoftBranchCodeFromPowerShell
+  StrCpy $EgsoftHexOut ""
+
+  ClearErrors
+  FileOpen $9 "$TEMP\egsoft-branch-code.ps1" w
+  IfErrors egsoft_branch_code_ps_done
+  FileWrite $9 "$$ErrorActionPreference = 'Stop'$\r$\n"
+  FileWrite $9 "try {$\r$\n"
+  FileWrite $9 "  [Console]::Out.Write([guid]::NewGuid().ToString('N').Substring(0, 8).ToUpper())$\r$\n"
+  FileWrite $9 "} catch {$\r$\n"
+  FileWrite $9 "  exit 2$\r$\n"
+  FileWrite $9 "}$\r$\n"
+  FileClose $9
+
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$TEMP\egsoft-branch-code.ps1"'
+  Pop $0
+  Pop $1
+  Delete "$TEMP\egsoft-branch-code.ps1"
+  ${If} $0 != 0
+    Goto egsoft_branch_code_ps_done
+  ${EndIf}
+
+  ; بنشيل أي سطر جديد أو مسافة في آخر المخرجات.
+  egsoft_branch_code_ps_trim:
+    StrCpy $2 $1 "" -1
+    StrCmp $2 "$\r" egsoft_branch_code_ps_cut
+    StrCmp $2 "$\n" egsoft_branch_code_ps_cut
+    StrCmp $2 " " egsoft_branch_code_ps_cut
+    Goto egsoft_branch_code_ps_trimmed
+  egsoft_branch_code_ps_cut:
+    StrCpy $1 $1 -1
+    Goto egsoft_branch_code_ps_trim
+  egsoft_branch_code_ps_trimmed:
+  StrLen $2 $1
+  ${If} $2 == 8
+    StrCpy $EgsoftHexOut $1
+  ${EndIf}
+
+  egsoft_branch_code_ps_done:
+FunctionEnd
+
+Function EgsoftBranchCodeFromClock
+  StrCpy $EgsoftHexOut ""
+  ; عدّاد التشغيل XOR رقم العملية: بيختلف مع كل تسطيب، وبيتكتب 8 خانات hex.
+  System::Call 'kernel32::GetTickCount()i .r6'
+  System::Call 'kernel32::GetCurrentProcessId()i .r7'
+  IntOp $6 $6 ^ $7
+  StrCpy $9 8
+  egsoft_branch_code_clock_loop:
+    IntOp $3 $6 & 15
+    StrCpy $4 $EgsoftHexMap 1 $3
+    StrCpy $EgsoftHexOut "$4$EgsoftHexOut"
+    IntOp $6 $6 >> 4
+    IntOp $9 $9 - 1
+    ${If} $9 > 0
+      Goto egsoft_branch_code_clock_loop
+    ${EndIf}
+FunctionEnd
+
+Function EgsoftBranchCodeGenerate
+  ; الصفحة بتستدعي الدالة دي وهي محتفظة بالدور في $0، فبنرجّعه زي ما كان.
+  Push $0
+  Push $1
+  StrCpy $EgsoftBranchCode ""
+  StrCpy $EgsoftHexMap "0123456789ABCDEF"
+  StrCpy $EgsoftHexOut ""
+
+  ; PowerShell الأول لأنه مستخدم بالفعل في نفس المثبّت (كود التثبيت) ومخرجه مضمون الشكل،
+  ; وبعده مولّد ويندوز نفسه، وبعده عدّاد التشغيل.
+  Call EgsoftBranchCodeFromPowerShell
+  ${If} $EgsoftHexOut == ""
+    Call EgsoftBranchCodeFromSystem
+  ${EndIf}
+  ${If} $EgsoftHexOut == ""
+    Call EgsoftBranchCodeFromClock
+  ${EndIf}
+
+  StrLen $1 $EgsoftHexOut
+  ${If} $1 == 8
+    StrCpy $EgsoftBranchCode "BR-$EgsoftHexOut"
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
 Function EgsoftDevicePageCreate
   Call EgsoftDataDirInit
   ; لو الجهاز متثبت قبل كده، بنقرا اختياره القديم: الترقية ما تغيّرش دور الجهاز من غير قصد.
@@ -411,6 +565,10 @@ Function EgsoftDevicePageCreate
   ${EndIf}
   ReadINIStr $EgsoftRestaurant "${EGSOFT_DEVICE_INI}" "device" "restaurantName"
   ReadINIStr $EgsoftBranchCode "${EGSOFT_DEVICE_INI}" "device" "branchCode"
+  ; مفيش كود محفوظ من تسطيب قديم؟ يبقى بيتولد هنا قبل ما الصفحة تتعرض، والخانة بتفتح مليانة.
+  ${If} $EgsoftBranchCode == ""
+    Call EgsoftBranchCodeGenerate
+  ${EndIf}
   ReadINIStr $EgsoftShopCode "${EGSOFT_DEVICE_INI}" "device" "restaurantCode"
   ${If} $0 == "sub"
     StrCpy $EgsoftRole "sub"
@@ -467,10 +625,12 @@ Function EgsoftDevicePageCreate
   Pop $EgsoftBranchLabel
   ${NSD_CreateText} 0 72u 48% 12u "$EgsoftBranch"
   Pop $EgsoftBranchInput
-  ${NSD_CreateLabel} 52% 62u 48% 10u "كود الفرع"
+  ${NSD_CreateLabel} 52% 62u 48% 10u "كود الفرع (بيتولد تلقائي)"
   Pop $EgsoftBranchCodeLabel
   ${NSD_CreateText} 52% 72u 48% 12u "$EgsoftBranchCode"
   Pop $EgsoftBranchCodeInput
+  ; للقراءة بس: الكود بيتولد فوق ومش بيتكتب بإيد، فاللي بيتعرض هو اللي هيتحفظ.
+  SendMessage $EgsoftBranchCodeInput ${EGSOFT_EM_SETREADONLY} 1 0
 
   ${NSD_CreateLabel} 0 88u 100% 10u "كود العملة"
   Pop $EgsoftCurrencyLabel
@@ -674,7 +834,8 @@ Function EgsoftDevicePageLeave
     Abort
   ${EndIf}
 
-  ; كود الفرع: بيتشال منه المسافات بس، والحروف الكبيرة البرنامج بيعملها لما يقراه.
+  ; كود الفرع: بيتقرا من الخانة (اللي بتعرض الكود اللي اتولد فوق) وبيتشال منه المسافات بس،
+  ; والحروف الكبيرة البرنامج بيعملها لما يقراه.
   ${NSD_GetText} $EgsoftBranchCodeInput $EgsoftBranchCode
   ${Do}
     StrCpy $1 $EgsoftBranchCode 1
@@ -694,7 +855,7 @@ Function EgsoftDevicePageLeave
   ${Loop}
   StrLen $1 $EgsoftBranchCode
   ${If} $1 == 0
-    MessageBox MB_ICONEXCLAMATION|MB_OK "اكتب كود الفرع (زي BR-1234ABCD). الكود ده بيظهر على موقع المالك، ومش هيتغيّر بعد كده."
+    MessageBox MB_ICONEXCLAMATION|MB_OK "كود الفرع مش اتولد. اقفل التسطيب وافتحه تاني — الكود بيتولد لوحده ومش بيتكتب بإيد."
     Abort
   ${EndIf}
   ${If} $1 < 3
