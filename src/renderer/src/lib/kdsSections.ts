@@ -86,3 +86,67 @@ export const compareReceptionOrders = (
   if (a.isFullyPrepared && b.isFullyPrepared) return a.completedAt - b.completedAt
   return Date.parse(a.created_at) - Date.parse(b.created_at)
 }
+
+// ---- قسم الصنف بيتعرف من المنيو، مش من لحظة الأوردر ----
+// شاشة القسم بتعرض أصناف قسمها زي ما هو متسجل في المنيو دلوقتي:
+// المنتج ← القسم (menu_categories) ← البارتشن (menu_partitions).
+// ده اللي بيخلّي الشاشة تشتغل لوحدها من غير أي طابعة، وبيخلّي الصنف يظهر على شاشته
+// حتى لو القسم المسجل عليه وقت الأوردر فاضي أو قديم (أوردر اتفتح قبل ما القسم يتظبط،
+// أو أصناف اتنقلت لقسم تاني بعدها، أو أوردر جاي من جهاز فرعي).
+
+export type MenuProductRow = { id?: string | null; category_id?: string | null }
+export type MenuCategoryRow = { id?: string | null; partition_id?: string | null }
+
+// خريطة: المنتج ← البارتشن، مبنية من أقسام المنيو.
+export const buildProductSections = (products: MenuProductRow[], categories: MenuCategoryRow[]): Map<string, string> => {
+  const categorySection = new Map<string, string>()
+  for (const category of categories) {
+    if (category.id && category.partition_id) categorySection.set(category.id, category.partition_id)
+  }
+  const sections = new Map<string, string>()
+  for (const product of products) {
+    if (!product.id) continue
+    const section = product.category_id ? categorySection.get(product.category_id) : ''
+    if (section) sections.set(product.id, section)
+  }
+  return sections
+}
+
+// قسم الصنف: من المنيو، ولو المنيو مش معروف (صنف اتشال أو مش مقروء) بنرجع للقسم المسجل.
+// الصنف اللي لسه ما بدأش بيتحرك مع المنيو لو قسمه اتغيّر، واللي بدأ تحضير خلاص بيفضل على قسمه
+// عشان مايتنقلش وهو بيتعمل.
+export const resolveItemSection = (
+  item: { product_id?: string | null; kds_partition_id?: string | null; kds_status?: string | null },
+  productSections: Map<string, string>
+): string | null => {
+  const stored = item.kds_partition_id || null
+  const fromMenu = item.product_id ? productSections.get(item.product_id) || null : null
+  if (!fromMenu) return stored
+  if (!stored || stored === fromMenu) return fromMenu
+  return (item.kds_status || 'pending') === 'pending' ? fromMenu : stored
+}
+
+// أصناف شاشة قسم: قسمها هو قسم الشاشة ولسه ما اتسلمتش للريسيبشن.
+export const itemsForSection = <T extends { product_id?: string | null; kds_partition_id?: string | null; kds_status?: string | null }>(
+  items: T[],
+  sectionId: string,
+  productSections: Map<string, string>
+): T[] => sectionId
+  ? items.filter(item => resolveItemSection(item, productSections) === sectionId && item.kds_status !== 'delivered')
+  : []
+
+// كام صنف في المنيو على القسم ده: بيتقال على شاشة القسم لما تكون فاضية،
+// عشان يعرف إن القسم نفسه مفيهوش أصناف بدل ما يفضل مستني أوردر مش جاي.
+export const countItemsInSection = (productSections: Map<string, string>, sectionId: string): number => {
+  if (!sectionId) return 0
+  let total = 0
+  for (const section of productSections.values()) if (section === sectionId) total += 1
+  return total
+}
+
+// عدد أصناف المنيو في كل قسم، مرة واحدة، عشان إدارة الشاشات تقول جنب كل قسم فيه كام صنف.
+export const countItemsPerSection = (productSections: Map<string, string>): Record<string, number> => {
+  const counts: Record<string, number> = {}
+  for (const section of productSections.values()) counts[section] = (counts[section] || 0) + 1
+  return counts
+}
