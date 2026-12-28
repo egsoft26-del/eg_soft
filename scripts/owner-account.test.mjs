@@ -136,6 +136,9 @@ test('علامة «إضافة فرع» بتوصل للوحة مع التسجيل
 test('كلمة السر مالهاش أي نسخة على الجهاز', async () => {
   const env = installBrowser({ config: { ...baseConfig, ownerUsername: 'owner@nakheel.com', branchId: 'branch-9', ingestKey: 'ingest-9' } })
   const { setBranchPassword, readSyncState } = await import('../src/renderer/src/lib/branchSync.ts')
+  const { setOwnerAccountSignedIn } = await import('../src/renderer/src/lib/ownerAccount.ts')
+  // اللي بيعمل ده صاحب المحل: هو الحساب الوحيد اللي بيشوف حساب المالك على الموقع.
+  setOwnerAccountSignedIn(true)
   const result = await setBranchPassword('Nakheel2026')
   assert.equal(result.ok, true)
   assert.ok(readSyncState().passwordSetAt, 'وقت تغيير كلمة السر ما اتسجلش')
@@ -144,4 +147,21 @@ test('كلمة السر مالهاش أي نسخة على الجهاز', async (
   assert.equal(/Nakheel2026/.test(saved), false, 'كلمة السر اتخزنت على الجهاز')
   const config = JSON.parse(env.storage.getItem(CONFIG_KEY))
   assert.equal('password' in config, false, 'فيه خانة كلمة سر في إعدادات الجهاز')
+})
+
+// حساب المالك على الموقع لصاحب المحل بس. مستخدم تاني — حتى لو معاه كل الصلاحيات — مالوش
+// دعوة بيه: مايشوفش الخانات، والكتابة نفسها بتترفض لو اتنادات من مكان تاني.
+test('مستخدم مش صاحب المحل ما يقدرش يغيّر كلمة سر الموقع حتى لو الشاشة اتنادات', async () => {
+  const env = installBrowser({ config: { ...baseConfig, ownerUsername: 'owner@nakheel.com', branchId: 'branch-9', ingestKey: 'ingest-9' } })
+  const { setBranchPassword, readSyncState } = await import('../src/renderer/src/lib/branchSync.ts')
+  const { setOwnerAccountSignedIn, isOwnerAccountSignedIn } = await import('../src/renderer/src/lib/ownerAccount.ts')
+  // الحالة الافتراضية: مفيش صاحب محل داخل.
+  setOwnerAccountSignedIn(false)
+  assert.equal(isOwnerAccountSignedIn(), false)
+  const refused = await setBranchPassword('Nakheel2026')
+  assert.equal(refused.ok, false, 'كلمة السر اتبعتت من حساب مش صاحب المحل')
+  assert.match(refused.message, /صاحب المحل/)
+  // ولا طلب واحد خرج للوحة، ومفيش وقت تغيير اتسجل على الجهاز.
+  assert.equal(env.calls.length, 0, 'خرج طلب للوحة من غير صاحب المحل')
+  assert.equal(readSyncState().passwordSetAt || '', '', 'اتسجل تغيير كلمة سر من غير صاحب المحل')
 })

@@ -41,7 +41,7 @@ type ConnectionTest = {
 }
 type GatewayInfo = { hostname: string; addressUrl: string; addressFallback: string; lanUrl: string; lanReachable: boolean; firewall: string; autostart: boolean; gatewayMode: string; shopId: string }
 
-export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) {
+export default function DevicesSettingsPage({ onBack, isOwner, signedIn }: { onBack: () => void; isOwner: boolean; signedIn: boolean }) {
   // الموقع ممكن يرد إن الفرع محتاج كود تنصيب: بنطلّع الخانة فوق وقتها مع السبب.
   const [installRequired, setInstallRequired] = useState('')
   // الدور وعنوان الاتصال بيتحددوا في المثبّت بس، والبرنامج بيعرضهم هنا للقراءة.
@@ -223,6 +223,9 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
   // وما بيتحفظش منها حاجة على الجهاز غير وقت آخر تغيير.
   const saveOwnerAccount = async () => {
     setError(''); setNotice('')
+    // صاحب المحل بس: الهوية مش صلاحية، فمستخدم معاه كل الصلاحيات ما يقدرش يبعت اسم مستخدم
+    // ولا كلمة سر لحساب المالك حتى لو الخانات اتنادات من مكان تاني.
+    if (!isOwner) { setError('حساب المالك على الموقع بيتظبط من حساب صاحب المحل بس.'); return }
     // الجهاز الفرعي: مفيش خانات ولا حفظ. بيانات الحساب بتتظبط من الرئيسي بس.
     if (role !== 'server') { setError('حساب موقع المالك بيتظبط من الجهاز الرئيسي، ومش من الجهاز ده.'); return }
     const username = String(sync.ownerUsername || '').trim()
@@ -425,8 +428,9 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
       {syncState.lastStatus === 'foreign' && <div className="devices-error">النسخة دي شغالة على جهاز غير اللي اتنصبت عليه. المحل شغال عادي والرفع واقف.</div>}
       {syncState.lastError && syncState.lastStatus !== 'foreign' && <div className="devices-error">آخر خطأ: {syncState.lastError}</div>}
       {/* حساب المالك على الموقع: كود الفرع واسم الفرع واسم المستخدم وكلمة السر. أول فرع بيعمل
-          الحساب، وأي فرع تاني بيتضاف على نفس الحساب بنفس الاسم والكلمة. الفرعي مالوش أي خانة منهم. */}
-      {role === 'server' ? <>
+          الحساب، وأي فرع تاني بيتضاف على نفس الحساب بنفس الاسم والكلمة. الفرعي مالوش أي خانة منهم.
+          وكله لصاحب المحل بس: أي مستخدم تاني — حتى لو معاه كل الصلاحيات — مايشوفش الجزء ده خالص. */}
+      {isOwner ? (role === 'server' ? <>
         <div className="devices-subhead"><b>حساب المالك على الموقع</b></div>
         <small className="devices-hint">كود الفرع واسم الفرع واسم المستخدم وكلمة السر دول اللي بتدخل بيهم على موقع المالك. أول فرع بيعمل الحساب، وأي فرع تاني على جهاز رئيسي تاني بيتضاف على نفس الحساب بنفس اسم المستخدم ونفس كلمة السر، والفرعين بيظهروا على الموقع تحت حساب واحد.</small>
         {!syncRegistered(sync) && <>
@@ -470,7 +474,11 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void }) 
         {/* الجهاز الفرعي: بيانات الحساب بتتظبط من الرئيسي. سطر واحد بالمعنى، ومفيش خانات ولا كود فرع. */}
         <div className="devices-subhead"><b>حساب المالك على الموقع</b></div>
         <small className="devices-hint">حساب المالك على الموقع (كود الفرع واسم الفرع واسم المستخدم وكلمة السر) بيتظبط من الجهاز الرئيسي، ومش بيتغيّر من الجهاز ده.</small>
-      </>}
+      </>) : !signedIn ? <>
+        {/* مفيش حد داخل: مفيش خانات ولا قيم، بس سطر يقول إن الجزء ده لصاحب المحل بعد الدخول. */}
+        <div className="devices-subhead"><b>حساب المالك على الموقع</b></div>
+        <small className="devices-hint">حساب المالك على الموقع بيظهر بعد تسجيل الدخول بحساب صاحب المحل.</small>
+      </> : null}
 
       <div className="devices-actions">
         <button type="button" className="primary-btn" onClick={() => void saveSync()} disabled={syncBusy}><Save size={16}/> {syncBusy ? 'جاري التسجيل...' : 'حفظ وتسجيل الفرع'}</button>

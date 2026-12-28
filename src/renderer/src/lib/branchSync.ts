@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
 import { cairoDate } from './businessDay'
 import { isMainDevice } from './deviceRole'
+import { isOwnerAccountSignedIn } from './ownerAccount'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -685,6 +686,9 @@ export const passwordProblem = (password: string): string => {
 export const setBranchPassword = async (password: string, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
   const problem = passwordProblem(password)
   if (problem) return { ok: false, message: problem }
+  // صاحب المحل بس: مستخدم تاني — ولو معاه كل الصلاحيات — مالوش دعوة بكلمة سر موقع المالك.
+  // الشاشة بتخفي الخانة، والكتابة نفسها بتترفض هنا كمان.
+  if (!isOwnerAccountSignedIn()) return { ok: false, message: 'كلمة سر موقع المالك بتتغير من حساب صاحب المحل بس.' }
   // الجهاز الفرعي: مفيش كتابة ولا نداء للوحة، حتى لو الشاشة اتنادات من مكان تاني.
   if (!isMainDevice()) return { ok: false, message: 'كلمة سر موقع المالك بتتظبط من الجهاز الرئيسي، ومش بتتغيّر من الجهاز ده.' }
   if (!config.branchId || !config.ingestKey) return { ok: false, message: 'سجّل الفرع الأول، وبعدها تقدر تظبط كلمة السر.' }

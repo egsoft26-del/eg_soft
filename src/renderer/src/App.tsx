@@ -14,6 +14,7 @@ import { probeLink, readLink, startLinkWatch, subscribeLink, type LinkSnapshot }
 import StartupGate from './pages/StartupGate'
 import ScreenBoundary from './components/ScreenBoundary'
 import { startBranchSync } from './lib/branchSync'
+import { setOwnerAccountSignedIn } from './lib/ownerAccount'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
 import PrinterManagementPage from './pages/PrinterManagementPage'
@@ -287,6 +288,9 @@ export default function App() {
   const [accessAttempt, setAccessAttempt] = useState(0)
   const [accessRetrying, setAccessRetrying] = useState(false)
   const canOpen = (permission: string) => isOwner || permissionKeys.includes(permission)
+  // اللي داخل صاحب المحل ولا مستخدم تاني: ده اللي بيحدد مين يشوف حساب المالك على الموقع.
+  // بيتمشي مع نفس القراءة اللي جاية من app_users.is_owner (ومن الكاش وقت انقطاع الشبكة).
+  useEffect(() => { setOwnerAccountSignedIn(isOwner) }, [isOwner])
 
   useEffect(() => {
     void window.egsoft.setFullscreen(page === 'pos' || page === 'new-order' || page === 'kds-screen')
@@ -431,7 +435,7 @@ export default function App() {
 
   if (authLoading) return <div className="auth-loading" dir="rtl">جارٍ التحقق من تسجيل الدخول...</div>
   // شاشة إعدادات الأجهزة بتتفتح قبل تسجيل الدخول كمان، عشان جهاز جديد يتوصل بالرئيسي الأول.
-  if (page === 'devices') return <DevicesSettingsPage onBack={() => setPage('admin')} />
+  if (page === 'devices') return <DevicesSettingsPage onBack={() => setPage('admin')} isOwner={isOwner} signedIn={Boolean(session)} />
   // قاعدة البيانات لسه بتقوم: بنعرض التقدم بدل شاشة الدخول.
   // وشاشة التشغيل بتفضل كمان لو فيها كلمة سر المالك الأول، لحد ما يضغط «كتبتها»:
   // كلمة السر دي بتتعرض مرة واحدة، وما ينفعش تفلت منه وهو مش واخد باله.
