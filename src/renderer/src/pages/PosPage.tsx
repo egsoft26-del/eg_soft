@@ -14,7 +14,7 @@ import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
 import { acceptTableOrderDirect } from '../lib/tableOrderAccept'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
-import { currentDevice, listHallAssignments, routeForDevice, type HallAssignment } from '../lib/deviceHalls'
+import { currentDevice, hallsForDevice, listHallAssignments, routeForDevice, tablesForDevice, type HallAssignment } from '../lib/deviceHalls'
 import { dropDeviceOrder, handOffTableOrder, recordDeviceDecision, startDeviceInboxPoll } from '../lib/tableOrderInbox'
 import MenuOrderPanel from '../components/MenuOrderPanel'
 import { decideMenuOrder, releaseMenuOrder, startMenuOrderPoll, type MenuOrder } from '../lib/menuOrders'
@@ -196,6 +196,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // الصالات على الأجهزة: الطلب بيظهر على الجهاز المسؤول عن صالة الطاولة بس.
   // الاختيار والجهاز بيتقروا من قاعدة البرنامج (اللي كل الأجهزة بتشترك فيها).
   const [deviceIdentity, setDeviceIdentity] = useState<{ deviceId: string; label: string } | null>(null)
+  // الصالات المتعلمة على الجهاز ده: شاشة الصالات بتعرض طاولاتها بس.
+  const [hallAccess, setHallAccess] = useState<HallAssignment[]>([])
   const diningTablesRef = useRef<DiningTableCard[]>([])
   diningTablesRef.current = diningTables
   const hallAssignmentsRef = useRef<HallAssignment[]>([])
@@ -242,6 +244,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       // الطاولة المختارة تفضل مختارة بعد أي تحديث، طالما لسه موجودة.
       setSelectedTable(previous => rows.some(table => table.id === previous) ? previous : '')
     }
+    // الصالات على الأجهزة: بتتقري مع الطاولات، فأي تعديل من جهاز تاني بيبان بعد التحديث.
+    const assignments = await listHallAssignments()
+    hallAssignmentsRef.current = assignments
+    setHallAccess(assignments)
     } catch (error) {
       // أي خطأ غير متوقع لازم يظهر على الشاشة، ومش يسيب "جارٍ تحميل الطاولات" شغالة للأبد.
       setDiningError('تعذر تحميل الطاولات، جرب تحديث الشاشة.')
@@ -522,6 +528,21 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     void load()
     return () => { stopped = true }
   }, [])
+
+  // شاشة الصالات على الجهاز ده: الجهاز اللي متعلم عليه صالات بيعرض طاولات الصالات دي بس.
+  // جهاز من غير أي صالة متعلمة عليه بيعرض كل الطاولات زي الأول، عشان إعداد لسه ما اتعملش
+  // ما يقفلش الشاشة على الكاشير.
+  const myHallIds = useMemo(() => {
+    const mine = hallsForDevice(hallAccess, deviceIdentity?.deviceId || '')
+    return mine.length ? new Set(mine) : null
+  }, [hallAccess, deviceIdentity])
+  const visibleTables = useMemo(() => tablesForDevice(diningTables, hallAccess, deviceIdentity?.deviceId || ''), [diningTables, hallAccess, deviceIdentity])
+  // الطاولة المختارة لو بقت بره صالات الجهاز، الاختيار بيتشال بدل ما يفضل مخفي ومحدد.
+  useEffect(() => {
+    if (!selectedTable) return
+    if (visibleTables.some(table => table.id === selectedTable)) return
+    setSelectedTable('')
+  }, [visibleTables, selectedTable])
 
   // الطلب اللي جاي من اللوحة بيتعرض هنا إلا لو صالة الطاولة على جهاز تاني: وقتها بيتسجّل
   // للجهاز ده، وهو اللي بيعرضه ويقرر، والرئيسي هو اللي بيوصّل القرار للوحة.
@@ -1401,9 +1422,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         {section === 'hall' ? (
           <div className="hall-workspace-content">
             <section className="tables-panel panel">
-              <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{diningTables.length} طاولة</span></div>
+              <div className="section-heading"><div><h2><LayoutGrid size={19}/> الطاولات</h2></div><span className="muted">{visibleTables.length} طاولة</span></div>
               {diningError && <p className="dining-pos-error">{diningError}</p>}
-              {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : diningTables.length ? <div className="tables-grid">{diningTables.map(table => {
+              {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : visibleTables.length ? <div className="tables-grid">{visibleTables.map(table => {
                 const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
                 const tableWifi = wifiSessions.some(session => session.table_id===table.id)
                 const hasOpenOrder = !!tableOrder
@@ -1416,7 +1437,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 }} className={`table-card ${selectedTable === table.id ? 'selected' : ''} ${hasActivity ? 'occupied' : 'available'} ${isPrinted ? 'printed' : ''}`} style={hasActivity ? { backgroundColor: isPrinted ? (selectedTable === table.id ? '#ffe0e0' : '#ffebeb') : (selectedTable === table.id ? '#d7eaff' : '#e6f2ff'), borderColor: isPrinted ? '#df7777' : (selectedTable === table.id ? '#1478d4' : '#65a9e8'), color: isPrinted ? '#b83232' : '#126fbe' } : undefined}>
                 <div className="table-number">طاولة {table.number}</div><div className="table-hall-name">{table.hallName}</div>
               </button>
-              })}</div> : <p className="dining-pos-empty">لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.</p>}
+              })}</div> : <p className="dining-pos-empty">{diningTables.length ? 'الجهاز ده مالوش طاولات في الصالات المتعلمة عليه. علّم على صالة تانية من إعدادات الطاولات.' : 'لا توجد طاولات هنا. أضف طاولات للصالة مباشرة أو أنشئ منطقة من إدارة الطابعات والطاولات.'}</p>}
             </section>
             <div className="hall-splitter" role="separator" aria-orientation="horizontal" title="اسحب لتغيير ارتفاع الشريط السفلي" onPointerDown={startStripDrag}><span/></div>
             <div className="bottom-grid" ref={stripRef} style={{ height: bottomStripHeight, minHeight: bottomStripHeight }}>
@@ -1501,7 +1522,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           <section className="pos-action-dialog table-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="table-picker-title">
             <h2 id="table-picker-title">{tablePickerMode==='move'?'اختار الطاولة المتاحة لنقل الأوردر إليها':tablePickerMode==='merge'?'اختار الطاولة المشغولة لدمج الأوردر معها':'اختار أي طاولة لنقل الأصناف إليها'}</h2>
             <div className="table-picker-grid">
-              {diningTables.map(table=>{
+              {visibleTables.map(table=>{
                 const occupied=orders.some(order=>order.table_id===table.id && order.status==='مفتوحة')
                 // الطاولة اللي فيها الأوردر نفسه مش هدف صالح، لا للنقل ولا للدمج.
                 const isSourceTable=table.id===dialogOrder?.table_id
@@ -1582,7 +1603,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         {tableOrderNoticeKind === 'setup' && <div className="rail-notice">طلبات الطاولات هتشتغل بعد ما الفرع يتربط بحساب صاحب المطعم من شاشة الأجهزة.</div>}
         {tableOrderSaved && <div className="rail-notice">{tableOrderSaved}</div>}
         {menuOrderSaved && <div className="rail-notice">{menuOrderSaved}</div>}
-        <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{diningTables.length} <small>طاولة</small></strong><p className="rail-subtext">كل الطاولات في الصالات النشطة</p><hr/></div>
+        <div className="rail-summary"><small>إجمالي طاولات الصالات</small><strong>{visibleTables.length} <small>طاولة</small></strong><p className="rail-subtext">{myHallIds ? 'طاولات الصالات المتعلمة على الجهاز ده' : 'كل الطاولات في الصالات النشطة'}</p><hr/></div>
         <button type="button" className="rail-link" onClick={() => setMakerOpen(true)}>الشركة المصنعة</button>
         <div className="rail-bottom">EGSOFT · POS</div>
       </aside>

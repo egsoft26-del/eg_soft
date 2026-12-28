@@ -32,6 +32,22 @@ export const hallOwnerName = (assignments: HallAssignment[], hallId: string): st
   return row ? String(row.device_name || '') : ''
 }
 
+// صالات الجهاز: الصالات المتعلمة عليه. القايمة الفاضية معناها إن الجهاز مش متعلم
+// على أي صالة، وساعتها شاشة الصالات بتعرض كل الطاولات زي الأول.
+export const hallsForDevice = (assignments: HallAssignment[], deviceId: string): string[] => {
+  const id = String(deviceId || '').trim()
+  if (!id) return []
+  return assignments.filter(row => String(row.device_id || '').trim() === id).map(row => row.hall_id).filter(Boolean)
+}
+
+// الطاولات اللي شاشة الصالات بتعرضها للجهاز ده: طاولات صالاته بس.
+export const tablesForDevice = <T extends { hallId: string }>(tables: T[], assignments: HallAssignment[], deviceId: string): T[] => {
+  const mine = hallsForDevice(assignments, deviceId)
+  if (!mine.length) return tables
+  const allowed = new Set(mine)
+  return tables.filter(table => allowed.has(table.hallId))
+}
+
 // الطلب ده يظهر على الجهاز اللي مسك الطلب، ولا يتبعت للجهاز المسؤول عن الصالة؟
 // 'show' = اعرضه هنا، 'handoff' = سجّله للجهاز ده.
 export type OrderRoute = 'show' | 'handoff'

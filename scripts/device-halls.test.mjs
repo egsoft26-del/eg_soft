@@ -87,7 +87,7 @@ globalThis.__supabaseFake = {
   },
 }
 
-const { deviceLabel, hallOwner, hallOwnerName, routeForDevice } = await import('../src/renderer/src/lib/deviceHalls.ts')
+const { deviceLabel, hallOwner, hallOwnerName, hallsForDevice, routeForDevice, tablesForDevice } = await import('../src/renderer/src/lib/deviceHalls.ts')
 const { cleanupDeviceOrders, decisionIsFinal, dropDeviceOrder, handOffTableOrder, markDecisionRelayed, readDecisionsToRelay, readDeviceInbox, recordDeviceDecision } = await import('../src/renderer/src/lib/tableOrderInbox.ts')
 
 const reset = () => {
@@ -129,6 +129,28 @@ test('مين مسؤول عن الصالة', () => {
   assert.equal(hallOwner(assignments, ''), '')
   assert.equal(hallOwnerName(assignments, 'hall-b'), 'جهاز فرعي 2')
   assert.equal(hallOwnerName(assignments, 'hall-c'), '')
+})
+
+test('شاشة الصالات: طاولات صالات الجهاز بس، والجهاز اللي مفيش عليه صالة بيعرض الكل', () => {
+  const tables = [
+    { id: 't1', hallId: 'hall-a' },
+    { id: 't2', hallId: 'hall-b' },
+    { id: 't3', hallId: 'hall-b' },
+    { id: 't4', hallId: 'hall-c' },
+  ]
+  // جهاز متعلم على صالة واحدة: طاولاتها بس
+  assert.deepEqual(tablesForDevice(tables, assignments, 'SUB-2').map(row => row.id), ['t2', 't3'])
+  // الرئيسي متعلم على صالة تانية
+  assert.deepEqual(tablesForDevice(tables, assignments, 'MAIN-1').map(row => row.id), ['t1'])
+  // جهاز من غير أي صالة: كل الطاولات زي الأول (إعداد لسه ما اتعملش ما يقفلش الشاشة)
+  assert.deepEqual(tablesForDevice(tables, assignments, 'SUB-9').map(row => row.id), ['t1', 't2', 't3', 't4'])
+  assert.deepEqual(tablesForDevice(tables, [], 'MAIN-1').map(row => row.id), ['t1', 't2', 't3', 't4'])
+  // جهاز لسه بيتقرا (مفيش رقم): كل الطاولات، مفيش شاشة فاضية في أول ثانية
+  assert.deepEqual(tablesForDevice(tables, assignments, '').map(row => row.id), ['t1', 't2', 't3', 't4'])
+  // صالات الجهاز نفسها
+  assert.deepEqual(hallsForDevice(assignments, 'SUB-2'), ['hall-b'])
+  assert.deepEqual(hallsForDevice(assignments, 'SUB-9'), [])
+  assert.deepEqual(hallsForDevice(assignments, ''), [])
 })
 
 test('الطلب بيتعرض على الجهاز المسؤول بس، والصالة اللي على أي جهاز بتفضل على الرئيسي', () => {
