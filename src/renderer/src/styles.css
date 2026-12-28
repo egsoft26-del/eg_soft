@@ -2220,3 +2220,8 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .menu-order-chips button{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;color:#334155}
 .menu-order-chips button.active{background:#0f766e;border-color:#0f766e;color:#fff;font-weight:700}
 .menu-order-ready-input{width:74px;border:1px solid #cbd5e1;border-radius:8px;padding:6px 8px;font-size:13px;text-align:center}
+
+/* رسوم التوصيل: بيكتبها الكاشير بنفسه وقت تسليم الأوردر للطيار */
+.delivery-fee-field{display:flex;flex-direction:column;gap:7px;margin:0 0 10px;font-size:12px;color:#596779}
+.delivery-fee-field input{width:100%;height:40px;box-sizing:border-box;border:1px solid #dce3eb;border-radius:7px;padding:0 10px;background:#fff;color:#26364b;font:inherit}
+.delivery-fee-field small{font-size:11px;color:#7c8797;line-height:1.5}
