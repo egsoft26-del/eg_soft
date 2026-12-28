@@ -1,6 +1,6 @@
 import { backendState } from './backend'
 import { readFirewallStatus } from './firewall'
-import { GATEWAY_PORT, gatewayAutostartRegistered, isGatewayScriptReady } from './gateway-daemon'
+import { GATEWAY_PORT, gatewayAutostartRegistered, gatewayProcessInfo, isGatewayScriptReady } from './gateway-daemon'
 import type { InstallerDevice } from './installerDevice'
 import { readCachedServer, resolveMainAddress } from './mainAddress'
 import { preferredLanAddress, probeGateway, resolveHost, stripTrailingSlash, tcpProbe, urlForHost } from './netAddress'
@@ -46,8 +46,11 @@ const testMainDevice = async (): Promise<ConnectionTest> => {
     step('autostart', autostart, autostart ? 'الاتصال بيفضل شغال بعد قفل البرنامج' : 'الاتصال بيقف لما البرنامج يقفل')
   ]
 
+  const running = gatewayProcessInfo()
   const detail = [
     'device: main',
+    // البوابة المستقلة مالهاش علاقة بنافذة البرنامج؛ اللي شغالة جوه البرنامج بتتأثر بحالة النافذة.
+    'gateway process: ' + running.mode + (running.pid ? ' (pid ' + running.pid + ')' : ''),
     'loopback ' + loopUrl + ' -> ' + (loop.reachable ? 'ok' : (loop.error || 'no answer')) + ' (' + loop.ms + 'ms, http ' + loop.status + ')',
     'key: ' + loop.key + ', database: ' + loop.database,
     'lan ' + (lanUrl || 'none') + ' -> ' + (lan ? (lan.reachable ? 'ok' : (lan.error || 'no answer')) + ' (' + lan.ms + 'ms, http ' + lan.status + ')' : 'no lan address'),

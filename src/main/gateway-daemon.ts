@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { probeGateway, urlForHost } from './netAddress'
 import { stopListenerOnPort } from './startup'
 
@@ -29,18 +29,42 @@ const log = (line: string) => {
   } catch (error) { console.warn('[gateway] log', error) }
 }
 
+// مجلدات الموديولات اللي البوابة المستقلة بتقرا منها: جوّه حزمة البرنامج، ومعاها النسخة
+// المفكوكة (app.asar.unpacked) لو كانت موجودة، عشان تشتغل في النسخة المسطّبة والنسخة المطوّرة.
+const gatewayModulePaths = () => [
+  join(app.getAppPath(), 'node_modules'),
+  join(process.resourcesPath || app.getAppPath(), 'app.asar.unpacked', 'node_modules')
+].filter(existsSync).join(delimiter)
+
 // متغيرات العملية اللي بتخلّي ملف البرنامج التنفيذي نفسه يشتغل كـNode عادي:
-// مفيش Node تاني بننزّله، ومفيش نافذة بتفتح.
+// مفيش Node تاني بننزّله، ومفيش نافذة بتفتح. العملية دي مالهاش أي علاقة بنافذة البرنامج،
+// فمفيش حاجة في ويندوز بتوقفها لما النافذة تتصغّر أو تبقى ورا برنامج تاني.
 const gatewayEnv = () => ({
   ...process.env,
   ELECTRON_RUN_AS_NODE: '1',
-  NODE_PATH: join(app.getAppPath(), 'node_modules')
+  NODE_PATH: gatewayModulePaths()
 })
 
 let daemon: ChildProcess | null = null
 let watchdog: ReturnType<typeof setInterval> | null = null
 let inProcess = false
 let starting = false
+
+// آخر جزء من لوج البوابة (اللي العملية المستقلة بتكتب فيه مخرجاتها).
+const gatewayLogTail = (limit = 800) => {
+  try {
+    const text = readFileSync(gatewayLog(), 'utf8')
+    return text.slice(-limit).trim().replace(/\s+/g, ' ')
+  } catch { return '' }
+}
+
+// البوابة شغالة إزاي دلوقتي: عملية مستقلة، ولا جوه عملية البرنامج (احتياطي أخير بس).
+// الشاشة واختبار الاتصال بيعرضوا ده، وده اللي بيقول ليه الفرع بيتأثر بحالة النافذة أو لأ.
+export const gatewayProcessInfo = () => ({
+  mode: inProcess ? 'in-app' : daemon && daemon.exitCode === null ? 'daemon' : 'none',
+  pid: daemon && daemon.exitCode === null ? daemon.pid || 0 : 0,
+  inProcess
+})
 
 export const isGatewayScriptReady = () => existsSync(gatewayScript()) && existsSync(gatewayConfig())
 
@@ -61,8 +85,12 @@ export const spawnGatewayDaemon = (): { ok: boolean; message: string } => {
     child.unref()
     closeSync(out)
     daemon = child
+    const startedAt = Date.now()
     child.once('exit', (code) => {
-      log('the gateway process exited with ' + code)
+      log('the gateway process exited with ' + code + ' after ' + (Date.now() - startedAt) + 'ms')
+      // آخر سطور لوج البوابة: من غيرها سبب خروج العملية (موديول ناقص مثلاً) ماكانش بيوصل لحاجة.
+      const tail = gatewayLogTail()
+      if (tail) log('gateway log tail: ' + tail)
       if (daemon === child) daemon = null
     })
     log('started the gateway process (pid ' + (child.pid || 0) + ')')
@@ -315,6 +343,15 @@ export const runGatewayOnlyMode = async (): Promise<{ ok: boolean; message: stri
     log('gateway-only mode: the gateway files are not ready yet, nothing to start')
     return { ok: false, message: 'the gateway files are not ready' }
   }
-  const result = await startGatewayInProcess()
-  return result
+  // وضع «البوابة بس» بيقوم بالبوابة كعملية مستقلة، مش جوه عملية البرنامج: العملية اللي
+  // بتشتغل كبرنامج ويندوز بتتصغّر/تتغطّى فيبطّئها ويندوز، والخدمة مالهاش دعوة بالنافذة خالص.
+  // بعد ما العملية تقوم، العملية دي بتقفل (المهمة بترجّعها كل 5 دقايق لو وقعت).
+  const spawned = spawnGatewayDaemon()
+  if (spawned.ok && await waitForGateway(20000)) {
+    log('gateway-only mode: the standalone gateway is up, this process can stop')
+    return { ok: true, message: '' }
+  }
+  log('gateway-only mode: the standalone gateway did not answer (' + spawned.message + '), falling back to serving inside this process')
+  const inside = await startGatewayInProcess()
+  return inside
 }

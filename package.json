@@ -48,7 +48,8 @@
     "test:menu-charge-push": "node --experimental-strip-types --test scripts/menu-charge-push.test.mjs",
     "test:announcement-queue": "node --experimental-strip-types --test scripts/announcement-queue.test.mjs",
     "test:native-dialogs": "node --experimental-strip-types --test scripts/native-dialogs.test.mjs",
-    "test:window-focus": "node --experimental-strip-types --test scripts/window-focus.test.mjs"
+    "test:window-focus": "node --experimental-strip-types --test scripts/window-focus.test.mjs",
+    "test:gateway-serve-mode": "node --experimental-strip-types --test scripts/gateway-serve-mode.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",

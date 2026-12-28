@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell , screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell , screen } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
@@ -18,12 +18,36 @@ import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSite
 import { rediscoverMain, runConnectionTest } from './connectionTest'
 import { readCachedServer, readPublishedAddress } from './mainAddress'
 import { readFirewallStatus } from './firewall'
-import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, runGatewayOnlyMode } from './gateway-daemon'
+import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, gatewayProcessInfo, runGatewayOnlyMode } from './gateway-daemon'
 import { receiptPrintArgsProblem, sendReceiptToPrinter, type ReceiptPrintArgs } from './printer'
 import { createPrintQueue, type PrintQueue } from './printQueue'
 import { focusWindow, repairWindowFocus } from './windowFocus'
 
 type PrinterTestArgs = { ipAddress: string; port: number; paperWidth: number }
+
+// البرنامج بيخدم الفرع ولوحة المالك طول ما هو مفتوح، مش بس وهو قدام. ويندوز وكروم بيبطّئوا
+// (وأحياناً بيوقّفوا) المؤقتات والطلبات بتاعة البرنامج لما نافذته تتصغّر أو تبقى ورا برنامج
+// تاني، فالخدمة كانت بتقف والفرع يقول «مفيش رد» لحد ما حد يرجّع النافذة. الإعدادات دي
+// بتشيل التبطيء ده من أوله: مفيش تبطيء للمؤقتات، ومفيش اعتبار للنافذة «مخفية» لما حد يغطيها،
+// والحارس اللي تحت بيمنع ويندوز من تعليق العملية أصلاً.
+app.commandLine.appendSwitch('disable-background-timer-throttling')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+// كروم بيحسب «النافذة متغطية» بنفسه على ويندوز وبيعتبرها مخفية؛ الحساب ده هو اللي بيخلي
+// الشاشة تتوقف لما حد يفتح كروم فوقها، فبنقفله (من غير ما نلغي أي ميزة تانية متقفلة أصلاً).
+const disabledFeatures = app.commandLine.getSwitchValue('disable-features')
+app.commandLine.appendSwitch('disable-features', [disabledFeatures, 'CalculateNativeWinOcclusion'].filter(Boolean).join(','))
+
+// حارس العملية: powerSaveBlocker بـprevent-app-suspension بيقول لويندوز «متعلّقش العملية دي».
+// من غيره العملية ممكن تتنطش وهي في الخلفية، وكل حاجة جوّاها (البوابة الاحتياطية، طلبات
+// الشاشات، الرد على الموقع) تقف معاها.
+let backgroundGuard: number | null = null
+const keepProcessRunning = () => {
+  if (backgroundGuard !== null) {
+    try { if (powerSaveBlocker.isStarted(backgroundGuard)) return } catch { /* بنجرّب من جديد */ }
+  }
+  try { backgroundGuard = powerSaveBlocker.start('prevent-app-suspension') } catch (error) { console.warn('[power] guard', error) }
+}
 
 // وضع «البوابة بس»: مهمة الويندوز بتشغّل البرنامج بالوضع ده وقت الدخول عشان البوابة تفضل شغالة
 // حتى لو محدش فتح البرنامج. مفيش نافذة بتفتح ومفيش قاعدة بيانات بتتشغّل من هنا (بتقوم بمهمتها هي).
@@ -635,6 +659,8 @@ ipcMain.handle('egsoft:backup-preview-day', async (_event, token: string, dayId:
 ipcMain.handle('egsoft:backup-preview-close', async (_event, token: string) => closeBackupPreview(String(token || '')))
 
 app.whenReady().then(async () => {
+  // ويندوز ميعتبرش العملية دي «في الخلفية» ويتعامل معاها على إنها واقفة.
+  keepProcessRunning()
   // إعادة ضبط الباسورد بتقفل العملية بنفسها، فمافيش نافذة بتفتح في الوضع ده.
   if (process.argv.includes('--owner-password-reset')) return
   // وضع البوابة بس: مفيش نافذة ومفيش واجهة، البوابة بتقوم وخلاص.
@@ -646,7 +672,11 @@ app.whenReady().then(async () => {
       app.quit()
       return
     }
-    void runGatewayOnlyMode()
+    void runGatewayOnlyMode().then((result) => {
+      // لو البوابة قامت كعملية مستقلة، العملية دي مالهاش لازمة وتقفل (المهمة بترجّعها كل
+      // 5 دقايق لو وقعت). لو اضطرت تخدم جوه العملية دي، بتفضل عايشة هي الخدمة.
+      if (result.ok && !gatewayProcessInfo().inProcess) app.quit()
+    })
     return
   }
   // ويندوز بيستخدم المعرّف ده لشريط المهام والأيقونة، وبيتظبط كمان من إعدادات البناء.
