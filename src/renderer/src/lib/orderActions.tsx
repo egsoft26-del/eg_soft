@@ -224,6 +224,8 @@ type LinesDialogProps = {
   invoiceLabel: string
   items: ActionLine[]
   destinations?: Destination[]
+  /** نقل الأصناف: الوجهة بتتختار من شاشة الطاولات بعد الضغط، مش من قايمة أوردرات. */
+  pickTable?: boolean
   busy: boolean
   error?: string
   onClose: () => void
@@ -231,7 +233,7 @@ type LinesDialogProps = {
   onRefresh?: () => void | Promise<void>
 }
 
-export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [], busy, error, onClose, onConfirm, onRefresh }: LinesDialogProps) {
+export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [], pickTable = false, busy, error, onClose, onConfirm, onRefresh }: LinesDialogProps) {
   const [quantities, setQuantities] = useState<Record<string, string>>({})
   const [queued, setQueued] = useState<QueuedLine[]>([])
   const [destinationId, setDestinationId] = useState('')
@@ -266,7 +268,7 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
 
   const submit = () => {
     if (!queued.length) { setLocalError(isDelete ? 'اختار الأصناف والكميات اللي عايز تحذفها الأول.' : 'اختار الأصناف والكميات اللي عايز تنقلها الأول.'); return }
-    if (!isDelete && !destinationId) { setLocalError('اختار الأوردر اللي هتنقل إليه الأصناف.'); return }
+    if (!isDelete && !pickTable && !destinationId) { setLocalError('اختار الأوردر اللي هتنقل إليه الأصناف.'); return }
     setLocalError('')
     onConfirm(queued, destinationId)
   }
@@ -294,7 +296,8 @@ export function OrderLinesDialog({ mode, invoiceLabel, items, destinations = [],
         </div>
       </div>
       {isDelete && <small className="item-action-hint">اللي عليه علامة «اتحضر» خاماته متترجعش للمخزن لأنه اتعمل خلاص، واللي من غير علامة كميته ترجع للمخزن.</small>}
-      {!isDelete && <label className="item-action-destination">الأوردر اللي هتنقل إليه<select value={destinationId} onChange={e => setDestinationId(e.target.value)} disabled={busy}><option value="">اختار الأوردر</option>{destinations.map(destination => <option key={destination.id} value={destination.id}>{destination.label}</option>)}</select></label>}
+      {!isDelete && pickTable && <small className="item-action-hint">بعد ما تختار الأصناف والكميات، هتفتح شاشة فيها كل طاولات المحل: المشغولة والفلضية، وتختار منها.</small>}
+      {!isDelete && !pickTable && <label className="item-action-destination">الأوردر اللي هتنقل إليه<select value={destinationId} onChange={e => setDestinationId(e.target.value)} disabled={busy}><option value="">اختار الأوردر</option>{destinations.map(destination => <option key={destination.id} value={destination.id}>{destination.label}</option>)}</select></label>}
       {(localError || error) && <p className="dining-pos-error">{localError || error}</p>}
       <div className="pos-dialog-actions">
         <button onClick={onClose} disabled={busy}>إلغاء</button>

@@ -5,6 +5,7 @@ import { printModernReceiptInBackground } from './receiptPrinter'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
+import { showNotice } from '../lib/notices'
 
 type OrderKind = 'دليفري' | 'تيك أواي'
 type Order = {

@@ -151,7 +151,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [dialogOrderId, setDialogOrderId] = useState('')
   const [discountValue, setDiscountValue] = useState('')
   const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
-  const [tablePickerMode, setTablePickerMode] = useState<'move'|'merge'|null>(null)
+  const [tablePickerMode, setTablePickerMode] = useState<'move'|'merge'|'transfer-items'|null>(null)
+  // الأصناف المختارة اللي مستنية تختار لها طاولة (نقل أصناف من أوردر لطاولة تانية).
+  const [pendingTransferRows, setPendingTransferRows] = useState<QueuedLine[]>([])
   const [targetTableId, setTargetTableId] = useState('')
   const [itemDialogMode, setItemDialogMode] = useState<'transfer'|'delete'|null>(null)
   const [itemDialogError, setItemDialogError] = useState('')
@@ -1094,7 +1096,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
   }
   // نفس نافذة اختيار الطاولة بتفتح من الصالة ومن تاب الكل، وبتشتغل على الأوردر اللي اتبعتلها.
-  const openTablePicker = (mode:'move'|'merge', order?: PosOrder | null) => {
+  const openTablePicker = (mode:'move'|'merge'|'transfer-items', order?: PosOrder | null) => {
     const source = order || selectedHallOrder
     if (!source) return
     if (mode === 'move' && source.type !== 'صالة') { setHallActionError('نقل الطاولة متاح لأوردرات الصالة بس. التيك أواي والدليفري بيتنقلوا من تابهم.'); return }
@@ -1122,6 +1124,28 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         if (movedWifi.error) setHallActionError('اتنقل الأوردر لكن ماقدرتش أنقل جلسة الواي فاي: ' + describeDbError(movedWifi.error, 'تعذر تنفيذ العملية'))
         setSelectedTable(target.id); setTablePickerMode(null); setDialogOrderId(''); await loadOrders()
       }
+      setHallBusy(false); return
+    }
+    if (tablePickerMode === 'transfer-items') {
+      // نقل أصناف لطاولة: لو عليها أوردر مفتوح بننقل عليه، ولو فاضية بنعمل أوردر جديد عليها
+      // الأول وبعدين ننقل. الطاولة المصدر مش هدف، والطاولة الفاضية هدف صالح زي المشغولة.
+      let destinationOrderId = targetOrder?.id || ''
+      if (!destinationOrderId) {
+        const source = await supabase.from('orders').select('restaurant_id,branch_id,business_day_id').eq('id', sourceOrder.id).maybeSingle()
+        if (source.error || !source.data) { setHallActionError('تعذر قراءة الأوردر الأصلي قبل النقل.'); setHallBusy(false); return }
+        const created = await supabase.from('orders').insert({
+          restaurant_id: source.data.restaurant_id, branch_id: source.data.branch_id, business_day_id: source.data.business_day_id,
+          order_type: 'dine_in', table_id: target.id, subtotal: 0, delivery_fee: 0, wifi_amount: 0, discount: 0,
+          service_amount: 0, tax_amount: 0, total: 0, paid_amount: 0, status: 'open',
+        }).select('id').single()
+        if (created.error || !created.data?.id) { setHallActionError(describeDbError(created.error, 'تعذر فتح أوردر على الطاولة دي')); setHallBusy(false); return }
+        destinationOrderId = String(created.data.id)
+      }
+      const moved = await transferOrderLines(sourceOrder.id, destinationOrderId, pendingTransferRows)
+      if (moved.error) setHallActionError(moved.error)
+      else setHallActionError(moved.notice || '')
+      setTablePickerMode(null); setDialogOrderId(''); setTargetTableId(''); setPendingTransferRows([])
+      await loadOrders(); setRefreshVersion(v => v + 1)
       setHallBusy(false); return
     }
     if (!targetOrder) { setHallBusy(false); return }
@@ -1348,7 +1372,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       tableOrderSavedRef.current = null
       setTableOrder(null); setTableOrderPending(0)
       setTableOrderSaved('اتحفظ أوردر طاولة ' + (order.table_label || '—') + (invoiceNumber ? ' · SH' + invoiceNumber : '') + (missingStock?.length ? ' — خامات ناقصة ما اخصمتش: ' + missingStock.join('، ') : ''))
-      void refreshCurrentSection()
+      // بنفتح الأوردر اللي اتسجل على طول: الكاشير لازم يشوف الفاتورة اللي اتكتبت،
+      // مش يرجع للصالات وهو مش عارف الأوردر راح فين.
+      await refreshCurrentSection()
+      setSelectedTable(table.id)
     } finally { setTableOrderBusy(false) }
   }
 
@@ -1619,11 +1646,22 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
           mode={itemDialogMode}
           invoiceLabel={'فاتورة SH' + itemDialogOrder.invoice}
           items={itemDialogItems}
-          destinations={itemDialogMode === 'transfer' ? buildDestinations(itemDialogOrder) : []}
+          destinations={[]}
+          pickTable={itemDialogMode === 'transfer'}
           busy={hallBusy}
           error={itemDialogError}
           onClose={() => { setItemDialogMode(null); setItemDialogOrderId(''); setItemDialogItems([]) }}
-          onConfirm={(rows, destinationId) => void runItemAction(rows, destinationId)}
+          onConfirm={(rows, destinationId) => {
+            // نقل الأصناف: بعد ما يختار الأصناف والكميات، الشاشة اللي بتفتح هي طاولات المحل
+            // كلها (مشغولة وفاضية)، مش قايمة أوردرات مفتوحة.
+            if (itemDialogMode === 'transfer' && !destinationId) {
+              setPendingTransferRows(rows)
+              setItemDialogMode(null); setItemDialogOrderId(''); setItemDialogItems([])
+              openTablePicker('transfer-items', itemDialogOrder)
+              return
+            }
+            void runItemAction(rows, destinationId)
+          }}
           onRefresh={() => loadItemDialogLines(itemDialogOrder.id)}
         />
       )}
@@ -1642,7 +1680,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 </button>
               })}
             </div>
-            <div className="pos-dialog-actions"><button onClick={()=>setTablePickerMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmTableAction()} disabled={!targetTableId || hallBusy || !canOpen('orders.transfer')}>تأكيد {tablePickerMode==='move'?'النقل':'الدمج'}</button></div>
+            <div className="pos-dialog-actions"><button onClick={()=>setTablePickerMode(null)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmTableAction()} disabled={!targetTableId || hallBusy || !canOpen('orders.transfer')}>تأكيد {tablePickerMode==='merge'?'الدمج':'النقل'}</button></div>
           </section>
         </div>
       )}
