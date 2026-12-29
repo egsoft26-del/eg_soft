@@ -8,7 +8,7 @@ import qrcode from 'qrcode-generator'
 // والرجوع لـ L بيمنع إن رابط طويل يطلع ورقة فاضية.
 // الفشل مش بيتخبى: qrSvgResult بيرجع السبب مع النص، واللي بيطبع هو اللي يقرر يقوله.
 
-export type QrResult = { svg: string; error: string; modules: number }
+export type QrResult = { svg: string; error: string; modules: number; dimension: number }
 
 const LEVELS = ['M', 'L'] as const
 
@@ -32,17 +32,18 @@ const buildSvg = (value: string, level: (typeof LEVELS)[number], size: number) =
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${dimension}" height="${dimension}" viewBox="0 0 ${dimension} ${dimension}" role="img" aria-label="QR"><rect width="${dimension}" height="${dimension}" fill="#ffffff"/><path d="${path}" fill="#000000"/></svg>`,
     modules,
+    dimension,
   }
 }
 
 export const qrSvgResult = (value: unknown, size = 96): QrResult => {
   const text = String(value ?? '').trim()
-  if (!text) return { svg: '', error: 'مفيش نص يتكتب في الكود.', modules: 0 }
+  if (!text) return { svg: '', error: 'مفيش نص يتكتب في الكود.', modules: 0, dimension: 0 }
   let lastError = ''
   for (const level of LEVELS) {
     try {
       const built = buildSvg(text, level, size)
-      return { svg: built.svg, error: '', modules: built.modules }
+      return { svg: built.svg, error: '', modules: built.modules, dimension: built.dimension }
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error)
     }
@@ -53,6 +54,7 @@ export const qrSvgResult = (value: unknown, size = 96): QrResult => {
     svg: '',
     error: 'الكود مش قادر يستوعب النص ده (' + new TextEncoder().encode(text).length + ' حرف): ' + lastError,
     modules: 0,
+    dimension: 0,
   }
 }
 
