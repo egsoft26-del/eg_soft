@@ -599,6 +599,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   useEffect(() => {
     if (!isMainDevice()) return
     if (tableOrderBlocked) return
+    // نافذة طلب مفتوحة: ما بنسألش عن طلب تاني. السؤال كان بيسحب الطلب الجاي
+    // والكاشير مشغول باللي قدامه، فالطلب كان بيتحجز على الجهاز ومحدش شايفه
+    // لحد ما مهلة الحجز (90 ثانية) تخلص — يعني الطلب يتأخر دقيقة ونص من غير سبب.
+    if (tableOrder) return
     const stop = startTableOrderPoll(
       (order, pending) => { setTableOrderPending(pending); void routeIncomingTableOrder(order) },
       (reason) => setTableOrderBlocked(reason),
@@ -606,7 +610,23 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       (link) => setTableOrderLinked(link === 'linked'),
     )
     return stop
-  }, [tableOrderBlocked, routeIncomingTableOrder])
+  }, [tableOrderBlocked, tableOrder, routeIncomingTableOrder])
+
+  // جهاز الموقع رفضه (DVC01) أو مش معتمد: السؤال بيقف، لكن مش للأبد — صاحب المحل
+  // ممكن يعتمد الجهاز من اللوحة بعدين، فالبرنامج بيرجع يسأل لوحده بعد دقيقة بدل ما
+  // يفضل واقف لحد ما حد يقفل البرنامج ويفتحه.
+  useEffect(() => {
+    if (!tableOrderBlocked) return
+    const timer = window.setTimeout(() => setTableOrderBlocked(''), 60_000)
+    return () => window.clearTimeout(timer)
+  }, [tableOrderBlocked])
+
+  // نفس الشيء لطلبات المنيو: الرفض مش حكم نهائي، والبرنامج بيعيد السؤال بعد دقيقة.
+  useEffect(() => {
+    if (!menuOrderBlocked) return
+    const timer = window.setTimeout(() => setMenuOrderBlocked(''), 60_000)
+    return () => window.clearTimeout(timer)
+  }, [menuOrderBlocked])
 
   // الجهاز الفرعي: طلبات صالاته بتيجي من قاعدة الرئيسي (الطابور اللي الرئيسي بيسجّلها فيه)،
   // لأنه مالوش مفتاح رفع على اللوحة. ما بيسألش اللوحة خالص.

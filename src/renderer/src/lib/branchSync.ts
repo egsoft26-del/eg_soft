@@ -7,6 +7,7 @@ import { newBranchCode } from './branchCode'
 import { NEW_RESTAURANT_RPC, newRestaurantRequest, readNewRestaurantResponse } from './restaurantSignup'
 import { PASSWORD_RESETS_RPC, passwordResetsRequest, readPasswordResets, type PasswordResetRequest } from './passwordResets'
 import { normalizeServerUrl } from './serverUrl'
+import { configureLiveSignals, onLiveSignal, sendLiveSignal } from './liveSignals'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -75,7 +76,9 @@ const CONFIG_KEY = 'egsoft.sync.config'
 const SHOP_CODE_NOTICE_KEY = 'egsoft.sync.shopCodeNotice'
 const STATE_KEY = 'egsoft.sync.state'
 const MINUTE = 60 * 1000
-const REPOST_EVERY = 15 * MINUTE
+// رفع الساعة الحالية كل 10 دقايق بدل ربع ساعة: نفس الصف بيتحدّث (upsert على
+// branch_id + الساعة)، فمفيش صفوف جديدة بتتضاف، واللوحة بتشوف الرقم أحدث.
+const REPOST_EVERY = 10 * MINUTE
 const MIN_GAP = 60 * 1000
 const REQUEST_POLL = 60 * 1000
 
@@ -964,6 +967,8 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
       failureCount = 0
       lastBucketKey = currentKey
       const previous = readSyncState()
+      // إشارة للوحة إن الرفع وصل: الشاشة بتقرا الأرقام على طول بدل ما تستنى.
+      sendLiveSignal('synced', { branchId: config.branchId })
       writeSyncState({
         lastSuccessAt: new Date().toISOString(),
         lastError: '',
@@ -1125,6 +1130,23 @@ export const startBranchSync = () => {
     })
   }, REQUEST_POLL))
 
+  // إشارة من اللوحة إن صاحب المحل داس تحديث: بناخد الطلب على طول بدل ما نستنى
+  // دورة السؤال (كانت كل دقيقة، فالتحديث كان بيقعد لحد دقيقة قبل ما يبدأ).
+  const config0 = readSyncConfig()
+  if (syncConfigured(config0)) configureLiveSignals(syncEndpoint(config0), syncKey(config0))
+  const stopSignal = onLiveSignal('sync', (_event, payload) => {
+    if (stopped) return
+    const target = String(payload.branchId ?? '')
+    const current = readSyncConfig()
+    if (target && current.branchId && target !== current.branchId) return
+    safe(async () => {
+      const claim = await claimSyncRequest(current)
+      if (!claim.requested) return
+      await syncNow('request')
+      await repostBusinessDay(await resolveBusinessDayId())
+    })
+  })
+
   const onOnline = () => { if (!stopped) safe(() => syncNow('online')) }
   const onClose = (event: Event) => {
     if (stopped) return
@@ -1142,6 +1164,7 @@ export const startBranchSync = () => {
 
   return () => {
     stopped = true
+    stopSignal()
     for (const timer of timers) { window.clearTimeout(timer); window.clearInterval(timer) }
     window.removeEventListener('online', onOnline)
     window.removeEventListener('egsoft:sync-now', onClose)
