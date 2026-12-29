@@ -24,7 +24,8 @@ const whenLabel = (iso: string) => {
  * الشكوى بتتعامل زي رسالة: اللي لسه ما اتقريتش بتبان بخط عريض وشريط جانبي وعلامة «جديدة»،
  * وأول ما تتفتح بتتحول لمقروءة وترجع شكل عادي، عشان صاحب المحل يعرف يفرّق بسرعة.
  */
-export default function ComplaintsPage({ onBack }: { onBack: () => void }) {
+export default function ComplaintsPage({ onBack, canOpen }: { onBack: () => void; canOpen?: (permission: string) => boolean }) {
+  const canManage = canOpen ? canOpen('complaints.manage') : false
   const [rows, setRows] = useState<Complaint[]>([])
   const [unread, setUnread] = useState(0)
   const [loading, setLoading] = useState(true)

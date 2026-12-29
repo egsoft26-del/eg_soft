@@ -66,7 +66,20 @@ export const permissionGroups: PermissionGroup[] = [
     { key: "employees.edit", label: "تعديل بيانات الموظفين" },
     { key: "employees.delete", label: "حذف موظف" },
     { key: "employees.drivers.manage", label: "إدارة الطيارين والعمولات" },
+    // الراتب بيشوفه ويعدّله اللي معاه الصلاحية دي بس (كانت مستخدمة في الكود ومش معرّفة).
+    { key: "employees.salary.view", label: "عرض الراتب والخصومات" },
+    { key: "employees.salary.edit", label: "تعديل الراتب والخصومات وأيام الإجازة" },
     { key: "attendance.manage", label: "تسجيل وتعديل الحضور والانصراف" },
+  ]},
+  { title: "الشكاوى والأجهزة", items: [
+    { key: "complaints.view", label: "فتح شكاوى العملاء" },
+    { key: "complaints.manage", label: "الرد على الشكاوى وتغيير حالتها" },
+    { key: "devices.view", label: "فتح إعدادات الجهاز" },
+    { key: "devices.manage", label: "تغيير إعدادات الجهاز والأجهزة الفرعية" },
+  ]},
+  { title: "الواي فاي", items: [
+    { key: "wifi.view", label: "فتح شاشة الواي فاي" },
+    { key: "wifi.manage", label: "إدارة جلسات وباقات الواي فاي" },
   ]},
   { title: "النسخ الاحتياطية", items: [
     { key: "backups.view", label: "فتح شاشة النسخ الاحتياطية" },

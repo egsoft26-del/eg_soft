@@ -249,7 +249,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     <header className="employees-header">
       <button className="employees-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
       <div><h1><Users size={22}/> إدارة الموظفين</h1><p>بيانات الموظفين والرواتب وعدد ساعات العمل وPIN الحضور والانصراف</p></div>
-      <button className="employees-add" onClick={startNew}><UserPlus size={17}/> {activeTab==='drivers'?'إضافة طيار':activeTab==='external'?'إضافة طيار خارجي':'إضافة موظف'}</button>
+      <button className="employees-add" onClick={startNew} disabled={activeTab==='drivers' ? !canOpen('employees.drivers.manage') : !canOpen('employees.create')}><UserPlus size={17}/> {activeTab==='drivers'?'إضافة طيار':activeTab==='external'?'إضافة طيار خارجي':'إضافة موظف'}</button>
     </header>
     <div className="employees-tabs"><button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button><button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button><button className={activeTab==='external'?'active':''} onClick={()=>{setActiveTab('external');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>طيار خارجي ({employees.filter(e=>e.employee_type==='external_driver').length})</button></div>
     {error&&<p className="employees-alert error">{error}</p>}

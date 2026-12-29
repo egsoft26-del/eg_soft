@@ -4,6 +4,7 @@ import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
+import { canUsePosTab } from '../lib/posTabs'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { MakerContactDialog } from '../components/MakerContact'
 import { LiveClock } from '../components/LiveClock'
@@ -1555,7 +1556,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         {dayMissing && <div className="dining-pos-error" style={{ marginBottom: 12 }}>مفيش يوم تشغيل مفتوح. افتح يوم من شاشة الإيراد اليومي الأول، وبعدها الأوردرات هتظهر هنا.</div>}
         {loadError && <div className="dining-pos-error" style={{ marginBottom: 12 }}>{loadError} <button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}>إعادة المحاولة</button></div>}
         <div className="toolbar">
-          <div className="tabs">{tabs.map(tab => <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} onClick={() => onSectionChange(tab.id)}>{tab.label}</button>)}</div>
+          {/* كل تابة ليها صلاحية: pos.hall / pos.takeaway / pos.delivery / pos.all */}
+          <div className="tabs">{tabs.map(tab => {
+            const allowed = canUsePosTab(canOpen, tab.id)
+            return <button key={tab.id} className={section === tab.id ? 'tab active' : 'tab'} disabled={!allowed} title={allowed ? undefined : 'مش ضمن صلاحياتك'} onClick={() => { if (allowed) onSectionChange(tab.id) }}>{tab.label}</button>
+          })}</div>
           {section !== 'hall' && <div className="pos-invoice-search"><Search size={16}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث برقم الفاتورة أو الطلب أو العميل..."/></div>}
           {/* الكل بيقرأ التاريخ مرة واحدة، والتحديث بزر، ومكتوب آخر تحديث حصل إمتى. */}
           {section === 'all' && <div className="pos-sync">{historyTruncated && <span className="pos-last-updated">القايمة فيها {allFilteredOrders.filter(order=>order.status!=='مفتوحة').length} أوردر مقفول بس (الحد الأقصى {HISTORY_PAGE_SIZE})، وفيه أقدم منهم. ضيّق المدة لعرض الأقدم.</span>}<span className="pos-last-updated">آخر تحديث: {timeLabel(lastSyncAt)}</span><button type="button" className="pos-refresh-btn" onClick={() => void refreshCurrentSection()}><RefreshCw size={15}/> تحديث</button></div>}

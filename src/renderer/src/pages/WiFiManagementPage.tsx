@@ -112,7 +112,7 @@ export default function WiFiManagementPage({ canOpen }: { canOpen: (permission: 
             <button className="wifi-tier-delete" title="حذف الشريحة" onClick={()=>setTiers(old=>old.filter((_,i)=>i!==index))}><Trash2 size={15}/></button>
           </div>)}
         </div>}
-        <div className="wifi-admin-footer"><small>الوقت يبدأ عند تشغيل الخدمة من شاشة طلب جديد، ويتم حفظ بداية الجلسة في قاعدة البيانات.</small><button onClick={()=>void save()} disabled={saving||!canOpen('menu.charges.manage')}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ الإعدادات'}</button></div>
+        <div className="wifi-admin-footer"><small>الوقت يبدأ عند تشغيل الخدمة من شاشة طلب جديد، ويتم حفظ بداية الجلسة في قاعدة البيانات.</small><button onClick={()=>void save()} disabled={saving||!canOpen('wifi.manage')}><Save size={16}/>{saving?'جارٍ الحفظ...':'حفظ الإعدادات'}</button></div>
       </>}
     </section>
   </div>

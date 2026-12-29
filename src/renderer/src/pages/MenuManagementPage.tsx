@@ -284,7 +284,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       <main className="menu-v2-main">
         <div className="menu-v2-toolbar">
           <div><small>البارتشن الحالي</small><h2>{partitions.find(p => p.id === activePartition)?.name || 'لم يتم اختيار بارتشن'}</h2><p>{partitionCategories.length} قسم · {visibleProducts.length} صنف ظاهر</p></div>
-          <button className="menu-save menu-add-product" onClick={openNewProduct} disabled={!partitionCategories.length}><Plus size={16}/> إضافة صنف</button>
+          <button className="menu-save menu-add-product" onClick={openNewProduct} disabled={!partitionCategories.length || !canOpen('menu.products.create')}><Plus size={16}/> إضافة صنف</button>
         </div>
 
         {showProductForm && <section className="menu-product-editor">
@@ -461,7 +461,7 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
       {contactNote ? <div className="menu-contacts-note">{contactNote}</div> : null}
     </section>
     <div className="menu-workspace-content">
-      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack} canOpen={canOpen}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey} canOpen={canOpen}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey} canOpen={canOpen}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey} canOpen={canOpen}/> : <WiFiManagementPage key={reloadKey} canOpen={canOpen}/>}
+      {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack} canOpen={canOpen}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey} canOpen={canOpen}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey} canOpen={canOpen}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey} canOpen={canOpen}/> : canOpen('wifi.view') ? <WiFiManagementPage key={reloadKey} canOpen={canOpen}/> : <div className="access-denied" dir="rtl">شاشة الواي فاي مش ضمن صلاحياتك.</div>}
     </div>
   </div>
 }

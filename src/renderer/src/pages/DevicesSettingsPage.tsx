@@ -43,7 +43,8 @@ type GatewayInfo = { hostname: string; addressUrl: string; addressFallback: stri
 
 // isOwner وsignedIn بيفضلوا في الخصائص عشان الشاشة اللي بتفتحها، ومش مستخدمين هنا: قسم حساب
 // المالك اتشال من الشاشة خلاص.
-export default function DevicesSettingsPage({ onBack }: { onBack: () => void; isOwner: boolean; signedIn: boolean }) {
+export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () => void; isOwner: boolean; signedIn: boolean; canOpen?: (permission: string) => boolean }) {
+  const canManageDevices = canOpen ? canOpen('devices.manage') : false
   // الموقع ممكن يرد إن الفرع محتاج كود تنصيب: بنطلّع الخانة فوق وقتها مع السبب.
   const [installRequired, setInstallRequired] = useState('')
   // الدور وعنوان الاتصال بيتحددوا في المثبّت بس، والبرنامج بيعرضهم هنا للقراءة.
@@ -301,9 +302,9 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void; is
           والنتيجة جملة واحدة، والتفاصيل التقنية تحت سطر «تفاصيل» بس. */}
       <div className="devices-actions">
         <button type="button" className="printer-test" onClick={() => void runTest()} disabled={testing}>{testing ? 'بجرب...' : 'اختبار الاتصال بالجهاز الرئيسي'}</button>
-        {test?.fix === 'firewall' && <button type="button" className="primary-btn" onClick={() => void fixFirewall()} disabled={fixing}>{fixing ? 'بسمح...' : 'اسمح للأجهزة التانية'}</button>}
-        {test?.fix === 'restart' && <button type="button" className="primary-btn" onClick={() => void restartGateway()} disabled={fixing}>{fixing ? 'بشغّل...' : 'تشغيل الاتصال من جديد'}</button>}
-        {test?.fix === 'rediscover' && <button type="button" className="primary-btn" onClick={() => void recoverMain()} disabled={fixing}>{fixing ? 'بدوّر...' : 'دوّر على الجهاز الرئيسي'}</button>}
+        {test?.fix === 'firewall' && <button type="button" className="primary-btn" onClick={() => void fixFirewall()} disabled={fixing || !canManageDevices}>{fixing ? 'بسمح...' : 'اسمح للأجهزة التانية'}</button>}
+        {test?.fix === 'restart' && <button type="button" className="primary-btn" onClick={() => void restartGateway()} disabled={fixing || !canManageDevices}>{fixing ? 'بشغّل...' : 'تشغيل الاتصال من جديد'}</button>}
+        {test?.fix === 'rediscover' && <button type="button" className="primary-btn" onClick={() => void recoverMain()} disabled={fixing || !canManageDevices}>{fixing ? 'بدوّر...' : 'دوّر على الجهاز الرئيسي'}</button>}
       </div>
       {test && <div className={test.ok ? 'devices-test devices-test-ok' : 'devices-test devices-test-bad'}>
         <b>{test.title}</b>

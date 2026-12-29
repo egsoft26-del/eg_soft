@@ -295,7 +295,7 @@ export default function BackupsPage({ onBack, canOpen }: { onBack: () => void; c
           <p>{filter ? 'جرّب تاريخ تاني.' : 'أول نسخة بتتاخد لوحدها بعد أول إقفال ليوم تشغيل.'}</p>
         </div>}
       <p className="backups-footnote">مجلد النسخ: <code dir="ltr">{list.folder}</code>{' '}
-        <button type="button" className="backups-secondary" onClick={() => void changeFolder()}>تغيير المجلد</button>
+        <button type="button" className="backups-secondary" onClick={() => void changeFolder()} disabled={canOpen ? !canOpen('backups.folder') : false}>تغيير المجلد</button>
       </p>
     </>}
 

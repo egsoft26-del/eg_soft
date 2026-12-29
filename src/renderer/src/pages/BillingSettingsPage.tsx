@@ -10,7 +10,7 @@ export default function BillingSettingsPage({ onBack, onOpenMenu, canOpen }: Pro
     </header>
     <main className="billing-settings-panel">
       <p className="billing-settings-intro">تم توحيد إعدادات الخدمة والضريبة في مكان واحد لمنع تعارض النسب. التحكم في النسب وقواعد تطبيقها أصبح من إدارة المنيو.</p>
-      <button className="billing-save-btn" onClick={onOpenMenu}><Settings2 size={17}/> فتح إدارة المنيو وإعدادات الضريبة والخدمة</button>
+      <button className="billing-save-btn" disabled={!canOpen('billing.update')} onClick={onOpenMenu}><Settings2 size={17}/> فتح إدارة المنيو وإعدادات الضريبة والخدمة</button>
     </main>
   </div>
 }
