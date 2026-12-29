@@ -163,6 +163,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   // نسخة يوم التشغيل: بتتاخد بعد الإقفال، باسم تاريخ اليوم، ومرة واحدة لكل يوم.
   backupDayClose: (businessDate: string): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-day-close', businessDate),
   openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),
+  backupFolder: (): Promise<{ folder: string; custom: boolean }> => ipcRenderer.invoke('egsoft:backup-folder'),
+  chooseBackupFolder: (): Promise<{ ok: boolean; message?: string; folder: string }> => ipcRenderer.invoke('egsoft:backup-choose-folder'),
   // شاشة النسخ الاحتياطية: قائمة النسخ، وفتح نسخة للقراءة بس في قاعدة مؤقتة.
   backupList: (): Promise<BackupList> => ipcRenderer.invoke('egsoft:backup-list'),
   backupPreviewOpen: (name: string): Promise<BackupPreviewOpen> => ipcRenderer.invoke('egsoft:backup-preview-open', name),
@@ -223,6 +225,8 @@ export type EgsoftBridge = {
   backupStatus: () => Promise<BackupSnapshot>
   backupDayClose: (businessDate: string) => Promise<BackupSnapshot>
   openBackupsFolder: () => Promise<{ ok: boolean; message?: string }>
+  backupFolder: () => Promise<{ folder: string; custom: boolean }>
+  chooseBackupFolder: () => Promise<{ ok: boolean; message?: string; folder: string }>
   backupList: () => Promise<BackupList>
   backupPreviewOpen: (name: string) => Promise<BackupPreviewOpen>
   backupPreviewDay: (token: string, dayId: string) => Promise<BackupPreviewDay>

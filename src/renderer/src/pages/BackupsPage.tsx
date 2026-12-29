@@ -94,6 +94,16 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
 
   useEffect(() => { void load() }, [load])
 
+  // تغيير مجلد النسخ: النسخ اليومية ونسخة الخروج بيروحوا على المجلد اللي يختاره.
+  const changeFolder = useCallback(async () => {
+    try {
+      const result = await window.egsoft?.chooseBackupFolder?.()
+      if (!result) { setError('تغيير المجلد مش متاح في النسخة دي من البرنامج.'); return }
+      if (!result.ok) { if (result.message) setError(result.message); return }
+      await load()
+    } catch (failure) { setError('تعذر تغيير المجلد: ' + String(failure)) }
+  }, [load])
+
   const closePreview = useCallback(async (token: string) => {
     if (!token) return
     openToken.current = ''
@@ -254,7 +264,9 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
           <b>{filter ? 'مفيش نسخة بالتاريخ ده' : 'لسه مفيش نسخ احتياطية'}</b>
           <p>{filter ? 'جرّب تاريخ تاني.' : 'أول نسخة بتتاخد لوحدها بعد أول إقفال ليوم تشغيل.'}</p>
         </div>}
-      <p className="backups-footnote">مجلد النسخ: <code dir="ltr">{list.folder}</code></p>
+      <p className="backups-footnote">مجلد النسخ: <code dir="ltr">{list.folder}</code>{' '}
+        <button type="button" className="backups-secondary" onClick={() => void changeFolder()}>تغيير المجلد</button>
+      </p>
     </>}
 
     {list?.enabled && <section className="backups-wipe">

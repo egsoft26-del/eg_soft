@@ -113,6 +113,9 @@ jobs:
         run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs
 
       # الجلسة اللي بتتوقف مؤقتًا: العداد بيقف، والوقت الواقف مايتحسبش، والتشغيل التاني بيكمّل من آخر دقيقة.
+      - name: Check the close flow takes a backup before it quits
+        run: node --experimental-strip-types --test scripts/close-backup.test.mjs
+
       - name: Check a paused WiFi session keeps its remaining time
         run: node --experimental-strip-types --test scripts/wifi-pause.test.mjs
 

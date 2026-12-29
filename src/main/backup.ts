@@ -1,6 +1,6 @@
 import { app } from 'electron'
 import { spawn } from 'node:child_process'
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, statSync, unlinkSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 // النسخ الاحتياطية اليومية لقاعدة البيانات على الجهاز الرئيسي.
@@ -38,7 +38,32 @@ let lastTimedOut = false
 let lastSkipped = false
 
 const dataRoot = () => join(app.getPath('userData'), 'backend')
-export const backupsDir = () => join(dataRoot(), 'backups')
+
+// مجلد النسخ: افتراضي جوه بيانات البرنامج، وصاحب المحل يقدر يغيّره من شاشة النسخ
+// الاحتياطية (مثلًا على فلاشة أو مجلد على الشبكة). الإعداد بيتحفظ في ملف صغير.
+const BACKUP_FOLDER_FILE = () => join(dataRoot(), 'backup-folder.json')
+export const defaultBackupsDir = () => join(dataRoot(), 'backups')
+export const readBackupFolder = (): string => {
+  try {
+    const raw = readFileSync(BACKUP_FOLDER_FILE(), 'utf8')
+    const parsed = JSON.parse(raw) as { folder?: string } | null
+    const folder = String(parsed?.folder || '').trim()
+    return folder || ''
+  } catch { return '' }
+}
+export const setBackupFolder = (folder: string): { ok: boolean; message: string; folder: string } => {
+  const clean = String(folder || '').trim()
+  if (!clean) return { ok: false, message: 'اختار مجلد الأول.', folder: readBackupFolder() || defaultBackupsDir() }
+  try {
+    mkdirSync(clean, { recursive: true })
+    mkdirSync(dataRoot(), { recursive: true })
+    writeFileSync(BACKUP_FOLDER_FILE(), JSON.stringify({ folder: clean, at: new Date().toISOString() }), 'utf8')
+    return { ok: true, message: '', folder: clean }
+  } catch (error) {
+    return { ok: false, message: 'مش قادر أكتب في المجلد ده: ' + (error instanceof Error ? error.message : String(error)), folder: readBackupFolder() || defaultBackupsDir() }
+  }
+}
+export const backupsDir = () => readBackupFolder() || defaultBackupsDir()
 
 const log = (line: string) => {
   try {
@@ -202,4 +227,40 @@ export const runDailyBackup = async (businessDate: string): Promise<BackupStatus
   log('backup done ' + name + ' (' + Math.round(size / 1024) + ' KB)')
   prune()
   return backupStatus()
+}
+
+// نسخة الخروج: بتتاخد كل مرة البرنامج بيتقفل، باسم فيه التاريخ والوقت
+// (egsoft-exit-2026-12-30-1218.dump) في نفس مجلد النسخ اللي اختاره صاحب المحل.
+// مابتستخدمش قاعدة «نسخة واحدة في اليوم»: كل قفلة ليها نسختها.
+export const runExitBackup = async (now = new Date()): Promise<{ ok: boolean; path: string; message: string }> => {
+  const dumpTool = binaryPath('pg_dump')
+  if (!existsSync(dumpTool)) {
+    log('exit backup: pg_dump missing at ' + dumpTool)
+    return { ok: false, path: '', message: 'مش لاقي أداة النسخ الاحتياطي على الجهاز.' }
+  }
+  const stamp = now.toISOString().slice(0, 10) + '-' + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0')
+  const target = join(backupsDir(), 'egsoft-exit-' + stamp + '.dump')
+  try { mkdirSync(backupsDir(), { recursive: true }) } catch (error) { return { ok: false, path: '', message: String(error) } }
+  let fileHandle: number | null = null
+  try { fileHandle = openSync(target, 'w') } catch (error) { return { ok: false, path: '', message: String(error) } }
+  const result = await new Promise<{ code: number; error: string }>((resolve) => {
+    let stderr = ''
+    const child = spawn(dumpTool, [
+      '-h', '127.0.0.1', '-p', String(PG_PORT), '-U', 'postgres', '-d', DB_NAME,
+      '--format=custom', '--compress=6', '--no-owner', '--no-privileges'
+    ], { windowsHide: true, stdio: ['ignore', fileHandle as number, 'pipe'] })
+    child.stderr?.on('data', chunk => { stderr += String(chunk) })
+    child.on('error', error => resolve({ code: -1, error: String(error) }))
+    child.on('close', code => resolve({ code: code ?? -1, error: stderr }))
+  })
+  try { closeSync(fileHandle as number) } catch { /* مقفول */ }
+  let size = 0
+  try { size = statSync(target).size } catch { size = 0 }
+  if (result.code !== 0 || size < 1024) {
+    try { unlinkSync(target) } catch { /* تجاهل */ }
+    log('exit backup failed (code ' + result.code + '): ' + result.error.slice(-300))
+    return { ok: false, path: '', message: reasonFrom(result.error) || 'النسخة ما كملتش.' }
+  }
+  log('exit backup written to ' + target + ' (' + size + ' bytes)')
+  return { ok: true, path: target, message: '' }
 }
