@@ -1,6 +1,6 @@
 {
   "name": "egsoft",
-  "version": "11.0.3",
+  "version": "11.0.4",
   "private": true,
   "description": "مطعم النخيل | EG SOFT Restaurant POS",
   "main": "out/main/index.js",
@@ -142,9 +142,9 @@
     "mac": {
       "icon": "build/icon.png"
     },
-    "artifactName": "${productName}-11.0.3-${arch}.${ext}",
+    "artifactName": "${productName}-11.0.4-${arch}.${ext}",
     "portable": {
-      "artifactName": "EG-SOFT-POS-portable-11.0.3.${ext}"
+      "artifactName": "EG-SOFT-POS-portable-11.0.4.${ext}"
     }
   },
   "author": "EG SOFT"
