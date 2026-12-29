@@ -229,12 +229,50 @@ export type MainConnectionStatus = {
 }
 
 export const mainConnectionStatus = async (device: InstallerDevice | null, managed: boolean): Promise<MainConnectionStatus> => {
-  if (managed) {
-    const test = await testMainDevice()
-    return { ok: test.ok, url: '', key: '', title: test.title, advice: test.advice, step: test.ok ? 'ok' : 'database', detail: test.detail }
+  // الشاشة اللي بيسأل منها الكاشير عمرها ما تشوف رسالة عامة: لو التشخيص نفسه وقع،
+  // بنقول إن الفحص هو اللي ماقدش يكمل، مش «تأكد من الاتصال بقاعدة البيانات».
+  try {
+    if (managed) {
+      const test = await testMainDevice()
+      return { ok: test.ok, url: '', key: '', title: test.title, advice: test.advice, step: test.ok ? 'ok' : 'database', detail: test.detail }
+    }
+    // مهلة أقصر من اختبار الاتصال: ده بيشتغل والشاشة بتستنى، ومهلة طويلة بتخلي الكاشير
+    // قاعد قدام «جارٍ التحميل» من غير سبب. المسح بيجرّب باقي الشبكة بعد كده.
+    const diagnosis = await diagnoseMainConnection(device, { timeoutMs: 2000 })
+    return { ok: diagnosis.ok, url: diagnosis.url, key: diagnosis.key, title: diagnosis.title, advice: diagnosis.advice, step: diagnosis.step, detail: diagnosis.detail }
+  } catch (error) {
+    return {
+      ok: false,
+      url: '',
+      key: '',
+      title: 'مش قادر أفحص الاتصال بالجهاز الرئيسي دلوقتي',
+      advice: 'اضغط «دوّر على الجهاز الرئيسي». لو المشكلة فضلت، اقفل البرنامج وافتحه تاني.',
+      step: 'address',
+      detail: error instanceof Error ? error.message : String(error)
+    }
   }
-  // مهلة أقصر من اختبار الاتصال: ده بيشتغل والشاشة بتستنى، ومهلة طويلة بتخلي الكاشير
-  // قاعد قدام «جارٍ التحميل» من غير سبب. المسح بيجرّب باقي الشبكة بعد كده.
-  const diagnosis = await diagnoseMainConnection(device, { timeoutMs: 2000 })
-  return { ok: diagnosis.ok, url: diagnosis.url, key: diagnosis.key, title: diagnosis.title, advice: diagnosis.advice, step: diagnosis.step, detail: diagnosis.detail }
+}
+
+// قبل ما نافذة الفرع تفتح: بندوّر على عنوان الرئيسي بحد أقصى للمهلة، عشان أول طلب
+// من الواجهة يطلع على عنوان شغال بدل ما يخرج على اسم الجهاز ويفشل ويطلّع خطأ للكاشير.
+// لو المهلة خلصت بنكمّل عادي: البحث بيكمّل في الخلفية والنافذة بتفتح زي ما هي.
+export const resolveMainBeforeWindow = async (
+  device: InstallerDevice | null,
+  timeoutMs = 5000,
+  onLate?: (result: Awaited<ReturnType<typeof rediscoverMain>>) => void
+) => {
+  const work = rediscoverMain(device)
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), timeoutMs) })
+  try {
+    const result = await Promise.race([work, timeout])
+    if (result) return result
+    // الشبكة بطيئة: النافذة بتفتح، ولو البحث لقى العنوان بعد كده بنقول للشاشات عليه.
+    void work.then(found => { if (found?.ok) onLate?.(found) }).catch(() => { /* التشخيص نفسه بيمسك أخطاءه */ })
+    return { ok: false, url: '', key: '', source: 'none', changed: false, detail: 'startup timeout', title: '', advice: '' }
+  } catch (error) {
+    return { ok: false, url: '', key: '', source: 'none', changed: false, detail: String(error), title: '', advice: '' }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }

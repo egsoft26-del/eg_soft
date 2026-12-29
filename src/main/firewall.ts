@@ -9,8 +9,8 @@ import { DEFAULT_GATEWAY_PORT } from './netAddress'
 // والأجهزة الفرعية بتوصل عليها من الشبكة المحلية. ويندوز بيمنع الاتصال ده لحد ما قاعدة دخول تتضاف،
 // فالجهاز الفرعي بيقول «تعذر تحميل قاعدة المستخدمين» وهو شغال تمام.
 //
-// القاعدة بتتضاف على الشبكة المحلية بس: العناوين البعيدة LocalSubnet. مفيش أي قفل للجدار
-// ولا فتح للمنفذ على الإنترنت، ومفيش أي طلب صلاحية لو القاعدة موجودة بالفعل.
+// القاعدة بتتضاف على الشبكة المحلية بس: النطاقات الخاصة (LocalSubnet و10/8 و172.16/12 و192.168/16).
+// مفيش أي قفل للجدار ولا فتح للمنفذ على الإنترنت، ومفيش أي طلب صلاحية لو القاعدة موجودة بالفعل.
 //
 // البروفايل: القاعدة كانت على «شبكة خاصة» بس. شبكة المحل عند ويندوز كتير بتتسجّل «عامة»
 // (راوتر جديد، أو شبكة اتوصلت أول مرة)، والقاعدة ما بتطبقش عليها، فالمنفذ يبقى مقفول
@@ -23,6 +23,12 @@ import { DEFAULT_GATEWAY_PORT } from './netAddress'
 const PORT_RULE = 'EGSOFT-POS-Branch-TCP-8000'
 const PROGRAM_RULE = 'EGSOFT-POS-Branch-Program'
 const BRANCH_PORT = DEFAULT_GATEWAY_PORT
+
+// نطاق الاتصال المسموح: الشبكة المحلية بس، مفيش أي فتح على الإنترنت. LocalSubnet لوحدها
+// ما كانتش كفاية: لو الفرع وقع على شبكة تانية في نفس المحل (راوتر تاني أو ريبيتر بيعمل
+// شبكة فرعية لوحده)، الاتصال بيتقفل وهو على نفس الطاولة. النطاقات الخاصة الثلاثة بتغطي
+// أي شبكة جوه المحل، والإنترنت لسه مقفول.
+const LAN_REMOTE = 'localsubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'
 
 export type FirewallState = 'ready' | 'missing' | 'profile' | 'blocked' | 'declined' | 'failed'
 export type FirewallStatus = { applies: boolean; allowed: boolean; state: FirewallState; message: string }
@@ -153,8 +159,8 @@ const helperScript = (exePath: string): string => {
     "$ErrorActionPreference = 'SilentlyContinue'",
     'netsh advfirewall firewall delete rule name=' + PORT_RULE + ' | Out-Null',
     'netsh advfirewall firewall delete rule name=' + PROGRAM_RULE + ' | Out-Null',
-    'netsh advfirewall firewall add rule name=' + PORT_RULE + ' dir=in action=allow protocol=TCP localport=' + BRANCH_PORT + ' profile=any remoteip=localsubnet enable=yes | Out-Null',
-    'netsh advfirewall firewall add rule name=' + PROGRAM_RULE + ' dir=in action=allow program="' + exePath.replace(/"/g, '') + '" profile=any remoteip=localsubnet enable=yes | Out-Null',
+    'netsh advfirewall firewall add rule name=' + PORT_RULE + ' dir=in action=allow protocol=TCP localport=' + BRANCH_PORT + ' profile=any remoteip=' + LAN_REMOTE + ' enable=yes | Out-Null',
+    'netsh advfirewall firewall add rule name=' + PROGRAM_RULE + ' dir=in action=allow program="' + exePath.replace(/"/g, '') + '" profile=any remoteip=' + LAN_REMOTE + ' enable=yes | Out-Null',
     'try {',
     '  Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True | ForEach-Object {',
     '    $app = $_ | Get-NetFirewallApplicationFilter',

@@ -80,6 +80,12 @@ jobs:
           node --experimental-strip-types --test scripts/sub-device-branch-upload.test.mjs
           node --experimental-strip-types --test scripts/device-role-network.test.mjs
 
+      # الفرع اللي مش قادر يوصل للرئيسي: الشاشة لازم تقول الخطوة اللي وقفت بالعربي،
+      # مش «تعذر تحميل قائمة المستخدمين. تأكد من الاتصال بقاعدة البيانات». الاختبار ده
+      # بيشغّل البوابة الحقيقية محليًا ويعدّي على كل حالات الفشل.
+      - name: Check the sub device names the failing step
+        run: npm run test:sub-connection
+
       # رقم الإصدار اللي في اسم الملف لازم يطابق اللي جوه البرنامج.
       - name: Check the version name
         run: node scripts/check-version.mjs
