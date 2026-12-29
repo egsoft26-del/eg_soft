@@ -14,6 +14,7 @@ import { backupNotice, publishBackupNotice } from '../lib/backupNotice'
 import { askConfirm, showMessage } from '../lib/dialogs'
 import { closeDrawer, drawerHasData, expectedDrawerCash, openDrawer, readCashierName, readDrawer, saveCashierName, type DrawerRecord } from '../lib/cashDrawer'
 import { ingestDrawer } from '../lib/branchSync'
+import { isMainDevice } from '../lib/deviceRole'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
@@ -839,6 +840,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const drawerCard = (
     <section className="daily-revenue-panel">
         <h2><Banknote size={18}/> درج الكاشير</h2>
+        {!isMainDevice() ? <p>الدرج بيتسجل من الجهاز الرئيسي اللي فيه الدرج، ومابيتسجلش من جهاز فرعي.</p> : <>
         {drawerError && <div className="daily-revenue-alert">{drawerError}</div>}
         {!drawerHasData(drawer) ? <>
           <p>سجّل العهدة اللي الدرج بدأ بيها يوم {formatBusinessDate(businessDay?.business_date)}، عشان موقع المالك يحسب المتوقع في الدرج.</p>
@@ -866,6 +868,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           </>}
         </div>}
         {drawerNotice && <small>{drawerNotice}</small>}
+        </>}
     </section>
   )
 

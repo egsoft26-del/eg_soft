@@ -787,6 +787,9 @@ export const attendanceStatus = (row: Record<string, unknown>): 'present' | 'abs
 }
 
 export const ingestAttendance = async (workDate: string, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  // الفرع ما بيرفعش على الموقع: الحضور بيتسجل في قاعدة المحل، والجهاز الرئيسي هو اللي
+  // بيبعته مع نبضة الساعة.
+  if (!isMainDevice()) return { ok: true, message: '' }
   if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
   const date = String(workDate || '').slice(0, 10)
   if (!date) return { ok: false, message: 'تاريخ يوم الحضور مش معروف.' }
@@ -826,6 +829,7 @@ export const ingestAttendance = async (workDate: string, config = readSyncConfig
 // لكل فرع في كل يوم تشغيلي على اللوحة). لو الدرج ما اتفتحش على الجهاز، مفيش حاجة تتبعت:
 // اللوحة بتقول «الفرع ما بعتش» بدل ما تعرض صفر.
 export const ingestDrawer = async (businessDate: string, config = readSyncConfig(), drawer = readDrawer(businessDate)): Promise<{ ok: boolean; message: string }> => {
+  if (!isMainDevice()) return { ok: true, message: '' }
   const date = String(businessDate || '').slice(0, 10)
   if (!date) return { ok: false, message: 'تاريخ يوم التشغيل مش معروف، فمش هرفع الدرج.' }
   if (!drawerHasData(drawer)) return { ok: true, message: '' }
