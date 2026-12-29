@@ -220,9 +220,12 @@ export const diagnoseMainConnection = async (
   if (!candidates.length) return empty('address')
 
   const evaluate = async (candidate: MainCandidate): Promise<{ ok: boolean; step: MainConnectionStep; probe?: Awaited<ReturnType<typeof probeGateway>>; shopId: string }> => {
-    const host = splitHostPort(candidate.url).host
+    const parsed = splitHostPort(candidate.url)
+    const host = parsed.host
+    // المنفذ من العنوان نفسه: كود الاتصال هو اللي بيقول البوابة على أي منفذ، مش رقم ثابت هنا.
+    const port = parsed.port || GATEWAY_PORT
     const resolved = await resolveHost(host)
-    const tcp = resolved.ok ? await tcpProbe(resolved.address, GATEWAY_PORT, Math.min(timeoutMs, 3500)) : { ok: false, code: 'ENOTFOUND', ms: 0 }
+    const tcp = resolved.ok ? await tcpProbe(resolved.address, port, Math.min(timeoutMs, 3500)) : { ok: false, code: 'ENOTFOUND', ms: 0 }
     const probe = tcp.ok ? await probeGateway(candidate.url, { apikey: key, timeoutMs: Math.max(timeoutMs, 2500) }) : null
     tried.push({
       url: candidate.url,
@@ -276,7 +279,8 @@ export const diagnoseMainConnection = async (
   }
 
   if (options.allowScan !== false) {
-    const found = await scanForGateway({ shopId: expectedShop, port: GATEWAY_PORT })
+    const scanPort = splitHostPort(candidates[0]?.url || '').port || GATEWAY_PORT
+    const found = await scanForGateway({ shopId: expectedShop, port: scanPort })
     lines.push('scan -> ' + (found || 'nothing found'))
     if (found) {
       const result = await evaluate({ url: found, source: 'fallback' })

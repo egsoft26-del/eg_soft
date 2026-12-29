@@ -15,7 +15,7 @@ import { installCodeAccepted } from './installProof.ts'
 import { seedInstalledBranchCode } from './installerBranchCode.ts'
 import { startInstallGate } from './installGate.ts'
 import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
-import { mainConnectionStatus, rediscoverMain, runConnectionTest } from './connectionTest'
+import { mainConnectionStatus, rediscoverMain, resolveMainBeforeWindow, runConnectionTest } from './connectionTest'
 import { readCachedServer, readPublishedAddress } from './mainAddress'
 import { readFirewallStatus } from './firewall'
 import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, gatewayProcessInfo, runGatewayOnlyMode } from './gateway-daemon'
@@ -728,15 +728,18 @@ app.whenReady().then(async () => {
     // مرة واحدة في كل تشغيل، ولو القاعدة موجودة مفيش أي طلب صلاحية ولا رسالة.
     void applyFirewallRules(true)
   } else if (installerDevice) {
-    // جهاز فرعي: بندوّر على الرئيسي في الخلفية. لو العنوان اتغيّر (الـDHCP)،
-    // بنقول للشاشات العنوان الجديد وبيتحفظ، من غير ما حد يكتب حاجة.
-    void (async () => {
-      const result = await rediscoverMain(installerDevice)
-      if (!result.ok || !result.changed) return
+    // جهاز فرعي: بنلاقي عنوان الرئيسي قبل ما النافذة تفتح. قبل كده كان البحث بيبدأ بعد
+    // ما النافذة تفتح، فأول طلب لقائمة المستخدمين كان بيخرج على العنوان اللي في كود الاتصال
+    // (اسم الجهاز) ويفشل، والكاشير كان بيشوف خطأ قبل ما البرنامج يلاقي العنوان الصح
+    // ويعيد التحميل. المهلة محدودة: لو الشبكة بطيئة النافذة بتفتح عادي والباقي بيكمّل في الخلفية.
+    const announce = (found: { url: string; key: string; source: string; changed: boolean }) => {
+      if (!found.changed) return
       for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.isDestroyed()) win.webContents.send('egsoft:main-address', { url: result.url, key: result.key, source: result.source })
+        if (!win.isDestroyed()) win.webContents.send('egsoft:main-address', { url: found.url, key: found.key, source: found.source })
       }
-    })()
+    }
+    const resolved = await resolveMainBeforeWindow(installerDevice, 5000, announce)
+    if (resolved.ok) announce(resolved)
   }
   const mainWindow = createWindow()
   // نافذة كود التثبيت بتتقفل بعد ما الشاشة الرئيسية تفتح (مش قبلها، عشان البرنامج ما يقفلش).

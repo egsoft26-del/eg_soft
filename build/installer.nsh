@@ -660,8 +660,9 @@ FunctionEnd
 ; عليها من الشبكة المحلية. ويندوز بيمنع الاتصال ده لحد ما قاعدة دخول تتضاف، فالجهاز الفرعي بيقول
 ; «تعذر تحميل قاعدة المستخدمين» وهو شغال تمام.
 ;
-; القاعدة على الشبكة المحلية بس (عناوين LocalSubnet)، ومفيش أي قفل للجدار ولا فتح للمنفذ على
-; الإنترنت. المثبّت بيعملها لوحده وهو شغال كمسؤول، من غير أي خطوة على صاحب المحل.
+; القاعدة على الشبكة المحلية بس (LocalSubnet والنطاقات الخاصة 10/8 و172.16/12 و192.168/16)،
+; ومفيش أي قفل للجدار ولا فتح للمنفذ على الإنترنت. المثبّت بيعملها لوحده وهو شغال كمسؤول،
+; من غير أي خطوة على صاحب المحل.
 ; البرنامج بيعمل نفس الحاجة أول تشغيل (src/main/firewall.ts) لو المثبّت مالوش صلاحية.
 ; ---------------------------------------------------------------------------------------------
 Function EgsoftEnsureFirewallRule
@@ -689,8 +690,8 @@ Function EgsoftEnsureFirewallRule
   FileWrite $9 'chcp 65001 >nul$\r$\n'
   FileWrite $9 'netsh advfirewall firewall delete rule name=EGSOFT-POS-Branch-TCP-8000$\r$\n'
   FileWrite $9 'netsh advfirewall firewall delete rule name=EGSOFT-POS-Branch-Program$\r$\n'
-  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-TCP-8000 dir=in action=allow protocol=TCP localport=8000 profile=any remoteip=localsubnet enable=yes$\r$\n'
-  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-Program dir=in action=allow program="$INSTDIR\${PRODUCT_FILENAME}.exe" profile=any remoteip=localsubnet enable=yes$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-TCP-8000 dir=in action=allow protocol=TCP localport=8000 profile=any remoteip=localsubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 enable=yes$\r$\n'
+  FileWrite $9 'netsh advfirewall firewall add rule name=EGSOFT-POS-Branch-Program dir=in action=allow program="$INSTDIR\${PRODUCT_FILENAME}.exe" profile=any remoteip=localsubnet,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 enable=yes$\r$\n'
   FileWrite $9 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%TEMP%\egsoft-firewall.ps1"$\r$\n'
   FileClose $9
 

@@ -64,8 +64,11 @@ export default function AuthPage({ onOpenDevices, initialError, onConsumeInitial
             window.location.reload()
             return
           }
-          setError(diagnosis?.title || 'تعذر تحميل قائمة المستخدمين. تأكد من الاتصال بقاعدة البيانات.')
-          setAdvice(diagnosis?.advice || '')
+          // الرسالة العامة دي هي اللي كانت بتخلّي الكاشير مش عارف يعمل إيه، وهي اللي بانت
+          // على الجهاز الفرعي وهو متصل تمام. لو التشخيص رجع فاضي (نسخة قديمة أو العملية
+          // الرئيسية مشغولة)، الرسالة بتقول إن المشكلة في الاتصال بالجهاز الرئيسي، مش في قاعدة بيانات.
+          setError(diagnosis?.title || (diagnosis?.ok ? 'الجهاز الرئيسي بيرد بس قائمة المستخدمين مش راجعة. جرّب تاني.' : 'مش قادر أوصل للجهاز الرئيسي من الشبكة.'))
+          setAdvice(diagnosis?.advice || 'اتأكد إن الجهاز الرئيسي مفتوح على نفس الراوتر، وبعدها اضغط «دوّر على الجهاز الرئيسي».')
           setCanRecover(Boolean(window.egsoft?.recoverMainAddress))
           setLoadingUsers(false)
           return
