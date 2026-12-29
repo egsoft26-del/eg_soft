@@ -51,7 +51,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       .select('id,name,ip_address,port,paper_width,copies,is_active')
       .in('id', printerIds),
     supabase.from('orders')
-      .select('invoice_number,order_number,order_type,customer_name,table_id,created_at')
+      .select('invoice_number,order_number,order_type,customer_name,table_id,created_at,business_day_id')
       .eq('id', orderId)
       .single(),
     // اسم المطعم المسجل في الأبلكيشن هو اللي بيتكتب في هيدر ورقة التحضير، مش اسم البرنامج.
@@ -91,6 +91,15 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
         ${item.notes ? '<div class="note">ملاحظات: ' + esc(item.notes) + '</div>' : ''}
       </article>`).join('')
     const createdAt = new Date(orderResult.data.created_at)
+    // تاريخ يوم التشغيل بتاع الوردية (تاريخ فحص البيع) — بيتطبع فوق، وتاريخ الجهاز تحت.
+    let dayDate = ''
+    if (orderResult.data.business_day_id) {
+      const day = await supabase.from('business_days').select('business_date').eq('id', orderResult.data.business_day_id).maybeSingle()
+      dayDate = String(day.data?.business_date || '').slice(0, 10)
+    }
+    const deviceStamp = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).replace(/-/g, '/') +
+      ' - ' + new Date().toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' })
+    const itemCount = printerItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
     const html = `<!doctype html>
 <html lang="ar" dir="rtl">
 <head>
@@ -114,29 +123,38 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
 .item-name{flex:1;min-width:0;font-size:1.12em;font-weight:900;overflow-wrap:anywhere}
 .quantity{flex:0 0 auto;font-size:1.2em;white-space:nowrap;direction:ltr;unicode-bidi:isolate}
 .note{margin-top:5px;padding-right:7px;font-size:1em;font-weight:bold;overflow-wrap:anywhere}
+.shop-name{text-transform:uppercase;letter-spacing:1px}
+.dept-box{border:2px solid #000;padding:8px 5px;margin:8px 0 6px;text-align:center;font-size:1.3em;font-weight:900}
+.ticket-boxes{display:flex;gap:8px;margin:6px 0}
+.ticket-boxes .box{flex:1;border:1px solid #000;padding:6px 4px;text-align:center}
+.ticket-boxes .box.heavy{border-width:3px}
+.ticket-boxes .box span{display:block;font-size:.82em}
+.ticket-boxes .box b{display:block;font-size:1.5em}
+.sales-check{text-align:center;font-size:.95em;margin:6px 0}
+.count{margin-top:6px}
+.printed-at{margin-top:10px;font-size:.95em;font-weight:700}
 .footer{text-align:center;margin-top:12px;font-size:.9em;font-weight:bold}
 </style>
 </head>
 <body>
 <main class="receipt">
   <header class="head">
-    <strong>${esc(shopName)}</strong>
-    <div class="subtitle">فاتورة تحضير</div>
-    <div>${esc(printer.name)}</div>
+    <strong class="shop-name">${esc(shopName)}</strong>
   </header>
-  <div class="rule"></div>
-  <div class="meta"><span class="label">رقم الفاتورة</span><b class="value num">SH${esc(orderResult.data.invoice_number)}</b></div>
-  <div class="meta"><span class="label">رقم الأوردر</span><b class="value num">${esc(orderResult.data.order_number)}</b></div>
+  <div class="dept-box">${esc(printer.name)}</div>
+  <div class="ticket-boxes">
+    ${tableLabel ? '<div class="box light"><span>الطاولة</span><b>' + esc(String(tableLabel).replace(/[^0-9]/g, '') || tableLabel) + '</b></div>' : ''}
+    <div class="box heavy"><span>رقم الطلب</span><b>${esc(orderResult.data.order_number)}</b></div>
+  </div>
+  ${dayDate ? '<div class="sales-check">تاريخ فحص البيع (يوم العمل): ' + esc(dayDate.replace(/-/g, '/')) + '</div>' : ''}
   <div class="meta"><span class="label">نوع الطلب</span><b class="value">${typeLabel}</b></div>
-  ${tableLabel ? '<div class="meta"><span class="label">الطاولة</span><b class="value">' + esc(tableLabel) + '</b></div>' : ''}
   ${orderResult.data.customer_name ? '<div class="meta"><span class="label">العميل</span><b class="value">' + esc(orderResult.data.customer_name) + '</b></div>' : ''}
-  <div class="meta"><span class="label">التاريخ</span><b class="value">${createdAt.toLocaleDateString('ar-EG')}</b></div>
-  <div class="meta"><span class="label">الوقت</span><b class="value">${createdAt.toLocaleTimeString('ar-EG')}</b></div>
   <div class="rule"></div>
   ${isAddition ? '<div class="addition-banner">إضافة أصناف على أوردر قائم</div>' : '<div class="items-title">طلب تحضير جديد</div>'}
   ${isAddition ? '<div class="items-title">الأصناف المضافة حاليًا</div>' : '<div class="items-title">الأصناف المطلوبة</div>'}
   ${rows}
-  <footer class="footer">يرجى تجهيز الأصناف</footer>
+  <div class="meta count"><span class="label">عدد الأصناف</span><b class="value num">${esc(itemCount)}</b></div>
+  <footer class="footer"><div class="printed-at">${esc(deviceStamp)}</div></footer>
 </main>
 </body>
 </html>`

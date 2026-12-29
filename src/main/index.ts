@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, startBackend } from './backend'
-import { backupStatus, backupsDir, runDailyBackup } from './backup'
+import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, setBackupFolder } from './backup'
+import { runCloseFlow } from './closeBackup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
@@ -603,6 +604,44 @@ ipcMain.on('egsoft:session-launch-id', (event) => {
   event.returnValue = sessionLaunchId
 })
 
+// قفلة البرنامج: زرار X بيسأل الأول، وبعد الموافقة بياخد نسخة من البيانات قبل
+// ما العملية تقفل، وبعدها بيقفل. القفل مابيستناش إذن: لو النسخة فشلت بيقول السبب
+// وبيقفل برضه (البرنامج مش هيقفل عشان قاعدة بيانات واقفة).
+function attachCloseFlow(win: BrowserWindow) {
+  let closing = false
+  let allowed = false
+  win.on('close', (event) => {
+    if (allowed) return
+    event.preventDefault()
+    if (closing) return
+    closing = true
+    void runCloseFlow({
+      ask: async () => {
+        const answer = await dialog.showMessageBox(win, {
+          type: 'question',
+          buttons: ['إغلاق', 'إلغاء'],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+          message: 'هل تريد الإغلاق؟',
+          detail: 'هيتم أخذ نسخة احتياطية من بيانات المحل قبل ما البرنامج يقفل.',
+        })
+        return answer.response === 0
+      },
+      backup: () => runExitBackup(),
+      tellFailure: async (message) => {
+        await dialog.showMessageBox(win, { type: 'warning', buttons: ['حسنًا'], noLink: true, message })
+      },
+      log: (message) => console.log('[close] ' + message),
+    }).then((result) => {
+      closing = false
+      if (!result.close) return
+      allowed = true
+      if (!win.isDestroyed()) win.close()
+    })
+  })
+}
+
 function createWindow(page?: AppWindowPage, stationId?: string) {
   // النافذة ما تبقاش أكبر من شاشة الجهاز، وإلا المحتوى بيتقص من فوق ومن تحت.
   // على شاشة أصغر من الحد الأدنى، الحد الأدنى نفسه بينزل مع الشاشة بدل ما يكبّر النافذة برهها.
@@ -633,6 +672,7 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
     }
   })
 
+  if (!page) attachCloseFlow(win)
   win.once('ready-to-show', () => {
     if (page === 'pos') {
       win.setFullScreen(true)
@@ -681,6 +721,14 @@ ipcMain.handle('egsoft:backup-open-folder', async () => {
 // شاشة النسخ الاحتياطية: قائمة النسخ، وفتح النسخة المختارة للقراءة بس في قاعدة مؤقتة.
 // كلها على الجهاز الرئيسي، لأن النسخ ملفات على قرصه هو، ومفيش هنا أي أمر بيكتب على قاعدة التشغيل.
 ipcMain.handle('egsoft:backup-list', async () => ({ enabled: readBackendConfig().managed, folder: backupsDir(), backups: listBackupFiles() }))
+// مجلد النسخ: صاحب المحل يختاره مرة، وكل النسخ (اليومية ونسخة الخروج) بتروح عليه.
+ipcMain.handle('egsoft:backup-folder', async () => ({ folder: backupsDir(), custom: Boolean(readBackupFolder()) }))
+ipcMain.handle('egsoft:backup-choose-folder', async () => {
+  const picked = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'], title: 'اختار مجلد النسخ الاحتياطية' })
+  if (picked.canceled || !picked.filePaths.length) return { ok: false, message: '', folder: backupsDir() }
+  const result = setBackupFolder(picked.filePaths[0])
+  return { ok: result.ok, message: result.message, folder: result.folder }
+})
 // إعادة ضبط المصنع: كل الصفوف بتتمسح، وبعدها المطعم والفرع ومدير النظام بيتعملوا من جديد
 // بباسورد جديد بيرجع للشاشة عشان يتعرض مرة واحدة. بيتم على الجهاز الرئيسي اللي عليه القاعدة.
 ipcMain.handle('egsoft:wipe-data', async () => {
