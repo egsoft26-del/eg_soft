@@ -37,6 +37,64 @@ CREATE TABLE IF NOT EXISTS public.employee_deductions (
   )
 );
 
+-- ----------------------------------------------------------------------------
+-- أيام الإجازة المدفوعة بقت لكل شهر، مش للموظف بس: أول شهر للموظف الجديد 3 أيام،
+-- وبعد كده 4. القيمة بتتحدد لكل موظف في كل شهر، وصاحب المحل يقدر يعدّلها في أي وقت.
+-- ----------------------------------------------------------------------------
+ALTER TABLE public.employee_attendance_months ADD COLUMN IF NOT EXISTS paid_leave_days integer;
+ALTER TABLE public.employee_attendance_months DROP CONSTRAINT IF EXISTS employee_attendance_months_paid_leave_days_check;
+ALTER TABLE public.employee_attendance_months
+  ADD CONSTRAINT employee_attendance_months_paid_leave_days_check CHECK (paid_leave_days IS NULL OR paid_leave_days >= 0);
+
+-- أول شهر = 3 أيام لو تاريخ التعيين واقع في الشهر ده، وأي شهر تاني = 4.
+-- لو الموظف ليه قيمة على مستواه ومش صفر، بنستخدمها كأساس بدل 4.
+CREATE OR REPLACE FUNCTION public.employee_month_leave_default(p_employee_id uuid, p_month_start date)
+RETURNS integer
+LANGUAGE plpgsql
+STABLE
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_hire    date;
+  v_default integer;
+BEGIN
+  SELECT hire_date, coalesce(paid_leave_days, 0) INTO v_hire, v_default
+  FROM public.employees WHERE id = p_employee_id;
+
+  IF v_hire IS NOT NULL
+     AND v_hire >= p_month_start
+     AND v_hire < (p_month_start + interval '1 month')::date THEN
+    RETURN 3;
+  END IF;
+
+  RETURN CASE WHEN coalesce(v_default, 0) > 0 THEN v_default ELSE 4 END;
+END;
+$$;
+
+-- الشهور الجديدة بتاخد القيمة الافتراضية لوحدها، وصاحب المحل يقدر يغيّرها بعد كده.
+CREATE OR REPLACE FUNCTION public.employee_month_leave_seed()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $$
+BEGIN
+  IF NEW.paid_leave_days IS NULL THEN
+    NEW.paid_leave_days := public.employee_month_leave_default(NEW.employee_id, NEW.month_start);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS employee_attendance_months_leave_seed ON public.employee_attendance_months;
+CREATE TRIGGER employee_attendance_months_leave_seed
+  BEFORE INSERT ON public.employee_attendance_months
+  FOR EACH ROW EXECUTE FUNCTION public.employee_month_leave_seed();
+
+-- الشهور اللي موجودة بالفعل بتاخد قيمتها هي كمان مرة واحدة.
+UPDATE public.employee_attendance_months m
+SET paid_leave_days = public.employee_month_leave_default(m.employee_id, m.month_start)
+WHERE m.paid_leave_days IS NULL;
+
 CREATE INDEX IF NOT EXISTS employee_deductions_employee_month_idx
   ON public.employee_deductions (employee_id, attendance_month_id);
 
@@ -100,7 +158,8 @@ BEGIN
       AND attendance_month_id = v_month.id;
   END IF;
 
-  v_allowance := coalesce(v_employee.paid_leave_days, 0);
+  -- الأولوية: قيمة الشهر (اللي صاحب المحل بيعدّلها) → قيمة الموظف → 4.
+  v_allowance := coalesce(v_month.paid_leave_days, nullif(v_employee.paid_leave_days, 0), 4);
   v_day_value := CASE WHEN day_value_divisor > 0 THEN round(coalesce(v_employee.base_salary, 0) / day_value_divisor, 2) ELSE 0 END;
 
   -- الأيام المطلوبة = 30 − أيام الإجازة المدفوعة (إجازة 4 = 26 يوم شغل مطلوبة).
@@ -138,6 +197,7 @@ BEGIN
     'absent_days', v_absent_days,
     'leave_days_taken', v_leave_days,
     'paid_leave_allowance', v_allowance,
+    'paid_leave_allowance_source', CASE WHEN v_month.paid_leave_days IS NOT NULL THEN 'month' WHEN coalesce(v_employee.paid_leave_days, 0) > 0 THEN 'employee' ELSE 'default' END,
     'required_days', v_required,
     'worked_days', v_worked,
     'extra_days', v_extra_days,

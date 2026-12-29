@@ -20,7 +20,7 @@ type Employee = {
 type Branch = { id: string; name: string }
 type AttendanceRow = { id:string; work_date:string; check_in_at:string|null; check_out_at:string|null; actual_minutes:number|null; overtime_minutes:number|null; shortage_minutes:number|null; status:string; scheduled_minutes:number; break_minutes:number }
 type AttendanceAudit = {id:string;manager_email:string|null;old_values:Record<string,unknown>;new_values:Record<string,unknown>;created_at:string}
-type AttendanceMonth = {id:string;status:'open'|'closed';month_start:string;closed_at:string|null}
+type AttendanceMonth = {id:string;status:'open'|'closed';month_start:string;closed_at:string|null;paid_leave_days?:number|null}
 type EmployeeForm = {
   employee_code: string; name: string; job_title: string; department: string; phone: string; landline: string;
   address: string; pin: string; base_salary: string; delivery_commission_per_order: string; overtime_hour_rate: string; shortage_hour_rate: string;
@@ -69,6 +69,9 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [deductions,setDeductions]=useState<DeductionRow[]>([])
   const [deductionForm,setDeductionForm]=useState<{kind:'money'|'time';amount:string;days:string;reason:string}>({kind:'money',amount:'',days:'0.5',reason:''})
   const [deductionSaving,setDeductionSaving]=useState(false)
+  // أيام الإجازة المدفوعة للشهر المفتوح: أول شهر 3 وبعدها 4، وصاحب المحل بيعدّلها من هنا.
+  const [monthAllowance,setMonthAllowance]=useState('0')
+  const [allowanceSaving,setAllowanceSaving]=useState(false)
 
   // صلاحية الراتب: مفيش مفتاح ليها في شاشة الصلاحيات، فاللي بيشوفها فعليًا صاحب المحل بس.
   // القرار ده بيطابق قاعدة البيانات: أعمدة الراتب مقفولة على الـAPI ومتاحة للمالك بس.
@@ -104,7 +107,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   }
   useEffect(()=>{void load()},[])
 
-  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(describeDbError(monthResult.error, 'تعذر تنفيذ العملية'));setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(describeDbError(audit.error, 'تعذر تنفيذ العملية'));else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
+  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(describeDbError(monthResult.error, 'تعذر تنفيذ العملية'));setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);setMonthAllowance(String(monthly.paid_leave_days??0));const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(describeDbError(audit.error, 'تعذر تنفيذ العملية'));else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
   const loadPayroll=async(employeeId:string,month:string)=>{
     if(!supabase||!month){setSalarySummary(null);setDeductions([]);return}
     const start=month+'-01'
@@ -112,6 +115,15 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     if(summary.error){setSalarySummary(null)}else{setSalarySummary((summary.data||null) as SalarySummary|null)}
     const rows=await supabase.from('employee_deductions').select('id,kind,amount,days,reason,created_at').eq('employee_id',employeeId).order('created_at',{ascending:false})
     setDeductions(rows.error?[]:((rows.data||[]) as DeductionRow[]))
+  }
+  const saveMonthAllowance=async()=>{
+    if(!supabase||!reportMonthRecord||allowanceSaving)return
+    const value=Math.max(0,Math.round(Number(monthAllowance||0)))
+    setAllowanceSaving(true);setReportError('')
+    const updated=await supabase.from('employee_attendance_months').update({paid_leave_days:value}).eq('id',reportMonthRecord.id)
+    if(updated.error)setReportError(describeDbError(updated.error,'تعذر تنفيذ العملية'))
+    else if(reportEmployee)await loadPayroll(reportEmployee.id,reportMonth)
+    setAllowanceSaving(false)
   }
   const addDeduction=async()=>{
     if(!supabase||!reportEmployee||!reportMonthRecord||deductionSaving)return
@@ -276,7 +288,10 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     {reportEmployee&&<section className="employees-form-panel employee-attendance-month-report">
       <h1 className="print-shop-name">{printHeaderName(restaurantName)}</h1>
       <div className="employees-form-title"><h2>سجل الحضور والانصراف — {reportEmployee.name}</h2><div className="employees-report-actions"><button onClick={()=>window.print()} disabled={!reportMonthRecord}>طباعة التقرير</button><button onClick={()=>setReportEmployee(null)}>إغلاق التقرير</button></div></div>
-      <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value);void loadPayroll(reportEmployee.id,e.target.value)}}/><strong>{reportMonthRecord?(reportMonthRecord.status==='closed'?'سجل شهري مغلق':'سجل شهري مفتوح'):'لا يوجد سجل لهذا الشهر'}</strong></div>
+      <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value);void loadPayroll(reportEmployee.id,e.target.value)}}/>
+        <label className="employee-field">أيام الإجازة المدفوعة في الشهر<input type="number" min="0" step="1" value={monthAllowance} onChange={e=>setMonthAllowance(e.target.value)} disabled={!reportMonthRecord}/></label>
+        <button onClick={()=>void saveMonthAllowance()} disabled={!reportMonthRecord||allowanceSaving||!canOpen('employees.salary.edit')}>{allowanceSaving?'جارٍ الحفظ...':'حفظ أيام الإجازة'}</button>
+        <strong>{reportMonthRecord?(reportMonthRecord.status==='closed'?'سجل شهري مغلق':'سجل شهري مفتوح'):'لا يوجد سجل لهذا الشهر'}</strong></div>
       {reportError&&<p className="employees-alert error">{reportError}</p>}
       {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:!reportMonthRecord?<p className="employees-empty">لا يوجد سجل شهري لهذا الموظف في الشهر المحدد.</p>:reportRows.length===0?<p className="employees-empty">السجل الشهري موجود، ولم تُسجل حركات يومية حتى الآن.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل / الحالة</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>

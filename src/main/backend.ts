@@ -1061,6 +1061,45 @@ export const factoryResetLocalData = async (): Promise<FactoryResetResult> => {
   }
 }
 
+// ---------------------------------------------------------------------------
+// استرجاع نسخة احتياطية على قاعدة التشغيل.
+// القاعدة نفسها بتفضل شغالة (السيرفر)، اللي بيقف هو اللي بيقرا منها، وبعدين
+// القاعدة بتتمسح وتتعمل من جديد من الملف، وبعدها البرنامج بيتشغّل تاني.
+// ---------------------------------------------------------------------------
+export const stopClientsForRestore = () => {
+  stopGateway()
+  detachBackend()
+}
+
+const psqlCommand = (database: string, sql: string) => runToEnd(winExe('psql'), [
+  '-h', '127.0.0.1', '-p', String(PORTS.pg), '-U', 'postgres', '-d', database,
+  '-v', 'ON_ERROR_STOP=1', '-t', '-A', '-c', sql
+])
+
+export const replaceDatabaseFromDump = async (file: string): Promise<{ ok: boolean; message: string }> => {
+  if (!existsSync(file)) return { ok: false, message: 'ملف النسخة مش موجود على الجهاز.' }
+  const restoreTool = winExe('pg_restore')
+  if (!existsSync(restoreTool)) return { ok: false, message: 'مش لاقي أداة استرجاع النسخ على الجهاز.' }
+  // أي اتصال سايب على القاعدة بيمنع المسح: بنقفله من السيرفر نفسه.
+  await psqlCommand('postgres', "select pg_terminate_backend(pid) from pg_stat_activity where datname = '" + DB.name + "' and pid <> pg_backend_pid()")
+  const dropped = await psqlCommand('postgres', 'drop database if exists "' + DB.name + '"')
+  if (dropped.code !== 0) return { ok: false, message: 'تعذر تجهيز القاعدة للاسترجاع: ' + dropped.output.slice(-200) }
+  const created = await psqlCommand('postgres', 'create database "' + DB.name + '"')
+  if (created.code !== 0) return { ok: false, message: 'تعذر إنشاء القاعدة بعد المسح: ' + created.output.slice(-200) }
+  const restored = await runToEnd(restoreTool, [
+    '-h', '127.0.0.1', '-p', String(PORTS.pg), '-U', 'postgres', '-d', DB.name,
+    '--no-owner', '--no-privileges', '--exit-on-error', file
+  ])
+  if (restored.code !== 0) return { ok: false, message: 'النسخة ما اترجعتش: ' + restored.output.slice(-300) }
+  return { ok: true, message: '' }
+}
+
+export const verifyDatabaseReady = async (): Promise<{ ok: boolean; message: string }> => {
+  const result = await psqlCommand(DB.name, 'select count(*) from public.restaurants')
+  if (result.code !== 0) return { ok: false, message: result.output.slice(-200) }
+  return { ok: true, message: '' }
+}
+
 // إيقاف حقيقي للخدمات. بيتنادى بس لما يكون مطلوب صراحة (إلغاء التثبيت مثلاً)،
 // مش وقت إقفال البرنامج العادي.
 export const stopBackend = () => {
