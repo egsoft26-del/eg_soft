@@ -31,7 +31,7 @@ export type AcceptTableOrderResult = {
 
 type Product = { id: string; name: string; base_price: number; category_id: string | null; printer_id: string | null }
 type Variant = { id: string; product_id: string; price_delta: number; price_override: number | null; printer_id: string | null }
-type StockMissing = { product_id: string; variant_id: string | null; menu_ingredient_id: string; ingredient_name: string; stock_name: string | null; reason: string }
+type StockMissing = { product_id: string; variant_id: string | null; inventory_item_id: string; ingredient_name: string; stock_name: string | null; reason: string }
 
 const num = (value: unknown) => { const n = Number(value); return Number.isFinite(n) ? n : 0 }
 
@@ -178,7 +178,7 @@ export const acceptTableOrderDirect = async (input: AcceptTableOrderInput): Prom
     const stock = await db.rpc('apply_order_recipe_stock', {
       p_order_id: orderId,
       p_order_item_ids: insertedIds,
-      p_exclusions: missing.map(item => ({ product_id: item.product_id, variant_id: item.variant_id, menu_ingredient_id: item.menu_ingredient_id })),
+      p_exclusions: missing.map(item => ({ product_id: item.product_id, variant_id: item.variant_id, inventory_item_id: item.inventory_item_id })),
     })
     if (stock.error || stock.data?.needs_confirmation) {
       await db.from('order_items').delete().in('id', insertedIds)

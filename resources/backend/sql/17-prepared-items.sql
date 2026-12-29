@@ -259,36 +259,16 @@ begin
          (row_number() over ())::integer - 1
   from jsonb_array_elements(p_lines) l;
 
-  -- خامة المنيو اللي بنفس اسم الصنف المحضّر: بنوصلها بالصنف عشان وصفة المنيو
-  -- تخصم من رصيد الصوص الجاهز. لو فيه خامة بنفس الاسم من غير ربط بنربطها،
-  -- ولو مربوطة بصنف تاني مابنلمسهاش وبنعمل خامة جديدة باسم الصنف.
-  select id into v_ingredient_id
-  from public.menu_ingredients
-  where restaurant_id = v_item.restaurant_id
-    and inventory_item_id = p_inventory_item_id
-  limit 1;
-
-  if v_ingredient_id is null then
-    select id into v_ingredient_id
-    from public.menu_ingredients
-    where restaurant_id = v_item.restaurant_id
-      and btrim(name) = btrim(v_item.name)
-      and inventory_item_id is null
-    limit 1;
-    if v_ingredient_id is not null then
-      update public.menu_ingredients set inventory_item_id = p_inventory_item_id, updated_at = now()
-      where id = v_ingredient_id;
-    end if;
-  end if;
-
-  if v_ingredient_id is null then
-    insert into public.menu_ingredients (restaurant_id, name, base_unit, inventory_item_id, is_active)
-    values (v_item.restaurant_id, btrim(v_item.name), v_item.base_unit, p_inventory_item_id, true)
-    returning id into v_ingredient_id;
-  end if;
+  -- الصنف المحضّر نفسه هو خامة المخزن (مفيش جدول خامات منيو تاني بعد 21-one-material-list).
+  -- فوصفة المنيو اللي بتستعمل «صوص أبيض» بتلاقيه في القايمة الواحدة وتخصم من
+  -- رصيده الجاهز. بنعلّمه إنه يدخل الوصفات عشان يظهر في اختيار خامات المنيو.
+  update public.inventory_items
+     set used_in_recipes = true, updated_at = now()
+   where id = p_inventory_item_id
+     and used_in_recipes is distinct from true;
 
   return jsonb_build_object('ok', true, 'recipe_id', v_recipe_id, 'lines', v_count,
-                            'menu_ingredient_id', v_ingredient_id);
+                            'inventory_item_id', p_inventory_item_id);
 end;
 $$;
 

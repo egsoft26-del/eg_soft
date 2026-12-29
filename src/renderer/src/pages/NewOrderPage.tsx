@@ -41,7 +41,7 @@ type ChargeRule = { id:string; charge_type:'service'|'tax'; scope_type:'all'|'or
 type CustomerRow = { id:string; name:string; phone:string; landline:string|null; secondary_phone:string|null }
 type CustomerAddress = { id:string; label:string; address_line:string; governorate:string|null; city:string|null; street:string|null; building_number:string|null; apartment_number:string|null; floor:string|null; landmark:string|null; delivery_notes:string|null; is_default:boolean }
 type WifiSettings = { id:string; is_enabled:boolean; charging_mode:'free'|'paid'; billing_scope:'table'|'device' }
-type StockMissing = { product_id:string; variant_id:string|null; menu_ingredient_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
+type StockMissing = { product_id:string; variant_id:string|null; inventory_item_id:string; ingredient_name:string; stock_name:string|null; required?:number; total_required?:number; available?:number; unit?:string; reason:string }
 
 export default function NewOrderPage({ onBack, initialType = 'دليفري', initialTableId = '', existingOrderId: initialExistingOrderId = '', canOpen, initialItems = [], tableOrderId = '', onTableOrderDecided }: Props) {
   const [autoOrderId, setAutoOrderId] = useState('')
@@ -634,7 +634,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (preview.error) { setSaveError('تعذر مراجعة المخزون والوصفات: ' + describeDbError(preview.error, 'تعذر تنفيذ العملية')); setSaving(false); return }
       const missing = (preview.data?.missing || []) as StockMissing[]
       if (missing.length) {
-        const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
+        const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.inventory_item_id, item])).values())
         setStockMissing(unique); setShowStockConfirm(true); setSaving(false); return
       }
     }
@@ -702,7 +702,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     const stockResult = selected.length && inventoryOn ? await supabase.rpc('apply_order_recipe_stock', {
       p_order_id: orderId,
       p_order_item_ids: (savedLines.data || []).map(row => row.id),
-      p_exclusions: confirmedWithoutMissing ? stockMissing.map(item => ({ product_id:item.product_id, variant_id:item.variant_id, menu_ingredient_id:item.menu_ingredient_id })) : []
+      p_exclusions: confirmedWithoutMissing ? stockMissing.map(item => ({ product_id:item.product_id, variant_id:item.variant_id, inventory_item_id:item.inventory_item_id })) : []
     }) : { data:null, error:null }
     if (stockResult.error || stockResult.data?.needs_confirmation) {
       const insertedIds = (savedLines.data || []).map(row => row.id)
@@ -711,7 +711,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       if (stockResult.data?.needs_confirmation) {
         const refreshed = await supabase.rpc('preview_order_recipe_stock', { p_items: selected.map(item => ({ product_id:item.productId, variant_id:item.variantId || null, quantity:item.qty })) })
         const missing = (refreshed.data?.missing || []) as StockMissing[]
-        const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.menu_ingredient_id, item])).values())
+        const unique = Array.from(new Map(missing.map(item => [item.product_id + '|' + (item.variant_id || '') + '|' + item.inventory_item_id, item])).values())
         setStockMissing(unique); setShowStockConfirm(true)
       } else setSaveError('تعذر خصم خامات الوصفة من المخزن: ' + describeDbError(stockResult.error, 'تعذر تنفيذ العملية'))
       setSaving(false); return
@@ -922,7 +922,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           <h2>فيه خامات ناقصة في المخزن</h2>
           <p>راجع الخامات الناقصة. لو موافق تكمل الأوردر بدونها، النظام هيخصم باقي خامات الوصفة المتوفرة فقط.</p>
           <div className="stock-shortage-list">
-            {stockMissing.map((item,index)=><div key={item.product_id+'-'+item.menu_ingredient_id+'-'+index}>
+            {stockMissing.map((item,index)=><div key={item.product_id+'-'+item.inventory_item_id+'-'+index}>
               <b>{products.find(p=>p.id===item.product_id)?.name || 'المنتج'} — {item.ingredient_name}</b>
               <small>{item.reason==='not_linked'?'الخامة غير مربوطة بصنف في المخزن':item.reason==='unit_mismatch'?'وحدة الوصفة غير متوافقة مع وحدة المخزن':'إجمالي المطلوب '+Number(item.total_required ?? item.required ?? 0).toLocaleString('en-US')+' '+(item.unit||'')+' — المتاح '+Number(item.available||0).toLocaleString('en-US')+' '+(item.unit||'')}</small>
             </div>)}
