@@ -246,13 +246,19 @@ export const publishMenuLink = (config = readSyncConfig()) => {
   if (typeof window === 'undefined' || !isMainDevice()) return
   const url = String(config.menuUrl || '').trim()
   if (!/^https?:\/\//i.test(url)) return
-  void window.egsoft?.menuLinkPublish?.({ url, slug: String(config.menuSlug || '').trim() })
+  // رابط الشكوى بيطلع مع نفس الملف: الجهاز الفرعي مالوش مفتاح رفع، فبياخد الرابط من
+  // الرئيسي زي رابط المنيو بالظبط — من غير كده الفاتورة بتطبع على الفرعي من غير كود QR.
+  void window.egsoft?.menuLinkPublish?.({
+    url,
+    slug: String(config.menuSlug || '').trim(),
+    complaintUrl: String(config.complaintUrl || '').trim(),
+  })
 }
 
 // الجهاز الفرعي بياخد الرابط من الرئيسي على الشبكة. فشل الطلب معناه إن الرئيسي لسه
 // ما نشرهوش، وده بيظهر على الشاشة كسبب مفهوم مش كزرار مقفول من غير تفسير.
-export const fetchMenuLinkFromMain = async (): Promise<{ url: string; slug: string }> => {
-  const empty = { url: '', slug: '' }
+export const fetchMenuLinkFromMain = async (): Promise<{ url: string; slug: string; complaintUrl: string }> => {
+  const empty = { url: '', slug: '', complaintUrl: '' }
   if (typeof window === 'undefined') return empty
   const base = mainGatewayUrl()
   if (!base) return empty
@@ -261,10 +267,11 @@ export const fetchMenuLinkFromMain = async (): Promise<{ url: string; slug: stri
   try {
     const response = await fetch(base + '/gateway/menu-link', { signal: controller.signal })
     if (!response.ok) return empty
-    const body = await response.json() as { url?: string; slug?: string }
+    const body = await response.json() as { url?: string; slug?: string; complaintUrl?: string }
+    const complaintUrl = String(body?.complaintUrl || '').trim()
     const url = String(body?.url || '').trim()
-    if (!/^https?:\/\//i.test(url)) return empty
-    return { url, slug: String(body?.slug || '').trim() }
+    if (!/^https?:\/\//i.test(url)) return { url: '', slug: '', complaintUrl: /^https?:\/\//i.test(complaintUrl) ? complaintUrl : '' }
+    return { url, slug: String(body?.slug || '').trim(), complaintUrl: /^https?:\/\//i.test(complaintUrl) ? complaintUrl : '' }
   } catch { return empty } finally { window.clearTimeout(timer) }
 }
 
@@ -905,6 +912,25 @@ export const refreshComplaintLink = async (config = readSyncConfig()): Promise<s
   const current = readSyncConfig()
   if (url !== current.complaintUrl) saveSyncConfig({ ...current, complaintUrl: url })
   return url
+}
+
+// رابط صفحة الشكاوى اللي بيتحول لكود QR على الفاتورة:
+// - لو محفوظ على الجهاز، هو ده.
+// - الجهاز الفرعي بياخده من الرئيسي على الشبكة (زي رابط المنيو) ويحفظه.
+// - الرئيسي بيسأل اللوحة مرة ويحفظه.
+// الفشل مش بيمنع الطباعة: الفاتورة بتطلع من غير كود، والشاشة اللي بتطبع بتقول السبب.
+export const resolveComplaintUrl = async (): Promise<string> => {
+  const stored = String(readSyncConfig().complaintUrl || '').trim()
+  if (/^https?:\/\//i.test(stored)) return stored
+  if (!isMainDevice()) {
+    const fromMain = await fetchMenuLinkFromMain()
+    if (fromMain.complaintUrl) {
+      saveSyncConfig({ ...readSyncConfig(), complaintUrl: fromMain.complaintUrl })
+      return fromMain.complaintUrl
+    }
+    return ''
+  }
+  return await refreshComplaintLink()
 }
 
 export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string }> => {

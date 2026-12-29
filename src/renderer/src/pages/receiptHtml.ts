@@ -268,7 +268,8 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
       money(paid),
       true
     )}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
-    footer: `<footer class="footer">شكراً لزيارتكم${input.footerLine ? `<div class="small">${esc(input.footerLine)}</div>` : ''}${
+    // جملة التذييل بقت من إعدادات صاحب المحل بس (footer_lines): مفيش جملة ثابتة في الكود.
+    footer: `<footer class="footer">${input.footerLine ? `<div class="small">${esc(input.footerLine)}</div>` : ''}${
       qrOn
         ? `<div class="qr">${complaintQrOn ? '<div class="qr-note">عندك شكوى؟ امسح الكود</div>' : ''}${
             qrBuilt.svg

@@ -2,7 +2,7 @@ import { supabase } from '../lib/supabase'
 import { recalcWifiLinesForOrder } from '../lib/wifiSlices'
 import { describeDbError } from '../lib/dbErrors'
 import { readLocalReceiptPrinter } from '../lib/devicePrinter'
-import { readSyncConfig } from '../lib/branchSync'
+import { readSyncConfig, resolveComplaintUrl } from '../lib/branchSync'
 import { buildCustomerReceiptHtml, type CustomerReceiptSettings } from './receiptHtml'
 import { printHeaderName } from '../lib/restaurantName'
 
@@ -211,10 +211,15 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     supabase.from('receipt_print_settings').select('customer_settings').eq('restaurant_id', restaurant.data.id).maybeSingle(),
   ])
 
+  // مقاس ورق الفاتورة ملك المحل كله، مش ملك الجهاز: بيتقرا من طابعة الكاشير المشتركة في
+  // القاعدة. الإعداد المحلي على الجهاز بيحدد العنوان والمنفذ والنسخ بس — قبل كده كان
+  // بيغيّر المقاس كمان، فجهاز بيطلع فاتورة بخط 15px وجهاز تاني بخط 21px على نفس الورق،
+  // والطابعة بتصغّر صورة 512 نقطة لـ384 فالكلام يطلع صغير.
+  const shopPaperWidth = Number(printer.data?.paper_width) === 58 ? 58 : 80
   const printerEndpoint = localPrinter
-    ? { ip_address: localPrinter.ip_address, port: localPrinter.port, paper_width: localPrinter.paper_width, copies: localPrinter.copies }
+    ? { ip_address: localPrinter.ip_address, port: localPrinter.port, paper_width: printer.data ? shopPaperWidth : localPrinter.paper_width, copies: localPrinter.copies }
     : printer.data
-      ? { ip_address: printer.data.ip_address, port: printer.data.port, paper_width: Number(printer.data.paper_width), copies: Number(printer.data.copies) }
+      ? { ip_address: printer.data.ip_address, port: printer.data.port, paper_width: shopPaperWidth, copies: Number(printer.data.copies) }
       : null
   if (!printerEndpoint) throw new Error(printer.error ? describeDbError(printer.error, 'مفيش طابعة كاشير مفعّلة.') : 'مفيش طابعة كاشير مفعّلة.')
   if (order.error || !order.data) throw new Error(order.error ? describeDbError(order.error, 'بيانات الفاتورة مش متاحة.') : 'بيانات الفاتورة مش متاحة.')
@@ -261,7 +266,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
 
   // كود QR على الفاتورة بقى رابط صفحة الشكوى بتاعة الفرع. الرابط بييجي من لوحة المالك
   // وبيتحفظ على الجهاز، فلو النت قطع الفاتورة بتطبع بآخر رابط معروف.
-  const complaintUrl = readSyncConfig().complaintUrl
+  const complaintUrl = await resolveComplaintUrl()
 
   const html = buildCustomerReceiptHtml({
     paperWidth: Number(printerEndpoint.paper_width),
