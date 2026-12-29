@@ -68,6 +68,12 @@ export const permissionGroups: PermissionGroup[] = [
     { key: "employees.drivers.manage", label: "إدارة الطيارين والعمولات" },
     { key: "attendance.manage", label: "تسجيل وتعديل الحضور والانصراف" },
   ]},
+  { title: "النسخ الاحتياطية", items: [
+    { key: "backups.view", label: "فتح شاشة النسخ الاحتياطية" },
+    { key: "backups.folder", label: "تغيير مجلد النسخ الاحتياطية" },
+    // الاسترجاع بيمسح بيانات التشغيل ويرجّع نسخة قديمة: صلاحية لوحدها، مش لكل مستخدم.
+    { key: "backups.restore", label: "استرجاع نسخة احتياطية على قاعدة التشغيل" },
+  ]},
 ];
 
 export const allPermissionKeys = permissionGroups.flatMap(group => group.items.map(item => item.key));

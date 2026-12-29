@@ -3,10 +3,11 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend } from './backend'
+import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady } from './backend'
 import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, setBackupFolder } from './backup'
 import { runCloseFlow } from './closeBackup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
+import { runRestore } from './restoreBackup'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readDeviceRoleMarker, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
@@ -709,6 +710,26 @@ ipcMain.handle('egsoft:backup-day-close', async (_event, businessDate: string, d
   }
   return { ...(await runDailyBackup(String(businessDate || ''), dayNumber ?? null)), enabled: true }
 })
+// استرجاع نسخة احتياطية على قاعدة التشغيل: نسخة أمان الأول، وبعدها القاعدة بترجع من
+// الملف المختار. الترتيب والرجوع لو حصل فشل في restoreBackup.ts.
+ipcMain.handle('egsoft:backup-restore', async (_event, name: string) => {
+  if (!readBackendConfig().managed) return { ok: false, step: 'off', message: 'الاسترجاع بيتعمل على الجهاز الرئيسي اللي عليه قاعدة البيانات.' }
+  const backup = listBackupFiles().find(file => file.name === name)
+  if (!backup) return { ok: false, step: 'file', message: 'النسخة دي مش موجودة في مجلد النسخ.' }
+  const file = join(backupsDir(), backup.name)
+  if (!existsSync(file)) return { ok: false, step: 'file', message: 'ملف النسخة مش موجود على الجهاز.' }
+  const result = await runRestore(file, {
+    safetyBackup: async () => runExitBackup(new Date(), (await shopNameFromDatabase()) || 'EGSOFT'),
+    stopBackend: async () => { stopClientsForRestore() },
+    replaceDatabase: (path) => replaceDatabaseFromDump(path),
+    recover: (path) => replaceDatabaseFromDump(path),
+    startBackend: async () => { await startBackend() },
+    verify: () => verifyDatabaseReady(),
+    log: (message) => console.log('[restore] ' + message),
+  })
+  return result
+})
+
 ipcMain.handle('egsoft:backup-open-folder', async () => {
   try {
     const { shell } = await import('electron')

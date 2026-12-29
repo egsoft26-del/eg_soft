@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ArrowRight, Banknote, Bike, CircleDollarSign, CreditCard, DatabaseBackup, Eye, FolderOpen, Landmark, Layers3, LockKeyhole,
-  RefreshCw, Search, ShieldCheck, ShoppingBag, TriangleAlert, Trash2, Utensils, Wallet, X, Zap, Clock3
-} from 'lucide-react'
+import { ArrowRight, Banknote, Bike, CircleDollarSign, CreditCard, DatabaseBackup, Eye, FolderOpen, Landmark, Layers3, LockKeyhole, RefreshCw, Search, ShieldCheck, ShoppingBag, TriangleAlert, Trash2, Utensils, Wallet, X, Zap, Clock3, RotateCcw } from 'lucide-react'
 import { formatBusinessDate } from '../lib/businessDay'
 import { paymentKind } from '../lib/paymentKinds'
 import { askConfirm } from '../lib/dialogs'
@@ -61,7 +58,7 @@ const statusLabel: Record<string, string> = { paid: 'مدفوع', open: 'مفت�
 
 type Totals = { all: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; unpaid: number; dineIn: number; takeaway: number; delivery: number }
 
-export default function BackupsPage({ onBack }: { onBack: () => void }) {
+export default function BackupsPage({ onBack, canOpen }: { onBack: () => void; canOpen?: (permission: string) => boolean }) {
   const [list, setList] = useState<BackupList | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -75,6 +72,9 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
   const [filter, setFilter] = useState('')
   // تصفير البيانات: بيتمسح كل حاجة، والمحل وحساب مدير النظام بيتعملوا من جديد.
   const [wiping, setWiping] = useState(false)
+  // الاسترجاع: صلاحية لوحدها، ومعاينة قبل التأكيد، والقفل أثناء التشغيل.
+  const [restoring, setRestoring] = useState('')
+  const [restoreResult, setRestoreResult] = useState<{ ok: boolean; step: string; safetyPath: string; message: string } | null>(null)
   const [wiped, setWiped] = useState(false)
   // الباسورد الجديد لمدير النظام: بيتعرض مرة واحدة بعد الضبط، ومش بيتحفظ في الشاشة بعد كده.
   const [newPassword, setNewPassword] = useState('')
@@ -142,6 +142,31 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
     } catch (failure) {
       setError('تعذر فتح النسخة: ' + String(failure))
     } finally { setBusyName('') }
+  }
+
+  // الاسترجاع بيمسح بيانات التشغيل ويرجّع نسخة قديمة: معاينة النسخة الأول، وتأكيد صريح
+  // مكتوب فيه إن اللي اتعمل بعد النسخة هيتشال، وبعدها نسخة أمان والقفل أثناء التشغيل.
+  const restoreBackup = async (backup: { name: string }) => {
+    if (restoring) return
+    if (canOpen && !canOpen('backups.restore')) { setError('الاسترجاع مش ضمن صلاحياتك.'); return }
+    const preview = await askConfirm('الاسترجاع بيمسح بيانات التشغيل الحالية ويرجّع البيانات اللي في النسخة دي. تحب تشوف اللي جواها الأول؟', { title: 'قبل الاسترجاع', confirmLabel: 'اعرض النسخة الأول' })
+    if (preview) {
+      await openBackup(backup as never)
+      setNotice('راجع اللي جوه النسخة. لما تقفلها، اضغط «استرجاع» تاني لو عايز ترجّعها.')
+      return
+    }
+    const confirmed = await askConfirm('متأكد؟ كل حركة اتعملت بعد النسخة دي هتتشال، والبرنامج هيتقفل شوية وهو بيرجّعها. هتتاخد نسخة أمان من الوضع الحالي قبل الاسترجاع.', { title: 'تأكيد الاسترجاع', confirmLabel: 'رجّع النسخة', tone: 'danger' })
+    if (!confirmed) return
+    setRestoring(backup.name); setError(''); setNotice(''); setRestoreResult(null)
+    try {
+      const result = await window.egsoft?.restoreBackup?.(backup.name)
+      if (!result) { setError('الاسترجاع مش متاح في النسخة دي من البرنامج.'); return }
+      setRestoreResult(result)
+      if (!result.ok) setError('الاسترجاع ما كملش: ' + (result.message || 'سبب غير معروف') + (result.safetyPath ? ' — نسخة الأمان: ' + result.safetyPath : ''))
+      else { setNotice('تم الاسترجاع. البرنامج هيعيد تحميل البيانات.'); await load() }
+    } catch (failure) {
+      setError('الاسترجاع فشل: ' + String(failure))
+    } finally { setRestoring('') }
   }
 
   const openFolder = async () => {
@@ -226,6 +251,8 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
       </div>
     </section>
 
+    {restoring && <div className="backups-restore-lock" role="alert"><RefreshCw size={18} className="backups-spin"/><b>بنرجّع النسخة الاحتياطية… ما تقفلش البرنامج ولا تعمل أي حركة لحد ما يخلص.</b></div>}
+    {restoreResult && !restoreResult.ok && restoreResult.safetyPath && <div className="backups-notice">نسخة الأمان من الوضع الحالي: <code dir="ltr">{restoreResult.safetyPath}</code></div>}
     {error && <div className="backups-alert"><TriangleAlert size={16}/><span>{error}</span><button onClick={() => setError('')} aria-label="إغلاق"><X size={14}/></button></div>}
     {notice && <div className="backups-notice">{notice}<button onClick={() => setNotice('')} aria-label="إغلاق"><X size={14}/></button></div>}
 
@@ -256,6 +283,9 @@ export default function BackupsPage({ onBack }: { onBack: () => void }) {
             </div>
             <button className="backups-view" onClick={() => void openBackup(backup)} disabled={Boolean(busyName)}>
               <Eye size={15}/>{busyName === backup.name ? 'بنفتح النسخة...' : 'عرض'}
+            </button>
+            <button className="backups-restore" onClick={() => void restoreBackup(backup)} disabled={Boolean(restoring) || Boolean(busyName) || (canOpen ? !canOpen('backups.restore') : false)}>
+              <RotateCcw size={15}/>{restoring === backup.name ? 'بنرجّع النسخة...' : 'استرجاع'}
             </button>
           </article>)}
         </div>

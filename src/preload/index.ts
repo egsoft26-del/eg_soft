@@ -164,6 +164,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   backupDayClose: (businessDate: string, dayNumber?: number | string): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-day-close', businessDate, dayNumber),
   openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),
   backupFolder: (): Promise<{ folder: string; custom: boolean }> => ipcRenderer.invoke('egsoft:backup-folder'),
+  restoreBackup: (name: string): Promise<{ ok: boolean; step: string; safetyPath: string; message: string }> => ipcRenderer.invoke('egsoft:backup-restore', name),
   chooseBackupFolder: (): Promise<{ ok: boolean; message?: string; folder: string }> => ipcRenderer.invoke('egsoft:backup-choose-folder'),
   // شاشة النسخ الاحتياطية: قائمة النسخ، وفتح نسخة للقراءة بس في قاعدة مؤقتة.
   backupList: (): Promise<BackupList> => ipcRenderer.invoke('egsoft:backup-list'),
@@ -226,6 +227,7 @@ export type EgsoftBridge = {
   backupDayClose: (businessDate: string, dayNumber?: number | string) => Promise<BackupSnapshot>
   openBackupsFolder: () => Promise<{ ok: boolean; message?: string }>
   backupFolder: () => Promise<{ folder: string; custom: boolean }>
+  restoreBackup: (name: string) => Promise<{ ok: boolean; step: string; safetyPath: string; message: string }>
   chooseBackupFolder: () => Promise<{ ok: boolean; message?: string; folder: string }>
   backupList: () => Promise<BackupList>
   backupPreviewOpen: (name: string) => Promise<BackupPreviewOpen>
