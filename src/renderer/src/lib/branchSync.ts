@@ -236,6 +236,34 @@ export const syncCodesFromMain = async (): Promise<{ shopCode: string; branchCod
   return { shopCode: readSyncConfig().shopCode, branchCode: readSyncConfig().branchCode }
 }
 
+// رابط صفحة المنيو: الرئيسي هو اللي بيجيبه من اللوحة، فبينشره في مجلد البوابة عشان أي
+// جهاز فرعي يطبعه من غير مفتاح رفع ولا طلب للموقع (نفس طريق أكواد الطاولات).
+export const publishMenuLink = (config = readSyncConfig()) => {
+  if (typeof window === 'undefined' || !isMainDevice()) return
+  const url = String(config.menuUrl || '').trim()
+  if (!/^https?:\/\//i.test(url)) return
+  void window.egsoft?.menuLinkPublish?.({ url, slug: String(config.menuSlug || '').trim() })
+}
+
+// الجهاز الفرعي بياخد الرابط من الرئيسي على الشبكة. فشل الطلب معناه إن الرئيسي لسه
+// ما نشرهوش، وده بيظهر على الشاشة كسبب مفهوم مش كزرار مقفول من غير تفسير.
+export const fetchMenuLinkFromMain = async (): Promise<{ url: string; slug: string }> => {
+  const empty = { url: '', slug: '' }
+  if (typeof window === 'undefined') return empty
+  const base = mainGatewayUrl()
+  if (!base) return empty
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 4000)
+  try {
+    const response = await fetch(base + '/gateway/menu-link', { signal: controller.signal })
+    if (!response.ok) return empty
+    const body = await response.json() as { url?: string; slug?: string }
+    const url = String(body?.url || '').trim()
+    if (!/^https?:\/\//i.test(url)) return empty
+    return { url, slug: String(body?.slug || '').trim() }
+  } catch { return empty } finally { window.clearTimeout(timer) }
+}
+
 // الرئيسي بينشر الكودين: بيتحفظوا في مجلد البوابة، والبوابة بترجّعهم في /gateway/announce للفرع.
 export const publishCodes = (config = readSyncConfig()) => {
   if (typeof window === 'undefined' || !isMainDevice()) return
@@ -410,6 +438,8 @@ export const registerBranch = async (config = readSyncConfig()): Promise<{ ok: b
   saveSyncConfig({ ...config, branchName, currency, branchCode: usedCode, branchId: String(row.branch_id), ingestKey: String(row.ingest_key), serverBranchCode: String(row.branch_code || ''), menuSlug: String(row.menu_slug || config.menuSlug || ''), menuUrl: String(row.menu_url || config.menuUrl || '') })
   // الكودين اللي الموقع قبله بينشروا للفرع على الشبكة، عشان الفرع ما يبقاش معاه كود تاني.
   publishCodes()
+  // ونفس الشيء لرابط صفحة المنيو اللي رجع مع التسجيل.
+  publishMenuLink()
   // رابط الشكوى بيتجاب مرة واحدة بعد التسجيل، وبيفضل محفوظ على الجهاز عشان الفاتورة تطبع
   // حتى لو النت قطع. فشله ما بيوقفش التسجيل.
   void refreshComplaintLink()
@@ -461,6 +491,7 @@ export const registerNewRestaurant = async (config = readSyncConfig()): Promise<
     menuUrl: registered.menuUrl || config.menuUrl,
   })
   publishCodes()
+  publishMenuLink()
   // كود المطعم بيتحفظ عشان يظهر لصاحب المحل مرة واحدة مع زرار نسخ، وبعد ما يأكده بيتشال.
   writeJson(SHOP_CODE_NOTICE_KEY, { code: registered.shopCode, restaurant: registered.shopName || restaurantName, at: new Date().toISOString() })
   void refreshComplaintLink()
@@ -484,6 +515,9 @@ const ensureRegistered = async (config: SyncConfig): Promise<{ ok: boolean; mess
   if (device?.setupMode === 'new') return await registerNewRestaurant(config)
   return await registerBranch(config)
 }
+
+// نفس الخطوة، مكشوفة للشاشات اللي بتحتاج تسجّل الفرع عند الطلب (زي رابط المنيو).
+export const ensureBranchRegistered = async (): Promise<{ ok: boolean; message: string }> => ensureRegistered(readSyncConfig())
 
 // اسم بارامتر كود التنصيب في عقد register_branch. لو اللوحة سمّته غير كده، التغيير هنا وبس.
 export const INSTALL_CODE_PARAM = 'p_install_code'
@@ -797,7 +831,10 @@ export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ req
   if (menuSlug || menuUrl) {
     const current = readSyncConfig()
     if ((menuSlug && menuSlug !== current.menuSlug) || (menuUrl && menuUrl !== current.menuUrl)) {
-      saveSyncConfig({ ...current, menuSlug: menuSlug || current.menuSlug, menuUrl: menuUrl || current.menuUrl })
+      const next = { ...current, menuSlug: menuSlug || current.menuSlug, menuUrl: menuUrl || current.menuUrl }
+      saveSyncConfig(next)
+      // الأجهزة الفرعية بتطبع الكود من غير مفتاح رفع، فبينشروا الرابط هنا أول ما يوصل.
+      publishMenuLink(next)
     }
   }
   // رابط الشكوى: بنسأل عنه مع نفس السؤال الدوري لحد ما يوصل مرة واحدة، وبعدها بنسيبه.
@@ -1055,6 +1092,8 @@ export const startBranchSync = () => {
   // كل تشغيل: كود المحل وكود الفرع بينشروا للبوابة، فالفرع ياخدهم منها بدل ما يفضل بكود
   // من المثبّت أو بكود ولّده على نفسه.
   publishCodes()
+  // رابط صفحة المنيو اللي اتجاب قبل كده بينشر مع كل تشغيل، فجهاز فرعي اتضاف بعدين يلاقيه.
+  publishMenuLink()
   const timers: number[] = []
   let stopped = false
   const safe = (task: () => Promise<unknown>) => { void task().catch(() => { /* الفشل بيتسجل في الحالة */ }) }

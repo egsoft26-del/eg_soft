@@ -96,6 +96,10 @@ jobs:
       - name: Check the data wipe keeps the shop identity and the owner login
         run: node --experimental-strip-types --test scripts/data-wipe.test.mjs
 
+      # كود QR للمنيو: الورقة ما تطلعش بمكان كود فاضي، ولو مفيش رابط بتقول السبب بالعربي.
+      - name: Check the menu QR prints a real code or a real reason
+        run: node --experimental-strip-types --import ./scripts/harness/register-renderer-harness.mjs --test scripts/menu-qr-link.test.mjs
+
       # خدمة الواي فاي بقت أصناف عادية في الأوردر: حساب الشرائح والدقايق لازم يعدّي قبل البناء.
       - name: Check the WiFi slice maths
         run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs

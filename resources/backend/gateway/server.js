@@ -131,6 +131,19 @@ function tableQr() {
   }
 }
 
+// رابط صفحة منيو الفرع اللي الرئيسي جابه من اللوحة. الملف بيتقري مع كل طلب، فالفرع
+// بيطبع الكود أول ما الرئيسي ينشر الرابط.
+function menuLink() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(__dirname, 'menu-link.json'), 'utf8'));
+    const url = String(raw.url || '').trim();
+    if (!/^https?:\/\//i.test(url)) return { url: '', slug: '', at: '' };
+    return { url, slug: String(raw.slug || ''), at: String(raw.at || '') };
+  } catch {
+    return { url: '', slug: '', at: '' };
+  }
+}
+
 function identity() {
   return {
     name: 'egsoft-gateway',
@@ -713,6 +726,8 @@ const server = http.createServer(async (req, res) => {
     // أكواد طاولات الفرع اللي الرئيسي جابها من الموقع: الفرع بيرسم ورقة QR منها،
     // من غير أي مفتاح ولا طلب للموقع من جهاز الفرع.
     if (url.pathname === '/gateway/table-qr') return sendJson(res, 200, tableQr());
+    // رابط صفحة المنيو: الفرع بيطبعه من غير مفتاح رفع ولا طلب للموقع من جهازه.
+    if (url.pathname === '/gateway/menu-link') return sendJson(res, 200, menuLink());
     // صفحة بسيطة على العنوان نفسه: صاحب المحل لما يكتب عنوان الجهاز الرئيسي في المتصفح
     // كان بيشوف صفحة فاضية ويحسب إن الاتصال واقع. الصفحة دي بتقول إن الخدمة شغالة وبتعرض
     // اسم الجهاز وكود المحل، فالتأكد مابقتش محتاجة مسار طويل.

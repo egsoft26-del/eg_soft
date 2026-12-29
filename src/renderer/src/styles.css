@@ -1822,6 +1822,8 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .menu-qr { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d6dbe4; background: #fff; border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
 .menu-qr:disabled { opacity: .55; cursor: not-allowed; }
 .menu-hint-line { margin: 6px 0 0; font-size: 12px; color: #6b7686; }
+/* سبب واضح بالعربي بدل زرار مقفول من غير تفسير: رابط المنيو أو المنيو نفسه لسه ما وصلوش الموقع. */
+.menu-hint-error { color: #a12626; font-weight: 600; }
 
 /* نافذة طلب الطاولة: طلب واحد في المرة، فوق شاشة الكاشير، وبإجراء واحد واضح. */
 .table-order-overlay{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:120}

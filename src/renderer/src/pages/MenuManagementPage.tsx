@@ -3,7 +3,7 @@ import { QrCode } from 'lucide-react'
 import { markMenuDirty } from '../lib/menuPush'
 import { readSyncConfig } from '../lib/branchSync'
 import { pushBranchContacts } from '../lib/branchContacts'
-import { qrSvg } from '../lib/qr'
+import { ensureMenuLink, menuQrSheet, publicMenuState } from '../lib/menuQr'
 import MenuMaterialsPage from './MenuMaterialsPage'
 import MenuRecipesPage from './MenuRecipesPage'
 import MenuChargesPage from './MenuChargesPage'
@@ -334,6 +334,8 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
   const [tab, setTab] = useState<'menu' | 'materials' | 'recipes' | 'charges' | 'wifi'>('menu')
   const [reloadKey, setReloadKey] = useState(0)
   const [qrError, setQrError] = useState('')
+  const [qrNote, setQrNote] = useState('')
+  const [qrBusy, setQrBusy] = useState(false)
   // أرقام المطعم اللي بتظهر للعميل في صفحة طلب المنيو: بيتكتبوا هنا، وبيترفعوا
   // للوحة مع الحفظ، وصفحة العميل بتعرضهم لو الكاشير ما ردش على الطلب في 5 دقايق.
   const [contactMobile, setContactMobile] = useState('')
@@ -381,16 +383,40 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
   }
 
   // رابط صفحة المنيو من إعدادات الفرع (بييجي من اللوحة)، وكود QR بيتطبع على ورقة واحدة.
-  const menuLink = useMemo(() => { const config = readSyncConfig(); return { url: config.menuUrl, slug: config.menuSlug } }, [])
+  // الرابط بيوصل بعد فتح الشاشة كمان (البرنامج بيسأل اللوحة كل دقيقة)، فالقراءة بتتكرر
+  // بدل ما الرابط يفضل محبوس على أول قراءة.
+  const [menuLink, setMenuLink] = useState(() => { const config = readSyncConfig(); return { url: config.menuUrl, slug: config.menuSlug } })
+  useEffect(() => {
+    const read = () => { const config = readSyncConfig(); setMenuLink({ url: config.menuUrl, slug: config.menuSlug }) }
+    read()
+    const timer = window.setInterval(read, 5000)
+    return () => window.clearInterval(timer)
+  }, [])
+  // الطباعة بتمشي السلسلة كلها عند الطلب: تسجيل الفرع لو مش متسجل، سؤال اللوحة عن الرابط،
+  // ورفع المنيو لو الموقع لسه ما استلمهوش. لو خطوة وقفت، الورقة بتحمل سببها بالعربي.
   const printMenuQr = async () => {
-    setQrError('')
-    if (!menuLink.url) { setQrError('صفحة المنيو لسه ما اتظبطتش على الموقع، فمفيش كود يتطبع.'); return }
-    const contact = contactMobile.trim()
-    // الورقة بتتقري من بعيد: الكود كبير، والكلام اللي تحته بيقول إن العميل يقدر يطلب
-    // دليفري أو تيك أواي، ورقم المطعم لو حصلت مشكلة في الطلب.
-    const html = '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كود QR للمنيو</title><style>body{font-family:Arial,Tahoma,sans-serif;text-align:center;padding:24px}h1{font-size:26px;margin:0 0 6px}p{color:#444;margin:0 0 16px;font-size:16px}svg{width:320px;height:320px}small{display:block;margin-top:12px;color:#666;font-size:11px;word-break:break-all}b.phone{display:block;margin-top:14px;font-size:18px;direction:ltr}@page{size:A4;margin:12mm}</style></head><body><h1>امسح الكود واطلب من المنيو</h1><p>دليفري أو تيك أواي · منيو الفرع</p>' + qrSvg(menuLink.url, 320) + (contact ? '<b class="phone">' + contact + '</b>' : '') + '<small>' + menuLink.url + '</small></body></html>'
-    const result = await window.egsoft.printDocument(html)
-    if (!result.ok && !result.canceled) setQrError(result.message)
+    setQrError(''); setQrNote(''); setQrBusy(true)
+    try {
+      const link = await ensureMenuLink()
+      setMenuLink({ url: link.url, slug: link.slug })
+      const contact = contactMobile.trim()
+      if (!link.url) {
+        setQrError(link.reason)
+        const sheet = menuQrSheet({ url: '', reason: link.reason })
+        const printed = await window.egsoft.printDocument(sheet.html)
+        if (!printed.ok && !printed.canceled) setQrError(link.reason + ' — ' + printed.message)
+        return
+      }
+      // الورقة بتتقري من بعيد: الكود كبير، والكلام اللي تحته بيقول إن العميل يقدر يطلب
+      // دليفري أو تيك أواي، ورقم المطعم لو حصلت مشكلة في الطلب.
+      const sheet = menuQrSheet({ url: link.url, phone: contact })
+      const printed = await window.egsoft.printDocument(sheet.html)
+      if (!printed.ok && !printed.canceled) { setQrError(printed.message); return }
+      // الرابط لوحده مش كفاية: لو المنيو نفسه لسه ماوصلش الموقع، الكود بيفتح صفحة فاضية للعميل.
+      const published = await publicMenuState(link.slug)
+      if (published.ok) setQrNote('الكود اتطبع. امسحه بكاميرا الموبايل مرة قبل ما توزعه.')
+      else setQrError('الكود اتطبع، بس المنيو نفسه لسه مش منشور على الموقع: ' + published.message)
+    } finally { setQrBusy(false) }
   }
   return <div className="menu-workspace" dir="rtl">
     <header className="menu-workspace-header">
@@ -401,13 +427,15 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
         <button
           className="menu-qr"
           onClick={() => void printMenuQr()}
-          disabled={!menuLink.url}
-          title={menuLink.url ? 'طباعة كود QR لصفحة المنيو' : 'صفحة المنيو لسه ما اتظبطتش على الموقع'}
-        ><QrCode size={16}/> طباعة كود QR للمنيو</button>
+          disabled={qrBusy}
+          title={menuLink.url ? 'طباعة كود QR لصفحة المنيو' : 'بيجيب رابط صفحة المنيو من الموقع ويطبع الكود'}
+        ><QrCode size={16}/> {qrBusy ? 'بيتجهّز...' : 'طباعة كود QR للمنيو'}</button>
         <button className="menu-refresh" onClick={() => setReloadKey(x => x + 1)}><RefreshCw size={16}/> تحديث العرض</button>
       </div>
     </header>
-    {!menuLink.url && <div className="menu-hint-line">صفحة المنيو على الموقع لسه ما اتظبطتش للفرع ده. أول ما اللوحة تبعت رابط المنيو، الزرار ده بيشتغل لوحده.</div>}
+    {!menuLink.url && <div className="menu-hint-line">رابط صفحة المنيو لسه ماوصلش للجهاز ده. الزرار بيجوزه من الموقع لوحده، ولو فيه خطوة واقفة بيقولك هي إيه.</div>}
+    {qrError && <div className="menu-hint-line menu-hint-error" role="alert">{qrError}</div>}
+    {qrNote && <div className="menu-hint-line">{qrNote}</div>}
     <nav className="inventory-tabs menu-workspace-tabs">
       <button className={tab === 'menu' ? 'active' : ''} onClick={() => setTab('menu')}><Package size={15}/> المنيو</button>
       <button className={tab === 'materials' ? 'active' : ''} onClick={() => setTab('materials')}><Layers3 size={15}/> الخامات</button>

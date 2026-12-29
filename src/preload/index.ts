@@ -143,6 +143,8 @@ contextBridge.exposeInMainWorld('egsoft', {
   // /gateway/announce و/gateway/table-qr.
   publishCodes: (codes: { shopCode: string; branchCode: string }): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:codes-publish', codes),
   publishTableQr: (payload: { rows: { label: string; url: string; active: boolean }[]; changed: string[]; missing: string[] }): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:table-qr-publish', payload),
+  // رابط صفحة المنيو: الرئيسي بينشره للبوابة، والفرع بيقراه من /gateway/menu-link.
+  menuLinkPublish: (link: { url: string; slug: string }): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:menu-link-publish', link),
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }): Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }> => ipcRenderer.invoke('egsoft:identity-write', identity),
   setAutostart: (enabled: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:autostart-set', enabled),
   // بعد ما المالك يغيّر باسورده الأول: بنمسح علم «لسه أول مرة» عشان الباسورد ما يتعرضش تاني.
@@ -205,6 +207,7 @@ export type EgsoftBridge = {
   identityWrite: (identity: { deviceId?: string; branchCode?: string; machineId?: string }) => Promise<{ ok: boolean; identity: { deviceId: string; branchCode: string; createdAt: string } | null; message?: string }>
   publishCodes: (codes: { shopCode: string; branchCode: string }) => Promise<{ ok: boolean; message?: string }>
   publishTableQr: (payload: { rows: { label: string; url: string; active: boolean }[]; changed: string[]; missing: string[] }) => Promise<{ ok: boolean; message?: string }>
+  menuLinkPublish: (link: { url: string; slug: string }) => Promise<{ ok: boolean; message?: string }>
   setAutostart: (enabled: boolean) => Promise<{ ok: boolean }>
   ownerPasswordChanged: () => Promise<{ ok: boolean }>
   startupGateDone: () => Promise<{ ok: boolean }>

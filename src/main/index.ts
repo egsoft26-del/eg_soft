@@ -450,6 +450,22 @@ ipcMain.handle('egsoft:table-qr-publish', (_event, payload: { rows?: unknown[]; 
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
   }
 })
+// رابط صفحة المنيو اللي الرئيسي جابه من اللوحة: بيتحفظ في مجلد البوابة، والفرع بيقراه من
+// /gateway/menu-link ويطبع الكود بنفسه. الفرع مالوش مفتاح رفع ولا بيسأل الموقع.
+ipcMain.handle('egsoft:menu-link-publish', (_event, link: { url?: string; slug?: string }) => {
+  try {
+    const device = readInstallerDevice(dataRootPath())
+    if (device?.role === 'sub') return { ok: false, message: 'الجهاز الفرعي ما بينشرش رابط المنيو.' }
+    const url = String(link?.url || '').trim()
+    if (!/^https?:\/\//i.test(url)) return { ok: false, message: 'رابط المنيو مش مفهوم.' }
+    const dir = join(dataRootPath(), 'gateway')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'menu-link.json'), JSON.stringify({ url, slug: String(link?.slug || '').trim(), at: new Date().toISOString() }), 'utf8')
+    return { ok: true, message: '' }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+})
 ipcMain.handle('egsoft:identity-write', (_event, identity: { deviceId?: string; branchCode?: string; machineId?: string }) => {
   try {
     const file = identityPath()
