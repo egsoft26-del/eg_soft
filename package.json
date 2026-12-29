@@ -142,9 +142,9 @@
     "mac": {
       "icon": "build/icon.png"
     },
-    "artifactName": "${productName}-11.0.1-${arch}.${ext}",
+    "artifactName": "${productName}-11.0.2-${arch}.${ext}",
     "portable": {
-      "artifactName": "EG-SOFT-POS-portable-11.0.1.${ext}"
+      "artifactName": "EG-SOFT-POS-portable-11.0.2.${ext}"
     }
   },
   "author": "EG SOFT"
