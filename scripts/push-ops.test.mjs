@@ -221,3 +221,26 @@ test('جهاز فرعي ما بيرفعش درج ولا حضور على موقع
     globalThis.window.localStorage.removeItem('egsoft.device.role')
   }
 })
+
+test('الواي فاي في «أكثر الأصناف» سطر واحد بالدقايق: ترابيزتين ساعة + ساعة = 120 دقيقة', async () => {
+  const kept = data.order_items
+  data.order_items = [
+    // ترابيزة 1: ساعة في الشريحة الأولى، وترابيزة 2: ساعة في نفس الشريحة (سطرين لجلسين مختلفين)
+    { order_id: 'o1', product_id: null, product_name: 'واي فاي — الشريحة 1 (من 0 دقيقة)', quantity: 60, line_total: 60, wifi_slice_index: 1 },
+    { order_id: 'o2', product_id: null, product_name: 'واي فاي — الشريحة 1 (من 0 دقيقة)', quantity: 60, line_total: 60, wifi_slice_index: 1 },
+    { order_id: 'o1', product_id: null, product_name: 'شاي', quantity: 3, line_total: 45, wifi_slice_index: null },
+  ]
+  try {
+    sent.length = 0
+    assert.equal((await ingestHour(hour)).ok, true)
+    const top = calls('ingest_hourly_summary')[0].body.p_payload.top_items
+    const wifi = top.filter((row) => row.unit === 'دقيقة')
+    assert.equal(wifi.length, 1)
+    assert.equal(wifi[0].quantity, 120)
+    assert.equal(wifi[0].revenue, 120)
+    const tea = top.find((row) => row.name === 'شاي')
+    assert.deepEqual(tea, { product_id: '', name: 'شاي', category: '', quantity: 3, revenue: 45, unit: 'قطعة' })
+  } finally {
+    data.order_items = kept
+  }
+})
