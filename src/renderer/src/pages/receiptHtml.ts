@@ -92,6 +92,11 @@ export type CustomerReceiptInput = {
   driver?: { name: string; phone: string } | null
   /** رابط صفحة الشكوى بتاعة الفرع. هو ده اللي بيتحول لكود QR. */
   complaintUrl?: string
+  /** تاريخ يوم التشغيل بتاع الوردية (YYYY-MM-DD): سطر «تاريخ فحص البيع» فوق. */
+  businessDate?: string
+  /** معدل الخدمة والضريبة اللي بيتطبع جنب السطر (نسبة مئوية). */
+  serviceRate?: number
+  taxRate?: number
   /** جملة التذييل المختارة من الدورة. */
   footerLine?: string
 }
@@ -106,6 +111,8 @@ const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c)
   )
+
+const CAIRO_TZ = 'Africa/Cairo'
 
 const orderTypeLabel = (type: string) =>
   type === 'dine_in' ? 'صالة' : type === 'takeaway' ? 'تيك أواي' : 'دليفري'
@@ -223,7 +230,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   const socialAccounts = socialHtml(settings.social_accounts)
 
   const sections: Record<string, string> = {
-    header: `<header class="head"><strong>${esc(settings.place_name || input.restaurantName || 'المطعم')}</strong>${
+    header: `<header class="head"><strong class="shop-name">${esc(settings.place_name || input.restaurantName || 'المطعم')}</strong><div class="receipt-kind">فاتورة كاشير</div>${
       settings.place_number ? `<div>${esc(settings.place_number)}</div>` : ''
     }${
       settings.branch_name || input.branch?.name
@@ -242,35 +249,50 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
         ? `<div class="small tax">الرقم الضريبي: <span class="tax-num">${esc(settings.tax_number)}</span></div>`
         : ''
     }</header><div class="rule"></div>`,
-    order: `<section>${meta('نوع الطلب', orderTypeLabel(o.order_type))}${
+    // التصميم المعتمد: صندوق الطاولة (أفتح) وجنبه صندوق رقم الطلب (تقيل)، وتحته سطر
+    // «تاريخ فحص البيع» = تاريخ يوم التشغيل بتاع الوردية، مش تاريخ الجهاز.
+    order: `<section><div class="ticket-boxes">${
+      input.tableLabel ? `<div class="box light"><span>الطاولة</span><b>${esc(input.tableLabel.replace(/[^0-9]/g, '') || input.tableLabel)}</b></div>` : ''
+    }<div class="box heavy"><span>رقم الطلب</span><b>${esc(o.order_number)}</b></div></div>${
+      input.businessDate ? `<div class="sales-check">تاريخ فحص البيع (يوم العمل): ${esc(String(input.businessDate).slice(0, 10).replace(/-/g, '/'))}</div>` : ''
+    }${meta('نوع الطلب', orderTypeLabel(o.order_type))}${
       o.order_type === 'delivery' && input.driver?.name ? meta('اسم الطيار', input.driver.name) : ''
     }${o.order_type === 'delivery' && input.driver?.phone ? meta('رقم الطيار', input.driver.phone) : ''}${
-      input.tableLabel ? meta('الطاولة', input.tableLabel) : ''
-    }${meta('رقم الفاتورة', 'SH' + o.invoice_number)}${meta('رقم الطلب', o.order_number)}${meta(
-      'التاريخ',
-      createdAt.toLocaleDateString('ar-EG')
-    )}${meta('الوقت', createdAt.toLocaleTimeString('ar-EG'))}${meta(
+      meta('رقم الفاتورة', 'SH' + o.invoice_number)
+    }${meta(
       'الكاشير',
       input.cashierName || '—'
     )}${o.customer_name ? meta('العميل', o.customer_name) : ''}${
       o.customer_phone ? meta('الهاتف', o.customer_phone) : ''
     }${o.customer_address ? meta('العنوان', o.customer_address) : ''}</section><div class="rule"></div>`,
     items: `<table><colgroup><col><col style="width:${qtyWidth}px"><col style="width:${unitWidth}px"><col style="width:${totalWidth}px"></colgroup><thead><tr><th>الصنف</th><th>الكمية</th><th>سعر</th><th>الإجمالي</th></tr></thead><tbody>${rows}</tbody></table>`,
-    totals: `<section class="totals">${meta('المجموع', money(Number(o.subtotal)), true)}${
-      Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''
-    }${
-      // الواي فاي بقى سطور أصناف عادية في الفاتورة، والسطر ده للمبلغ القديم بس (أوردرات قبل التحديث).
-      Number(o.wifi_amount) > 0 ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''
-    }${
-      // أي سطر فلوس صفر أو مقفول مابيتطبعش خالص — مش 0.00.
-      Number(o.discount) > 0 ? meta('الخصم', money(Number(o.discount)), true) : ''
-    }${
-      Number(o.service_amount) > 0 && o.service_enabled !== false ? meta('الخدمة', money(Number(o.service_amount)), true) : ''
-    }${
-      Number(o.tax_amount) > 0 && o.tax_enabled !== false
-        ? meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)
-        : ''
-    }${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
+    totals: (() => {
+      const extras = Number(o.delivery_fee) > 0 || Number(o.wifi_amount) > 0 || Number(o.discount) > 0 ||
+        (Number(o.service_amount) > 0 && o.service_enabled !== false) || (Number(o.tax_amount) > 0 && o.tax_enabled !== false)
+      const count = (input.items || []).reduce((sum, item) => sum + Number(item.quantity || 0), 0)
+      return `<section class="totals">${
+        count > 0 ? meta('عدد الأصناف', String(count)) : ''
+      }${
+        // المجموع بيتطبع بس لما يكون فيه حاجة فوقه؛ لو هو هو الإجمالي مايتكررش.
+        extras ? meta('المجموع', money(Number(o.subtotal)), true) : ''
+      }${
+        Number(o.delivery_fee) > 0 ? meta('التوصيل', money(Number(o.delivery_fee)), true) : ''
+      }${
+        // الواي فاي بقى سطور أصناف عادية في الفاتورة، والسطر ده للمبلغ القديم بس (أوردرات قبل التحديث).
+        Number(o.wifi_amount) > 0 ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''
+      }${
+        // أي سطر فلوس صفر أو مقفول مابيتطبعش خالص — مش 0.00.
+        Number(o.discount) > 0 ? meta('الخصم', money(Number(o.discount)), true) : ''
+      }${
+        Number(o.service_amount) > 0 && o.service_enabled !== false
+          ? meta('الخدمة' + (Number(input.serviceRate) > 0 ? ' (' + Number(input.serviceRate) + '%)' : ''), money(Number(o.service_amount)), true)
+          : ''
+      }${
+        Number(o.tax_amount) > 0 && o.tax_enabled !== false
+          ? meta('ضريبة القيمة المضافة' + (Number(input.taxRate) > 0 ? ' (' + Number(input.taxRate) + '%)' : ''), money(Number(o.tax_amount)), true)
+          : ''
+      }${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`
+    })(),
     payment: `<section>${meta('طريقة الدفع', input.paymentMethods.join(' + ') || 'غير مسدد')}${meta(
       'المدفوع',
       money(paid),
@@ -279,7 +301,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     // جملة التذييل بقت من إعدادات صاحب المحل بس (footer_lines): مفيش جملة ثابتة في الكود.
     footer: `<footer class="footer">${input.footerLine ? `<div class="small">${esc(input.footerLine)}</div>` : ''}${
       qrOn
-        ? `<div class="qr">${complaintQrOn ? '<div class="qr-note">عندك شكوى؟ امسح الكود</div>' : ''}${
+        ? `<div class="qr">${complaintQrOn ? '<div class="qr-note">للشكاوى والاقتراحات: امسح الكود</div>' : ''}${
             qrBuilt.svg
           }</div>`
         : ''
@@ -289,7 +311,11 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
           ? `<div class="barcode">${barcodeSvg(settings.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)}</div>`
           : `<div class="small">${esc(settings.barcode_value)}</div>`
         : ''
-    }</footer>`,
+    }<div class="printed-at">${esc(
+      new Date().toLocaleDateString('en-CA', { timeZone: CAIRO_TZ }).replace(/-/g, '/')
+    )} - ${esc(
+      new Date().toLocaleTimeString('ar-EG', { timeZone: CAIRO_TZ, hour: '2-digit', minute: '2-digit' })
+    )}</div></footer>`,
   }
 
   const fontScale = is58 ? 1.3 : 1.6
@@ -445,6 +471,15 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
       margin-top: 12px;
       font-size: 0.95em;
     }
+    .shop-name { text-transform: uppercase; letter-spacing: 1px; }
+    .receipt-kind { font-size: 0.95em; margin-top: 2px; }
+    .ticket-boxes { display: flex; gap: 8px; margin: 8px 0 6px; }
+    .ticket-boxes .box { flex: 1; border: 1px solid #000; padding: 6px 4px; text-align: center; }
+    .ticket-boxes .box.heavy { border-width: 3px; }
+    .ticket-boxes .box span { display: block; font-size: 0.82em; }
+    .ticket-boxes .box b { display: block; font-size: 1.5em; }
+    .sales-check { text-align: center; font-size: 0.9em; margin: 4px 0 6px; }
+    .printed-at { margin-top: 8px; font-size: 0.95em; font-weight: 700; }
     .qr {
       display: table;
       border: 1px solid #000;

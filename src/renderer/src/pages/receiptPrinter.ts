@@ -193,7 +193,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     supabase
       .from('orders')
       .select(
-        'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,discount,total,paid_amount,customer_name,customer_phone,customer_address,delivery_driver_id,service_enabled,tax_enabled'
+        'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,discount,total,paid_amount,customer_name,customer_phone,customer_address,delivery_driver_id,service_enabled,tax_enabled,service_rate,tax_rate,business_day_id'
       )
       .eq('id', orderId)
       .single(),
@@ -268,8 +268,19 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   // وبيتحفظ على الجهاز، فلو النت قطع الفاتورة بتطبع بآخر رابط معروف.
   const complaintUrl = await resolveComplaintUrl()
 
+  // تاريخ يوم التشغيل بتاع الوردية: سطر «تاريخ فحص البيع» في التصميم المعتمد. لو الأوردر
+  // مالوش يوم تشغيل (أوردر قديم) السطر مابيتطبعش خالص.
+  let businessDate = ''
+  if (o.business_day_id) {
+    const day = await supabase.from('business_days').select('business_date').eq('id', o.business_day_id).maybeSingle()
+    businessDate = String(day.data?.business_date || '').slice(0, 10)
+  }
+
   const html = buildCustomerReceiptHtml({
     paperWidth: Number(printerEndpoint.paper_width),
+    businessDate,
+    serviceRate: Number(o.service_rate || 0),
+    taxRate: Number(o.tax_rate || 0),
     settings: receiptConfig,
     restaurantName: String(restaurant.data.name || ''),
     branch: branch.data ?? null,
