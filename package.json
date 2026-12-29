@@ -1,6 +1,6 @@
 {
   "name": "egsoft",
-  "version": "10.2.8",
+  "version": "11.0.0",
   "private": true,
   "description": "مطعم النخيل | EG SOFT Restaurant POS",
   "main": "out/main/index.js",
@@ -55,7 +55,8 @@
     "test:wifi-slices": "node --experimental-strip-types --test scripts/wifi-slices.test.mjs",
     "test:user-admin": "node --experimental-strip-types --test scripts/user-admin-messages.test.mjs",
     "test:category-clash": "node --experimental-strip-types --test scripts/category-clash.test.mjs",
-    "test:data-wipe": "node --experimental-strip-types --test scripts/data-wipe.test.mjs"
+    "test:data-wipe": "node --experimental-strip-types --test scripts/data-wipe.test.mjs",
+    "test:site-config": "node --experimental-strip-types --test scripts/site-config.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",
@@ -106,6 +107,10 @@
       {
         "from": "resources/egsoft-tools.bat",
         "to": "egsoft-tools.bat"
+      },
+      {
+        "from": "resources/connect-site.bat",
+        "to": "connect-site.bat"
       }
     ],
     "win": {
@@ -136,9 +141,9 @@
     "mac": {
       "icon": "build/icon.png"
     },
-    "artifactName": "${productName}-10.2.8-${arch}.${ext}",
+    "artifactName": "${productName}-11.0.0-${arch}.${ext}",
     "portable": {
-      "artifactName": "EG-SOFT-POS-portable-10.2.8.${ext}"
+      "artifactName": "EG-SOFT-POS-portable-11.0.0.${ext}"
     }
   },
   "author": "EG SOFT"

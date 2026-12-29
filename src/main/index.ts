@@ -1,6 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell , screen } from 'electron'
 import { isIP, Socket } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, startBackend } from './backend'
@@ -17,6 +17,7 @@ import { startInstallGate } from './installGate.ts'
 import { setOwnerSitePassword, type OwnerSitePasswordRequest } from './ownerSitePassword'
 import { mainConnectionStatus, rediscoverMain, runConnectionTest } from './connectionTest'
 import { readCachedServer, readPublishedAddress } from './mainAddress'
+import { checkSiteProject, readSiteConnection, siteConfigPaths, writeSiteConnection, type SiteConnection } from './siteConfig'
 import { readFirewallStatus } from './firewall'
 import { ensureGatewayRunning, GATEWAY_PORT, gatewayAutostartRegistered, gatewayProcessInfo, runGatewayOnlyMode } from './gateway-daemon'
 import { receiptPrintArgsProblem, sendReceiptToPrinter, type ReceiptPrintArgs } from './printer'
@@ -131,6 +132,11 @@ if (process.argv.includes('--owner-password-reset')) {
 // اختيار المثبّت: رئيسي ولا فرعي، والعنوان والمفتاح لو فرعي.
 // ده المصدر الوحيد للدور، وبيتقرا مرة واحدة بعد ما مجلد البيانات يتحدد.
 const installerDevice = readInstallerDevice(dataRootChoice.root)
+
+// وصلة الموقع (مشروع Supabase اللي البرنامج بيرفع عليه): ملف site.ini على الجهاز.
+// بيتقرا مرة واحدة عند التشغيل، والواجهة بتاخده جاهز عشان تبني الرفع من غير ما تلمس كود.
+const sitePaths = () => siteConfigPaths({ dataRoot: dataRootPath(), programData: process.env.ProgramData, installDir: dirname(process.execPath) })
+let siteConnection: SiteConnection = readSiteConnection(sitePaths())
 if (installerDevice) {
   console.warn('[config] installer device ' + installerDevice.role + ' from ' + installerDevice.source + (installerDevice.problem ? ' (' + installerDevice.problem + ')' : ''))
 }
@@ -356,6 +362,28 @@ ipcMain.on('egsoft:installer-device', (event) => {
   event.returnValue = installerDevice
     ? { role: installerDevice.role, url: installerDevice.url, key: installerDevice.key, link: installerDevice.link, branchName: installerDevice.branchName, currency: installerDevice.currency, restaurantName: installerDevice.restaurantName, branchCode: installerDevice.branchCode, restaurantCode: installerDevice.restaurantCode, setupMode: installerDevice.setupMode, problem: installerDevice.problem }
     : null
+})
+// وصلة الموقع: القراءة متزامنة لأن الواجهة بتستخدمها قبل أول رسم، والكتابة بتمر
+// من هنا عشان الشاشة و connect-site.bat يكتبوا نفس الملف وميتعارضوش أبدًا.
+ipcMain.on('egsoft:site-connection', (event) => {
+  event.returnValue = { url: siteConnection.url, key: siteConnection.key, source: siteConnection.source }
+})
+ipcMain.handle('egsoft:site-connection-check', (_event, url: string, key: string) => checkSiteProject(url, key))
+ipcMain.handle('egsoft:site-connection-save', async (_event, payload: { url?: string; key?: string; skipCheck?: boolean }) => {
+  const url = String(payload?.url || '')
+  const key = String(payload?.key || '')
+  if (!payload?.skipCheck) {
+    const check = await checkSiteProject(url, key)
+    if (!check.ok) return { ok: false, message: check.message, connection: siteConnection }
+  }
+  const saved = writeSiteConnection(sitePaths(), url, key)
+  if (saved.ok) {
+    siteConnection = saved.connection
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('egsoft:site-connection', siteConnection)
+    }
+  }
+  return saved
 })
 ipcMain.handle('egsoft:backend-state', () => backendState())
 ipcMain.handle('egsoft:backend-start', () => {

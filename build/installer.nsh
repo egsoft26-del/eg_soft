@@ -43,6 +43,13 @@ ShowInstDetails show
 ; إثبات كود التثبيت. المثبّت بيكتبه بعد ما يتأكد إن الكود صح، والبرنامج بيقراه عشان
 ; يعرف إن التسطيب ده حصل بالكود الصح (src/main/installProof.ts).
 !define EGSOFT_CODE_INI "$EgsoftDataDir\EGSOFT\install-code.ini"
+; مشروع الموقع (Supabase) اللي الفرع ده بيرفع عليه. المثبّت بيسأل عنه في صفحة،
+; وبيتكتب في نفس الملف اللي connect-site.bat وشاشة «إعدادات الجهاز» بيكتبوه،
+; فالتلاتة ما يختلفوش أبدًا (src/main/siteConfig.ts).
+!define EGSOFT_SITE_INI "$EgsoftDataDir\EGSOFT\site.ini"
+; المشروع الحالي: بيتعرض في الصفحة جاهز، ولو صاحب المحل ما غيّرش حاجة الفرع بيمشي عليه.
+!define EGSOFT_SITE_URL_DEFAULT "https://xwvkjeplbxwmgecxzhaj.supabase.co"
+!define EGSOFT_SITE_KEY_DEFAULT "sb_publishable_8aHsd5DnAks7qAY-aLQfzw_GsNS0f2x"
 
 ; الصفحة ومتغيّراتها ودوالها بتتبني في مثبّت البرنامج بس. بناء إلغاء التثبيت بيستخدم نفس الملف
 ; من غير ما يركّب الصفحة، فأي حاجة هنا بتتبقى كود ميت وNSIS بيحذّر منها (6010 و6001).
@@ -266,9 +273,11 @@ FunctionEnd
 
 ; صفحة بعد اختيار مجلد التثبيت.
 !macro customPageAfterChangeDir
-  ; خطوتين: نوع الجهاز، وبعده بيانات المطعم والفرع. الأكواد مش بتتكتب في أي واحدة منهم.
+  ; ثلاث خطوات: نوع الجهاز، بيانات المطعم والفرع، والمشروع اللي الفرع بيرفع عليه.
+  ; الأكواد مش بتتكتب في أي واحدة منهم.
   Page custom EgsoftRolePageCreate EgsoftRolePageLeave
   Page custom EgsoftDevicePageCreate EgsoftDevicePageLeave
+  Page custom EgsoftSitePageCreate EgsoftSitePageLeave
 !macroend
 
 ; ---------------------------------------------------------------------------------------------
@@ -709,6 +718,155 @@ Function EgsoftEnsureFirewallRule
   ; والبرنامج بيحاول تاني أول تشغيل لوحده.
   ExecShell "runas" "$TEMP\egsoft-firewall.cmd" "" SW_HIDE
   egsoft_firewall_end:
+FunctionEnd
+
+; ---------------------------------------------------------------------------------------------
+; صفحة مشروع الموقع: الفرع ده بيرفع بياناته على مشروع Supabase واحد.
+;
+; كل فروع المحل ممكن تبقى على نفس المشروع، أو كل فرع على مشروعه لوحده — الاختيار هنا.
+; الخانتين بيتعرضوا جاهزين بالمشروع الحالي، فلو مش عايز تغيّر حاجة كمّل على طول.
+;
+; اللي بيتكتب: C:\ProgramData\EGSOFT\site.ini — نفس الملف اللي connect-site.bat وشاشة
+; «إعدادات الجهاز» جوه البرنامج بيكتبوه (src/main/siteConfig.ts). مسح الخانتين معناه
+; «سيب المشروع الافتراضي اللي جوه النسخة»، والملف بيتشال ساعتها.
+;
+; الصفحة دي ما بتوقفش التسطيب أبدًا: أي قيمة ناقصة أو شكلها غلط بتترفض بخانتها بس.
+; ---------------------------------------------------------------------------------------------
+
+Var EgsoftSiteUrlLabel
+Var EgsoftSiteUrlInput
+Var EgsoftSiteKeyLabel
+Var EgsoftSiteKeyInput
+Var EgsoftSiteHint
+Var EgsoftSiteUrl
+Var EgsoftSiteKey
+
+; بيشيل المسافات من أول وآخر النص (لصق من المتصفح بيجيب مسافات كتير).
+Function EgsoftTrimSite
+  ; $0 = النص، بيرجع من غير مسافات في الطرفين
+  ${Do}
+    StrCpy $1 $0 1
+    ${If} $1 == " "
+      StrCpy $0 $0 "" 1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+  ${Do}
+    StrCpy $1 $0 "" -1
+    ${If} $1 == " "
+      StrCpy $0 $0 -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+FunctionEnd
+
+Function EgsoftSitePageCreate
+  Call EgsoftDataDirInit
+  ; المشروع المحفوظ من تسطيب سابق (ترقية): بنعرضه هو، وإلا المشروع الافتراضي.
+  StrCpy $EgsoftSiteUrl ""
+  StrCpy $EgsoftSiteKey ""
+  ReadINIStr $0 "${EGSOFT_SITE_INI}" "site" "url"
+  ${If} $0 != ""
+    StrCpy $EgsoftSiteUrl $0
+  ${EndIf}
+  ReadINIStr $0 "${EGSOFT_SITE_INI}" "site" "key"
+  ${If} $0 != ""
+    StrCpy $EgsoftSiteKey $0
+  ${EndIf}
+  ${If} $EgsoftSiteUrl == ""
+    StrCpy $EgsoftSiteUrl "${EGSOFT_SITE_URL_DEFAULT}"
+  ${EndIf}
+  ${If} $EgsoftSiteKey == ""
+    StrCpy $EgsoftSiteKey "${EGSOFT_SITE_KEY_DEFAULT}"
+  ${EndIf}
+
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+
+  GetDlgItem $0 $HWNDPARENT 1037
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:مشروع الموقع"
+  GetDlgItem $0 $HWNDPARENT 1038
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:الفرع ده بيرفع بياناته على مشروع Supabase واحد. سيبها زي ما هي لو كل الفروع على نفس المشروع."
+
+  ${NSD_CreateLabel} 0 0 100% 20u "رابط المشروع (Project URL). لو الفرع ده على مشروع لوحده، غيّر الرابط والمفتاح. مسح الخانتين معناه استخدام المشروع الافتراضي."
+  Pop $EgsoftSiteUrlLabel
+
+  ${NSD_CreateText} 0 22u 100% 12u "$EgsoftSiteUrl"
+  Pop $EgsoftSiteUrlInput
+
+  ${NSD_CreateLabel} 0 42u 100% 10u "المفتاح المنشور (publishable key)"
+  Pop $EgsoftSiteKeyLabel
+
+  ${NSD_CreateText} 0 52u 100% 12u "$EgsoftSiteKey"
+  Pop $EgsoftSiteKeyInput
+
+  ${NSD_CreateLabel} 0 72u 100% 24u "المفتاح ده هو المفتاح المنشور بس (sb_publishable_... أو anon). مفتاح الخدمة (service_role) مش بيستخدمه البرنامج. تقدر تغيّر المشروع بعد التسطيب من ملف connect-site.bat اللي جنب البرنامج."
+  Pop $EgsoftSiteHint
+
+  nsDialogs::Show
+FunctionEnd
+
+Function EgsoftSitePageLeave
+  ${NSD_GetText} $EgsoftSiteUrlInput $EgsoftSiteUrl
+  ${NSD_GetText} $EgsoftSiteKeyInput $EgsoftSiteKey
+
+  ; مسافات اللصق بتتشال من الطرفين.
+  StrCpy $0 $EgsoftSiteUrl
+  Call EgsoftTrimSite
+  StrCpy $EgsoftSiteUrl $0
+  StrCpy $0 $EgsoftSiteKey
+  Call EgsoftTrimSite
+  StrCpy $EgsoftSiteKey $0
+
+  ; مسح الخانتين = المشروع الافتراضي اللي جوه النسخة، ومفيش ملف بيتكتب.
+  ${If} $EgsoftSiteUrl == ""
+  ${AndIf} $EgsoftSiteKey == ""
+    Delete "${EGSOFT_SITE_INI}"
+    Return
+  ${EndIf}
+
+  ; https:// بتتضاف لو ناقصة، والسلاش في الآخر بيتشال.
+  StrCpy $1 $EgsoftSiteUrl 4
+  ${If} $1 != "http"
+    StrCpy $EgsoftSiteUrl "https://$EgsoftSiteUrl"
+  ${EndIf}
+  ${Do}
+    StrCpy $1 $EgsoftSiteUrl "" -1
+    ${If} $1 == "/"
+      StrCpy $EgsoftSiteUrl $EgsoftSiteUrl -1
+    ${Else}
+      ${ExitDo}
+    ${EndIf}
+  ${Loop}
+
+  ; فحص بسيط للشكل: رابط فيه نقطة، ومفتاح طويل بما يكفي.
+  StrCpy $1 $EgsoftSiteUrl 8
+  ${If} $1 != "https://"
+  ${AndIf} $1 != "http:///"
+    ${If} $1 != "http:// "
+      StrCpy $2 $EgsoftSiteUrl 7
+      ${If} $2 != "http://"
+        MessageBox MB_OK|MB_ICONEXCLAMATION "الرابط لازم يبدأ بـ https:// ويكون عنوان مشروع زي https://abcdefgh.supabase.co"
+        Abort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  StrLen $1 $EgsoftSiteKey
+  ${If} $1 < 20
+    MessageBox MB_OK|MB_ICONEXCLAMATION "المفتاح المنشور ناقص. الصقه كامل من Project Settings > API keys، أو امسح الخانتين لاستخدام المشروع الافتراضي."
+    Abort
+  ${EndIf}
+
+  CreateDirectory "${EGSOFT_DIR}"
+  Delete "${EGSOFT_SITE_INI}"
+  WriteINIStr "${EGSOFT_SITE_INI}" "site" "url" "$EgsoftSiteUrl"
+  WriteINIStr "${EGSOFT_SITE_INI}" "site" "key" "$EgsoftSiteKey"
 FunctionEnd
 
 !macro customInstall

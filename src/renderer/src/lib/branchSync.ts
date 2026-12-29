@@ -299,8 +299,21 @@ export const saveBranchCode = async (code: string): Promise<SyncConfig> => {
   return readSyncConfig()
 }
 
-export const syncEndpoint = (config = readSyncConfig()) => (config.urlOverride || SYNC_DEFAULTS.url || '').replace(/\/+$/, '')
-export const syncKey = (config = readSyncConfig()) => config.keyOverride || SYNC_DEFAULTS.key || ''
+// وصلة الموقع اللي على الجهاز (ملف site.ini، بيتكتب من connect-site.bat أو من شاشة الجهاز)
+// بتقدّم على أي حاجة تانية: صاحب المحل لما يظبط مشروع، كل الأجهزة بترفع عليه.
+// وبعدها الإعداد القديم اللي على الجهاز، وأخيرًا الافتراضي اللي جوه النسخة.
+const siteConnection = () => {
+  try { return window.egsoft?.siteConnection || { url: '', key: '', source: '' } } catch { return { url: '', key: '', source: '' } }
+}
+
+export const syncEndpoint = (config = readSyncConfig()) => {
+  const file = siteConnection()
+  return String(file.url || config.urlOverride || SYNC_DEFAULTS.url || '').replace(/\/+$/, '')
+}
+export const syncKey = (config = readSyncConfig()) => {
+  const file = siteConnection()
+  return file.key || config.keyOverride || SYNC_DEFAULTS.key || ''
+}
 export const syncConfigured = (config = readSyncConfig()) => Boolean(syncEndpoint(config) && syncKey(config) && config.shopCode)
 
 export const readSyncState = (): SyncState => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Printer, RefreshCw, Save, Server, ShieldAlert, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
-import { ensureBranchIdentity, readSyncConfig, readSyncState, registerBranch, saveBranchCode, saveSyncConfig, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
+import { ensureBranchIdentity, readSyncConfig, readSyncState, registerBranch, saveBranchCode, saveSyncConfig, syncConfigured, syncEndpoint, syncNow, syncRegistered } from '../lib/branchSync'
 import RestaurantNameCard from '../components/RestaurantNameCard'
 import ShopScreensCard from '../components/ShopScreensCard'
 import { formatBusinessDate } from '../lib/businessDay'
@@ -76,6 +76,11 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void; is
   const [syncState, setSyncState] = useState(() => readSyncState())
   const [syncBusy, setSyncBusy] = useState(false)
   const [syncAdvanced, setSyncAdvanced] = useState(false)
+  // المشروع المتصل (ملف site.ini): نفس الملف اللي connect-site.bat بيكتبه.
+  const [siteUrl, setSiteUrl] = useState(() => window.egsoft?.siteConnection?.url || '')
+  const [siteKey, setSiteKey] = useState(() => window.egsoft?.siteConnection?.key || '')
+  const [siteBusy, setSiteBusy] = useState(false)
+  const [siteMessage, setSiteMessage] = useState('')
 
   // كود الفرع بيتثبت عند أول تشغيل، وبعد التسجيل بيبقى للقراءة بس.
   useEffect(() => { void ensureBranchIdentity().then(next => setSync(next)) }, [])
@@ -96,6 +101,21 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void; is
     }
     void load()
   }, [])
+
+  // حفظ المشروع المتصل: بيفحص المشروع الأول (طلب رخيص)، وبعدها بيكتب الملف.
+  // لو المشروع مش راد (نت مقطوع مثلًا) بيقدر يحفظ برضه بعد ما يشوف السبب.
+  const saveSite = async (skipCheck = false) => {
+    if (!window.egsoft?.saveSiteConnection) return
+    setSiteBusy(true)
+    setSiteMessage('')
+    try {
+      const result = await window.egsoft.saveSiteConnection({ url: siteUrl, key: siteKey, skipCheck })
+      if (!result.ok) { setSiteMessage(result.message); return }
+      setSiteUrl(result.connection.url)
+      setSiteKey(result.connection.key)
+      setSiteMessage('اتحفظ. البرنامج بيرفع على ' + result.connection.url + ' من أول رفع جاي.')
+    } finally { setSiteBusy(false) }
+  }
 
   const lanAddress = info?.addresses.find(entry => /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(entry.address))?.address || ''
   // الاسم هو الأساس في كود الاتصال، والعنوان الرقمي احتياطي.
@@ -352,8 +372,19 @@ export default function DevicesSettingsPage({ onBack }: { onBack: () => void; is
       {/* الإعدادات التقنية مخفية: صاحب المحل مش المفروض يشوف عنوان قاعدة بيانات ولا مفتاح. */}
       <button type="button" className="devices-advanced-toggle" onClick={() => setSyncAdvanced(value => !value)}>{syncAdvanced ? 'إخفاء الإعدادات المتقدمة' : 'إعدادات متقدمة'}</button>
       {syncAdvanced && <>
-        <div className="devices-field"><label>عنوان اللوحة (URL)</label><input dir="ltr" value={sync.urlOverride} onChange={e => setSync(old => ({ ...old, urlOverride: e.target.value }))} placeholder="https://xxxx.supabase.co"/></div>
-        <div className="devices-field"><label>المفتاح المنشور (publishable)</label><input dir="ltr" value={sync.keyOverride} onChange={e => setSync(old => ({ ...old, keyOverride: e.target.value }))} placeholder="المفتاح المنشور للمشروع"/></div>
+        {/* المشروع المتصل: مصدر واحد (ملف site.ini) بيكتبه connect-site.bat أو الخانات دي. */}
+        <div className="devices-summary">
+          <div><small>المشروع المتصل</small><b dir="ltr">{siteUrl || syncEndpoint() || 'المشروع الافتراضي اللي جوه النسخة'}</b></div>
+          <div><small>المصدر</small><b>{window.egsoft?.siteConnection?.source ? 'ملف إعداد على الجهاز' : 'الافتراضي'}</b></div>
+        </div>
+        <div className="devices-field"><label>رابط المشروع (Supabase URL)</label><input dir="ltr" value={siteUrl} onChange={e => setSiteUrl(e.target.value)} placeholder="https://xxxx.supabase.co"/></div>
+        <div className="devices-field"><label>المفتاح المنشور (publishable)</label><input dir="ltr" value={siteKey} onChange={e => setSiteKey(e.target.value)} placeholder="sb_publishable_..."/></div>
+        <div className="devices-actions">
+          <button type="button" className="printer-test" onClick={() => void saveSite(false)} disabled={siteBusy}>{siteBusy ? 'بفحص المشروع...' : 'حفظ وفحص المشروع'}</button>
+          {siteMessage && <button type="button" className="devices-advanced-toggle" onClick={() => void saveSite(true)} disabled={siteBusy}>احفظ من غير فحص</button>}
+        </div>
+        {siteMessage && <div className="devices-error">{siteMessage}</div>}
+        <small className="devices-hint">نفس الحاجة تقدر تعملها من ملف connect-site.bat اللي جنب البرنامج، والاتنين بيكتبوا نفس الملف. مفتاح الخدمة (service) مش موجود في التطبيق ومش المفروض يتكتب هنا.</small>
         {syncRegistered(sync) ? null : <div className="devices-field"><label>كود التنصيب (لو الموقع طلبه)</label><input dir="ltr" value={sync.installCode} onChange={e => setSync(old => ({ ...old, installCode: e.target.value.toUpperCase() }))} placeholder="اتركه فاضي لو مش معاك"/><small className="devices-hint">الموقع بيديك الكود ده لما تضيف الفرع عليه. لو الفرع مش محتاج كود، سيبه فاضي.</small></div>}
         <small className="devices-hint">العنوان والمفتاح بيتحطوا وقت بناء النسخة، والرفع ما بيشتغلش غير لو موجودين. مفتاح الخدمة (service) مش موجود في التطبيق ومش المفروض يتكتب هنا.</small>
         {syncRegistered(sync) ? null : <>

@@ -82,6 +82,11 @@ const installerDevice = ((): InstallerDevice | null => {
 })()
 // العنوان اللي الفرع وصله آخر مرة (بالاسم أو بالمسح). بيقدّم على العنوان اللي في الكود،
 // عشان لو الراوتر غيّر عنوان الجهاز الرئيسي الفرع يفتح على العنوان الجديد من غير إعادة تثبيت.
+// وصلة الموقع: رابط مشروع Supabase والمفتاح المنشور، من ملف site.ini اللي جنب البرنامج
+// (بيتكتب من connect-site.bat أو من شاشة الجهاز). متزامنة لأن الرفع بيتبني عليها.
+const siteConnection = ((): { url: string; key: string; source: string } => {
+  try { return (ipcRenderer.sendSync('egsoft:site-connection') as { url: string; key: string; source: string }) || { url: '', key: '', source: '' } } catch { return { url: '', key: '', source: '' } }
+})()
 const resolvedServer = ((): { url: string; key: string; shopId: string } | null => {
   try { return (ipcRenderer.sendSync('egsoft:resolved-server') as { url: string; key: string; shopId: string } | null) || null } catch { return null }
 })()
@@ -158,6 +163,15 @@ contextBridge.exposeInMainWorld('egsoft', {
   firewallStatus: (): Promise<FirewallStatus> => ipcRenderer.invoke('egsoft:firewall-status'),
   firewallApply: (): Promise<FirewallStatus> => ipcRenderer.invoke('egsoft:firewall-apply'),
   installerDevice,
+  // المشروع المتصل: القراءة من الملف، والكتابة بتمر بالعملية الرئيسية (نفس الملف اللي الـ.bat بيكتبه).
+  siteConnection,
+  saveSiteConnection: (payload: { url: string; key: string; skipCheck?: boolean }): Promise<{ ok: boolean; message: string; connection: { url: string; key: string; source: string } }> => ipcRenderer.invoke('egsoft:site-connection-save', payload),
+  checkSiteConnection: (url: string, key: string): Promise<{ ok: boolean; message: string; status: number }> => ipcRenderer.invoke('egsoft:site-connection-check', url, key),
+  onSiteConnection: (callback: (value: { url: string; key: string; source: string }) => void) => {
+    const listener = (_event: unknown, value: { url: string; key: string; source: string }) => callback(value)
+    ipcRenderer.on('egsoft:site-connection', listener)
+    return () => ipcRenderer.removeListener('egsoft:site-connection', listener)
+  },
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
   // نسخة يوم التشغيل: بتتاخد بعد الإقفال، باسم تاريخ اليوم، ومرة واحدة لكل يوم.
@@ -217,6 +231,10 @@ export type EgsoftBridge = {
   firewallStatus: () => Promise<FirewallStatus>
   firewallApply: () => Promise<FirewallStatus>
   installerDevice: InstallerDevice | null
+  siteConnection: { url: string; key: string; source: string }
+  saveSiteConnection: (payload: { url: string; key: string; skipCheck?: boolean }) => Promise<{ ok: boolean; message: string; connection: { url: string; key: string; source: string } }>
+  checkSiteConnection: (url: string, key: string) => Promise<{ ok: boolean; message: string; status: number }>
+  onSiteConnection: (callback: (value: { url: string; key: string; source: string }) => void) => () => void
   backendState: () => Promise<BackendSnapshot>
   backendStart: () => Promise<BackendSnapshot>
   onBackendProgress: (callback: (state: BackendSnapshot) => void) => () => void
