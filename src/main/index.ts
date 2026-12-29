@@ -694,6 +694,21 @@ ipcMain.handle('egsoft:backup-preview-open', async (_event, name: string) => {
 ipcMain.handle('egsoft:backup-preview-day', async (_event, token: string, dayId: string) => readBackupPreviewDay(String(token || ''), String(dayId || '')))
 ipcMain.handle('egsoft:backup-preview-close', async (_event, token: string) => closeBackupPreview(String(token || '')))
 
+// نسخة واحدة بس من البرنامج: دوسة تانية على أيقونة البرنامج بترجّع النافذة المفتوحة
+// للمقدمة بدل ما تفتح نسخة تانية على نفس قاعدة البيانات ونفس الطابعات.
+const singleInstanceLock = app.requestSingleInstanceLock()
+if (!singleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows().find(candidate => !candidate.isDestroyed())
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    if (!win.isVisible()) win.show()
+    win.focus()
+  })
+}
+
 app.whenReady().then(async () => {
   // ويندوز ميعتبرش العملية دي «في الخلفية» ويتعامل معاها على إنها واقفة.
   keepProcessRunning()

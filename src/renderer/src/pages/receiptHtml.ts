@@ -73,6 +73,9 @@ export type ReceiptOrder = {
   customer_name?: string | null
   customer_phone?: string | null
   customer_address?: string | null
+  /** الخدمة والضريبة مفعّلة على الأوردر ولا لأ: السطر بيتطبع بس لو مفعّل وقيمته أكبر من صفر. */
+  service_enabled?: boolean
+  tax_enabled?: boolean
 }
 
 export type CustomerReceiptInput = {
@@ -258,11 +261,16 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     }${
       // الواي فاي بقى سطور أصناف عادية في الفاتورة، والسطر ده للمبلغ القديم بس (أوردرات قبل التحديث).
       Number(o.wifi_amount) > 0 ? meta('الواي فاي', money(Number(o.wifi_amount)), true) : ''
-    }${meta('الخصم', money(Number(o.discount)), true)}${meta('الخدمة', money(Number(o.service_amount)), true)}${meta(
-      'ضريبة القيمة المضافة',
-      money(Number(o.tax_amount)),
-      true
-    )}${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
+    }${
+      // أي سطر فلوس صفر أو مقفول مابيتطبعش خالص — مش 0.00.
+      Number(o.discount) > 0 ? meta('الخصم', money(Number(o.discount)), true) : ''
+    }${
+      Number(o.service_amount) > 0 && o.service_enabled !== false ? meta('الخدمة', money(Number(o.service_amount)), true) : ''
+    }${
+      Number(o.tax_amount) > 0 && o.tax_enabled !== false
+        ? meta('ضريبة القيمة المضافة', money(Number(o.tax_amount)), true)
+        : ''
+    }${meta('الإجمالي', money(total), true, 'grand')}</section><div class="rule"></div>`,
     payment: `<section>${meta('طريقة الدفع', input.paymentMethods.join(' + ') || 'غير مسدد')}${meta(
       'المدفوع',
       money(paid),
