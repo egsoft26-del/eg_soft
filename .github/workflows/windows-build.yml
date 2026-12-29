@@ -1,0 +1,230 @@
+# بناء مثبّت الويندوز على GitHub: كل مرة بتشتغل، بتطلّع ملف .exe جاهز للتحميل.
+# الأسرار (بيئة البناء) بتتحط في Settings → Secrets and variables → Actions:
+#   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
+# ومفيش أي سر في المستودع.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [local-stack, feat/portable-setup]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The lockfile is generated on Linux, and npm will not then install the
+      # Windows build of rollup, which the build needs. Start clean instead.
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          Remove-Item package-lock.json -ErrorAction SilentlyContinue
+          Remove-Item node_modules -Recurse -Force -ErrorAction SilentlyContinue
+          npm install --no-audit --no-fund
+
+      # البرنامج بياخد عنوان المشروع ومفتاحه من بيئة البناء وقت البناء نفسه.
+      - name: Write the build environment
+        shell: pwsh
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if (-not $env:VITE_SUPABASE_URL -or -not $env:VITE_SUPABASE_PUBLISHABLE_KEY) {
+            Write-Host 'A build secret is missing. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in Settings -> Secrets -> Actions.'
+            exit 1
+          }
+          "VITE_SUPABASE_URL=$env:VITE_SUPABASE_URL" | Set-Content -Encoding utf8 .env
+          "VITE_SUPABASE_PUBLISHABLE_KEY=$env:VITE_SUPABASE_PUBLISHABLE_KEY" | Add-Content -Encoding utf8 .env
+
+      # The database binaries do not change between builds, so keep them: the
+      # download is 386 MB and takes minutes.
+      - name: Cache the database binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            resources/backend/pgsql
+            resources/backend/bin
+          # النسخة r2: الكاش القديم كان ممكن يحتفظ بتنزيل ناقص (libpq.dll مش موجود)،
+          # فالمفتاح الجديد بيجبر تنزيل سليم مرة واحدة وبعدها يتخزن.
+          key: pg-17.12.2-postgrest-12.2.12-r2
+
+      # فحص أمني ثابت: أي جدول جديد من غير RLS أو أي صلاحية متدية لـ anon تفشّل البناء.
+      - name: Check the schema for missing row-level security
+        run: node scripts/check-schema.mjs
+
+      # مقاطع الصوت الاحترافي هي الصوت الوحيد لإعلان الريسيبشن: مقطع ناقص = إعلان ناقص.
+      - name: Check the recorded announcement clips
+        run: node scripts/check-announcer-clips.mjs
+
+      # الخانات اللي مش بتاخد كتابة: البرنامج ما بيفتحش أي صندوق رسالة من النظام (ده اللي
+      # بيكسر التركيز على ويندوز)، وكل نافذة بتفتح بتمسك التركيز والكتابة.
+      - name: Check the app never opens a native message box
+        run: |
+          node --experimental-strip-types --test scripts/native-dialogs.test.mjs
+          node --experimental-strip-types --test scripts/window-focus.test.mjs
+
+      # الجهاز الفرعي مالوش أي دعوة برفع بيانات الفرع: الكارت بيتشال من شاشته، وما بيعملش
+      # تسجيل ولا رفع على الموقع، وكود المحل بتاعه بييجي من الجهاز الرئيسي.
+      - name: Check a sub device never uploads branch data
+        run: |
+          node --experimental-strip-types --test scripts/sub-device-branch-upload.test.mjs
+          node --experimental-strip-types --test scripts/device-role-network.test.mjs
+
+      # الفرع اللي مش قادر يوصل للرئيسي: الشاشة لازم تقول الخطوة اللي وقفت بالعربي،
+      # مش «تعذر تحميل قائمة المستخدمين. تأكد من الاتصال بقاعدة البيانات». الاختبار ده
+      # بيشغّل البوابة الحقيقية محليًا ويعدّي على كل حالات الفشل.
+      - name: Check the sub device names the failing step
+        run: npm run test:sub-connection
+
+      # رقم الإصدار اللي في اسم الملف لازم يطابق اللي جوه البرنامج.
+      - name: Check the version name
+        run: node scripts/check-version.mjs
+
+      # شاشة المستخدمين لازم تقول السبب الحقيقي (اسم متاخد) مش «تعذر الاتصال».
+      - name: Check the users screen reports the real reason
+        run: node --experimental-strip-types --test scripts/user-admin-messages.test.mjs
+
+      # اسم القسم متسجل مرة واحدة على مستوى المطعم كله: لو الاسم موجود في بارتيشن تاني،
+      # الشاشة لازم تقول مكانه وتقترح نقله بدل الرسالة العامة «فيه سجل بنفس البيانات».
+      - name: Check the section name clash is explained before saving
+        run: node --experimental-strip-types --test scripts/category-clash.test.mjs
+
+      # تصفير البيانات: الجداول والعلاقات بتفضل، وكل الصفوف بتتمسح ما عدا هوية المطعم والفرع
+      # ورخصة الجهاز وحساب المالك وإعدادات البرنامج.
+      - name: Check the data wipe keeps the shop identity and the owner login
+        run: node --experimental-strip-types --test scripts/data-wipe.test.mjs
+
+      # كود QR للمنيو: الورقة ما تطلعش بمكان كود فاضي، ولو مفيش رابط بتقول السبب بالعربي.
+      - name: Check the menu QR prints a real code or a real reason
+        run: node --experimental-strip-types --import ./scripts/harness/register-renderer-harness.mjs --test scripts/menu-qr-link.test.mjs
+
+      # خدمة الواي فاي بقت أصناف عادية في الأوردر: حساب الشرائح والدقايق لازم يعدّي قبل البناء.
+      - name: Check the WiFi slice maths
+        run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs
+
+      # الجلسة اللي بتتوقف مؤقتًا: العداد بيقف، والوقت الواقف مايتحسبش، والتشغيل التاني بيكمّل من آخر دقيقة.
+      - name: Check a paused WiFi session keeps its remaining time
+        run: node --experimental-strip-types --test scripts/wifi-pause.test.mjs
+
+      # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
+      # وبعدها electron-vite build، وبعدها electron-builder.
+      # كل أمر في خطوة لوحده: PowerShell بيكمّل بعد ما أمر يفشل، فلو النت وقع
+      # وPostgreSQL ما نزلش، البناء كان بيكمل ويطلع إنستولر ناقص الداتابيز.
+      - name: Download the database files
+        run: npm run fetch-backend
+
+      - name: Build the Windows installer
+        run: |
+          npx electron-vite build
+          npx electron-builder --win --x64 --publish never
+
+      # The database layer is the part that has never run on a real machine, and
+      # every install failure so far came from it. This actually starts it on
+      # Windows and fails the build if any of it does not work.
+      - name: Prove the database layer runs on Windows
+        shell: pwsh
+        run: |
+          $backend = "dist\win-unpacked\resources\backend"
+          $pg = Join-Path $backend "pgsql\bin"
+          $bin = Join-Path $backend "bin"
+
+          if (-not (Test-Path (Join-Path $bin "libpq.dll"))) { throw "libpq.dll is not next to postgrest.exe" }
+          if (-not (Test-Path (Join-Path $bin "postgrest.exe"))) { throw "postgrest.exe is missing" }
+          if (-not (Test-Path (Join-Path $pg "initdb.exe"))) { throw "initdb.exe is missing" }
+
+          Write-Host "postgrest --version"
+          & (Join-Path $bin "postgrest.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "postgrest.exe did not run, exit $LASTEXITCODE (missing library)" }
+
+          Write-Host "postgres --version"
+          & (Join-Path $pg "postgres.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "postgres.exe did not run, exit $LASTEXITCODE" }
+
+          $root = Join-Path $env:RUNNER_TEMP "pgsmoke"
+          Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $data = Join-Path $root "data"
+
+          Write-Host "initdb"
+          & (Join-Path $pg "initdb.exe") -D $data -U postgres -A trust -E UTF8 --no-locale | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "initdb failed, exit $LASTEXITCODE" }
+
+          Write-Host "starting postgres on 5599"
+          & (Join-Path $pg "pg_ctl.exe") -D $data -o "-p 5599" -l (Join-Path $root "pg.log") -w start
+          if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $root "pg.log") -Tail 40; throw "postgres did not start" }
+
+          $conf = Join-Path $root "postgrest.conf"
+          @(
+            "db-uri = `"postgres://postgres@127.0.0.1:5599/postgres`"",
+            "db-schemas = `"public`"",
+            "db-anon-role = `"postgres`"",
+            "jwt-secret = `"smoke-test-secret`"",
+            "server-host = `"127.0.0.1`"",
+            "server-port = 5598"
+          ) | Set-Content -Encoding utf8 $conf
+
+          Write-Host "starting postgrest on 5598"
+          $proc = Start-Process -FilePath (Join-Path $bin "postgrest.exe") -ArgumentList $conf -PassThru -RedirectStandardError (Join-Path $root "postgrest.err") -RedirectStandardOutput (Join-Path $root "postgrest.out")
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 500
+            try {
+              $r = Invoke-WebRequest -Uri "http://127.0.0.1:5598/" -UseBasicParsing -TimeoutSec 2
+              $ok = $true
+              break
+            } catch {
+              if ($proc.HasExited) { break }
+            }
+          }
+          if (-not $ok) {
+            Write-Host "--- postgrest stderr"; Get-Content (Join-Path $root "postgrest.err") -Tail 40
+            & (Join-Path $pg "pg_ctl.exe") -D $data -m immediate stop | Out-Null
+            throw "postgrest did not answer on 5598"
+          }
+          Write-Host "database layer answered on 5598"
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          & (Join-Path $pg "pg_ctl.exe") -D $data -m immediate stop | Out-Null
+
+      - name: Show what was built
+        shell: pwsh
+        run: Get-ChildItem dist -File | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,1)}} | Format-Table -AutoSize
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: egsoft-pos-windows
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+          if-no-files-found: error
+
+      # لينك تحميل دائم: أحدث بناء للخط اللي عليه البرنامج اللي الناس بتستخدمه
+      # (local-stack) هو دايمًا https://github.com/<owner>/<repo>/releases/latest
+      # وخط 11 (feat/portable-setup) ليه وسومه هو (portable-…) فمابياخدش علامة «latest»
+      # ومابيدهسش لينك الخط التاني.
+      - name: Publish the installer
+        if: github.ref == 'refs/heads/local-stack' || github.ref == 'refs/heads/feat/portable-setup'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $portable = ($env:GITHUB_REF -eq 'refs/heads/feat/portable-setup')
+          $prefix = if ($portable) { 'portable-' } else { 'build-' }
+          $tag = $prefix + (Get-Date -Format 'yyyyMMdd-HHmm')
+          # --target $env:GITHUB_SHA: من غيره الوسم بيتحط على آخر كوميت في الفرع الافتراضي،
+          # والريلز بيبان إنه جاي من كوميت مش اللي اتبني فعلاً.
+          $common = @($tag) + @(Get-ChildItem dist/*.exe | ForEach-Object FullName) + @(Get-ChildItem dist/*.blockmap -ErrorAction SilentlyContinue | ForEach-Object FullName)
+          if ($portable) {
+            gh release create @common --title "EG SOFT POS portable $tag" --notes "Portable line (11.x) Windows installer, built from the latest push." --target $env:GITHUB_SHA
+          } else {
+            gh release create @common --title "EG SOFT POS $tag" --notes "Windows installer, built from the latest push." --target $env:GITHUB_SHA --latest
+          }

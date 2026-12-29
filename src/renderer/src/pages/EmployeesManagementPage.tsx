@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput, normalizeIntegerInput } from '../lib/numbers'
+import { printHeaderName } from '../lib/restaurantName'
+import { askConfirm } from '../lib/dialogs'
 
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
+// بيانات الراتب وعمولة الطيار مش في جدول الموظفين نفسه للـAPI: السكيما بتقفل الأعمدة دي
+// وبتفتحها بس لصاحب المحل من خلال واجهات مخصصة. فالحقول دي بتيجي اختيارية، وبتظهر
+// وتتحفظ بس للمستخدم اللي معاه صلاحية الراتب.
 type Employee = {
   id: string; employee_type: 'employee' | 'driver' | 'external_driver'; employee_code: string | null; name: string; job_title: string; department: string | null;
-  phone: string | null; landline: string | null; address: string | null; base_salary: number; delivery_commission_per_order: number;
-  overtime_hour_rate: number; shortage_hour_rate: number; shift_start: string | null; shift_end: string | null; shift_hours: number;
-  break_minutes: number; grace_minutes: number; hire_date: string | null; branch_id: string | null;
+  phone: string | null; landline: string | null; address: string | null; base_salary?: number; delivery_commission_per_order?: number;
+  overtime_hour_rate?: number; shortage_hour_rate?: number; shift_start?: string | null; shift_end?: string | null; shift_hours?: number;
+  break_minutes?: number; grace_minutes?: number; hire_date: string | null; branch_id: string | null;
   emergency_contact_name: string | null; emergency_contact_phone: string | null; notes: string | null; is_active: boolean
 }
 type Branch = { id: string; name: string }
@@ -24,15 +31,16 @@ const currentMonth=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Africa/C
 const duration=(minutes:number)=>Math.floor(minutes/60)+' س '+(minutes%60)+' د'
 const attendanceTime=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const emptyForm: EmployeeForm = {
-  employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'',
+  employee_code:'', name:'', job_title:'', department:'', phone:'', landline:'', address:'', pin:'',
   base_salary:'0', delivery_commission_per_order:'0', overtime_hour_rate:'0', shortage_hour_rate:'0', shift_start:'', shift_end:'', shift_hours:'8',
   break_minutes:'0', grace_minutes:'0', hire_date:'', branch_id:'', emergency_contact_name:'',
   emergency_contact_phone:'', notes:''
 }
 
-export default function EmployeesManagementPage({ onBack }: Props) {
+export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [activeTab,setActiveTab]=useState<'employees'|'drivers'|'external'>('employees')
   const [restaurantId,setRestaurantId]=useState('')
+  const [restaurantName,setRestaurantName]=useState('')
   const [branches,setBranches]=useState<Branch[]>([])
   const [employees,setEmployees]=useState<Employee[]>([])
   const [form,setForm]=useState<EmployeeForm>(emptyForm)
@@ -54,24 +62,43 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   const [attendanceEdit,setAttendanceEdit]=useState({checkIn:'',checkOut:''})
   const [attendanceSaving,setAttendanceSaving]=useState(false)
 
+  // صلاحية الراتب: مفيش مفتاح ليها في شاشة الصلاحيات، فاللي بيشوفها فعليًا صاحب المحل بس.
+  // القرار ده بيطابق قاعدة البيانات: أعمدة الراتب مقفولة على الـAPI ومتاحة للمالك بس.
+  const canSeeSalary=canOpen('employees.salary.view')||canOpen('employees.salary.edit')
+
   const load=async()=>{
     if(!supabase){setError('قاعدة البيانات غير متصلة');setLoading(false);return}
-    const restaurant=await supabase.from('restaurants').select('id').eq('is_active',true).limit(1).maybeSingle()
-    if(restaurant.error||!restaurant.data){setError(restaurant.error?.message||'لم يتم العثور على المطعم');setLoading(false);return}
+    const restaurant=await supabase.from('restaurants').select('id,name').eq('is_active',true).limit(1).maybeSingle()
+    if(restaurant.error||!restaurant.data){setError(describeDbError(restaurant.error, 'لم يتم العثور على المطعم'));setLoading(false);return}
     setRestaurantId(restaurant.data.id)
+    setRestaurantName(String(restaurant.data.name||''))
+    // القائمة بتتقرا من واجهات السكيما بدل جدول employees: القراءة المباشرة بـ select('*')
+    // بتطلب أعمدة الراتب المقفولة على دور التطبيق، فقاعدة البيانات بترفض الطلب كله.
     const [branchResult,employeeResult]=await Promise.all([
       supabase.from('branches').select('id,name').eq('restaurant_id',restaurant.data.id).eq('is_active',true).order('name'),
-      supabase.from('employees').select('*').eq('restaurant_id',restaurant.data.id).order('name')
+      supabase.from('employee_public_directory').select('*').eq('restaurant_id',restaurant.data.id).order('name')
     ])
-    if(branchResult.error)setError(branchResult.error.message);else setBranches(branchResult.data||[])
-    if(employeeResult.error)setError(employeeResult.error.message);else setEmployees((employeeResult.data||[]) as Employee[])
+    if(branchResult.error)setError(describeDbError(branchResult.error, 'تعذر تنفيذ العملية'));else setBranches(branchResult.data||[])
+    if(employeeResult.error){setError(describeDbError(employeeResult.error, 'تعذر تنفيذ العملية'));setEmployees([])}
+    else{
+      const directory=(employeeResult.data||[]) as Employee[]
+      // واجهة الراتب وواجهة العمولة بيرجعوا فاضي لو المستخدم مش معاه الصلاحية، وده المقصود.
+      const [salaryResult,commissionResult]=await Promise.all([
+        supabase.from('employee_salary_directory').select('*'),
+        supabase.from('employee_driver_commission_directory').select('*')
+      ])
+      const byId=<T extends {id:string}>(rows:T[]|null|undefined)=>new Map((rows||[]).map(row=>[row.id,row]))
+      const salaryById=byId(salaryResult.data as (Partial<Employee>&{id:string})[]|null)
+      const commissionById=byId(commissionResult.data as (Partial<Employee>&{id:string})[]|null)
+      setEmployees(directory.map(employee=>({...employee,...(salaryById.get(employee.id)||{}),...(commissionById.get(employee.id)||{})})))
+    }
     setLoading(false)
   }
   useEffect(()=>{void load()},[])
 
-  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(monthResult.error.message);setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(result.error.message);setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(audit.error.message);else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
+  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(describeDbError(monthResult.error, 'تعذر تنفيذ العملية'));setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(describeDbError(audit.error, 'تعذر تنفيذ العملية'));else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
   const editAttendance=(row:AttendanceRow)=>{setEditingAttendance(row);setAttendanceEdit({checkIn:row.check_in_at?new Date(row.check_in_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):'',checkOut:row.check_out_at?new Date(row.check_out_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Africa/Cairo'}):''})}
-  const saveAttendanceEdit=async()=>{if(!supabase||!editingAttendance||!reportEmployee||attendanceSaving)return;setAttendanceSaving(true);setReportError('');const result=await supabase.rpc('manager_update_employee_attendance',{p_attendance_id:editingAttendance.id,p_check_in_time:attendanceEdit.checkIn||null,p_check_out_time:attendanceEdit.checkOut||null});if(result.error)setReportError(result.error.message);else{setEditingAttendance(null);await loadAttendanceReport(reportEmployee.id,reportMonth)}setAttendanceSaving(false)}
+  const saveAttendanceEdit=async()=>{if(!supabase||!editingAttendance||!reportEmployee||attendanceSaving)return;setAttendanceSaving(true);setReportError('');const result=await supabase.rpc('manager_update_employee_attendance',{p_attendance_id:editingAttendance.id,p_check_in_time:attendanceEdit.checkIn||null,p_check_out_time:attendanceEdit.checkOut||null});if(result.error)setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setEditingAttendance(null);await loadAttendanceReport(reportEmployee.id,reportMonth)}setAttendanceSaving(false)}
   const openAttendanceReport=async(employee:Employee)=>{setReportEmployee(employee);setReportMonth(currentMonth());setReportMonthRecord(null);setReportRows([]);setAuditRows([]);await loadAttendanceReport(employee.id,currentMonth())}
   const startNew=()=>{setEditingId('');setForm({...emptyForm,branch_id:branches[0]?.id||''});setShowForm(true);setError('');setMessage('')}
   const startEdit=(employee:Employee)=>{
@@ -96,7 +123,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       setSaving(true);setError('');setMessage('')
       const payload={restaurant_id:restaurantId,employee_type:'external_driver',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,name:form.name.trim(),job_title:'طيار خارجي',department:null,phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,base_salary:0,delivery_commission_per_order:externalCommission,overtime_hour_rate:0,shortage_hour_rate:0,shift_start:null,shift_end:null,shift_hours:8,break_minutes:0,grace_minutes:0,hire_date:null,emergency_contact_name:null,emergency_contact_phone:null,notes:form.notes.trim()||null}
       const result=editingId?await supabase.from('employees').update(payload).eq('id',editingId):await supabase.from('employees').insert(payload)
-      if(result.error)setError(result.error.message);else{setMessage(editingId?'تم تحديث بيانات الطيار الخارجي':'تمت إضافة الطيار الخارجي');setShowForm(false);setForm(emptyForm);setEditingId('');await load()}
+      if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setMessage(editingId?'تم تحديث بيانات الطيار الخارجي':'تمت إضافة الطيار الخارجي');setShowForm(false);setForm(emptyForm);setEditingId('');await load()}
       setSaving(false);return
     }
     if(!form.name.trim()||!form.job_title.trim()){setError('اسم الموظف والوظيفة مطلوبين');return}
@@ -116,16 +143,20 @@ export default function EmployeesManagementPage({ onBack }: Props) {
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
+    if(editingId){ delete (payload as any).shift_start; delete (payload as any).shift_end; delete (payload as any).break_minutes; delete (payload as any).grace_minutes }
+    // من غير صلاحية الراتب مبنبعتش الأعمدة دي خالص، عشان الحفظ ميرفضش من حارس الحقول
+    // ولا يكتب صفر مكان راتب حقيقي.
+    if(!canSeeSalary){ delete (payload as any).base_salary; delete (payload as any).overtime_hour_rate; delete (payload as any).shortage_hour_rate; delete (payload as any).shift_hours }
     let employeeId=editingId
     const result=editingId
       ? await supabase.from('employees').update(payload).eq('id',editingId)
       : await supabase.from('employees').insert(payload).select('id').single()
-    if(result.error)setError(result.error.message)
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else {
-      if(!editingId) employeeId=result.data.id
+      if(!editingId) employeeId=result.data?.id || ''
       if(form.pin.trim()) {
         const pinResult=await supabase.rpc('set_employee_pin',{p_employee_id:employeeId,p_pin:form.pin.trim()})
-        if(pinResult.error){setError('تم حفظ بيانات الموظف لكن تعذر حفظ الرقم السري: '+pinResult.error.message);setSaving(false);await load();return}
+        if(pinResult.error){setError('اتحفظت بيانات الموظف لكن ماقدرتش أحفظ الرقم السري: ' + describeDbError(pinResult.error, 'تعذر تنفيذ العملية'));setSaving(false);await load();return}
       }
       setMessage(editingId?(form.pin.trim()?'تم تحديث بيانات الموظف والرقم السري':'تم تحديث بيانات الموظف'):'تمت إضافة الموظف وحفظ الرقم السري')
       setShowForm(false);setForm(emptyForm);setEditingId('');await load()
@@ -135,22 +166,37 @@ export default function EmployeesManagementPage({ onBack }: Props) {
   const toggleActive=async(employee:Employee)=>{
     if(!supabase)return
     const result=await supabase.from('employees').update({is_active:!employee.is_active}).eq('id',employee.id)
-    if(result.error)setError(result.error.message);else await load()
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else await load()
   }
   const deleteEmployee=async(employee:Employee)=>{
     if(!supabase)return
-    const confirmed=window.confirm(`هل أنت متأكد من حذف الموظف «${employee.name}» نهائيًا؟ سيتم حذف سجل حضوره وانصرافه وكود PIN الخاص به، ولا يمكن التراجع عن الحذف.`)
+    const confirmed=await askConfirm(`هل أنت متأكد من حذف الموظف «${employee.name}» نهائيًا؟ سيتم حذف سجل حضوره وانصرافه وكود PIN الخاص به، ولا يمكن التراجع عن الحذف.`)
     if(!confirmed)return
     setError('');setMessage('')
     const result=await supabase.from('employees').delete().eq('id',employee.id).eq('restaurant_id',restaurantId)
-    if(result.error){setError('تعذر حذف الموظف: '+result.error.message);return}
+    if(result.error){setError('تعذر حذف الموظف: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'));return}
     if(reportEmployee?.id===employee.id){setReportEmployee(null);setReportRows([]);setEditingAttendance(null)}
     setMessage('تم حذف الموظف وكل البيانات المرتبطة به')
     await load()
   }
   const tabEmployees=useMemo(()=>employees.filter(e=>e.employee_type===(activeTab==='drivers'?'driver':activeTab==='external'?'external_driver':'employee')),[employees,activeTab])
   const visible=useMemo(()=>tabEmployees.filter(e=>filter==='all'||(filter==='active'?e.is_active:!e.is_active)),[tabEmployees,filter])
-  const field=(label:string,key:keyof EmployeeForm,type='text',required=false)=><label className="employee-field">{label}{required&&<b>*</b>}<input type={type} value={form[key]} onChange={e=>setForm(s=>({...s,[key]:e.target.value}))}/></label>
+  // حقول الأرقام بتقبل الأرقام العربية (٠-٩): نوع number بيرفضها من لوحة المفاتيح العربية،
+  // فالراتب أو الـ PIN كان بيترفض من غير ما المستخدم يفهم السبب.
+  const amountFields: (keyof EmployeeForm)[]=['base_salary','delivery_commission_per_order','overtime_hour_rate','shortage_hour_rate']
+  const integerFields: (keyof EmployeeForm)[]=['pin','shift_hours']
+  const field=(label:string,key:keyof EmployeeForm,type='text',required=false)=>{
+    const isAmount=amountFields.includes(key)
+    const isInteger=integerFields.includes(key)
+    // خانة الـ PIN تفضل مخفية (password) زي ما كانت، بس بتقبل الأرقام العربية كمان.
+    const inputType=key==='pin'?'password':isAmount||isInteger?'text':type
+    const inputMode=isAmount?'decimal':isInteger?'numeric':undefined
+    return <label className="employee-field">{label}{required&&<b>*</b>}<input type={inputType} inputMode={inputMode} value={form[key]} onChange={e=>{
+      const raw=e.target.value
+      const value=key==='pin'?normalizeIntegerInput(raw).slice(0,8):isInteger?normalizeIntegerInput(raw):isAmount?normalizeAmountInput(raw):raw
+      setForm(s=>({...s,[key]:value}))
+    }}/></label>
+  }
 
   return <div className="employees-page" dir="rtl">
     <header className="employees-header">
@@ -173,26 +219,27 @@ export default function EmployeesManagementPage({ onBack }: Props) {
         {field('رقم أرضي','landline','tel')}
         <label className="employee-field">الفرع<select value={form.branch_id} onChange={e=>setForm(s=>({...s,branch_id:e.target.value}))}><option value="">بدون تحديد</option>{branches.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         {field('تاريخ التعيين','hire_date','date')}
-        {field('الراتب الأساسي','base_salary','number')}
+        {canSeeSalary&&<>{field('الراتب الأساسي','base_salary','number')}
         {activeTab==='drivers'&&field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number')}
         {field('سعر ساعة الإضافي','overtime_hour_rate','number')}
         {field('سعر ساعة العجز','shortage_hour_rate','number')}
-        {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}
+        {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}</>}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
         {field('رقم شخص للطوارئ','emergency_contact_phone','tel')}
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
         <label className="employee-field employee-field-wide">ملاحظات<textarea rows={2} value={form.notes} onChange={e=>setForm(s=>({...s,notes:e.target.value}))}/></label></>}
       </div>
-      <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving}><Save size={16}/>{saving?'جارٍ الحفظ...':activeTab==='drivers'?'حفظ بيانات الطيار':activeTab==='external'?'حفظ بيانات الطيار الخارجي':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
+      <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving || !canOpen(editingId?'employees.edit':(activeTab==='drivers'||activeTab==='external'?'employees.drivers.manage':'employees.create'))}><Save size={16}/>{saving?'جارٍ الحفظ...':activeTab==='drivers'?'حفظ بيانات الطيار':activeTab==='external'?'حفظ بيانات الطيار الخارجي':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
     </section>}
     <main className="employees-list-panel">
       <div className="employees-list-head"><div><h2>{activeTab==='drivers'?'قائمة الطيارين':activeTab==='external'?'قائمة الطيارين الخارجيين':'قائمة الموظفين'}</h2><small>الإجمالي: {tabEmployees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا توجد سجلات في هذا التصنيف.</p>:
-      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th>{activeTab!=='external'&&<><th>الوظيفة</th><th>القسم</th></>}<th>الموبايل</th>{activeTab!=='employees'&&<th>عمولة الأوردر</th>}{activeTab!=='external'&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
-        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&<><td>{Number(employee.base_salary).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}<button onClick={()=>startEdit(employee)} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
+      <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>الكود</th><th>الاسم</th>{activeTab!=='external'&&<><th>الوظيفة</th><th>القسم</th></>}<th>الموبايل</th>{activeTab!=='employees'&&<th>عمولة الأوردر</th>}{activeTab!=='external'&&canSeeSalary&&<><th>الراتب</th><th>ساعة إضافي</th><th>ساعة عجز</th></>}<th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
+        {visible.map(employee=><tr key={employee.id}><td>{employee.employee_code||'—'}</td><td>{employee.name}</td>{activeTab!=='external'&&<><td>{employee.job_title}</td><td>{employee.department||'—'}</td></>}<td>{employee.phone||'—'}</td>{activeTab!=='employees'&&<td>{Number(employee.delivery_commission_per_order||0).toFixed(2)} ج.م</td>}{activeTab!=='external'&&canSeeSalary&&<><td>{Number(employee.base_salary||0).toFixed(2)}</td><td>{Number(employee.overtime_hour_rate||0).toFixed(2)}</td><td>{Number(employee.shortage_hour_rate||0).toFixed(2)}</td></>}<td><span className={employee.is_active?'employee-status active':'employee-status inactive'}>{employee.is_active?'نشط':'موقوف'}</span></td><td><div className="employees-row-actions">{activeTab!=='external'&&<button onClick={()=>void openAttendanceReport(employee)} title="سجل الحضور والانصراف"><CalendarDays size={15}/></button>}<button onClick={()=>startEdit(employee)} disabled={!canOpen('employees.edit')} title="تعديل"><Pencil size={15}/></button><button onClick={()=>void toggleActive(employee)} disabled={!canOpen('employees.edit')} title={employee.is_active?'إيقاف':'تفعيل'}>{employee.is_active?<UserX size={15}/>:<UserCheck size={15}/>}</button><button onClick={()=>void deleteEmployee(employee)} disabled={!canOpen('employees.delete')} title="حذف الموظف نهائيًا"><Trash2 size={15}/></button></div></td></tr>)}
       </tbody></table></div>}
     </main>
     {reportEmployee&&<section className="employees-form-panel employee-attendance-month-report">
+      <h1 className="print-shop-name">{printHeaderName(restaurantName)}</h1>
       <div className="employees-form-title"><h2>سجل الحضور والانصراف — {reportEmployee.name}</h2><div className="employees-report-actions"><button onClick={()=>window.print()} disabled={!reportMonthRecord}>طباعة التقرير</button><button onClick={()=>setReportEmployee(null)}>إغلاق التقرير</button></div></div>
       <div className="employees-list-head"><strong>الشهر</strong><input type="month" value={reportMonth} onChange={e=>{setReportMonth(e.target.value);void loadAttendanceReport(reportEmployee.id,e.target.value)}}/><strong>{reportMonthRecord?(reportMonthRecord.status==='closed'?'سجل شهري مغلق':'سجل شهري مفتوح'):'لا يوجد سجل لهذا الشهر'}</strong></div>
       {reportError&&<p className="employees-alert error">{reportError}</p>}
@@ -206,7 +253,7 @@ export default function EmployeesManagementPage({ onBack }: Props) {
           <label className="employee-field">وقت الحضور<input type="time" value={attendanceEdit.checkIn} onChange={e=>setAttendanceEdit(s=>({...s,checkIn:e.target.value}))}/></label>
           <label className="employee-field">وقت الانصراف<input type="time" value={attendanceEdit.checkOut} onChange={e=>setAttendanceEdit(s=>({...s,checkOut:e.target.value}))}/></label>
         </div>
-        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
+        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving || !canOpen('attendance.manage')}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
       </div>}
       {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{audit.old_values.check_in_at?attendanceTime(String(audit.old_values.check_in_at)):'—'} / {audit.old_values.check_out_at?attendanceTime(String(audit.old_values.check_out_at)):'—'}</td><td>{audit.new_values.check_in_at?attendanceTime(String(audit.new_values.check_in_at)):'—'} / {audit.new_values.check_out_at?attendanceTime(String(audit.new_values.check_out_at)):'—'}</td></tr>)}</tbody></table></div></div>}
       <div className="employees-form-actions">

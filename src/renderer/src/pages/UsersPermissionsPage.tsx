@@ -15,6 +15,8 @@ type AppUser = {
 
 type Props = { onBack: () => void };
 const emptyForm = { username: "", display_name: "", password: "", permissions: [] as string[] };
+// رسالة الخدمة ممكن ترجع انجليزي؛ بنعرض العربي بس وبنحول الباقي لرسالة مفهومة.
+const hasArabic = (value: string) => /[\u0600-\u06FF]/.test(value || "");
 
 export default function UsersPermissionsPage({ onBack }: Props) {
   const [users, setUsers] = useState<AppUser[]>([]);
@@ -26,13 +28,28 @@ export default function UsersPermissionsPage({ onBack }: Props) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const invokeAdmin = useCallback(async (body: Record<string, unknown>) => {
-    if (!supabase) throw new Error("قاعدة البيانات غير متصلة.");
-    const { data, error: invokeError } = await supabase.functions.invoke("user-admin", { body });
-    if (invokeError) throw new Error(invokeError.message || "تعذر الاتصال بخدمة المستخدمين.");
-    if (data?.error) throw new Error(data.error);
-    return data;
+  // رد الخطأ من الخدمة فيه السبب الحقيقي (اسم مستخدم متاخد، أو صلاحية، أو خطأ قاعدة بيانات)،
+  // والرسالة العامة «تعذر الاتصال» كانت بتخفي السبب وتخلي المشكلة تبان مشكلة شبكة.
+  const invokeErrorMessage = useCallback(async (invokeError: unknown) => {
+    const context = (invokeError as { context?: Response } | null)?.context;
+    if (context && typeof context.clone === "function") {
+      try {
+        const body = (await context.clone().json()) as { error?: unknown };
+        const message = typeof body?.error === "string" ? body.error.trim() : "";
+        if (message && hasArabic(message)) return message;
+        if (message) console.warn("user-admin:", message);
+      } catch { /* الرد مش JSON */ }
+    }
+    return "تعذر الاتصال بخدمة المستخدمين. اتأكد من الاتصال وجرب تاني.";
   }, []);
+
+  const invokeAdmin = useCallback(async (body: Record<string, unknown>) => {
+    if (!supabase) throw new Error("قاعدة البيانات غير متصلة. اتأكد من إعدادات الاتصال وجرب تاني.");
+    const { data, error: invokeError } = await supabase.functions.invoke("user-admin", { body });
+    if (invokeError) throw new Error(await invokeErrorMessage(invokeError));
+    if (data?.error) throw new Error(hasArabic(data.error) ? data.error : "تعذر تنفيذ العملية على المستخدم.");
+    return data;
+  }, [invokeErrorMessage]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true); setError("");
@@ -40,7 +57,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
       const data = await invokeAdmin({ action: "list" });
       setUsers((data.users || []) as AppUser[]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "تعذر تحميل المستخدمين.");
+      setError(e instanceof Error && hasArabic(e.message) ? e.message : "تعذر تحميل قائمة المستخدمين. جرب تاني.");
     } finally { setLoading(false); }
   }, [invokeAdmin]);
 
@@ -68,10 +85,10 @@ export default function UsersPermissionsPage({ onBack }: Props) {
 
   const save = async () => {
     setError(""); setNotice("");
-    if (!form.username.trim() || !form.display_name.trim()) { setError("اكتب اسم المستخدم والاسم الظاهر."); return; }
+    if (!form.username.trim() || !form.display_name.trim()) { setError("اكتب اسم المستخدم واسمه الظاهر."); return; }
     if (mode === "create" && form.password.length < 8) { setError("كلمة المرور لازم تكون 8 أحرف على الأقل."); return; }
     if (form.password && form.password.length < 8) { setError("كلمة المرور لازم تكون 8 أحرف على الأقل."); return; }
-    if (form.permissions.some(key => !allPermissionKeys.includes(key))) { setError("فيه صلاحية غير معروفة."); return; }
+    if (form.permissions.some(key => !allPermissionKeys.includes(key))) { setError("فيه صلاحية غير معروفة. اقفل الصفحة وافتحها تاني."); return; }
     setSaving(true);
     try {
       if (mode === "create") {
@@ -84,7 +101,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
       await loadUsers();
       setForm(emptyForm); setMode("create"); setSelectedId("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "تعذر حفظ المستخدم.");
+      setError(e instanceof Error && hasArabic(e.message) ? e.message : "تعذر حفظ بيانات المستخدم. جرب تاني.");
     } finally { setSaving(false); }
   };
 
@@ -95,7 +112,7 @@ export default function UsersPermissionsPage({ onBack }: Props) {
       await invokeAdmin({ action: "set_active", user_id: user.id, active: !user.is_active });
       setNotice(user.is_active ? "تم إيقاف المستخدم." : "تم تفعيل المستخدم.");
       await loadUsers();
-    } catch (e) { setError(e instanceof Error ? e.message : "تعذر تغيير حالة المستخدم."); }
+    } catch (e) { setError(e instanceof Error && hasArabic(e.message) ? e.message : "تعذر تغيير حالة المستخدم. جرب تاني."); }
     finally { setSaving(false); }
   };
 

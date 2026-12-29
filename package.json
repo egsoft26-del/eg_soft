@@ -1,6 +1,6 @@
 {
   "name": "egsoft",
-  "version": "0.1.0",
+  "version": "10.3.6",
   "private": true,
   "description": "مطعم النخيل | EG SOFT Restaurant POS",
   "main": "out/main/index.js",
@@ -8,11 +8,63 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:business-day": "node --no-warnings scripts/business-day-check.mjs",
+    "test:startup": "node --experimental-strip-types --test scripts/startup.test.mjs",
+    "test:backend-ready": "node --experimental-strip-types --test scripts/backend-ready.test.mjs",
+    "test:owner-password": "node --experimental-strip-types --test scripts/owner-site-password.test.mjs",
+    "test:owner-account": "node --experimental-strip-types --test scripts/owner-account.test.mjs",
+    "test:table-orders": "node --experimental-strip-types --test scripts/table-order-poll.test.mjs",
+    "test:charge-rates": "node --experimental-strip-types --test scripts/charge-rates.test.mjs",
+    "test:device-network": "node --experimental-strip-types --test scripts/device-role-network.test.mjs",
+    "test:sub-branch": "node --experimental-strip-types --test scripts/sub-device-branch-upload.test.mjs",
+    "test:owner-reset": "node --experimental-strip-types --test scripts/owner-password-reset.test.mjs",
+    "test:reception-sections": "node --experimental-strip-types --test scripts/reception-sections.test.mjs",
+    "test:ready-announcement": "node --experimental-strip-types --test scripts/ready-announcement.test.mjs",
+    "check:announcer-clips": "node scripts/check-announcer-clips.mjs",
+    "test:day-close": "node --experimental-strip-types --test scripts/day-close.test.mjs",
+    "test:licence-dates": "node --experimental-strip-types --test scripts/licence-dates.test.mjs",
+    "test:install-code": "node --experimental-strip-types --test scripts/install-code.test.mjs",
+    "test:installer-setup": "node --experimental-strip-types --test scripts/installer-setup.test.mjs",
+    "test:restaurant-signup": "node --experimental-strip-types --test scripts/restaurant-signup.test.mjs",
+    "test:password-resets": "node --experimental-strip-types --test scripts/password-resets.test.mjs",
+    "test:branch-code": "node --experimental-strip-types --test scripts/branch-code.test.mjs scripts/branch-code-field.test.mjs",
+    "test:backup-notice": "node --experimental-strip-types --test scripts/backup-notice.test.mjs",
+    "test:session-scope": "node --experimental-strip-types --test scripts/session-scope.test.mjs",
+    "test:startup-gate": "node --experimental-strip-types --test scripts/startup-gate.test.mjs",
+    "test:session-guard": "node --experimental-strip-types --test scripts/session-guard.test.mjs",
+    "dist:win": "npm run fetch-backend && electron-vite build && electron-builder --win --x64",
+    "pack:win": "npm run fetch-backend && electron-vite build && electron-builder --win --dir",
+    "fetch-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-backend.ps1",
+    "test:print-queue": "node --experimental-strip-types --test scripts/print-queue.test.mjs",
+    "test:print-shop-name": "node --experimental-strip-types --test scripts/print-shop-name.test.mjs",
+    "test:sections-from-menu": "node --experimental-strip-types --test scripts/sections-from-menu.test.mjs",
+    "test:table-qr": "node --experimental-strip-types --test scripts/table-qr-sheet.test.mjs",
+    "test:local-rpc": "node --experimental-strip-types --test scripts/local-rpc-coverage.test.mjs",
+    "test:order-detail": "node --experimental-strip-types --test scripts/order-detail-responder.test.mjs",
+    "test:sync-day-hours": "node --experimental-strip-types --test scripts/sync-day-hours.test.mjs",
+    "test:push-ops": "node --experimental-strip-types --test scripts/push-ops.test.mjs",
+    "test:prepared-items": "node --experimental-strip-types --test scripts/prepared-items.test.mjs",
+    "test:device-halls": "node --experimental-strip-types --test scripts/device-halls.test.mjs",
+    "test:menu-charge-push": "node --experimental-strip-types --test scripts/menu-charge-push.test.mjs",
+    "test:menu-qr": "node --experimental-strip-types --import ./scripts/harness/register-renderer-harness.mjs --test scripts/menu-qr-link.test.mjs",
+    "test:announcement-queue": "node --experimental-strip-types --test scripts/announcement-queue.test.mjs",
+    "test:native-dialogs": "node --experimental-strip-types --test scripts/native-dialogs.test.mjs",
+    "test:window-focus": "node --experimental-strip-types --test scripts/window-focus.test.mjs",
+    "test:gateway-serve-mode": "node --experimental-strip-types --test scripts/gateway-serve-mode.test.mjs",
+    "test:device-address": "node --experimental-strip-types --test scripts/device-address.test.mjs",
+    "test:sub-connection": "node --experimental-strip-types --import ./scripts/harness/register-main-harness.mjs --test scripts/sub-connection.test.mjs",
+    "test:wifi-slices": "node --experimental-strip-types --test scripts/wifi-slices.test.mjs",
+    "test:wifi-pause": "node --experimental-strip-types --test scripts/wifi-pause.test.mjs",
+    "test:user-admin": "node --experimental-strip-types --test scripts/user-admin-messages.test.mjs",
+    "test:category-clash": "node --experimental-strip-types --test scripts/category-clash.test.mjs",
+    "test:data-wipe": "node --experimental-strip-types --test scripts/data-wipe.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",
     "lucide-react": "^0.468.0",
+    "pg": "^8.13.1",
+    "qrcode-generator": "^1.4.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
@@ -22,9 +74,75 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.2",
     "electron": "^39.2.7",
+    "electron-builder": "^25.1.8",
     "electron-vite": "^5.0.0",
     "typescript": "^5.9.3",
     "vite": "^7.2.2"
   },
-  "productName": "مطعم النخيل"
+  "productName": "EG SOFT POS",
+  "build": {
+    "appId": "com.egsoft.pos",
+    "productName": "EG SOFT POS",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "resources/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "resources/backend",
+        "to": "backend"
+      }
+    ],
+    "extraFiles": [
+      {
+        "from": "resources/licence.bat",
+        "to": "licence.bat"
+      },
+      {
+        "from": "resources/egsoft-tools.bat",
+        "to": "egsoft-tools.bat"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "include": "build/installer.nsh",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "shortcutName": "EG SOFT POS",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "linux": {
+      "icon": "build/icons",
+      "target": [
+        "AppImage"
+      ]
+    },
+    "mac": {
+      "icon": "build/icon.png"
+    },
+    "artifactName": "${productName}-10.3.6-${arch}.${ext}",
+    "portable": {
+      "artifactName": "EG-SOFT-POS-portable-10.3.6.${ext}"
+    }
+  },
+  "author": "EG SOFT"
 }

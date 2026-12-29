@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, Plus, Pencil, Trash2, Printer, Wifi, RefreshCw, Power, X, TestTube2, CheckCircle2, AlertCircle, Armchair } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import DiningManagementPage from './DiningManagementPage'
 import ReceiptDesignSettings from './ReceiptDesignSettings'
+import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
+import { normalizeIntegerInput } from '../lib/numbers'
+import { askConfirm } from '../lib/dialogs'
 
 type PrinterType = 'cashier' | 'kitchen' | 'bar' | 'delivery' | 'other'
 type PrinterRow = {
@@ -14,7 +17,7 @@ type Draft = { name: string; printer_type: PrinterType; ip_address: string; port
 const blank = (): Draft => ({ name: '', printer_type: 'cashier', ip_address: '', port: '9100', paper_width: '80', copies: '1', notes: '' })
 const typeLabels: Record<PrinterType,string> = { cashier: 'كاشير / فواتير', kitchen: 'المطبخ', bar: 'البار / المشروبات', delivery: 'الدليفري', other: 'أخرى' }
 
-export default function PrinterManagementPage({ onBack }: { onBack: () => void }) {
+export default function PrinterManagementPage({ onBack, canOpen }: { onBack: () => void; canOpen: (permission: string) => boolean }) {
   const [activeTab, setActiveTab] = useState<'printers' | 'dining' | 'receipts'>('printers')
   const [rows,setRows] = useState<PrinterRow[]>([])
   const [restaurantId,setRestaurantId] = useState('')
@@ -28,12 +31,12 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
   const load = async () => {
     if (!supabase) { setError('إعدادات قاعدة البيانات غير مكتملة.'); return }
     setBusy(true); setError('')
-    const rest = await supabase.from('restaurants').select('id').limit(1).maybeSingle()
-    if (rest.error) setError(rest.error.message)
+    const rest = await supabase.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle()
+    if (rest.error) setError(describeDbError(rest.error, 'تعذر تنفيذ العملية'))
     if (!rest.data?.id) { setError('لم يتم العثور على المطعم في قاعدة البيانات.'); setBusy(false); return }
     setRestaurantId(rest.data.id)
     const printers = await supabase.from('printers').select('id,restaurant_id,name,printer_type,connection_type,ip_address,port,paper_width,copies,is_active,notes').eq('restaurant_id', rest.data.id).order('name')
-    if (printers.error) setError('تعذر تحميل الطابعات: ' + printers.error.message)
+    if (printers.error) setError('تعذر تحميل الطابعات: ' + describeDbError(printers.error, 'تعذر تنفيذ العملية'))
     else setRows((printers.data || []) as PrinterRow[])
     setBusy(false)
   }
@@ -44,26 +47,54 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
   }
   const close = () => { setFormOpen(false); setEditing(null); setDraft(blank()) }
   const update = (key: keyof Draft, value: string) => setDraft(d => ({...d,[key]:value}))
+  // حارس حفظ: دبل كليك على الحفظ كان بيبعت الحفظ مرتين.
+  const savingRef = useRef(false)
   const save = async () => {
-    if (!supabase || !restaurantId) return
+    if (!supabase || !restaurantId || savingRef.current) return
     const port=Number(draft.port), copies=Number(draft.copies)
     if (!draft.name.trim() || !draft.ip_address.trim() || !Number.isInteger(port) || port<1 || port>65535 || !Number.isInteger(copies) || copies<1 || copies>5) { setError('راجع الاسم وعنوان IP والمنفذ وعدد النسخ.'); return }
+    savingRef.current = true
     setBusy(true); setError(''); setNotice('')
-    const payload={name:draft.name.trim(),printer_type:draft.printer_type,connection_type:'network',ip_address:draft.ip_address.trim(),port,paper_width:Number(draft.paper_width),copies,notes:draft.notes.trim()||null}
-    const result=editing ? await supabase.from('printers').update(payload).eq('id',editing) : await supabase.from('printers').insert({...payload,restaurant_id:restaurantId})
-    if(result.error) setError('تعذر حفظ الطابعة: '+result.error.message)
-    else { setNotice(editing?'تم تحديث إعدادات الطابعة':'تمت إضافة الطابعة'); close(); await load() }
-    setBusy(false)
+    try {
+      // الحفظ بيحدّث الطابعة الموجودة بدل ما يضيف واحدة جديدة لما تكون هي نفسها:
+      // نفس الاسم، أو نفس العنوان والمنفذ. قبل كده الإضافة كانت بتخبط في القيد وترجع 409،
+      // فالطابعة تتحفظش خالص ويبان للمستخدم إن الإعدادات مش بتتحفظ.
+      // طابعة تانية بنفس الاستخدام واسم وعنوان مختلفين بتتضاف عادي (مطبخين، بارين...).
+      const name = draft.name.trim(), ip = draft.ip_address.trim()
+      const existing = editing ? null : rows.find(row => row.printer_type === draft.printer_type && (row.name.trim() === name || (row.ip_address === ip && Number(row.port) === port)))
+      const payload={name:draft.name.trim(),printer_type:draft.printer_type,connection_type:'network',ip_address:draft.ip_address.trim(),port,paper_width:Number(draft.paper_width),copies,notes:draft.notes.trim()||null,updated_at:new Date().toISOString(),...(existing ? { is_active: true } : {})}
+      const targetId = editing || existing?.id || ''
+      const result = targetId
+        ? await supabase.from('printers').update(payload).eq('id', targetId)
+        : await supabase.from('printers').insert({...payload,restaurant_id:restaurantId})
+      if (result.error) {
+        setError(isUniqueViolation(result.error)
+          ? 'فيه طابعة تانية بنفس الاسم أو بنفس العنوان والمنفذ. غيّر الاسم أو العنوان، أو عدّل الطابعة الموجودة من القائمة.'
+          : 'تعذر حفظ الطابعة: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
+      } else {
+        setNotice(editing ? 'تم تحديث إعدادات الطابعة' : existing ? 'كان فيه طابعة بنفس الاسم أو نفس العنوان، فاتحدّثت بدل ما تتضاف واحدة جديدة' : 'تمت إضافة الطابعة')
+        close(); await load()
+      }
+    } finally {
+      savingRef.current = false
+      setBusy(false)
+    }
   }
   const remove = async (p: PrinterRow) => {
-    if(!supabase || !window.confirm('حذف الطابعة «'+p.name+'»؟')) return
+    if(!supabase) return
+    const [linked, linkedVariants] = await Promise.all([
+      supabase.from('products').select('id').eq('printer_id', p.id).limit(1),
+      supabase.from('product_variants').select('id').eq('printer_id', p.id).limit(1)
+    ])
+    if ((linked.data || []).length || (linkedVariants.data || []).length) { setError('مش ممكن تحذف the printer \"' + p.name + '» لأن فيه أصناف أو اختيارات مربوطة بيها. حوّلها لطابعة تانية الأول.'); return }
+    if(!await askConfirm('حذف الطابعة «'+p.name+'»؟')) return
     const r=await supabase.from('printers').delete().eq('id',p.id)
-    if(r.error) setError(r.error.message); else {setNotice('تم حذف الطابعة'); await load()}
+    if(r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية')); else {setNotice('تم حذف الطابعة'); await load()}
   }
   const toggle = async (p: PrinterRow) => {
     if(!supabase) return
     const r=await supabase.from('printers').update({is_active:!p.is_active}).eq('id',p.id)
-    if(r.error) setError(r.error.message); else await load()
+    if(r.error) setError(describeDbError(r.error, 'تعذر تنفيذ العملية')); else await load()
   }
   const testReceipt = async (p: PrinterRow) => {
     setTesting(p.id); setError(''); setNotice('')
@@ -120,8 +151,8 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
         <div class="line"></div><footer class="center">شكراً لزيارتكم<div class="sub">الرقم الضريبي: —</div><div class="qr"></div></footer>
       </main></body></html>`
       const result=await window.egsoft.printReceipt({html,ipAddress:p.ip_address,port:p.port,paperWidth:p.paper_width,copies:p.copies})
-      if(!result.ok) throw new Error(result.message || 'فشل إرسال الفاتورة التجريبية')
-      setNotice('تم إرسال الفاتورة التجريبية إلى '+p.name+'. راجع نافذة المحاكي.')
+      if(!result.ok) throw new Error(result.message || 'تعذر إرسال الفاتورة التجريبية')
+      setNotice('اتبعتت الفاتورة التجريبية لـ '+p.name+'. راجع نافذة المحاكي.')
     } catch(e) { setError(e instanceof Error ? e.message : 'تعذر إرسال الفاتورة التجريبية') }
     finally { setTesting(null) }
   }
@@ -131,8 +162,8 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
     try {
       if(!window.egsoft?.testPrinter) throw new Error('خاصية اختبار الطابعة غير متاحة. حدّث التطبيق وأعد تشغيله.')
       const result=await window.egsoft.testPrinter({ipAddress:p.ip_address,port:p.port,paperWidth:p.paper_width})
-      if(!result.ok) throw new Error(result.message || 'فشل الاتصال بالطابعة')
-      setNotice('تم إرسال ورقة اختبار إلى '+p.name+'. راجع الطابعة.')
+      if(!result.ok) throw new Error(result.message || 'تعذر الاتصال بالطابعة')
+      setNotice('اتبعتت ورقة اختبار لـ '+p.name+'. راجع الطابعة.')
     } catch(e) { setError(e instanceof Error ? e.message : 'تعذر اختبار الطابعة') }
     finally { setTesting(null) }
   }
@@ -148,7 +179,7 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
       <button className={activeTab === 'dining' ? 'active' : ''} onClick={() => setActiveTab('dining')}><Armchair size={16}/> إدارة الصالات والطاولات</button>
       <button className={activeTab === 'receipts' ? 'active' : ''} onClick={() => setActiveTab('receipts')}><Printer size={16}/> تصميم الإيصالات</button>
     </div>
-    {activeTab === 'dining' ? <DiningManagementPage /> : activeTab === 'receipts' ? <ReceiptDesignSettings /> : <>
+    {activeTab === 'dining' ? <DiningManagementPage canOpen={canOpen} /> : activeTab === 'receipts' ? <ReceiptDesignSettings canOpen={canOpen} /> : <>
     {!isSupabaseConfigured && <div className="printer-alert">قاعدة البيانات غير متصلة. تأكد من ملف .env.</div>}
     {error && <div className="printer-alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="printer-notice"><CheckCircle2 size={16}/>{notice}</div>}
@@ -163,17 +194,17 @@ export default function PrinterManagementPage({ onBack }: { onBack: () => void }
         <label>اسم الطابعة *<input value={draft.name} onChange={e=>update('name',e.target.value)} placeholder="مثال: طابعة الكاشير الرئيسية"/></label>
         <label>استخدام الطابعة<select value={draft.printer_type} onChange={e=>update('printer_type',e.target.value)}>{Object.entries(typeLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
         <label>عنوان IP للطابعة *<input dir="ltr" value={draft.ip_address} onChange={e=>update('ip_address',e.target.value)} placeholder="192.168.1.150"/></label>
-        <label>Port / منفذ RAW *<input dir="ltr" type="number" min="1" max="65535" value={draft.port} onChange={e=>update('port',e.target.value)}/><small>الافتراضي 9100 لطباعة ESC/POS المباشرة؛ تأكد من دليل موديل الطابعة.</small></label>
+        <label>Port / منفذ RAW *<input dir="ltr" type="text" inputMode="numeric" value={draft.port} onChange={e=>update('port',normalizeIntegerInput(e.target.value))}/><small>الافتراضي 9100 لطباعة ESC/POS المباشرة؛ تأكد من دليل موديل الطابعة.</small></label>
         <label>عرض الورق<select value={draft.paper_width} onChange={e=>update('paper_width',e.target.value)}><option value="80">80 مم (عريض)</option><option value="58">58 مم (صغير)</option></select></label>
-        <label>عدد النسخ<input type="number" min="1" max="5" value={draft.copies} onChange={e=>update('copies',e.target.value)}/></label>
+        <label>عدد النسخ<input type="text" inputMode="numeric" value={draft.copies} onChange={e=>update('copies',normalizeIntegerInput(e.target.value))}/></label>
         <label className="printer-notes">ملاحظات (اختياري)<input value={draft.notes} onChange={e=>update('notes',e.target.value)} placeholder="مكان الطابعة أو اسم القسم"/></label>
       </div>
-      <div className="printer-form-actions"><button className="printer-cancel" onClick={close}>إلغاء</button><button className="printer-save" onClick={()=>void save()} disabled={busy}>{busy?'جاري الحفظ...':'حفظ الطابعة'}</button></div>
+      <div className="printer-form-actions"><button className="printer-cancel" onClick={close}>إلغاء</button><button className="printer-save" onClick={()=>void save()} disabled={busy || !canOpen('printers.manage')}>{busy?'جاري الحفظ...':'حفظ الطابعة'}</button></div>
     </section>}
     {rows.length ? <div className="printer-list">{rows.map(p=><article className="printer-card" key={p.id}>
       <div className="printer-card-icon"><Printer size={23}/></div>
       <div className="printer-card-main"><div className="printer-card-name"><b>{p.name}</b><span className={p.is_active?'printer-status on':'printer-status off'}>{p.is_active?'مفعلة':'متوقفة'}</span></div><p>{typeLabels[p.printer_type]} · {p.paper_width} مم · {p.copies} نسخة</p><div className="printer-endpoint" dir="ltr"><Wifi size={13}/>{p.ip_address}:{p.port}</div>{p.notes&&<small>{p.notes}</small>}</div>
-      <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={testing===p.id}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button className="printer-test" onClick={()=>void testReceipt(p)} disabled={testing===p.id}><Printer size={15}/>فاتورة تجريبية 80 مم</button><button title="تعديل" onClick={()=>edit(p)}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)}><Trash2 size={15}/></button></div>
+      <div className="printer-card-actions"><button className="printer-test" onClick={()=>void test(p)} disabled={testing===p.id}><TestTube2 size={15}/>{testing===p.id?'جاري الاختبار':'اختبار الطباعة'}</button><button className="printer-test" onClick={()=>void testReceipt(p)} disabled={testing===p.id}><Printer size={15}/>فاتورة تجريبية 80 مم</button><button title="تعديل" onClick={()=>edit(p)} disabled={!canOpen('printers.manage')}><Pencil size={15}/></button><button title={p.is_active?'إيقاف':'تفعيل'} onClick={()=>void toggle(p)} disabled={!canOpen('printers.manage')}><Power size={15}/></button><button title="حذف" onClick={()=>void remove(p)} disabled={!canOpen('printers.manage')}><Trash2 size={15}/></button></div>
     </article>)}</div> : <div className="printer-empty"><Printer size={35}/><b>لسه مفيش طابعات متسجلة</b><p>اضغط «إضافة طابعة» وسجل عنوان IP الموجود على نفس شبكة الكمبيوتر.</p></div>}
     <div className="printer-footnote">ملحوظة: اختبار الطباعة بيرسل ورقة تجريبية نصية للطابعة. لازم الطابعة تكون داعمة للطباعة الشبكية المباشرة ESC/POS على المنفذ المحدد؛ بعض الموديلات بتحتاج إعداد مختلف.</div>
     </>}

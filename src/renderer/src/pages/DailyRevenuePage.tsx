@@ -1,20 +1,55 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { CancelOrderDialog, cancelOrderNow, currentUserId, type ActionLine } from '../lib/orderActions'
+import { describeDbError } from '../lib/dbErrors'
+import { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingCloseOrders, closeBlockMessage, strandedCloseOrders } from '../lib/dayClose'
+import { normalizeAmountInput } from '../lib/numbers'
+import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
+import { printHeaderName } from '../lib/restaurantName'
+import { paymentKind } from '../lib/paymentKinds'
+import { screenEnabled } from '../lib/shopScreens'
+import ShiftCloseDialog from '../components/ShiftCloseDialog'
+import { backupNotice, publishBackupNotice } from '../lib/backupNotice'
+import { askConfirm, showMessage } from '../lib/dialogs'
+import { closeDrawer, drawerHasData, expectedDrawerCash, openDrawer, readCashierName, readDrawer, saveCashierName, type DrawerRecord } from '../lib/cashDrawer'
+import { ingestDrawer } from '../lib/branchSync'
+import { isMainDevice } from '../lib/deviceRole'
 
-type Props = { onBack: () => void }
+type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string; cancel_review_status?: string | null; cancel_requested_at?: string | null; cancel_reason?: string | null }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number; commissionTotal: number }
-type ArchivedDriverSettlement = { dayNumber: number; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
+type ArchivedDriverSettlement = { dayDate: string; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
 type Item = { order_id: string; product_id: string | null; product_name?: string; variant_name?: string | null; quantity?: number | string; unit_price?: number | string; line_total: number | string }
 type Product = { id: string; category_id: string | null }
 type Category = { id: string; partition_id: string | null }
 type Partition = { id: string; name: string; is_active: boolean; sort_order: number }
-type BusinessDay = { id: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
-type Totals = { all: number; cash: number; visa: number; wallet: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
+// الطلبات اللي فيها أسماء كل أوردرات اليوم بتتقسم على دفعات، لأن الطلب الواحد الطويل بيرجع "Failed to fetch".
+const IN_CHUNK = 100
+const fetchInChunks = async <T,>(ids: string[], run: (batch: string[]) => PromiseLike<{ data: T[] | null; error: { message?: string } | null }>): Promise<{ data: T[]; error: { message?: string } | null }> => {
+  const rows: T[] = []
+  for (let start = 0; start < ids.length; start += IN_CHUNK) {
+    const result = await run(ids.slice(start, start + IN_CHUNK))
+    if (result.error) return { data: rows, error: result.error }
+    rows.push(...((result.data || []) as T[]))
+  }
+  return { data: rows, error: null }
+}
+// رسالة مفهومة بدل نص الخطأ الخام.
+const describeLoadError = (error: { message?: string } | null | undefined) => {
+  const message = error?.message || ''
+  if (/failed to fetch|networkerror|load failed|fetch failed/i.test(message)) return 'تعذر الاتصال بقاعدة البيانات. اتأكد من الشبكة واضغط تحديث.'
+  return message || 'خطأ غير معروف'
+}
 
+type BusinessDay = { id: string; business_date: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
+type Totals = { all: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
+
+// حالات الصنف اللي معناها إن الأكل اتعمل في المطبخ، فخاماته بتتحرق لو الأوردر اتلغى.
+const madeKdsStatuses = ['preparing', 'ready', 'delivered']
+const orderLabel = (order: { invoice_number?: number | null; order_number?: number | null }) => 'SH' + (order.invoice_number ?? order.order_number ?? '—')
 const money = (value: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ج.م'
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 const timeOnly = (value: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
@@ -24,27 +59,42 @@ const driverOrderRemaining = (order: Order, commissionPaid = 0) => {
   const commission = Math.min(unpaid, Math.max(0, Number(order.delivery_driver_commission_amount || 0) - commissionPaid))
   return Math.max(0, unpaid - commission)
 }
-const paymentKind = (method: string): 'cash' | 'visa' | 'wallet' | null => {
-  if (method === 'driver_commission') return null
-  const value = method.toLowerCase()
-  if (value === 'cash' || value.includes('نقد')) return 'cash'
-  if (['visa', 'card', 'credit_card', 'debit_card', 'bank_card'].includes(value) || value.includes('فيزا') || value.includes('بطاق')) return 'visa'
-  if (['wallet', 'vodafone_cash', 'vodafone', 'mobile_wallet'].includes(value) || value.includes('محفظ') || value.includes('فودافون')) return 'wallet'
-  return 'wallet'
-}
 
-export default function DailyRevenuePage({ onBack }: Props) {
+export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers'>('revenue')
+  const [blockedOrders, setBlockedOrders] = useState<Array<{ id: string; label: string; total: number }>>([])
+  const [cancelBlockedOrder, setCancelBlockedOrder] = useState<{ id: string; label: string } | null>(null)
+  const [cancelBlockedItems, setCancelBlockedItems] = useState<ActionLine[]>([])
+  const [cancelBlockedBusy, setCancelBlockedBusy] = useState(false)
+  const [cancelBlockedError, setCancelBlockedError] = useState('')
+  // طلبات الإلغاء اللي مستنية قرار: بتتحل من هنا كمان، مش من شاشة المطبخ بس.
+  const [reviewBusyId, setReviewBusyId] = useState('')
+  const [reviewError, setReviewError] = useState('')
+  const [cancelledPaymentsTotal, setCancelledPaymentsTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [closing, setClosing] = useState(false)
+  // إقفال يوم التشغيل بينتهي بشاشة قصيرة بتأكد الإقفال. رسالة النسخة الاحتياطية إشعار
+  // بيظهر لحظة ما النسخة بتتعمل وبيختفي لوحده، فمالهاش حالة هنا.
+  const [shiftClosed, setShiftClosed] = useState<{ dayDate: string } | null>(null)
   const [error, setError] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
+  // درج الكاشير: العهدة اللي الدرج اتفتح بيها والمعدود عند القفل، وبيتبعتوا لموقع المالك.
+  const [drawer, setDrawer] = useState<DrawerRecord | null>(null)
+  const [drawerFloat, setDrawerFloat] = useState('')
+  const [drawerCounted, setDrawerCounted] = useState('')
+  const [drawerCashier, setDrawerCashier] = useState('')
+  const [drawerBusy, setDrawerBusy] = useState(false)
+  const [drawerError, setDrawerError] = useState('')
+  const [drawerNotice, setDrawerNotice] = useState('')
+  // اسم المطعم من قاعدة البيانات، عشان التقارير تتغير مع تغيير الاسم.
+  const [restaurantName, setRestaurantName] = useState('')
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [historySearched, setHistorySearched] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
   const [historyOrders, setHistoryOrders] = useState<Order[]>([])
+  const [historyCommissionOrders, setHistoryCommissionOrders] = useState<Order[]>([])
   const [historyPayments, setHistoryPayments] = useState<Payment[]>([])
   const [historyItems, setHistoryItems] = useState<Item[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
@@ -61,29 +111,37 @@ export default function DailyRevenuePage({ onBack }: Props) {
 
   const load = useCallback(async () => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
+    const db = supabase
     setLoading(true); setError('')
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
     if (branchResult.error || !branchResult.data?.id) {
-      setError(branchResult.error?.message || 'لا يوجد فرع نشط'); setLoading(false); return
+      setError(describeDbError(branchResult.error, 'لا يوجد فرع نشط')); setLoading(false); return
     }
+    const restaurantResult = await supabase.from('restaurants').select('name').order('is_active',{ascending:false}).limit(1).maybeSingle()
+    setRestaurantName(String((restaurantResult.data as { name?: string | null } | null)?.name || ''))
     const activeBranchId = branchResult.data.id as string
     let dayResult = await supabase.from('business_days')
-      .select('id,business_day_number,opened_at,closed_at,status,closing_report')
+      .select('id,business_date,business_day_number,opened_at,closed_at,status,closing_report')
       .eq('branch_id', activeBranchId).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
-    if (dayResult.error) { setError('تعذر تحميل يوم التشغيل: ' + dayResult.error.message); setLoading(false); return }
+    if (dayResult.error) { setError('تعذر تحميل يوم التشغيل: ' + describeDbError(dayResult.error, 'تعذر تنفيذ العملية')); setLoading(false); return }
     if (!dayResult.data) {
-      const createdDay = await supabase.from('business_days').insert({ branch_id: activeBranchId }).select('id,business_day_number,opened_at,closed_at,status,closing_report').single()
-      if (createdDay.error || !createdDay.data) { setError('تعذر بدء يوم تشغيل جديد: ' + (createdDay.error?.message || 'خطأ غير معروف')); setLoading(false); return }
+      const createdDay = await supabase.from('business_days').insert({ branch_id: activeBranchId }).select('id,business_date,business_day_number,opened_at,closed_at,status,closing_report').single()
+      if (createdDay.error || !createdDay.data) { setError('تعذر بدء يوم تشغيل جديد: ' + describeDbError(createdDay.error, 'خطأ غير معروف')); setLoading(false); return }
       dayResult = { data: createdDay.data, error: null } as typeof dayResult
     }
     const currentDay = dayResult.data as BusinessDay
     setBusinessDay(currentDay)
+    // حالة الدرج بتتقرا مع اليوم نفسه: العهدة والمعدود محفوظين على الجهاز اللي فيه الدرج.
+    const savedDrawer = readDrawer(currentDay.business_date)
+    setDrawer(savedDrawer)
+    setDrawerCashier(current => current || readCashierName())
+    setDrawerFloat(current => current || (savedDrawer ? String(savedDrawer.openingFloat || '') : ''))
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee').eq('business_day_id', currentDay.id).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,cancel_review_status,cancel_requested_at,cancel_reason').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
-      setError('تعذر تحميل بيانات الإيراد: ' + (orderResult.error || partitionResult.error)?.message)
+      setError('تعذر تحميل بيانات الإيراد: ' + describeLoadError(orderResult.error || partitionResult.error))
       setLoading(false); return
     }
     const allOrders = (orderResult.data || []) as Order[]
@@ -91,24 +149,28 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const receivedDriverOrders = allOrders.filter(o => o.order_type === 'delivery' && o.delivery_driver_received && o.delivery_driver_id)
     const driverIds = [...new Set(receivedDriverOrders.map(o => o.delivery_driver_id as string))]
     const driverResult = driverIds.length ? await supabase.from('employees').select('id,name,employee_type').in('id', driverIds) : { data: [], error: null }
-    if (driverResult.error) { setError('تعذر تحميل أسماء الطيارين: ' + driverResult.error.message); setLoading(false); return }
+    if (driverResult.error) { setError('تعذر تحميل أسماء الطيارين: ' + describeDbError(driverResult.error, 'تعذر تنفيذ العملية')); setLoading(false); return }
     setDrivers((driverResult.data || []) as DeliveryDriver[])
     const validIds = new Set(validOrders.map(o => o.id))
     const cancelledDriverIds = receivedDriverOrders.filter(o => o.status === 'cancelled').map(o => o.id)
-    const [paymentResult, cancelledCommissionResult, itemResult, productResult, categoryResult] = await Promise.all([
-      validIds.size ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
-      cancelledDriverIds.length ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', cancelledDriverIds).eq('payment_method', 'driver_commission') : Promise.resolve({ data: [], error: null }),
-      validIds.size ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', [...validIds]) : Promise.resolve({ data: [], error: null }),
+    // مدفوعات الأوردرات الملغية بتظهر في سطر لوحدها، عشان الفلوس اللي دخلت الدرج ما تختفيش من التقرير.
+    const cancelledOrderIds = allOrders.filter(o => o.status === 'cancelled').map(o => o.id)
+    const [paymentResult, cancelledCommissionResult, cancelledPaymentResult, itemResult, productResult, categoryResult] = await Promise.all([
+      fetchInChunks<Payment>([...validIds], batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch)),
+      fetchInChunks<Payment>(cancelledDriverIds, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch).eq('payment_method', 'driver_commission')),
+      fetchInChunks<Payment>(cancelledOrderIds, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch).neq('payment_method', 'driver_commission')),
+      fetchInChunks<Item>([...validIds], batch => db.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', batch)),
       supabase.from('products').select('id,category_id'),
       supabase.from('menu_categories').select('id,partition_id')
     ])
-    if (paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error) {
-      setError('تعذر تحميل تفاصيل المبيعات: ' + (paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error)?.message)
+    if (paymentResult.error || cancelledCommissionResult.error || cancelledPaymentResult.error || itemResult.error || productResult.error || categoryResult.error) {
+      setError('تعذر تحميل تفاصيل المبيعات: ' + describeLoadError(paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error))
       setLoading(false); return
     }
     setOrders(validOrders)
     setDriverOrders(receivedDriverOrders)
     setPayments([...(paymentResult.data || []), ...(cancelledCommissionResult.data || [])] as Payment[])
+    setCancelledPaymentsTotal(((cancelledPaymentResult.data || []) as Payment[]).reduce((sum, row) => sum + Number(row.amount || 0), 0))
     setItems((itemResult.data || []) as Item[])
     setProducts((productResult.data || []) as Product[])
     setCategories((categoryResult.data || []) as Category[])
@@ -121,38 +183,41 @@ export default function DailyRevenuePage({ onBack }: Props) {
   const searchHistory = async () => {
     if (!supabase || !fromDate || !toDate) { setError('اختار تاريخ البداية والنهاية الأول'); return }
     if (fromDate > toDate) { setError('تاريخ البداية لازم يكون قبل تاريخ النهاية'); return }
+    const db = supabase
     setHistoryLoading(true); setError(''); setHistorySearched(false)
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
-    if (branchResult.error || !branchResult.data?.id) { setError(branchResult.error?.message || 'لا يوجد فرع نشط'); setHistoryLoading(false); return }
-    const start = new Date(`${fromDate}T00:00:00`).toISOString()
-    const endDate = new Date(`${toDate}T00:00:00`); endDate.setDate(endDate.getDate() + 1)
-    const end = endDate.toISOString()
+    if (branchResult.error || !branchResult.data?.id) { setError(describeDbError(branchResult.error, 'لا يوجد فرع نشط')); setHistoryLoading(false); return }
     const daysResult = await supabase.from('business_days')
-      .select('id,business_day_number,opened_at,closed_at,status,closing_report')
-      .eq('branch_id', branchResult.data.id).gte('opened_at', start).lt('opened_at', end)
-      .order('business_day_number', { ascending: true })
-    if (daysResult.error) { setError('تعذر البحث عن أيام التشغيل: ' + daysResult.error.message); setHistoryLoading(false); return }
+      .select('id,business_date,business_day_number,opened_at,closed_at,status,closing_report')
+      .eq('branch_id', branchResult.data.id).gte('business_date', fromDate).lte('business_date', toDate)
+      .order('business_date', { ascending: true })
+    if (daysResult.error) { setError('تعذر البحث عن أيام التشغيل: ' + describeDbError(daysResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const days = (daysResult.data || []) as BusinessDay[]
     const dayIds = days.map(day => day.id)
-    const ordersResult = dayIds.length ? await supabase.from('orders')
-      .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount,delivery_fee')
-      .in('business_day_id', dayIds).order('created_at', { ascending: true }) : { data: [], error: null }
-    if (ordersResult.error) { setError('تعذر تحميل أوردرات الفترة: ' + ordersResult.error.message); setHistoryLoading(false); return }
+    // المدة الطويلة ممكن تكون فيها مئات الأيام، والقائمة بتتبعت على دفعات عشان رابط الطلب ما يتخطاش.
+    const ordersResult = await fetchInChunks<Order>(dayIds, async batch => {
+      const rows = await db.from('orders')
+        .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount,delivery_fee')
+        .in('business_day_id', batch).order('created_at', { ascending: true })
+      return { data: (rows.data || []) as Order[], error: rows.error }
+    })
+    if (ordersResult.error) { setError('تعذر تحميل أوردرات الفترة: ' + describeDbError(ordersResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const validOrders = ((ordersResult.data || []) as Order[]).filter(order => order.status !== 'cancelled')
     const ids = validOrders.map(order => order.id)
     const [paymentsResult, itemsResult] = await Promise.all([
-      ids.length ? supabase.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', ids) : Promise.resolve({ data: [], error: null }),
-      ids.length ? supabase.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', ids) : Promise.resolve({ data: [], error: null })
+      fetchInChunks<Payment>(ids, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch)),
+      fetchInChunks<Item>(ids, batch => db.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', batch))
     ])
-    if (paymentsResult.error || itemsResult.error) { setError('تعذر تحميل تفاصيل الفترة: ' + (paymentsResult.error || itemsResult.error)?.message); setHistoryLoading(false); return }
-    setHistoryDays(days); setHistoryOrders(validOrders)
+    if (paymentsResult.error || itemsResult.error) { setError('تعذر تحميل تفاصيل الفترة: ' + describeLoadError(paymentsResult.error || itemsResult.error)); setHistoryLoading(false); return }
+    const cancelledReceived = ((ordersResult.data || []) as Order[]).filter(order => order.status === 'cancelled' && order.order_type === 'delivery' && order.delivery_driver_received)
+    setHistoryDays(days); setHistoryOrders(validOrders); setHistoryCommissionOrders([...validOrders, ...cancelledReceived])
     setHistoryPayments((paymentsResult.data || []) as Payment[])
     setHistoryItems((itemsResult.data || []) as Item[])
     setHistorySearched(true); setHistoryLoading(false)
   }
 
   const report = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -184,8 +249,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       const amount = Number(payment.amount || 0)
       if (!Number.isFinite(amount) || amount <= 0) continue
       const kind = paymentKind(payment.payment_method)
-      if (kind) totals[kind] += amount
-      paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
+      if (kind) { totals[kind] += amount; paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount) }
     }
     for (const order of orders) {
       const unpaid = Math.max(0, Number(order.total || 0) - (paidByOrder.get(order.id) || 0))
@@ -202,6 +266,10 @@ export default function DailyRevenuePage({ onBack }: Props) {
     partitionRows.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'ar'))
     return { totals, partitionRows, orderCount: orders.length }
   }, [payments, orders, items, products, categories, partitions])
+
+  // طلبات الإلغاء اللي مستنية قرار من مسؤول: محدش بيقفل اليوم قبل ما تتقرر، والقرار هنا بدل شاشة الريسيبشن.
+  const cancelRequests = useMemo(() => orders.filter(order => order.cancel_review_status === 'awaiting_response' || order.cancel_review_status === 'pending_review'), [orders])
+  const cancelRequestIds = useMemo(() => new Set(cancelRequests.map(order => order.id)), [cancelRequests])
 
   const driverCommissionPaidByOrder = useMemo(() => {
     const result = new Map<string, number>()
@@ -232,19 +300,20 @@ export default function DailyRevenuePage({ onBack }: Props) {
       return {
         id, name: driverById.get(id)?.name || 'طيار غير معروف', orders: driverOrdersForDriver,
         total: driverOrdersForDriver.filter(order => order.status !== 'cancelled').reduce((sum, order) => sum + Math.max(0, Number(order.total || 0)), 0),
-        openBalance: Math.max(0, totalDue - commissionOutstandingForBalance),
+        openBalance: Number((totalDue - commissionOutstandingForBalance).toFixed(2)),
         commissionTotal
       }
     }).sort((a, b) => a.name.localeCompare(b.name, 'ar'))
   }, [driverOrders, drivers, driverCommissionPaidByOrder])
 
-  const deliveryCommissionTotal = driverSettlements.reduce((sum, driver) => sum + driver.commissionTotal, 0)
+  // العمولة بتتحسب على نفس الأوردرات اللي دخلت في المبيعات: الأوردر الملغي بعد استلام الطيار مش من ضمن المبيعات، فكوميشنها مش بيتخصم.
+  const deliveryCommissionTotal = driverSettlements.reduce((sum, driver) => sum + driver.orders.filter(order => order.status !== 'cancelled').reduce((total, order) => total + Math.max(0, Number(order.delivery_driver_commission_amount || 0)), 0), 0)
 
   const archivedDriverSettlements = useMemo<ArchivedDriverSettlement[]>(() => historyDays.flatMap(day => {
     const raw = day.closing_report?.driver_settlements
     if (!Array.isArray(raw)) return []
     return raw.map((entry: any) => ({
-      dayNumber: day.business_day_number, openedAt: day.opened_at, driverName: String(entry.driver_name || 'طيار'),
+      dayDate: day.business_date, openedAt: day.opened_at, driverName: String(entry.driver_name || 'طيار'),
       total: Number(entry.total || 0), commissionTotal: Number(entry.commission_total || 0), orders: Array.isArray(entry.orders) ? entry.orders.map((order: any) => ({
         order_number: order.order_number ?? null, received_at: String(order.received_at || day.opened_at),
         customer_name: order.customer_name ?? null, customer_address: order.customer_address ?? null, total: Number(order.total || 0), commission: Number(order.commission || 0), status: String(order.status || 'open')
@@ -253,7 +322,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
   }), [historyDays])
 
   const historyReport = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
+    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -282,8 +351,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       const amount = Number(payment.amount || 0)
       if (Number.isFinite(amount) && amount > 0) {
         const kind = paymentKind(payment.payment_method)
-        if (kind) totals[kind] += amount
-        paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount)
+        if (kind) { totals[kind] += amount; paidByOrder.set(payment.order_id, (paidByOrder.get(payment.order_id) || 0) + amount) }
       }
     }
     for (const order of historyOrders) {
@@ -300,7 +368,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     partitionRows.sort((a,b) => b.amount-a.amount || a.name.localeCompare(b.name,'ar'))
     return { totals, partitionRows, orderCount: historyOrders.length }
   }, [historyPayments, historyOrders, historyItems, products, categories, partitions])
-  const historyDeliveryCommissionTotal = historyDays.reduce((sum, day) => sum + Number(day.closing_report?.delivery_commissions_total || 0), 0) + historyOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
+  const historyDeliveryCommissionTotal = historyCommissionOrders.reduce((sum, order) => sum + (order.order_type === 'delivery' && order.delivery_driver_received ? Math.max(0, Number(order.delivery_driver_commission_amount || 0)) : 0), 0)
   const historyItemsByOrder = useMemo(() => {
     const map = new Map<string, Item[]>()
     for (const item of historyItems) map.set(item.order_id, [...(map.get(item.order_id) || []), item])
@@ -328,17 +396,19 @@ export default function DailyRevenuePage({ onBack }: Props) {
     }).join('')
     return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير الأوردرات</title><style>' +
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:15px;margin:18px 0 10px}.meta{text-align:center;color:#555;margin-bottom:18px}.summary{display:flex;justify-content:space-between;border:1px solid #bbb;padding:12px;margin:12px 0}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
-      '<h1>مطعم النخيل | EG SOFT</h1><h2>تقرير الأوردرات من ' + escapeHtml(fromDate) + ' إلى ' + escapeHtml(toDate) + '</h2>' +
+      '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>تقرير الأوردرات من ' + escapeHtml(fromDate) + ' إلى ' + escapeHtml(toDate) + '</h2>' +
       '<div class="meta">عدد الأوردرات: ' + escapeHtml(historyOrders.length) + ' | عدد أيام التشغيل: ' + escapeHtml(historyDays.length) + '</div>' +
       '<div class="summary"><strong>إجمالي المبيعات: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>نقدي: ' + escapeHtml(money(historyReport.totals.cash)) +
-      '</strong><strong>بطاقة / فيزا: ' + escapeHtml(money(historyReport.totals.visa)) + '</strong></div>' +
+      '</strong><strong>بطاقة / فيزا: ' + escapeHtml(money(historyReport.totals.visa)) +
+      '</strong><strong>انستا باي: ' + escapeHtml(money(historyReport.totals.instapay)) +
+      '</strong><strong>تحويل بنكي: ' + escapeHtml(money(historyReport.totals.bank)) + '</strong></div>' +
       '<h2>تفاصيل الأوردرات والأصناف</h2>' + (orderSections || '<p>لا توجد أوردرات في الفترة المحددة.</p>') + '</body></html>'
   }
 
   const exportHistoryPdf = async () => {
     const result = await window.egsoft.exportPdf(buildHistoryOrdersHtml(), 'EGSOFT-Orders-' + fromDate + '-to-' + toDate)
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ تقرير الأوردرات PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ تقرير الأوردرات PDF بنجاح.')
   }
 
   const exportHistoryExcel = async () => {
@@ -379,7 +449,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
       '<Worksheet ss:Name="Orders"><Table>' + rowXml + '</Table></Worksheet></Workbook>'
     const result = await window.egsoft.exportExcel(workbook, 'EGSOFT-Orders-' + fromDate + '-to-' + toDate)
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ شيت Excel بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ شيت Excel بنجاح.')
   }
 
   const buildClosingHtml = () => {
@@ -408,7 +478,7 @@ export default function DailyRevenuePage({ onBack }: Props) {
     const driverRows = driverSettlements.map(driver => '<section class="order"><h3>' + escapeHtml(driver.name) + ' — ' + escapeHtml(driver.orders.length) + ' أوردر</h3><table><thead><tr><th>رقم الأوردر</th><th>وقت الاستلام</th><th>العنوان</th><th>القيمة</th><th>العمولة</th></tr></thead><tbody>' + driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + (order.status === 'cancelled' ? ' · ملغي' : '') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.status === 'cancelled' ? 0 : Number(order.total || 0))) + '</td><td>' + escapeHtml(money(Number(order.delivery_driver_commission_amount || 0))) + '</td></tr>').join('') + '</tbody></table><strong>إجمالي الطيار: ' + escapeHtml(money(driver.total)) + ' · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' · المطلوب بعد العمولة: ' + escapeHtml(money(driver.openBalance)) + '</strong></section>').join('')
     return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير إقفال يوم التشغيل</title><style>' +
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1,h2{margin:0 0 12px}h1{text-align:center;font-size:22px}.meta{text-align:center;color:#555;margin-bottom:22px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:15px 0}.box{border:1px solid #bbb;padding:10px;border-radius:6px}.box b{display:block;font-size:16px;margin-top:6px}table{width:100%;border-collapse:collapse;margin:8px 0 18px}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
-      '<h1>مطعم النخيل | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + '</h2>' +
+      '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل ' + escapeHtml(formatBusinessDate(businessDay?.business_date)) + '</h2>' +
       '<div class="meta">بداية اليوم: ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '—') +
       ' | تاريخ إصدار التقرير: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
       '<div class="summary"><div class="box">إجمالي المبيعات<b>' + escapeHtml(money(report.totals.all)) + '</b></div><div class="box">عمولات الدليفري<b>' + escapeHtml(money(deliveryCommissionTotal)) + '</b></div><div class="box">صافي المبيعات بعد العمولة<b>' + escapeHtml(money(report.totals.all-deliveryCommissionTotal)) +
@@ -416,6 +486,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
       '</b></div><div class="box">المحصل نقدي<b>' + escapeHtml(money(report.totals.cash)) +
       '</b></div><div class="box">المحصل بطاقة / فيزا<b>' + escapeHtml(money(report.totals.visa)) +
       '</b></div><div class="box">المحصل فودافون كاش<b>' + escapeHtml(money(report.totals.wallet)) +
+      '</b></div><div class="box">المحصل انستا باي<b>' + escapeHtml(money(report.totals.instapay)) +
+      '</b></div><div class="box">المحصل تحويل بنكي<b>' + escapeHtml(money(report.totals.bank)) +
+      (report.totals.other > 0 ? '</b></div><div class="box">المحصل طرق أخرى<b>' + escapeHtml(money(report.totals.other)) : '') +
       '</b></div><div class="box">مبيعات الدليفري<b>' + escapeHtml(money(report.totals.delivery)) + '</b></div></div>' +
       '<h2>المبيعات حسب نوع الطلب</h2><table><tbody><tr><td>الصالة</td><td>' + escapeHtml(money(report.totals.dineIn)) +
       '</td></tr><tr><td>تيكاوي</td><td>' + escapeHtml(money(report.totals.takeaway)) +
@@ -430,10 +503,10 @@ export default function DailyRevenuePage({ onBack }: Props) {
   }
 
   const exportClosingPdf = async () => {
-    const fileName = 'EGSOFT-Closing-Day-' + (businessDay?.business_day_number ?? 'Report')
+    const fileName = 'EGSOFT-Closing-Day-' + (businessDay?.business_date ?? 'Report')
     const result = await window.egsoft.exportPdf(buildClosingHtml(), fileName)
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ تقرير إقفال اليوم PDF بنجاح.')
   }
 
   const openDriverSettlement = (driver: DriverSettlement) => {
@@ -442,8 +515,10 @@ export default function DailyRevenuePage({ onBack }: Props) {
     setError('')
   }
 
+  // نفس حماية الإقفال: دبل كليك على تصفية الطيار كان بيبعت تصفيتين ويسجل المبلغ مرتين.
+  const settlingRef = useRef(false)
   const saveDriverSettlement = async () => {
-    if (!supabase || !businessDay || !settlingDriver || savingDriverSettlement) return
+    if (!supabase || !businessDay || !settlingDriver || settlingRef.current) return
     const wallet = Number(driverPaymentAmounts.wallet || 0)
     const cash = Number(driverPaymentAmounts.cash || 0)
     const card = Number(driverPaymentAmounts.card || 0)
@@ -455,8 +530,10 @@ export default function DailyRevenuePage({ onBack }: Props) {
     if (total + 0.01 < due) {
       setError('مجموع المحفظة والنقدي والفيزا مينفعش يكون أقل من المتبقي على الطيار: ' + money(due)); return
     }
-    if (!window.confirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
+    if (!await askConfirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
+    settlingRef.current = true
     setSavingDriverSettlement(true); setError('')
+    try {
     const result = await supabase.rpc('settle_delivery_driver', {
       p_business_day_id: businessDay.id,
       p_driver_id: settlingDriver.id,
@@ -465,20 +542,23 @@ export default function DailyRevenuePage({ onBack }: Props) {
       p_card_amount: card
     })
     if (result.error) {
-      setError('تعذر تصفية حساب الطيار: ' + result.error.message)
-      setSavingDriverSettlement(false); return
+      setError('تعذر تصفية حساب الطيار: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
+      return
     }
     const closedCount = Number((result.data as { orders_closed?: number } | null)?.orders_closed || 0)
     setSettlingDriver(null)
-    setSavingDriverSettlement(false)
     await load()
-    window.alert('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.')
+    await showMessage('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.')
+    } finally {
+      settlingRef.current = false
+      setSavingDriverSettlement(false)
+    }
   }
 
   const buildDriverSettlementHtml = (driver: DriverSettlement) => {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char] || char)
     const rows = driver.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? order.invoice_number ?? '—') + (order.status === 'cancelled' ? ' · ملغي' : '') + '</td><td>' + escapeHtml(timeOnly(order.delivery_driver_received_at || order.created_at)) + '</td><td>' + escapeHtml(order.customer_name || '—') + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.status === 'cancelled' ? 0 : Number(order.total || 0))) + '</td><td>' + escapeHtml(money(Number(order.delivery_driver_commission_amount || 0))) + '</td></tr>').join('')
-    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:16px}.meta{text-align:center;color:#555;margin:12px 0 20px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>مطعم النخيل | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(driver.name) + '</h2><div class="meta">يوم التشغيل رقم ' + escapeHtml(businessDay?.business_day_number ?? '—') + ' · ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '') + '</div><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>قيمة الأوردر</th><th>العمولة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(driver.total)) + ' ج.م · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' ج.م · المطلوب من الطيار: ' + escapeHtml(money(driver.openBalance)) + ' ج.م</div></body></html>'
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:16px}.meta{text-align:center;color:#555;margin:12px 0 20px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(driver.name) + '</h2><div class="meta">يوم التشغيل ' + escapeHtml(formatBusinessDate(businessDay?.business_date)) + ' · ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '') + '</div><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>قيمة الأوردر</th><th>العمولة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(driver.total)) + ' ج.م · العمولة: ' + escapeHtml(money(driver.commissionTotal)) + ' ج.م · المطلوب من الطيار: ' + escapeHtml(money(driver.openBalance)) + ' ج.م</div></body></html>'
   }
 
   const printDriverSettlement = async (driver: DriverSettlement) => {
@@ -487,51 +567,242 @@ export default function DailyRevenuePage({ onBack }: Props) {
   }
 
   const exportDriverSettlementPdf = async (driver: DriverSettlement) => {
-    const result = await window.egsoft.exportPdf(buildDriverSettlementHtml(driver), 'EGSOFT-Driver-' + driver.name.replace(/[^a-zA-Z0-9ء-ي]+/g, '-') + '-Day-' + (businessDay?.business_day_number ?? 'Report'))
+    const result = await window.egsoft.exportPdf(buildDriverSettlementHtml(driver), 'EGSOFT-Driver-' + driver.name.replace(/[^a-zA-Z0-9ء-ي]+/g, '-') + '-Day-' + (businessDay?.business_date ?? 'Report'))
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
   const buildArchivedDriverHtml = (entry: ArchivedDriverSettlement) => {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[char] || char)
     const rows = entry.orders.map(order => '<tr><td>#' + escapeHtml(order.order_number ?? '—') + (order.status === 'cancelled' ? ' · ملغي' : '') + '</td><td>' + escapeHtml(timeOnly(order.received_at)) + '</td><td>' + escapeHtml(order.customer_name || '—') + '</td><td>' + escapeHtml(order.customer_address || '—') + '</td><td>' + escapeHtml(money(order.total)) + '</td></tr>').join('')
-    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>مطعم النخيل | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(entry.driverName) + '</h2><p>يوم التشغيل رقم ' + escapeHtml(entry.dayNumber) + ' · ' + escapeHtml(dateTime(entry.openedAt)) + '</p><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(entry.total)) + ' ج.م</div></body></html>'
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف إقفال الطيار</title><style>body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #bbb;padding:9px;text-align:right}.total{margin-top:18px;padding:14px;border:1px solid #bbb;font-size:17px;font-weight:bold}@page{size:A4;margin:12mm}</style></head><body><h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>كشف إقفال الطيار: ' + escapeHtml(entry.driverName) + '</h2><p>يوم التشغيل ' + escapeHtml(formatBusinessDate(entry.dayDate)) + ' · ' + escapeHtml(dateTime(entry.openedAt)) + '</p><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>' + rows + '</tbody></table><div class="total">إجمالي الأوردرات: ' + escapeHtml(money(entry.total)) + ' ج.م</div></body></html>'
   }
   const printArchivedDriverSettlement = async (entry: ArchivedDriverSettlement) => {
     const result = await window.egsoft.printDocument(buildArchivedDriverHtml(entry))
     if (!result.ok) setError(result.message)
   }
   const exportArchivedDriverSettlementPdf = async (entry: ArchivedDriverSettlement) => {
-    const result = await window.egsoft.exportPdf(buildArchivedDriverHtml(entry), 'EGSOFT-Driver-' + entry.dayNumber + '-' + entry.driverName.replace(/[^a-zA-Z0-9ء-ي]+/g, '-'))
+    const result = await window.egsoft.exportPdf(buildArchivedDriverHtml(entry), 'EGSOFT-Driver-' + entry.dayDate + '-' + entry.driverName.replace(/[^a-zA-Z0-9ء-ي]+/g, '-'))
     if (!result.ok && !result.canceled) setError(result.message)
-    else if (result.ok) window.alert('تم حفظ كشف الطيار PDF بنجاح.')
+    else if (result.ok) await showMessage('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
+  const openCancelBlocked = async (order: { id: string; label: string }) => {
+    if (!supabase) return
+    setCancelBlockedOrder(order); setCancelBlockedItems([]); setCancelBlockedError('')
+    const result = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,kds_status').eq('order_id', order.id).order('created_at')
+    if (!result.error) setCancelBlockedItems((result.data || []) as ActionLine[])
+  }
+  const runCancelBlocked = async (prepared: boolean, reason: string) => {
+    if (!supabase || !cancelBlockedOrder || cancelBlockedBusy) return
+    const paidRow = await supabase.from('orders').select('paid_amount').eq('id', cancelBlockedOrder.id).maybeSingle()
+    if (paidRow.error) { setCancelBlockedError(describeDbError(paidRow.error, 'تعذر قراءة الأوردر.')); return }
+    if (Number(paidRow.data?.paid_amount || 0) > 0) { setCancelBlockedError('الأوردر مدفوع جزء منه. سدّد أو ارجع المبلغ الأول قبل الإلغاء.'); return }
+    setCancelBlockedBusy(true); setCancelBlockedError('')
+    try {
+      const outcome = await cancelOrderNow(cancelBlockedOrder.id, prepared, reason)
+      if (outcome.error) { setCancelBlockedError(outcome.error); return }
+      setBlockedOrders(old => {
+        const next = old.filter(order => order.id !== cancelBlockedOrder.id)
+        if (!next.length) setError('')
+        return next
+      })
+      setCancelBlockedOrder(null); setCancelBlockedItems([])
+      await load()
+    } finally {
+      setCancelBlockedBusy(false)
+    }
+  }
+  // قرار طلب الإلغاء من غير شاشة مطبخ: بنسجل حالة كل صنف (اتحرق ولا رجع للمخزن) وبعدها الأوردر بيتلغى،
+  // أو بنرفض الطلب والأوردر بيفضل مفتوح عادي. الشاشتين (المطبخ والريسيبشن) مش شرط، فاليوم مايتعلقش أبدًا.
+  const approveCancelRequest = async (order: Order) => {
+    if (!supabase || reviewBusyId) return
+    const label = orderLabel(order)
+    if (!await askConfirm('قبول إلغاء أوردر ' + label + '؟ الأوردر هيتلغى، والأصناف اللي اتحضرت خاماتها بتتحرق.')) return
+    setReviewBusyId(order.id); setReviewError('')
+    try {
+      const itemsResult = await supabase.from('order_items').select('id,kds_status').eq('order_id', order.id)
+      if (itemsResult.error) { setReviewError('تعذر قراءة أصناف أوردر ' + label + ': ' + describeDbError(itemsResult.error, 'تعذر تنفيذ العملية')); return }
+      const rows = (itemsResult.data || []) as Array<{ id: string; kds_status: string | null }>
+      // المخزن مقفول: مفيش خامات اتخصمت وقت البيع، فمفيش حاجة ترجع للمخزن.
+      // المطبخ مقفول: مفيش صنف اتحضر، فكله بيرجع للمخزن (لو المخزن مفتوح).
+      const inventoryOn = screenEnabled('inventory')
+      const kitchenOn = screenEnabled('kitchen')
+      // مين بيراجع الطلب دلوقتي: بيتسجل مع الإلغاء عشان المالك يشوفه من الموقع.
+      const actor = await currentUserId()
+      const now = new Date().toISOString()
+      if (!rows.length) {
+        const closed = await supabase.from('orders').update({ status: 'cancelled', cancel_review_status: 'reviewed', cancel_reviewed_at: now, cancelled_by_user_id: actor, cancelled_at: now, updated_at: now }).eq('id', order.id)
+        if (closed.error) { setReviewError('تعذر إلغاء أوردر ' + label + ': ' + describeDbError(closed.error, 'تعذر تنفيذ العملية')); return }
+        setBlockedOrders(old => old.filter(row => row.id !== order.id))
+        await load(); return
+      }
+      let cancelled = false
+      for (const row of rows) {
+        const burned = !inventoryOn || (kitchenOn && madeKdsStatuses.includes(String(row.kds_status || '')))
+        const result = await supabase.rpc('review_hall_order_cancel_item', { p_order_item_id: row.id, p_burned: burned })
+        if (result.error) { setReviewError('تعذر تسجيل قرار أصناف أوردر ' + label + ': ' + describeDbError(result.error, 'تعذر تنفيذ العملية')); return }
+        if ((result.data as { completed?: boolean } | null)?.completed) cancelled = true
+      }
+      // الدالة بتلغي الأوردر لما آخر صنف يتقرر، وما عندهاوش المستخدم اللي عمل كده.
+      // بنكتبه هنا مرة واحدة بعد ما الإلغاء يتم، عشان «مين ألغى» ما يبقاش تخمين.
+      if (cancelled) {
+        const stamped = await supabase.from('orders').update({ cancelled_by_user_id: actor, cancelled_at: now }).eq('id', order.id)
+        if (stamped.error) setReviewError('الأوردر اتلغى، بس اسم اللي ألغاه مااتسجلش: ' + describeDbError(stamped.error, 'تعذر تنفيذ العملية'))
+      }
+      setBlockedOrders(old => old.filter(row => row.id !== order.id))
+      await load()
+    } finally {
+      setReviewBusyId('')
+    }
+  }
+  const rejectCancelRequest = async (order: Order) => {
+    if (!supabase || reviewBusyId) return
+    const label = orderLabel(order)
+    if (!await askConfirm('رفض طلب إلغاء أوردر ' + label + '؟ الأوردر هيفضل مفتوح وبيتكمل عادي.')) return
+    setReviewBusyId(order.id); setReviewError('')
+    try {
+      const now = new Date().toISOString()
+      const result = await supabase.from('orders').update({
+        status: Number(order.paid_amount || 0) > 0 ? 'confirmed' : 'open',
+        cancel_review_status: null, cancel_requested_at: null, cancel_reason: null,
+        cancel_reviewed_at: now, updated_at: now
+      }).eq('id', order.id)
+      if (result.error) { setReviewError('تعذر رفض طلب الإلغاء: ' + describeDbError(result.error, 'تعذر تنفيذ العملية')); return }
+      const cleared = await supabase.from('order_items').update({ cancel_burned: null, cancel_reviewed_at: null, cancel_reviewed_by: null }).eq('order_id', order.id)
+      if (cleared.error) setReviewError('اترفض الطلب، بس حالات الأصناف مااتمسحتش: ' + describeDbError(cleared.error, 'تعذر تنفيذ العملية'))
+      setBlockedOrders(old => old.filter(row => row.id !== order.id))
+      await load()
+    } finally {
+      setReviewBusyId('')
+    }
+  }
+
+  // ---- درج الكاشير
+  // الفتح بيسجل العهدة، والقفل بيسجل المتوقع والمعدود مع بعض. الاتنين بيتبعتوا لموقع المالك
+  // على طول، واللوحة بتعرض الفرق بين المتوقع والمعدود.
+  const expectedCash = () => expectedDrawerCash({ openingFloat: drawer?.openingFloat || 0, cashCollected: report.totals.cash })
+
+  const openCashDrawer = async () => {
+    if (!businessDay || drawerBusy) return
+    const value = Number(drawerFloat)
+    if (!Number.isFinite(value) || value < 0) { setDrawerError('اكتب مبلغ العهدة اللي الدرج بدأ بيه (ممكن يكون صفر).'); return }
+    setDrawerBusy(true); setDrawerError(''); setDrawerNotice('')
+    const record = openDrawer(businessDay.business_date, { by: drawerCashier, openingFloat: value })
+    saveCashierName(drawerCashier)
+    setDrawer(record)
+    const pushed = await ingestDrawer(businessDay.business_date, undefined, record)
+    setDrawerNotice(pushed.ok ? 'اتفتح الدرج، ووصل لموقع المالك.' : 'الدرج اتفتح على الجهاز، لكن مش وصل لموقع المالك: ' + pushed.message)
+    setDrawerBusy(false)
+  }
+
+  const closeCashDrawer = async () => {
+    if (!businessDay || !drawer || drawerBusy) return
+    const counted = Number(drawerCounted)
+    if (!Number.isFinite(counted) || counted < 0) { setDrawerError('اكتب المبلغ اللي عدّيته في الدرج (ممكن يكون صفر).'); return }
+    setDrawerBusy(true); setDrawerError(''); setDrawerNotice('')
+    const record = closeDrawer(drawer, { by: drawerCashier, counted, expected: expectedCash() })
+    saveCashierName(drawerCashier)
+    setDrawer(record)
+    setDrawerCounted('')
+    const pushed = await ingestDrawer(businessDay.business_date, undefined, record)
+    setDrawerNotice(pushed.ok ? 'اتقفل الدرج، والفرق وصل لموقع المالك.' : 'الدرج اتقفل على الجهاز، لكن مش وصل لموقع المالك: ' + pushed.message)
+    setDrawerBusy(false)
+  }
+
+  // قفل بالمرجع مش بالحالة بس: دبل كليك على زرار الإقفال كان بيبعت إقفالين قبل ما الحالة تتحدث.
+  const closingRef = useRef(false)
   const closeDay = async () => {
-    if (!supabase || !businessDay || closing) return
-    if (!window.confirm('تأكيد إقفال يوم التشغيل؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل جديد.')) return
+    if (!supabase || !businessDay || closingRef.current) return
+    const db = supabase
+    if (!await askConfirm('تأكيد إقفال يوم التشغيل ' + formatBusinessDate(businessDay.business_date) + '؟ بعد الإقفال أي أوردر جديد هيتسجل في يوم تشغيل ' + formatBusinessDate(nextBusinessDate(businessDay.business_date)) + '.')) return
+    closingRef.current = true
     setClosing(true); setError('')
+    try {
+    // بنقرا اليوم من جديد: ممكن يكون اتقفل من شباك تاني والشاشة دي لسه فاتحة.
+    const freshDay = await db.from('business_days').select('status').eq('id', businessDay.id).maybeSingle()
+    if (freshDay.error) {
+      setError('تعذر التحقق من يوم التشغيل قبل الإقفال: ' + describeDbError(freshDay.error, 'تعذر تنفيذ العملية'))
+      return
+    }
+    if (!freshDay.data || freshDay.data.status !== 'open') {
+      setError('يوم التشغيل ده اتقفل بالفعل من مكان تاني، فمفيش إقفال تاني اتسجل.')
+      await load()
+      return
+    }
     const openOrdersResult = await supabase.from('orders')
-      .select('id,invoice_number,order_number')
+      .select('id,invoice_number,order_number,total,paid_amount,order_type,delivery_driver_received')
       .eq('business_day_id', businessDay.id)
       .neq('status', 'paid')
       .neq('status', 'cancelled')
     if (openOrdersResult.error) {
-      setError('تعذر التحقق من حالة الأوردرات قبل الإقفال: ' + openOrdersResult.error.message)
+      setError('تعذر التحقق من حالة الأوردرات قبل الإقفال: ' + describeDbError(openOrdersResult.error, 'تعذر تنفيذ العملية'))
       setClosing(false); return
     }
-    const openOrders = openOrdersResult.data || []
+    let openOrders = openOrdersResult.data || []
     if (openOrders.length) {
-      const orderNumbers = openOrders.slice(0, 5).map(order => 'SH' + (order.invoice_number ?? order.order_number ?? '—')).join('، ')
-      setError('مينفعش تقفل اليوم؛ فيه ' + openOrders.length + ' أوردر لسه مفتوح. اقفلهم الأول. ' + (orderNumbers ? 'الأوردرات: ' + orderNumbers : ''))
+      const zeroTotal = openOrders.filter(order => Number(order.total) <= 0)
+      if (zeroTotal.length) {
+        const zeroIds = zeroTotal.map(order => order.id)
+        // كل قوائم المعرفات هنا بتتبعت على دفعات 100، عشان الرابط مايطولش والسيرفر يرفض الطلب.
+        // الجلسة المتوقفة مؤقتًا لسه مفتوحة على الطاولة، فالأوردر مش فاضي وهي موجودة.
+        const runningWifi = await fetchInChunks<{ order_id: string | null }>(zeroIds, batch => db.from('wifi_sessions').select('order_id').in('order_id', batch).in('status',['running','paused']))
+        const busyWithWifi = new Set((runningWifi.data || []).map(row => row.order_id).filter(Boolean) as string[])
+        const itemRows = await fetchInChunks<{ order_id: string }>(zeroIds, batch => db.from('order_items').select('order_id').in('order_id', batch))
+        const idsWithItems = new Set((itemRows.data || []).map(row => row.order_id))
+        const closableIds = zeroIds.filter(id => !busyWithWifi.has(id) && !idsWithItems.has(id))
+        if (closableIds.length) {
+          let cancelError: { message?: string } | null = null
+          for (let start = 0; start < closableIds.length; start += IN_CHUNK) {
+            const cancelled = await supabase.from('orders').update({status:'cancelled', updated_at:new Date().toISOString()}).in('id', closableIds.slice(start, start + IN_CHUNK))
+            if (cancelled.error) { cancelError = cancelled.error; break }
+          }
+          if (cancelError) { setError('تعذر إغلاق الأوردرات الفارغة قبل الإقفال: ' + cancelError.message); setClosing(false); return }
+          openOrders = openOrders.filter(order => !closableIds.includes(order.id))
+        }
+      }
+    }
+    // اللي بيمنع الإقفال بس: أوردر صالة لسه مفتوح، أو أوردر دليفري استلمه الطيار ولسه مفتوح.
+    // التيك أواي وأي حاجة تانية مابتوقفش الإقفال، وجلسات الواي فاي وطلبات الإلغاء مابقوش يمنعوه.
+    const blockingOrders = blockingCloseOrders(openOrders)
+    if (blockingOrders.length) {
+      // بنعرض الأوردرات اللي واقفة في طريق الإقفال، وكل واحد منها بيتلغي من هنا على طول.
+      setBlockedOrders(blockingOrders.map(order => ({
+        id: order.id,
+        label: orderLabel(order),
+        total: Number(order.total || 0)
+      })))
+      setError(closeBlockMessage(blockingOrders))
       setClosing(false); return
+    }
+    setBlockedOrders([])
+    // الأوردرات اللي القاعدة بتسيبها مفتوحة (تيك أواي، ودليفري لسه ما اداّش لطيار) بتتقفل
+    // مع اليوم، عشان مايفضلش أوردر عالق في يوم مقفول ومش بيظهر في أي شاشة تانية.
+    const stranded = strandedCloseOrders(openOrders)
+    let autoClosed = { count: 0, how: AUTO_CLOSE_DISPOSITION, orders: [] as Array<{ id: string; order_number: number; order_type: string; total: number }> }
+    if (stranded.length) {
+      const now = new Date().toISOString()
+      // كل أوردر بيتقفل بقيمته هو: المدفوع لازم ياخد paid_amount = إجمالي أوردره، مش صفر.
+      for (const order of stranded) {
+        const closed = await supabase.from('orders').update({ ...autoClosePatch(AUTO_CLOSE_DISPOSITION, Number(order.total || 0)), updated_at: now }).eq('id', order.id)
+        if (closed.error) { setError('تعذر إغلاق الأوردرات المفتوحة قبل الإقفال: ' + describeDbError(closed.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
+      }
+      // لو الاختيار «مدفوع»: كل أوردر بياخد سداده المسجل بنفس قيمته، وإلا الدرج مايتفقش.
+      const payments = stranded.map(order => autoClosePayment(AUTO_CLOSE_DISPOSITION, Number(order.total || 0), order.id, Number(order.paid_amount || 0))).filter((row): row is NonNullable<typeof row> => Boolean(row))
+      for (let start = 0; start < payments.length; start += IN_CHUNK) {
+        const inserted = await supabase.from('order_payments').insert(payments.slice(start, start + IN_CHUNK))
+        if (inserted.error) { setError('تعذر تسجيل سداد الأوردرات اللي اتقفلت مع اليوم: ' + describeDbError(inserted.error, 'تعذر تنفيذ العملية')); setClosing(false); return }
+      }
+      autoClosed = { count: stranded.length, how: AUTO_CLOSE_DISPOSITION, orders: stranded.map(order => ({ id: order.id, order_number: order.order_number, order_type: order.order_type, total: Number(order.total || 0) })) }
     }
     const closingReport = {
       order_count: report.orderCount,
       totals: report.totals,
       partitions: report.partitionRows,
       closed_from: businessDay.opened_at,
+      auto_closed_orders: autoClosed,
       delivery_commissions_total: deliveryCommissionTotal,
+      cancelled_payments_total: cancelledPaymentsTotal,
       net_sales_after_delivery_commissions: report.totals.all - deliveryCommissionTotal,
       driver_settlements: driverSettlements.map(driver => ({
         driver_id: driver.id, driver_name: driver.name, order_count: driver.orders.length, total: driver.total, commission_total: driver.commissionTotal,
@@ -543,19 +814,70 @@ export default function DailyRevenuePage({ onBack }: Props) {
       p_closing_report: closingReport
     })
     if (result.error) {
-      setError('تعذر إقفال اليوم: ' + result.error.message)
+      setError('تعذر إقفال اليوم: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
       setClosing(false); return
     }
     await load()
     setClosing(false)
-    window.alert('تم إقفال يوم التشغيل وبدء يوم جديد.')
+    // اليوم المقفول بيترفع للوحة المالك على طول، مش مستني رفعة الساعة.
+    window.dispatchEvent(new CustomEvent('egsoft:sync-now', { detail: { reason: 'close', businessDayId: businessDay.id } }))
+    // النسخة الاحتياطية بتبدأ على طول بعد الإقفال. لما تخلص بنطلع إشعار بيقول إنها اتعملت
+    // وبيختفي لوحده، ومش بيتحفظ على الجهاز فمابيظهرش تاني لما البرنامج يفتح.
+    setShiftClosed({ dayDate: formatBusinessDate(businessDay.business_date) })
+    try {
+      // نسخة اليوم بتتاخد هنا بس، باسم تاريخ يوم التشغيل اللي اتقفل، ومرة واحدة لكل يوم.
+      const result = await window.egsoft?.backupDayClose?.(businessDay.business_date)
+      publishBackupNotice(backupNotice(result))
+    } catch (failure) {
+      publishBackupNotice(backupNotice(null, failure))
+    }
+    } finally {
+      closingRef.current = false
+    }
   }
+
+  // كارت الدرج بيظهر في تاب الإيراد وتاب الإقفال: الكاشير بيفتح الدرج أول اليوم
+  // (وهو على تاب الإيراد) وبيقفله آخر اليوم (وهو على تاب الإقفال)، فمكان واحد يبقى مخفي.
+  const drawerCard = (
+    <section className="daily-revenue-panel">
+        <h2><Banknote size={18}/> درج الكاشير</h2>
+        {!isMainDevice() ? <p>الدرج بيتسجل من الجهاز الرئيسي اللي فيه الدرج، ومابيتسجلش من جهاز فرعي.</p> : <>
+        {drawerError && <div className="daily-revenue-alert">{drawerError}</div>}
+        {!drawerHasData(drawer) ? <>
+          <p>سجّل العهدة اللي الدرج بدأ بيها يوم {formatBusinessDate(businessDay?.business_date)}، عشان موقع المالك يحسب المتوقع في الدرج.</p>
+          <div className="revenue-history-filters">
+            <label>العهدة (ج.م) <input type="text" inputMode="decimal" value={drawerFloat} onChange={event => setDrawerFloat(normalizeAmountInput(event.target.value))}/></label>
+            <label>الكاشير <input type="text" value={drawerCashier} onChange={event => setDrawerCashier(event.target.value)}/></label>
+            <button onClick={() => void openCashDrawer()} disabled={drawerBusy || !businessDay}>{drawerBusy ? 'جارٍ التسجيل...' : 'فتح الدرج'}</button>
+          </div>
+        </> : <div className="daily-revenue-rows">
+          <div className="daily-revenue-row"><span>اتفتح</span><b>{dateTime(drawer.openedAt)}{drawer.openedBy ? ' · ' + drawer.openedBy : ''}</b></div>
+          <div className="daily-revenue-row"><span>العهدة</span><b>{money(drawer.openingFloat)}</b></div>
+          <div className="daily-revenue-row"><span>المحصل نقدي</span><b>{money(report.totals.cash)}</b></div>
+          {drawer.closedAt && drawer.counted !== null && drawer.expected !== null ? <>
+            <div className="daily-revenue-row"><span>المتوقع في الدرج</span><b>{money(drawer.expected)}</b></div>
+            <div className="daily-revenue-row"><span>المعدود فعليًا</span><b>{money(drawer.counted)}</b></div>
+            <div className="daily-revenue-row"><span>الفرق</span><b>{money(drawer.counted - drawer.expected)}</b></div>
+            <div className="daily-revenue-row"><span>اتقفل</span><b>{dateTime(drawer.closedAt)}{drawer.closedBy ? ' · ' + drawer.closedBy : ''}</b></div>
+          </> : <>
+            <div className="daily-revenue-row"><span>المتوقع لحد دلوقتي</span><b>{money(expectedCash())}</b></div>
+            <div className="revenue-history-filters">
+              <label>المعدود فعليًا (ج.م) <input type="text" inputMode="decimal" value={drawerCounted} onChange={event => setDrawerCounted(normalizeAmountInput(event.target.value))}/></label>
+              <label>الكاشير <input type="text" value={drawerCashier} onChange={event => setDrawerCashier(event.target.value)}/></label>
+              <button onClick={() => void closeCashDrawer()} disabled={drawerBusy}>{drawerBusy ? 'جارٍ التسجيل...' : 'قفل الدرج'}</button>
+            </div>
+          </>}
+        </div>}
+        {drawerNotice && <small>{drawerNotice}</small>}
+        </>}
+    </section>
+  )
 
   return <div className="daily-revenue-page" dir="rtl">
     <header className="daily-revenue-header">
       <button className="daily-revenue-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
       <div><h1><Wallet size={22}/> الإيراد اليومي</h1><p>الحساب حسب يوم التشغيل، وليس تاريخ الجهاز</p></div>
-      <div className="daily-revenue-tools"><span className="daily-revenue-session-label">يوم التشغيل {businessDay?.business_day_number ?? '—'}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
+      <div className="daily-revenue-tools"><span className="daily-revenue-session-label">يوم التشغيل {formatBusinessDate(businessDay?.business_date)}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
     </header>
     {error && <div className="daily-revenue-alert">{error}</div>}
     <nav className="daily-revenue-tabs">
@@ -573,8 +895,12 @@ export default function DailyRevenuePage({ onBack }: Props) {
         <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(report.totals.cash)}</b></article>
         <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(report.totals.visa)}</b></article>
         <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(report.totals.wallet)}</b></article>
+        <article><span><Zap size={18}/> المحصل انستا باي</span><b>{money(report.totals.instapay)}</b></article>
+        <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(report.totals.bank)}</b></article>
+        {report.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(report.totals.other)}</b></article>}
         <article><span><Bike size={18}/> إجمالي عمولات الدليفري</span><b>{money(deliveryCommissionTotal)}</b></article>
       </section>
+      {drawerCard}
       <section className="daily-revenue-cards">
         <article><span><Utensils size={18}/> المتبقي على طاولات الصالة</span><b>{money(report.totals.unpaidDineIn)}</b></article>
         <article><span><ShoppingBag size={18}/> المتبقي على التيكاوي</span><b>{money(report.totals.unpaidTakeaway)}</b></article>
@@ -593,21 +919,50 @@ export default function DailyRevenuePage({ onBack }: Props) {
             <div className="daily-revenue-row"><span><Utensils size={15}/> الصالة</span><b>{money(report.totals.dineIn)}</b></div>
             <div className="daily-revenue-row"><span><ShoppingBag size={15}/> تيكاوي</span><b>{money(report.totals.takeaway)}</b></div>
             <div className="daily-revenue-row"><span><Bike size={15}/> دليفري</span><b>{money(report.totals.delivery)}</b></div>
+            {cancelledPaymentsTotal > 0 && <div className="daily-revenue-row"><span>مدفوعات أوردرات ملغية (دخلت الدرج)</span><b>{money(cancelledPaymentsTotal)}</b></div>}
             {report.totals.unknown > 0 && <div className="daily-revenue-row"><span>غير محدد</span><b>{money(report.totals.unknown)}</b></div>}
           </div>
         </article>
       </section>
       </>}
       {activeTab === 'closing' && <>
+      {drawerCard}
       <section className="daily-revenue-panel daily-revenue-close-panel">
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
-        <p>بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
-        <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد تلقائيًا.</p>
-        <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing}>
+        <p>يوم التشغيل الحالي: {formatBusinessDate(businessDay?.business_date)} · بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
+        <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد بتاريخ {formatBusinessDate(nextBusinessDate(businessDay?.business_date))}.</p>
+        <button className="daily-revenue-close-button" onClick={()=>void closeDay()} disabled={!businessDay || loading || closing || !canOpen('revenue.close_day')}>
           <LockKeyhole size={16}/>{closing ? 'جارٍ إقفال اليوم...' : 'إقفال اليوم وبدء يوم جديد'}
         </button>
+        {cancelRequests.length > 0 && <div className="close-cancel-requests">
+          <b>طلبات إلغاء محتاجة قرار</b>
+          <small>أوردرات عملاؤها طلبوا إلغاء وهي واقفة تستنى قرار. اليوم مايتقفلش قبل ما تتقرر، والقرار من هنا مش من شاشة المطبخ أو الريسيبشن.</small>
+          {cancelRequests.map(order => <div className="close-review-row" key={order.id}>
+            <span>{orderLabel(order)} · {money(Number(order.total || 0))}{order.cancel_requested_at ? ' · ' + timeOnly(order.cancel_requested_at) : ''}{order.cancel_reason ? ' · السبب: ' + order.cancel_reason : ''}</span>
+            <span className="close-review-actions">
+              <button onClick={() => void approveCancelRequest(order)} disabled={reviewBusyId !== '' || !canOpen('orders.cancel')}>{reviewBusyId === order.id ? 'بيتحفظ...' : 'قبول الإلغاء'}</button>
+              <button className="secondary" onClick={() => void rejectCancelRequest(order)} disabled={reviewBusyId !== '' || !canOpen('orders.cancel')}>رفض الطلب</button>
+            </span>
+          </div>)}
+          {reviewError && <small className="close-review-error">{reviewError}</small>}
+        </div>}
+        {blockedOrders.filter(order => !cancelRequestIds.has(order.id)).length > 0 && <div className="close-blocking-orders">
+          <b>أوردرات مفتوحة مانعة الإقفال</b>
+          {blockedOrders.filter(order => !cancelRequestIds.has(order.id)).map(order => <div className="close-blocking-row" key={order.id}>
+            <span>{order.label} · {money(order.total)} ج.م</span>
+            <button onClick={() => void openCancelBlocked(order)} disabled={cancelBlockedBusy || !canOpen('orders.cancel')}>إلغاء الأوردر</button>
+          </div>)}
+        </div>}
+        {cancelBlockedOrder && <CancelOrderDialog
+          invoiceLabel={'فاتورة ' + cancelBlockedOrder.label}
+          items={cancelBlockedItems}
+          busy={cancelBlockedBusy}
+          error={cancelBlockedError}
+          onClose={() => { setCancelBlockedOrder(null); setCancelBlockedItems([]) }}
+          onConfirm={(prepared, reason) => void runCancelBlocked(prepared, reason)}
+        />}
         <div className="history-print-toolbar">
-          <button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing}><Printer size={15}/> طباعة تقرير الإقفال</button>
+          <button onClick={() => void printClosingReport()} disabled={!businessDay || loading || closing || !canOpen('revenue.print')}><Printer size={15}/> طباعة تقرير الإقفال</button>
           <button onClick={() => void exportClosingPdf()} disabled={!businessDay || loading || closing}><FileDown size={15}/> تصدير PDF</button>
         </div>
       </section>
@@ -626,6 +981,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
             <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(historyReport.totals.cash)}</b></article>
             <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(historyReport.totals.visa)}</b></article>
             <article><span><Wallet size={18}/> المحصل فودافون كاش</span><b>{money(historyReport.totals.wallet)}</b></article>
+            <article><span><Zap size={18}/> المحصل انستا باي</span><b>{money(historyReport.totals.instapay)}</b></article>
+            <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(historyReport.totals.bank)}</b></article>
+            {historyReport.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(historyReport.totals.other)}</b></article>}
             <article><span><Bike size={18}/> عمولات الدليفري</span><b>{money(historyDeliveryCommissionTotal)}</b></article>
           </section>
           <section className="daily-revenue-cards">
@@ -650,8 +1008,9 @@ export default function DailyRevenuePage({ onBack }: Props) {
             <button onClick={()=>void exportHistoryExcel()} disabled={!historySearched || historyLoading}><FileDown size={15}/> تصدير Excel</button>
           </div>
           <div className="history-print-area">
+            <h1 className="print-shop-name">{printHeaderName(restaurantName)}</h1>
             <h2>تفاصيل أوردرات الفترة من {fromDate} إلى {toDate}</h2>
-            {historyDays.map(day=><div className="daily-revenue-row" key={day.id}><span>يوم تشغيل {day.business_day_number} · {dateTime(day.opened_at)} {day.closed_at ? '– '+dateTime(day.closed_at) : '(مفتوح)'}</span><b>{day.status==='closed'?'مقفل':'مفتوح'}</b></div>)}
+            {historyDays.map(day=><div className="daily-revenue-row" key={day.id}><span>يوم تشغيل {formatBusinessDate(day.business_date)} · {dateTime(day.opened_at)} {day.closed_at ? '– '+dateTime(day.closed_at) : '(مفتوح)'}</span><b>{day.status==='closed'?'مقفل':'مفتوح'}</b></div>)}
             {historyOrders.map(order=><article className="history-order-card" key={order.id}>
               <header><strong>أوردر #{order.order_number ?? order.invoice_number ?? '—'}</strong><span>{dateTime(order.created_at)} · {order.order_type==='dine_in'?'الصالة':order.order_type==='takeaway'?'تيكاوي':order.order_type==='delivery'?'دليفري':'غير محدد'}</span><b>{money(Number(order.total||0))}</b></header>
               {order.customer_name && <p>العميل: {order.customer_name}</p>}
@@ -664,22 +1023,23 @@ export default function DailyRevenuePage({ onBack }: Props) {
       </section>
       </>}
       {activeTab === 'drivers' && <section className="daily-revenue-panel daily-driver-settlements">
-        <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {businessDay?.business_day_number ?? '—'}</h2>
+        <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {formatBusinessDate(businessDay?.business_date)}</h2>
         <p>الأوردرات اللي الطيار استلمها، والعمولة بتتخصم من المبلغ المطلوب من الطيار عند التصفية.</p>
         {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
           <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th><th>المتبقي</th></tr></thead><tbody>
             {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.status === 'cancelled' ? 0 : Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0))}</td></tr>)}
           </tbody></table></div>
-          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{driver.openBalance > 0.009 && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+          <footer><strong>إجمالي الطيار: {money(driver.total)} ج.م · العمولة: {money(driver.commissionTotal)} ج.م · المتبقي: {money(driver.openBalance)}</strong><div className="history-print-toolbar">{Math.abs(driver.openBalance) > 0.009 && canOpen('revenue.driver_settlement') && <button className="daily-driver-settle-button" onClick={()=>openDriverSettlement(driver)}>تصفية حساب الطيار وإقفال الأوردرات</button>}<button onClick={()=>void printDriverSettlement(driver)}><Printer size={15}/> طباعة كشف الطيار</button><button onClick={()=>void exportDriverSettlementPdf(driver)}><FileDown size={15}/> تصدير PDF</button></div></footer>
         </article>) : <div className="daily-revenue-empty">مفيش أوردرات متسجلة على إنها اتسلمت لطيار ولسه غير مسددة في يوم التشغيل ده.</div>}
         {settlingDriver && <div className="daily-driver-settle-overlay"><section className="daily-driver-settle-dialog" dir="rtl">
           <h3>تصفية حساب الطيار: {settlingDriver.name}</h3>
           <p>إجمالي الأوردرات: {money(settlingDriver.total)} · عمولة الطيار: {money(settlingDriver.commissionTotal)} · المطلوب تسليمه للمطعم بعد خصم العمولة: <strong>{money(settlingDriver.openBalance)}</strong></p>
+          {settlingDriver.openBalance < -0.009 && <p className="daily-driver-settle-negative">المطعم مدين للطيار بمبلغ {money(Math.abs(settlingDriver.openBalance))} ج.م. سجّل المبلغ اللي اتدفع له في الخانات تحت.</p>}
           <div className="daily-driver-settle-fields">
-            <label>محفظة <input type="number" min="0" step="0.01" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:event.target.value}))}/></label>
-            <label>نقدي <input type="number" min="0" step="0.01" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:event.target.value}))}/></label>
-            <label>فيزا <input type="number" min="0" step="0.01" value={driverPaymentAmounts.card} onChange={event=>setDriverPaymentAmounts(current=>({...current,card:event.target.value}))}/></label>
+            <label>محفظة <input type="text" inputMode="decimal" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:normalizeAmountInput(event.target.value)}))}/></label>
+            <label>نقدي <input type="text" inputMode="decimal" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:normalizeAmountInput(event.target.value)}))}/></label>
+            <label>فيزا <input type="text" inputMode="decimal" value={driverPaymentAmounts.card} onChange={event=>setDriverPaymentAmounts(current=>({...current,card:normalizeAmountInput(event.target.value)}))}/></label>
           </div>
           <div className="daily-driver-settle-total">إجمالي السداد: {money(Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0))} من {money(settlingDriver.openBalance)}</div>
           <div className="daily-driver-settle-remaining">{settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)) > 0.009
@@ -697,8 +1057,8 @@ export default function DailyRevenuePage({ onBack }: Props) {
             <label>إلى تاريخ <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
             <button onClick={()=>void searchHistory()} disabled={historyLoading}><Search size={15}/>{historyLoading ? 'جارٍ البحث...' : 'بحث في الكشوف السابقة'}</button>
           </div>
-          {historySearched ? archivedDriverSettlements.length ? archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayNumber + '-' + entry.driverName + '-' + index}>
-            <header><strong>{entry.driverName}</strong><span>يوم تشغيل {entry.dayNumber} · {dateTime(entry.openedAt)}</span></header>
+          {historySearched ? archivedDriverSettlements.length ? archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayDate + '-' + entry.driverName + '-' + index}>
+            <header><strong>{entry.driverName}</strong><span>يوم تشغيل {formatBusinessDate(entry.dayDate)} · {dateTime(entry.openedAt)}</span></header>
             <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
               {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td></tr>)}
             </tbody></table></div>
@@ -708,5 +1068,6 @@ export default function DailyRevenuePage({ onBack }: Props) {
       </section>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>
+    {shiftClosed && <ShiftCloseDialog dayDate={shiftClosed.dayDate} onClose={() => setShiftClosed(null)} />}
   </div>
 }

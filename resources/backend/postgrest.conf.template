@@ -1,0 +1,14 @@
+# ============================================================
+# postgrest.conf
+# إعدادات PostgREST - الجزء اللي بيحوّل البوستجريس لـAPI
+# ============================================================
+# باسورد الدور وسر التوكن بيتولدوا لكل جهاز أول تشغيل وبيتكتبوا في postgrest.conf جوه مجلد البيانات.
+# الملف ده نموذج للشكل بس: مفيش أي باسورد أو سر ثابت فيه.
+db-uri = "postgres://authenticator:__GENERATED__@127.0.0.1:5432/egsoft"
+db-schemas = "public"
+db-anon-role = "anon"
+jwt-secret = "__GENERATED__"
+server-host = "127.0.0.1"
+server-port = 3001
+db-pool = 10
+db-use-legacy-gucs = false

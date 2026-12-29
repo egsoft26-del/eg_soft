@@ -1,29 +1,63 @@
-import { useEffect, useMemo, useState } from 'react'
-import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2 } from 'lucide-react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
-import { printModernReceipt } from './receiptPrinter'
+import { printModernReceiptInBackground } from './receiptPrinter'
+import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
+import { describeDbError } from '../lib/dbErrors'
+import { normalizeAmountInput } from '../lib/numbers'
+import { showNotice } from '../lib/notices'
 
 type OrderKind = 'دليفري' | 'تيك أواي'
 type Order = {
   id: string; invoice_number: number; order_number: number; order_type: string; created_at: string
   subtotal:number; delivery_fee:number; total: number; paid_amount: number; discount: number; service_amount:number; tax_amount:number; status: string
-  customer_name: string | null; customer_phone: string | null; customer_address: string | null; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number; cancel_review_status: string | null
+  customer_name: string | null; customer_phone: string | null; customer_address: string | null; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number
 }
 type DeliveryDriver = { id:string; name:string; phone:string|null; employee_type:'driver'|'external_driver'; branch_id:string|null; delivery_commission_per_order:number }
 type OrderItem = { id: string; product_name: string; variant_name: string | null; quantity: number; unit_price: number; line_total: number }
 const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const statusLabel = (status: string, cancelReviewStatus?: string | null) => ['awaiting_response','pending_review'].includes(cancelReviewStatus || '') ? 'بانتظار المسؤول' : status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
+type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
+const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
+const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
+// لو القراءة رجعت نفس البيانات مش بنعيد رسم الجدول، فالصفوف والاختيار بيفضلوا زي ما هما.
+const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
+// عدد السطور اللي بتترسم مرة واحدة، والباقي بينزل لوحده مع النزول.
+const ROWS_PAGE_SIZE = 50
+// آخر فواتير محمّلة لكل تاب (تيك أواي / دليفري)، مربوطة بيوم التشغيل اللي اتقروا منه،
+// عشان التاب يفتح على طول باللي كان معروض من غير ما يورّي فواتير يوم تاني.
+type CachedOrders = { dayId: string; rows: Order[] }
+const ordersCache: Record<string, CachedOrders> = {}
+export const clearOrdersCache = () => { for (const key of Object.keys(ordersCache)) delete ordersCache[key] }
+const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
+
+// سطر الفاتورة: مكوّن محفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
+const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery, driverName, onSelect }: {
+  order: Order; selected: boolean; isDelivery: boolean; driverName: string; onSelect: (id: string) => void
+}) {
+  return <tr onClick={() => onSelect(order.id)} className={selected ? 'selected-order-row' : ''}>
+    <td>{new Date(order.created_at).toLocaleDateString('en-CA')}</td>
+    <td>{'SH' + order.invoice_number}</td>
+    <td>{order.order_number}</td>
+    <td>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</td>
+    <td>{order.customer_name || '—'}</td>
+    <td>{money(Number(order.total))}</td>
+    <td>{money(Number(order.paid_amount))}</td>
+    <td>{money(Math.max(0, Number(order.total) - Number(order.paid_amount)))}</td>
+    <td><span className={order.status === 'paid' ? 'status-pill closed' : 'status-pill'}>{statusLabel(order.status)}</span>{isDelivery && order.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {driverName || 'الطيار'}</small>}</td>
+  </tr>
+})
 
 export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind: OrderKind; onAddItems: (orderId:string, kind:OrderKind)=>void; search:string; canOpen: (permission:string)=>boolean }) {
   const [orders, setOrders] = useState<Order[]>([])
   const [items, setItems] = useState<OrderItem[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [filter, setFilter] = useState('الكل')
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card' | 'wallet'>('cash')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
   const [discountKind, setDiscountKind] = useState<'amount'|'percent'>('amount')
-  const [discountPaymentMethod, setDiscountPaymentMethod] = useState<'cash'|'card'|'wallet'>('cash')
+  const [discountPaymentMethod, setDiscountPaymentMethod] = useState<PaymentMethod>('cash')
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false)
   const [cashReceived, setCashReceived] = useState('')
   const [deliveryDrivers, setDeliveryDrivers] = useState<DeliveryDriver[]>([])
@@ -31,92 +65,238 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [driverDiscountKind, setDriverDiscountKind] = useState<'amount'|'percent'>('amount')
   const [selectedDriverId, setSelectedDriverId] = useState('')
   const [driverReceivedUnpaid, setDriverReceivedUnpaid] = useState(false)
+  // رسوم التوصيل: الكاشير بيكتبها بنفسه وقت تسليم الأوردر للطيار (0 أو 30 أو 50 أو أي رقم).
+  // بتتضاف على إجمالي الأوردر وبتتسجل عليه، ومفيش أي حساب تلقائي ليها.
+  const [deliveryFeeValue, setDeliveryFeeValue] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null)
+  const [visibleRows, setVisibleRows] = useState(ROWS_PAGE_SIZE)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [errorState, setErrorState] = useState('')
+  // أخطاء الأزرار بتظهر جنب الزرار اللي الكاشير داس عليه، مش في أول الصفحة.
+  const setError = (message: string) => {
+    setErrorState(message)
+    if (message) showNotice(message, { tone: 'error' })
+  }
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false)
   const [cancelReason, setCancelReason] = useState('')
+  const [cancelPrepared, setCancelPrepared] = useState(false)
+  const [linesMode, setLinesMode] = useState<'transfer'|'delete'|null>(null)
+  const [linesItems, setLinesItems] = useState<ActionLine[]>([])
+  const [linesError, setLinesError] = useState('')
+  const [cancelItems, setCancelItems] = useState<ActionLine[]>([])
+  const [ordersWithItems, setOrdersWithItems] = useState<Set<string>>(new Set())
 
-  const printSelectedReceipt = async () => {
-    if (!selected || busy) return
-    setBusy(true); setError('')
-    try { await printModernReceipt(selected.id) ; await loadOrders() }
-    catch(e) { setError(e instanceof Error ? e.message : String(e)) }
-    finally { setBusy(false) }
+  const printSelectedReceipt = () => {
+    if (!selected) return
+    setError('')
+    printModernReceiptInBackground(selected.id)
+    void loadOrders()
   }
 
-  const loadOrders = async () => {
-    if (!supabase) { setError('قاعدة البيانات غير متصلة'); setLoading(false); return }
-    setLoading(true); setError('')
+  const loadInFlightRef = useRef(false)
+  const loadOrders = async (silent = false) => {
+    if (loadInFlightRef.current) return
+    loadInFlightRef.current = true
+    // نفس الحماية: لو الطلب علّق، القفل بيتفك لوحده بدل ما زرار التحديث يبقى مش شغال.
+    const releaseGuard = window.setTimeout(() => { loadInFlightRef.current = false }, 20000)
+    try {
+    if (!supabase) { setLoadFailed(true); setLoading(false); return }
+    if (!silent) { setLoading(true); setError('') }
     const branch = await supabase.from('branches').select('id,restaurant_id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
-    if (branch.error || !branch.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
+    // لو حصلت مشكلة بنسيب اللي معروض زي ما هو بدل ما الشاشة تفضى.
+    // لو قراءة الفرع فشلت، مالناش نقول «لا توجد فواتير» — بنقول إن التحميل فشل.
+    if (branch.error || !branch.data?.id) { setLoadFailed(true); setLoading(false); return }
+    // الطيارين ويوم التشغيل بيتقروا مع بعض، والفواتير بتترسم أول ما توصل.
+    const [drivers, openDay] = await Promise.all([
+      kind === 'دليفري'
+        ? supabase.from('employee_driver_assignment_directory').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).in('employee_type', ['driver','external_driver']).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
+        : Promise.resolve({ data: [], error: null }),
+      supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    ])
     if (kind === 'دليفري') {
-      const drivers = await supabase.from('employees').select('id,name,phone,employee_type,branch_id,delivery_commission_per_order').eq('restaurant_id', branch.data.restaurant_id).eq('is_active', true).in('employee_type', ['driver','external_driver']).or('branch_id.is.null,branch_id.eq.' + branch.data.id).order('name')
-      if (drivers.error) setError(drivers.error.message)
-      else setDeliveryDrivers((drivers.data || []) as DeliveryDriver[])
+      if (drivers.error) setError('تعذر تحميل أسماء الطيارين.')
+      else {
+        const driverRows = (drivers.data || []) as DeliveryDriver[]
+        setDeliveryDrivers(previous => sameData(previous, driverRows) ? previous : driverRows)
+      }
     } else setDeliveryDrivers([])
-    const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
-    if (openDay.error || !openDay.data?.id) { setOrders([]); setSelectedId(''); setLoading(false); return }
+    if (openDay.error) { setLoadFailed(true); setLoading(false); return }
+    if (!openDay.data?.id) { setLoadFailed(false); setOrders([]); setSelectedId(''); setOrdersWithItems(new Set()); setLoading(false); return }
+    // الكاش بيتعرض بس لو هو من نفس يوم التشغيل، فمفيش فواتير يوم فات بتظهر لحظة.
+    const cached = ordersCache[kind]
+    if (cached && cached.dayId === openDay.data.id) {
+      setOrders(previous => previous.length ? previous : cached.rows)
+      setSelectedId(previous => previous || cached.rows[0]?.id || '')
+      setLoading(false)
+    } else if (cached) {
+      delete ordersCache[kind]
+      setOrders([]); setSelectedId(''); setOrdersWithItems(new Set()); setLoading(true)
+    }
     const result = await supabase.from('orders')
-      .select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,cancel_review_status')
+      .select('id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount')
       .eq('business_day_id', openDay.data.id)
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
-    if (result.error) setError(result.error.message)
+      .order('invoice_number', { ascending: false })
+    if (result.error) { setLoadFailed(true) }
     else {
       const rows = (result.data || []) as Order[]
-      setOrders(rows)
+      setLoadFailed(false)
+      ordersCache[kind] = { dayId: openDay.data.id, rows }
+      setOrders(previous => sameData(previous, rows) ? previous : rows)
+      setLoading(false)
+      // الأوردر الملغي الفاضي مايظهرش في القايمة، فبنسأل على أصناف الملغي الفاضي بس
+      // وعلى دفعات 100، عشان الرابط مايبقاش طويل بمئات المعرفات ويفشل الطلب.
+      const zeroCancelledIds = rows.filter(row => row.status === 'cancelled' && Number(row.total) === 0).map(row => row.id)
+      if (zeroCancelledIds.length) {
+        const withItems = new Set<string>()
+        for (let start = 0; start < zeroCancelledIds.length; start += 100) {
+          const itemRows = await supabase.from('order_items').select('order_id').in('order_id', zeroCancelledIds.slice(start, start + 100))
+          if (!itemRows.error) for (const row of (itemRows.data || []) as { order_id: string }[]) withItems.add(row.order_id)
+        }
+        setOrdersWithItems(previous => sameSet(previous, withItems) ? previous : withItems)
+      } else {
+        setOrdersWithItems(previous => previous.size ? new Set<string>() : previous)
+      }
       setSelectedId(old => rows.some(o => o.id === old) ? old : rows[0]?.id || '')
+      setLastUpdated(Date.now())
     }
     setLoading(false)
+    } finally { window.clearTimeout(releaseGuard); loadInFlightRef.current = false }
   }
-  useEffect(() => { void loadOrders() }, [kind])
+  // تحميل مرة واحدة عند فتح الشاشة (أو تغيير النوع). مفيش تحديث تلقائي هنا: الزر اللي تحت هو اللي بيحدّث.
+  useEffect(() => {
+    // تغيير النوع بيفضّي القايمة الأول، فمافيش فواتير تاب تاني بتظهر في اللحظة اللي قبل التحميل.
+    setOrders([]); setSelectedId(''); setOrdersWithItems(new Set()); setLoading(true)
+    void loadOrders()
+  }, [kind])
 
   const selected = orders.find(o => o.id === selectedId)
-  const requestCancel = async () => {
-    if (!supabase || !selected || busy || !cancelReason.trim()) return
-    if (!window.confirm('إرسال طلب إلغاء الأوردر؟ لو قسم التجهيز سلّم الأصناف أو الطيار استلم الأوردر هتتحسب الخامات هالك تلقائيًا، غير كده المسؤول هيراجع حالة كل صنف.')) return
+  const requestCancel = async (prepared: boolean, reason: string) => {
+    if (!supabase || !selected || busy) return
+    if (Number(selected.paid_amount) > 0) { setError('الأوردر مدفوع جزء منه. سدّد أو ارجع المبلغ الأول قبل الإلغاء.'); return }
     setBusy(true); setError('')
-    const result = await supabase.rpc('request_hall_order_cancellation', { p_order_id: selected.id, p_cancel_reason: cancelReason.trim() })
-    if (result.error) setError(result.error.message)
-    else { setCancelDialogOpen(false); setCancelReason(''); await loadOrders() }
-    setBusy(false)
+    try {
+      const outcome = await cancelOrderNow(selected.id, prepared, reason)
+      if (outcome.error) { setError(outcome.error); return }
+      if (outcome.notice) setError(outcome.notice)
+      setCancelDialogOpen(false); setCancelReason(''); setCancelPrepared(false); setCancelItems([])
+    } finally {
+      await loadOrders()
+      setBusy(false)
+    }
+  }
+  const loadCancelItems = async (orderId: string) => {
+    if (!supabase) return
+    const result = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,kds_status').eq('order_id', orderId).order('created_at')
+    if (!result.error) setCancelItems((result.data || []) as ActionLine[])
+  }
+  const loadLinesDialog = async (orderId: string) => {
+    if (!supabase) return
+    const state = await supabase.from('orders').select('status').eq('id', orderId).maybeSingle()
+    if (state.data && state.data.status !== 'open') { setLinesError('الأوردر بقى مقفول أو ملغي، اقفل النافذة واختار أوردر مفتوح.'); return }
+    const result = await supabase.from('order_items').select('id,product_id,variant_id,product_name,variant_name,quantity,unit_price,line_total,service_rate,tax_rate,kds_status,kds_partition_id,notes,order_id').eq('order_id', orderId).order('created_at')
+    if (result.error) { setLinesError(describeDbError(result.error, 'تعذر تنفيذ العملية')); return }
+    setLinesError(old => old.startsWith('الأوردر بقى مقفول') ? '' : old)
+    setLinesItems((result.data || []) as ActionLine[])
+  }
+  const linesDestinations = (): Destination[] => selected
+    ? orders.filter(order => order.id !== selected.id && order.status !== 'paid' && order.status !== 'cancelled' && order.order_type === selected.order_type).map(order => ({ id: order.id, label: 'فاتورة SH' + order.invoice_number }))
+    : []
+  const openLinesDialog = async (mode: 'transfer' | 'delete') => {
+    if (!supabase || !selected || busy) return
+    setLinesMode(mode); setLinesError(''); setLinesItems([])
+    await loadLinesDialog(selected.id)
+  }
+  const runLinesAction = async (rows: QueuedLine[], destinationId: string) => {
+    if (!supabase || !selected || !linesMode || busy) return
+    if (Number(selected.paid_amount) > 0) { setLinesError('لا يمكن تعديل أصناف أوردر تم تحصيل مبلغ منه'); return }
+    setBusy(true); setLinesError('')
+    try {
+      const outcome = linesMode === 'delete'
+        ? await deleteOrderLines(selected.id, rows)
+        : await transferOrderLines(selected.id, destinationId, rows)
+      if (outcome.error) { setLinesError(outcome.error); return }
+      if (outcome.notice) setError(outcome.notice)
+      setLinesMode(null); setLinesItems([])
+    } finally {
+      await loadOrders()
+      setBusy(false)
+    }
   }
   useEffect(() => {
     const loadItems = async () => {
       if (!supabase || !selectedId) { setItems([]); return }
       const result = await supabase.from('order_items').select('id,product_name,variant_name,quantity,unit_price,line_total').eq('order_id', selectedId).order('created_at')
-      if (result.error) setError(result.error.message)
-      else setItems((result.data || []) as OrderItem[])
+      if (result.error) setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
+      else {
+        const itemRows = (result.data || []) as OrderItem[]
+        setItems(previous => sameData(previous, itemRows) ? previous : itemRows)
+      }
     }
     void loadItems()
   }, [selectedId])
 
   const filtered = useMemo(() => orders.filter(o => {
-    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' && !o.cancel_review_status : o.status === 'paid')
+    if (o.status === 'cancelled' && !ordersWithItems.has(o.id) && Number(o.total) === 0) return false
+    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
     const term = search.trim()
     return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
-  }), [orders, filter, search])
+  }), [orders, filter, search, ordersWithItems])
+  const visibleOrders = filtered.slice(0, visibleRows)
+  const hiddenCount = Math.max(0, filtered.length - visibleOrders.length)
+  const driverNameById = useMemo(() => {
+    const names: Record<string, string> = {}
+    for (const driver of deliveryDrivers) names[driver.id] = driver.name
+    return names
+  }, [deliveryDrivers])
+  useEffect(() => { setVisibleRows(ROWS_PAGE_SIZE) }, [filter, search, kind])
+  // النزول لتحت بيجيب الدفعة اللي بعدها لوحده، مفيش زر.
+  const loadMoreRows = () => {
+    const node = listRef.current
+    if (!node) return
+    if (node.scrollTop + node.clientHeight < node.scrollHeight - 240) return
+    setVisibleRows(value => value < filtered.length ? Math.min(value + ROWS_PAGE_SIZE, filtered.length) : value)
+  }
+  // لو الدفعة اللي نزلت مش مالية الشاشة، بنكمّل لوحدنا لحد ما تملأ أو تخلص.
+  useEffect(() => {
+    if (hiddenCount <= 0) return
+    const node = listRef.current
+    if (!node) return
+    if (node.scrollTop + node.clientHeight < node.scrollHeight - 240) return
+    const timer = window.setTimeout(() => setVisibleRows(value => Math.min(value + ROWS_PAGE_SIZE, filtered.length)), 80)
+    return () => window.clearTimeout(timer)
+  }, [hiddenCount, visibleRows, filtered.length])
   const remaining = selected ? Math.max(0, Number(selected.total) - Number(selected.paid_amount)) : 0
-  const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && selected?.status !== 'paid' && selected?.status !== 'cancelled' && !selected?.delivery_driver_received && !selected?.cancel_review_status
+  const canMarkDriverReceived = kind === 'دليفري' && Boolean(selected) && selected?.status !== 'paid' && selected?.status !== 'cancelled' && !selected?.delivery_driver_received
   const driverDiscountNumber = Number(driverDiscountValue || 0)
   const driverDiscountAmount = driverDiscountKind === 'percent'
     ? Number(((Number(selected?.subtotal || 0) * driverDiscountNumber) / 100).toFixed(2))
     : Number(driverDiscountNumber.toFixed(2))
-  const handoffDue = selected ? Math.max(0, Number((Number(selected.total) - (driverReceivedUnpaid ? driverDiscountAmount : 0) - Number(selected.paid_amount)).toFixed(2))) : 0
+  // الرسوم اللي الكاشير كتبها في النافذة، والفرق بينها وبين المسجل على الأوردر.
+  const deliveryFeeNumber = Math.max(0, Number(deliveryFeeValue || 0) || 0)
+  const deliveryFeeExisting = Number(selected?.delivery_fee || 0)
+  const deliveryFeeDelta = kind === 'دليفري' ? Number((deliveryFeeNumber - deliveryFeeExisting).toFixed(2)) : 0
+  const handoffDue = selected ? Math.max(0, Number((Number(selected.total) + deliveryFeeDelta - (driverReceivedUnpaid ? driverDiscountAmount : 0) - Number(selected.paid_amount)).toFixed(2))) : 0
   const collect = () => {
-    if (!selected || selected.status === 'paid' || selected.status === 'cancelled' || selected.cancel_review_status || (remaining <= 0 && !canMarkDriverReceived) || busy) return
+    if (!selected || selected.status === 'paid' || selected.status === 'cancelled' || (remaining <= 0 && !canMarkDriverReceived) || busy) return
     setSelectedDriverId(selected.delivery_driver_id || '')
     setDriverReceivedUnpaid(Boolean(selected.delivery_driver_received))
     setDriverDiscountValue('')
     setDriverDiscountKind('amount')
+    // الرسوم المسجلة على الأوردر بتظهر جاهزة، ولو مفيش بتبقى فاضية عشان الكاشير يكتبها.
+    setDeliveryFeeValue(Number(selected.delivery_fee || 0) > 0 ? String(Number(selected.delivery_fee)) : '')
     setCashReceived('')
     setError('')
     setPaymentDialogOpen(true)
   }
   const confirmCollect = async () => {
-    if (!supabase || !selected || selected.status === 'paid' || selected.status === 'cancelled' || selected.cancel_review_status || busy) return
-    if (kind === 'دليفري' && !selectedDriverId) { setError('اختار اسم الطيار المسؤول عن توصيل الأوردر'); return }
+    if (!supabase || !selected || selected.status === 'paid' || selected.status === 'cancelled' || busy) return
+    // الطيار مطلوب بس لو المستخدم عنده صلاحية تعيين طيار. اللي مش عنده الصلاحية بيسلّم الأوردر من غير طيار.
+    if (kind === 'دليفري' && !selectedDriverId && canOpen('orders.assign_driver')) { setError('اختار اسم الطيار المسؤول عن توصيل الأوردر'); return }
     if (kind === 'دليفري' && selected.delivery_driver_received &&
       (selected.delivery_driver_id !== selectedDriverId || !driverReceivedUnpaid)) {
       setError('الأوردر خرج بالفعل مع الطيار الحالي، وممنوع تسليمه لطيار تاني.')
@@ -125,41 +305,117 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     const additionalDiscount = kind === 'دليفري' && driverReceivedUnpaid ? driverDiscountAmount : 0
     if (kind === 'دليفري' && driverReceivedUnpaid && (!Number.isFinite(driverDiscountNumber) || driverDiscountNumber < 0 || (driverDiscountKind === 'percent' && driverDiscountNumber > 100))) { setError('قيمة الخصم غير صحيحة'); return }
     if (additionalDiscount > Math.max(0, Number(selected.total) - Number(selected.paid_amount))) { setError('الخصم أكبر من المبلغ المتبقي على الأوردر'); return }
-    const due = Math.max(0, Number((selected.total - additionalDiscount - selected.paid_amount).toFixed(2)))
+    if (kind === 'دليفري' && (!Number.isFinite(deliveryFeeNumber) || deliveryFeeNumber < 0)) { setError('رسوم التوصيل غير صحيحة'); return }
+    const due = Math.max(0, Number((selected.total + deliveryFeeDelta - additionalDiscount - selected.paid_amount).toFixed(2)))
     if (kind === 'دليفري' && due <= 0 && !driverReceivedUnpaid) { setError('حدد أن الطيار استلم الأوردر للتوصيل'); return }
     const received = cashReceived.trim()==='' ? due : Number(cashReceived)
     if (!Number.isFinite(received) || received < due || received < 0) { setError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
     const change = Number((received-due).toFixed(2))
     setBusy(true); setError('')
+    // بنقرا الأوردر من جديد قبل أي كتابة: ممكن يكون اتقفل أو اتحصل من شباك تاني والنافذة لسه مفتوحة.
+    const freshOrder = await supabase.from('orders').select('status,total,paid_amount').eq('id', selected.id).maybeSingle()
+    if (freshOrder.error) { setError('تعذر التحقق من الأوردر قبل السداد: ' + describeDbError(freshOrder.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    if (!freshOrder.data || freshOrder.data.status !== 'open') {
+      setError('الأوردر اتقفل أو اتلغى من مكان تاني، فمفيش دفع اتسجل.')
+      setPaymentDialogOpen(false); setCashReceived('')
+      await loadOrders(); setBusy(false); return
+    }
+    const freshRemaining = Math.max(0, Number((Number(freshOrder.data.total) - Number(freshOrder.data.paid_amount)).toFixed(2)))
+    if (Math.abs(freshRemaining - remaining) > 0.009) {
+      setError('المبلغ المتبقي على الأوردر اتغير (' + money(freshRemaining) + ' ج.م بدل ' + money(remaining) + ') فمفيش دفع اتسجل. اقفل النافذة وافتحها تاني.')
+      setPaymentDialogOpen(false); setCashReceived('')
+      await loadOrders(); setBusy(false); return
+    }
+    // بنحفظ الأرقام القديمة قبل أي كتابة، عشان لو السداد فشل نرجع الأوردر زي ما كان.
+    const previousDiscount = Number(selected.discount || 0)
+    const previousTotal = Number(selected.total || 0)
+    const previousDeliveryFee = Number(selected.delivery_fee || 0)
     if (kind === 'دليفري') {
       const selectedDriver=deliveryDrivers.find(driver=>driver.id===selectedDriverId)
-      const assigned = await supabase.from('orders').update({delivery_driver_id:selectedDriverId,delivery_driver_received:driverReceivedUnpaid,delivery_driver_received_at:driverReceivedUnpaid ? (selected.delivery_driver_received_at || new Date().toISOString()) : null,delivery_driver_commission_amount:driverReceivedUnpaid ? (selected.delivery_driver_received && selected.delivery_driver_id===selectedDriverId ? Number(selected.delivery_driver_commission_amount||0) : Number(selectedDriver?.delivery_commission_per_order||0)) : 0,...(additionalDiscount > 0 ? {discount:Number((Number(selected.discount)+additionalDiscount).toFixed(2)),total:Number((Number(selected.total)-additionalDiscount).toFixed(2))} : {})}).eq('id',selected.id)
-      if (assigned.error) { setError(assigned.error.message); setBusy(false); return }
-      if (driverReceivedUnpaid) {
+      // رسوم التوصيل بتتسجل على الأوردر وبتتضاف على إجماليه في نفس الكتابة، والخصم (لو موجود) بيتخصم كمان.
+      const assigned = await supabase.from('orders').update({delivery_driver_id:selectedDriverId,delivery_driver_received:driverReceivedUnpaid,delivery_driver_received_at:driverReceivedUnpaid ? (selected.delivery_driver_received_at || new Date().toISOString()) : null,delivery_driver_commission_amount:driverReceivedUnpaid ? (selected.delivery_driver_received && selected.delivery_driver_id===selectedDriverId ? Number(selected.delivery_driver_commission_amount||0) : Number(selectedDriver?.delivery_commission_per_order||0)) : 0,delivery_fee:deliveryFeeNumber,...((deliveryFeeDelta !== 0 || additionalDiscount > 0) ? {discount:Number((Number(selected.discount)+additionalDiscount).toFixed(2)),total:Number((Number(selected.total)+deliveryFeeDelta-additionalDiscount).toFixed(2))} : {})}).eq('id',selected.id)
+      if (assigned.error) { setError(describeDbError(assigned.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+      if (driverReceivedUnpaid && !selected.delivery_driver_received) {
         setPaymentDialogOpen(false); setCashReceived(''); await loadOrders()
-        try { await printModernReceipt(selected.id) }
-        catch (printError) { setError('تم تسجيل تسليم الأوردر للطيار، لكن تعذرت طباعة الفاتورة: ' + (printError instanceof Error ? printError.message : String(printError))) }
+        printModernReceiptInBackground(selected.id)
         setBusy(false); return
       }
     }
-    const methodLabel = paymentMethod==='cash'?'نقدي':paymentMethod==='card'?'فيزا':'محفظة إلكترونية'
+    const methodLabel = paymentMethodLabels[paymentMethod]
     const result = await supabase.rpc('add_order_payment', { p_order_id:selected.id, p_amount:due, p_method:paymentMethod, p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2) })
-    if (result.error) setError(result.error.message)
+    if (result.error) {
+      const reason = describeDbError(result.error, 'تعذر تنفيذ العملية')
+      // خصم الطيار كان اتكتب على الأوردر قبل السداد؛ لو السداد فشل بنرجعه عشان مايتحسبش مرتين.
+      if (kind === 'دليفري' && additionalDiscount > 0) {
+        const revert = await supabase.from('orders').update({discount:previousDiscount,total:previousTotal,delivery_fee:previousDeliveryFee}).eq('id',selected.id)
+        setError(revert.error
+          ? 'تم تسجيل خصم الطيار على الأوردر لكن السداد فشل: ' + reason + ' — راجع الفاتورة قبل ما تحاول تاني.'
+          : 'السداد فشل (' + reason + ') فاتلغى خصم الطيار والأوردر زي ما كان. جرب تاني.')
+        await loadOrders(true)
+      } else setError(reason)
+    }
     else { setPaymentDialogOpen(false); setCashReceived(''); await loadOrders() }
     setBusy(false)
   }
 
+  // الخصم هنا بيضاف على أي خصم مسجل، مش بيستبدله، عشان الفاتورة ما تتغيّرش من غير ما حد ياخد باله.
+  const kindDiscountExisting = Number(selected?.discount || 0)
+  const kindDiscountEntered = Number((discountKind === 'percent' ? Number(selected?.subtotal || 0) * Number(discountValue || 0) / 100 : Number(discountValue || 0)).toFixed(2))
+  const kindDiscountTotal = Number((kindDiscountExisting + kindDiscountEntered).toFixed(2))
+  const kindGross = Number((Number(selected?.subtotal || 0) + Number(selected?.delivery_fee || 0) + Number(selected?.service_amount || 0) + Number(selected?.tax_amount || 0)).toFixed(2))
+  const kindDue = Math.max(0, Number((kindGross - kindDiscountTotal - Number(selected?.paid_amount || 0)).toFixed(2)))
+  const kindReceivedNumber = cashReceived.trim() === '' ? kindDue : Number(cashReceived)
+  const kindChange = Number(((Number.isFinite(kindReceivedNumber) ? kindReceivedNumber : 0) - kindDue).toFixed(2))
+  const confirmKindDiscount = async () => {
+    if (!supabase || !selected || busy) return
+    const value = Number(discountValue)
+    if (!Number.isFinite(value) || value < 0 || (discountKind === 'percent' && value > 100)) { setError('قيمة الخصم غير صحيحة'); return }
+    setBusy(true); setError('')
+    // بنقرا الأوردر من جديد قبل أي كتابة: ممكن يكون اتقفل أو اتخصم من شباك تاني والنافذة لسه مفتوحة.
+    const fresh = await supabase.from('orders').select('status,discount,total,paid_amount').eq('id', selected.id).maybeSingle()
+    if (fresh.error) { setError('تعذر التحقق من الأوردر قبل الخصم: ' + describeDbError(fresh.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    if (!fresh.data || fresh.data.status !== 'open') {
+      setError('الأوردر اتقفل أو اتلغى من مكان تاني، فمفيش خصم اتسجل.')
+      setDiscountDialogOpen(false); await loadOrders(); setBusy(false); return
+    }
+    const existingDiscount = Number(fresh.data.discount || 0)
+    const gross = Number((Number(fresh.data.total) + existingDiscount).toFixed(2))
+    const discount = Number((existingDiscount + kindDiscountEntered).toFixed(2))
+    if (discount > gross) { setError('الخصم أكبر من إجمالي الفاتورة'); setBusy(false); return }
+    const total = Number((gross - discount).toFixed(2))
+    const paid = Number(fresh.data.paid_amount || 0)
+    if (total < paid) { setError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); setBusy(false); return }
+    const due = Math.max(0, Number((total - paid).toFixed(2)))
+    const received = cashReceived.trim() === '' ? due : Number(cashReceived)
+    if (!Number.isFinite(received) || received < due || received < 0) { setError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); setBusy(false); return }
+    const change = Number((received - due).toFixed(2))
+    const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selected.id)
+    if (update.error) { setError(describeDbError(update.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    if (due > 0) {
+      const methodLabel = paymentMethodLabels[discountPaymentMethod]
+      const payment = await supabase.rpc('add_order_payment', { p_order_id:selected.id, p_amount:due, p_method:discountPaymentMethod, p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2) })
+      if (payment.error) {
+        // الخصم كان اتكتب على الأوردر قبل السداد؛ لو السداد فشل بنرجعه عشان مايتحسبش مرتين.
+        const revert = await supabase.from('orders').update({discount:existingDiscount,total:gross,updated_at:new Date().toISOString()}).eq('id',selected.id)
+        const reason = describeDbError(payment.error, 'تعذر تنفيذ العملية')
+        setError(revert.error
+          ? 'تم تسجيل الخصم على الأوردر لكن السداد فشل: ' + reason + ' — راجع الفاتورة قبل ما تحاول تاني.'
+          : 'السداد فشل (' + reason + ') فاتلغى الخصم والأوردر زي ما كان. جرب تاني.')
+        setBusy(false); await loadOrders(true); return
+      }
+    }
+    setDiscountDialogOpen(false); setCashReceived(''); await loadOrders(); setBusy(false)
+  }
   return <section className="kind-page">
     <section className="panel orders-panel kind-orders-list">
-      <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div>
-      {error && <p className="form-error">{error}</p>}
-      <div className="orders-table-wrap"><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
-        {filtered.map(o=><tr key={o.id} onClick={()=>setSelectedId(o.id)} className={selected?.id===o.id?'selected-order-row':''}>
-          <td>{new Date(o.created_at).toLocaleDateString('en-CA')}</td><td>{'SH'+o.invoice_number}</td><td>{o.order_number}</td><td>{new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'})}</td><td>{o.customer_name || '—'}</td><td>{money(Number(o.total))}</td><td>{money(Number(o.paid_amount))}</td><td>{money(Math.max(0,Number(o.total)-Number(o.paid_amount)))}</td><td><span className={o.status==='paid'?'status-pill closed':'status-pill'}>{statusLabel(o.status,o.cancel_review_status)}</span>{kind==='دليفري' && o.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {deliveryDrivers.find(driver=>driver.id===o.delivery_driver_id)?.name || 'الطيار'}</small>}</td>
-        </tr>)}
-      </tbody></table>{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
+      <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div></div>
+      {/* رسالة واحدة للتحميل الفاشل مع زرار المحاولة، ورسالة تانية لأخطاء الإجراءات بس. */}
+      {loadFailed && <p className="form-error">تعذر تحميل الفواتير. <button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()}>إعادة المحاولة</button></p>}
+      <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+        {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} onSelect={setSelectedId} />)}
+      </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة — الباقي بينزل لوحده وانت بتنزل</span></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !loadFailed && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
-    {selected && <div className="kind-order-bottom">
+    <div className="kind-order-bottom">{selected ? (<>
       <section className="panel kind-detail-panel">
         <div className="kind-customer"><span><UserRound/> {selected.customer_name || 'عميل نقدي'}</span><span><Phone/> {selected.customer_phone || '—'}</span><span><MapPin/> {selected.customer_address || 'استلام من الفرع'}</span></div>
         <div className="kind-items-scroll">
@@ -173,16 +429,44 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
         <div className="kind-payment-amount"><small>إجمالي المطلوب</small><b>{money(Number(selected.total))} <small>ج.م</small></b></div>
         <div className="kind-payment-stats"><div><small>المدفوع</small><b>{money(Number(selected.paid_amount))} ج.م</b></div><div><small>المتبقي</small><b className="remaining-amount">{money(remaining)} ج.م</b></div></div>
         <div className="kind-payment-actions">
-          <button className="kind-action-square primary-square" disabled={selected.status==='paid' || selected.status==='cancelled' || !!selected.cancel_review_status || (remaining<=0 && !canMarkDriverReceived) || busy || (remaining<=0 ? !canOpen('orders.receive_driver') : !canOpen('orders.pay'))} onClick={()=>void collect()}><CreditCard/><span>{busy ? 'جارٍ التحصيل...' : remaining<=0 ? 'استلام الطيار' : 'تحصيل المتبقي'}</span></button>
-          <button className="kind-action-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
-          <button className="kind-action-square" disabled={selected.status==='cancelled' || !!selected.cancel_review_status || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button>
+          <button className="kind-action-square primary-square" disabled={selected.status==='paid' || selected.status==='cancelled' || (remaining<=0 && !canMarkDriverReceived) || busy || (remaining<=0 ? !canOpen('orders.receive_driver') : !canOpen('orders.pay'))} onClick={()=>void collect()}><CreditCard/><span>{busy ? 'جارٍ التحصيل...' : remaining<=0 ? 'استلام الطيار' : 'تحصيل المتبقي'}</span></button>
+          <button className="kind-action-square" disabled={selected.status==='cancelled' || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
+          <button className="kind-action-square" disabled={selected.status==='cancelled' || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button><button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || busy || !canOpen('orders.transfer')} onClick={()=>void openLinesDialog('transfer')}><ArrowLeftRight/><span>نقل أصناف</span></button><button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || Number(selected.paid_amount)>0 || busy || !canOpen('orders.edit')} onClick={()=>void openLinesDialog('delete')}><Trash2/><span>حذف أصناف</span></button>
           <button className="kind-action-square" disabled={!canOpen('orders.print')} onClick={()=>void printSelectedReceipt()}><Printer/><span>طباعة الفاتورة</span></button>
-          <button className="kind-action-square danger-square" disabled={selected.status==='paid' || selected.status==='cancelled' || !!selected.cancel_review_status || busy || !canOpen('orders.cancel')} onClick={()=>{setCancelReason('');setError('');setCancelDialogOpen(true)}}><Trash2/><span>{selected.cancel_review_status ? 'بانتظار المسؤول' : 'إلغاء الأوردر'}</span></button>
+          <button className="kind-action-square danger-square" disabled={selected.status==='paid' || selected.status==='cancelled' || busy || !canOpen('orders.cancel')} onClick={()=>{setCancelReason('');setCancelPrepared(false);setError('');setCancelItems([]);setCancelDialogOpen(true);void loadCancelItems(selected.id)}}><Trash2/><span>إلغاء الأوردر</span></button>
         </div>
       </section>
-    </div>}
-    {cancelDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog item-action-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-cancel-dialog-title"><h2 id="kind-cancel-dialog-title">طلب إلغاء الأوردر</h2><p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number} · الإلغاء هيتنفذ حسب حالة التجهيز</p><label className="cancel-reason-field">سبب إلغاء الأوردر<input type="text" autoFocus value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="اكتب سبب الإلغاء" disabled={busy}/></label><p className="cancel-review-help">حسب حالة التجهيز: الإلغاء بعد التسليم يتحسب هالك تلقائيًا، ولو الأصناف لسه تحت التجهيز المسؤول يحدد المحروق واللي يرجع للمخزن.</p>{error && <p className="form-error">{error}</p>}<div className="pos-dialog-actions"><button onClick={()=>setCancelDialogOpen(false)} disabled={busy}>رجوع</button><button className="primary-btn" onClick={()=>void requestCancel()} disabled={busy || !canOpen('orders.cancel') || !cancelReason.trim()}>{busy?'جارٍ إرسال الطلب...':'إرسال طلب الإلغاء'}</button></div></section></div>}
-    {discountDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog hall-payment-dialog discount-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-discount-dialog-title"><h2 id="kind-discount-dialog-title">الخصم والسداد</h2><p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number}</p><div className="discount-kind-options"><button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={busy}>نسبة مئوية %</button><button type="button" className={discountKind==='amount'?'selected':''} onClick={()=>setDiscountKind('amount')} disabled={busy}>مبلغ ثابت</button></div><label className="discount-value-field">قيمة الخصم<input type="number" min="0" max={discountKind==='percent'?100:undefined} step="0.01" value={discountValue} onChange={e=>setDiscountValue(e.target.value)} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={busy || selected.delivery_driver_received}/></label><div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(discountKind==='percent'?Number(selected.subtotal)*Number(discountValue||0)/100:Number(discountValue||0))} ج.م</b></div><div className="hall-payment-methods"><button type="button" className={discountPaymentMethod==='cash'?'selected':''} onClick={()=>setDiscountPaymentMethod('cash')} disabled={busy}><Banknote/><b>نقدي</b></button><button type="button" className={discountPaymentMethod==='card'?'selected':''} onClick={()=>setDiscountPaymentMethod('card')} disabled={busy}><CreditCard/><b>فيزا</b></button><button type="button" className={discountPaymentMethod==='wallet'?'selected':''} onClick={()=>setDiscountPaymentMethod('wallet')} disabled={busy}><Smartphone/><b>محفظة إلكترونية</b></button></div><div className="hall-payment-fields"><label>المبلغ المطلوب سداده<input value={Math.max(0,Number(selected.subtotal)+Number(selected.delivery_fee||0)+Number(selected.service_amount)+Number(selected.tax_amount)-(discountKind==='percent'?Number(selected.subtotal)*Number(discountValue||0)/100:Number(discountValue||0))-Number(selected.paid_amount)).toFixed(2)} readOnly/></label><label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={busy}/></label></div><div className={cashReceived.trim()!=='' && Number(cashReceived)-Math.max(0,Number(selected.subtotal)+Number(selected.service_amount)+Number(selected.tax_amount)-(discountKind==='percent'?Number(selected.subtotal)*Number(discountValue||0)/100:Number(discountValue||0))-Number(selected.paid_amount))<0?'hall-payment-balance negative':'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-Math.max(0,Number(selected.subtotal)+Number(selected.service_amount)+Number(selected.tax_amount)-(discountKind==='percent'?Number(selected.subtotal)*Number(discountValue||0)/100:Number(discountValue||0))-Number(selected.paid_amount)))} ج.م</b></div>{error && <p className="form-error">{error}</p>}<div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)} disabled={busy}>إلغاء</button><button className="primary-btn" disabled={busy || !canOpen('orders.discount') || !discountValue.trim()} onClick={async()=>{if(!supabase||!selected)return;const value=Number(discountValue);if(!Number.isFinite(value)||value<0||(discountKind==='percent'&&value>100)){setError('قيمة الخصم غير صحيحة');return}const gross=Number((Number(selected.subtotal)+Number(selected.delivery_fee||0)+Number(selected.service_amount)+Number(selected.tax_amount)).toFixed(2));const discount=Number((discountKind==='percent'?Number(selected.subtotal)*value/100:value).toFixed(2));if(discount>gross){setError('الخصم أكبر من إجمالي الفاتورة');return}const total=Number((gross-discount).toFixed(2));if(total<Number(selected.paid_amount)){setError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع');return}const due=Math.max(0,Number((total-Number(selected.paid_amount)).toFixed(2)));const received=cashReceived.trim()===''?due:Number(cashReceived);if(!Number.isFinite(received)||received<due||received<0){setError('المبلغ المستلم أقل من المطلوب أو غير صحيح');return}const change=Number((received-due).toFixed(2));setBusy(true);setError('');const update=await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',selected.id);if(update.error){setError(update.error.message);setBusy(false);return}if(due>0){const methodLabel=discountPaymentMethod==='cash'?'نقدي':discountPaymentMethod==='card'?'فيزا':'محفظة إلكترونية';const payment=await supabase.rpc('add_order_payment',{p_order_id:selected.id,p_amount:due,p_method:discountPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)});if(payment.error){setError(payment.error.message);setBusy(false);await loadOrders();return}}setDiscountDialogOpen(false);setCashReceived('');await loadOrders();setBusy(false)}}>تأكيد الخصم والسداد</button></div></section></div>}
-    {paymentDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-cash-dialog-title"><h2 id="kind-cash-dialog-title">سداد الأوردر</h2><p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number}</p>{kind === 'دليفري' && <label className="delivery-driver-select">اسم الطيار المسؤول عن التوصيل<select value={selectedDriverId} onChange={e=>setSelectedDriverId(e.target.value)} disabled={busy || selected.delivery_driver_received || !canOpen('orders.assign_driver')}><option value="">اختار الطيار</option>{deliveryDrivers.map(driver=><option key={driver.id} value={driver.id}>{driver.name}{driver.employee_type==='external_driver' ? ' (خارجي)' : ''}</option>)}</select></label>}{kind === 'دليفري' && <label className="delivery-driver-unpaid"><input type="checkbox" checked={driverReceivedUnpaid} onChange={e=>setDriverReceivedUnpaid(e.target.checked)} disabled={busy || selected.delivery_driver_received || !canOpen('orders.receive_driver')}/><span>الطيار استلم الأوردر للتوصيل</span></label>}<div className="hall-payment-methods"><button type="button" className={paymentMethod==='cash'?'selected':''} onClick={()=>setPaymentMethod('cash')} disabled={busy}><Banknote/><b>نقدي</b></button><button type="button" className={paymentMethod==='card'?'selected':''} onClick={()=>setPaymentMethod('card')} disabled={busy}><CreditCard/><b>فيزا</b></button><button type="button" className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')} disabled={busy}><Smartphone/><b>محفظة إلكترونية</b></button></div>{kind === 'دليفري' && driverReceivedUnpaid && <><div className="discount-kind-options"><button type="button" className={driverDiscountKind==='percent'?'selected':''} onClick={()=>setDriverDiscountKind('percent')} disabled={busy}>نسبة مئوية %</button><button type="button" className={driverDiscountKind==='amount'?'selected':''} onClick={()=>setDriverDiscountKind('amount')} disabled={busy}>مبلغ ثابت</button></div><label className="discount-value-field">خصم عند تسليم الطيار<input type="number" min="0" max={driverDiscountKind==='percent'?100:undefined} step="0.01" value={driverDiscountValue} onChange={e=>setDriverDiscountValue(e.target.value)} placeholder={driverDiscountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={busy}/></label><div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(driverDiscountAmount)} ج.م</b></div></> }<div className="hall-payment-fields"><label>المبلغ المطلوب سداده<input value={handoffDue.toFixed(2)} readOnly/></label><label>المبلغ الذي دفعه العميل<input type="number" min="0" step="0.01" value={cashReceived} onChange={e=>setCashReceived(e.target.value)} placeholder="اتركه فارغًا للسداد بالضبط" disabled={busy}/></label></div><div className={cashReceived.trim()!=='' && Number(cashReceived)-handoffDue<0?'hall-payment-balance negative':'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-handoffDue)} ج.م</b></div>{error && <p className="form-error">{error}</p>}<div className="pos-dialog-actions"><button onClick={()=>setPaymentDialogOpen(false)} disabled={busy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCollect()} disabled={busy || (!driverReceivedUnpaid && !canOpen('orders.pay')) || (handoffDue<=0 && !(kind==='دليفري' && driverReceivedUnpaid)) || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<handoffDue))}>{kind === 'دليفري' && driverReceivedUnpaid ? 'تأكيد تسليم الأوردر للطيار' : 'تأكيد السداد'}</button></div></section></div>}
+    </>) : (<><section className="panel kind-detail-panel"><div className="empty-order-items">{loading ? 'جارٍ تحميل بيانات الفاتورة...' : 'مفيش فاتورة لعرضها'}</div></section><section className="panel kind-payment-panel"><div className="empty-order-items">اختار فاتورة من القائمة لعرض تفاصيلها</div></section></>)}</div>
+    {cancelDialogOpen && selected && <CancelOrderDialog invoiceLabel={'فاتورة SH' + selected.invoice_number} items={cancelItems} driverReceived={Boolean(selected.delivery_driver_received)} busy={busy} error={errorState} onClose={()=>setCancelDialogOpen(false)} onConfirm={(prepared, reason) => void requestCancel(prepared, reason)} />}
+    {linesMode && selected && <OrderLinesDialog mode={linesMode} invoiceLabel={'فاتورة SH' + selected.invoice_number} items={linesItems} destinations={linesMode === 'transfer' ? linesDestinations() : []} busy={busy} error={linesError} onClose={()=>{setLinesMode(null);setLinesItems([]);setLinesError('')}} onConfirm={(rows, destinationId) => void runLinesAction(rows, destinationId)} onRefresh={() => loadLinesDialog(selected.id)} />}
+    {discountDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog hall-payment-dialog discount-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-discount-dialog-title">
+      <h2 id="kind-discount-dialog-title">الخصم والسداد</h2>
+      <p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number}</p>
+      <div className="discount-kind-options">
+        <button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={busy}>نسبة مئوية %</button>
+        <button type="button" className={discountKind==='amount'?'selected':''} onClick={()=>setDiscountKind('amount')} disabled={busy}>مبلغ ثابت</button>
+      </div>
+      <label className="discount-value-field">قيمة الخصم<input type="text" inputMode="decimal" value={discountValue} onChange={e=>setDiscountValue(normalizeAmountInput(e.target.value))} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={busy || selected.delivery_driver_received}/></label>
+      {kindDiscountExisting > 0 && <div className="pos-dialog-change"><span>خصم مسجل على الفاتورة</span><b>{money(kindDiscountExisting)} ج.م</b></div>}
+      <div className="pos-dialog-change"><span>إجمالي الخصم بعد الإضافة</span><b>{money(kindDiscountTotal)} ج.م</b></div>
+      <div className="hall-payment-methods">
+        <button type="button" className={discountPaymentMethod==='cash'?'selected':''} onClick={()=>setDiscountPaymentMethod('cash')} disabled={busy}><Banknote/><b>نقدي</b></button>
+        <button type="button" className={discountPaymentMethod==='card'?'selected':''} onClick={()=>setDiscountPaymentMethod('card')} disabled={busy}><CreditCard/><b>فيزا</b></button>
+        <button type="button" className={discountPaymentMethod==='wallet'?'selected':''} onClick={()=>setDiscountPaymentMethod('wallet')} disabled={busy}><Smartphone/><b>محفظة إلكترونية</b></button>
+        <button type="button" className={discountPaymentMethod==='instapay'?'selected':''} onClick={()=>setDiscountPaymentMethod('instapay')} disabled={busy}><Zap/><b>انستا باي</b></button>
+        <button type="button" className={discountPaymentMethod==='bank_transfer'?'selected':''} onClick={()=>setDiscountPaymentMethod('bank_transfer')} disabled={busy}><Landmark/><b>تحويل بنكي</b></button>
+      </div>
+      <div className="hall-payment-fields">
+        <label>المبلغ المطلوب سداده<input value={kindDue.toFixed(2)} readOnly/></label>
+        <label>المبلغ الذي دفعه العميل<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(normalizeAmountInput(e.target.value))} placeholder="اتركه فارغًا للسداد بالضبط" disabled={busy}/></label>
+      </div>
+      <div className={cashReceived.trim() !== '' && kindChange < 0 ? 'hall-payment-balance negative' : 'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:kindChange)} ج.م</b></div>
+      {errorState && <p className="form-error">{errorState}</p>}
+      <div className="pos-dialog-actions">
+        <button onClick={()=>setDiscountDialogOpen(false)} disabled={busy}>إلغاء</button>
+        <button className="primary-btn" disabled={busy || !canOpen('orders.discount') || !discountValue.trim()} onClick={() => void confirmKindDiscount()}>تأكيد الخصم والسداد</button>
+      </div>
+    </section></div>}
+    {paymentDialogOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog hall-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="kind-cash-dialog-title"><h2 id="kind-cash-dialog-title">سداد الأوردر</h2><p className="payment-dialog-invoice">فاتورة SH{selected.invoice_number}</p>{kind === 'دليفري' && <label className="delivery-driver-select">اسم الطيار المسؤول عن التوصيل<select value={selectedDriverId} onChange={e=>setSelectedDriverId(e.target.value)} disabled={busy || selected.delivery_driver_received || !canOpen('orders.assign_driver')}><option value="">اختار الطيار</option>{deliveryDrivers.map(driver=><option key={driver.id} value={driver.id}>{driver.name}{driver.employee_type==='external_driver' ? ' (خارجي)' : ''}</option>)}</select></label>}{kind === 'دليفري' && <label className="delivery-fee-field">رسوم التوصيل (ج.م)<input type="text" inputMode="decimal" value={deliveryFeeValue} onChange={e=>setDeliveryFeeValue(normalizeAmountInput(e.target.value))} placeholder="0" disabled={busy || selected.delivery_driver_received}/><small>اكتبها بنفسك: 0 أو 30 أو 50 أو أي رقم. بتتضاف على إجمالي الأوردر وبتتسجل عليه.</small></label>}{kind === 'دليفري' && <label className="delivery-driver-unpaid"><input type="checkbox" checked={driverReceivedUnpaid} onChange={e=>setDriverReceivedUnpaid(e.target.checked)} disabled={busy || selected.delivery_driver_received || !canOpen('orders.receive_driver')}/><span>الطيار استلم الأوردر للتوصيل</span></label>}<div className="hall-payment-methods"><button type="button" className={paymentMethod==='cash'?'selected':''} onClick={()=>setPaymentMethod('cash')} disabled={busy}><Banknote/><b>نقدي</b></button><button type="button" className={paymentMethod==='card'?'selected':''} onClick={()=>setPaymentMethod('card')} disabled={busy}><CreditCard/><b>فيزا</b></button><button type="button" className={paymentMethod==='wallet'?'selected':''} onClick={()=>setPaymentMethod('wallet')} disabled={busy}><Smartphone/><b>محفظة إلكترونية</b></button><button type="button" className={paymentMethod==='instapay'?'selected':''} onClick={()=>setPaymentMethod('instapay')} disabled={busy}><Zap/><b>انستا باي</b></button><button type="button" className={paymentMethod==='bank_transfer'?'selected':''} onClick={()=>setPaymentMethod('bank_transfer')} disabled={busy}><Landmark/><b>تحويل بنكي</b></button></div>{kind === 'دليفري' && driverReceivedUnpaid && <><div className="discount-kind-options"><button type="button" className={driverDiscountKind==='percent'?'selected':''} onClick={()=>setDriverDiscountKind('percent')} disabled={busy}>نسبة مئوية %</button><button type="button" className={driverDiscountKind==='amount'?'selected':''} onClick={()=>setDriverDiscountKind('amount')} disabled={busy}>مبلغ ثابت</button></div><label className="discount-value-field">خصم عند تسليم الطيار<input type="text" inputMode="decimal" value={driverDiscountValue} onChange={e=>setDriverDiscountValue(normalizeAmountInput(e.target.value))} placeholder={driverDiscountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={busy}/></label><div className="pos-dialog-change"><span>الخصم المحسوب</span><b>{money(driverDiscountAmount)} ج.م</b></div></> }<div className="hall-payment-fields"><label>المبلغ المطلوب سداده<input value={handoffDue.toFixed(2)} readOnly/></label><label>المبلغ الذي دفعه العميل<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(normalizeAmountInput(e.target.value))} placeholder="اتركه فارغًا للسداد بالضبط" disabled={busy}/></label></div><div className={cashReceived.trim()!=='' && Number(cashReceived)-handoffDue<0?'hall-payment-balance negative':'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-handoffDue)} ج.م</b></div>{errorState && <p className="form-error">{errorState}</p>}<div className="pos-dialog-actions"><button onClick={()=>setPaymentDialogOpen(false)} disabled={busy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmCollect()} disabled={busy || (!driverReceivedUnpaid && !canOpen('orders.pay')) || (handoffDue<=0 && !(kind==='دليفري' && driverReceivedUnpaid)) || (cashReceived.trim()!=='' && (!Number.isFinite(Number(cashReceived)) || Number(cashReceived)<handoffDue))}>{kind === 'دليفري' && driverReceivedUnpaid ? 'تأكيد تسليم الأوردر للطيار' : 'تأكيد السداد'}</button></div></section></div>}
   </section>
 }

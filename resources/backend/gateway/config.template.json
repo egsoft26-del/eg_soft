@@ -1,0 +1,16 @@
+{
+  "port": 8000,
+  "bind": "0.0.0.0",
+  "shopId": "",
+  "hostname": "",
+  "postgrestUrl": "http://127.0.0.1:3001",
+  "jwtSecret": "__GENERATED__",
+  "jwtExpirySeconds": 3600,
+  "db": {
+    "host": "127.0.0.1",
+    "port": 5432,
+    "database": "egsoft",
+    "user": "egsoft_api",
+    "password": "__GENERATED__"
+  }
+}

@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { describeDbError } from '../lib/dbErrors'
+import { normalizeIntegerInput } from '../lib/numbers'
+import { ingestAttendance } from '../lib/branchSync'
+import { cairoDate } from '../lib/businessDay'
 
-type Props={onBack:()=>void}
+type Props={onBack:()=>void;canOpen:(permission:string)=>boolean}
 type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
 type Preview={employee_name:string;work_date:string;action:string;action_at:string;previous_work_date?:string|null;missingCheckin:boolean}
 const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
@@ -18,7 +22,7 @@ const actionLabel=(action:string)=>{
   return 'تسجيل حركة'
 }
 
-export default function AttendanceManagementPage({onBack}:Props){
+export default function AttendanceManagementPage({onBack,canOpen}:Props){
   const [pin,setPin]=useState('')
   const [saving,setSaving]=useState(false)
   const [error,setError]=useState('')
@@ -40,7 +44,7 @@ export default function AttendanceManagementPage({onBack}:Props){
       .is('check_out_at',null)
       .eq('employee.is_active',true)
       .order('check_in_at',{ascending:false})
-    if(loadError){setError(loadError.message);setLoadingActive(false);return}
+    if(loadError){setError(describeDbError(loadError,'تعذر تحميل بيانات الحضور.'));setLoadingActive(false);return}
     setActiveAttendances((data||[]) as unknown as ActiveAttendance[])
     setLoadingActive(false)
   },[])
@@ -48,7 +52,7 @@ export default function AttendanceManagementPage({onBack}:Props){
   const loadSettings=useCallback(async()=>{
     if(!supabase)return
     const {data,error:loadError}=await supabase.from('restaurants').select('id,attendance_cutoff_hour').eq('is_active',true).limit(1).maybeSingle()
-    if(loadError){setError(loadError.message);return}
+    if(loadError){setError(describeDbError(loadError,'تعذر تحميل بيانات الحضور.'));return}
     if(data){setRestaurantId(data.id);setCutoffHour(String(data.attendance_cutoff_hour??6))}
   },[])
 
@@ -59,7 +63,7 @@ export default function AttendanceManagementPage({onBack}:Props){
     if(!/^[0-9]{4,8}$/.test(pin)){setError('اكتب الرقم السري من 4 إلى 8 أرقام');return}
     setSaving(true);setError('');setMessage('');setPending(null)
     const result=await supabase.rpc('employee_attendance_preview',{p_pin:pin,p_missing_checkin:missingCheckin})
-    if(result.error)setError(result.error.message)
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else{
       const data=result.data as (Omit<Preview,'missingCheckin'>&{error?:string})|null
       if(!data)setError('تعذر قراءة حالة التسجيل')
@@ -76,7 +80,7 @@ export default function AttendanceManagementPage({onBack}:Props){
       p_pin:pin,
       p_missing_checkin:pending.missingCheckin
     })
-    if(result.error)setError(result.error.message)
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else{
       const data=result.data as {error?:string;action:string;employee_name:string;check_in_at:string|null;check_out_at:string|null;actual_minutes:number;overtime_minutes:number;shortage_minutes:number;previous_work_date:string|null}
       if(data.error)setError(data.error)
@@ -92,6 +96,15 @@ export default function AttendanceManagementPage({onBack}:Props){
         setMessage('تم تسجيل حضور '+data.employee_name+' الساعة '+time(data.check_in_at))
       }
       setPin('');setPending(null)
+      // الحركة بتتبعت للوحة المالك على طول، مش مستنية رفعة الساعة: المالك بيفتح صفحة
+      // الحضور وبيعرف مين موجود دلوقتي، مش بعد ساعة.
+      const workDates = [cairoDate(new Date())]
+      if (data.previous_work_date && !workDates.includes(data.previous_work_date)) workDates.push(data.previous_work_date)
+      for (const workDate of workDates) {
+        const pushed = await ingestAttendance(workDate)
+        // الرفع فشل ما بيمنعش تسجيل الحركة نفسها (متسجلة في قاعدة المحل)؛ بنقول السبب بس.
+        if (!pushed.ok && pushed.message) setError('الحركة اتسجلت، لكن مش وصلت لموقع المالك: ' + pushed.message)
+      }
       await loadActiveAttendances()
     }
     setSaving(false)
@@ -103,7 +116,7 @@ export default function AttendanceManagementPage({onBack}:Props){
     if(!Number.isInteger(value)||value<0||value>23){setError('ساعة بداية يوم العمل لازم تكون من 0 إلى 23');return}
     setSavingCutoff(true);setError('')
     const result=await supabase.rpc('set_employee_attendance_cutoff',{p_restaurant_id:restaurantId,p_cutoff_hour:value})
-    if(result.error)setError(result.error.message)
+    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else setMessage('تم حفظ بداية يوم العمل الساعة '+String(value).padStart(2,'0')+':00')
     setSavingCutoff(false)
   }
@@ -118,10 +131,10 @@ export default function AttendanceManagementPage({onBack}:Props){
       <h2>تسجيل حركة الموظف</h2>
       <p>اكتب PIN الموظف، والنظام هيحدد تلقائيًا هل الحركة حضور أو انصراف.</p>
       <div className="attendance-pin-row">
-        <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} placeholder="الرقم السري PIN" value={pin} onChange={e=>{setPin(e.target.value.replace(/[^0-9]/g,'').slice(0,8));setPending(null)}} />
+        <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} placeholder="الرقم السري PIN" value={pin} onChange={e=>{setPin(normalizeIntegerInput(e.target.value).slice(0,8));setPending(null)}} />
         <div className="attendance-action-buttons">
-          <button onClick={()=>void previewAction(false)} disabled={saving}>{saving?'جارٍ التحقق...':'متابعة تسجيل الحركة'}</button>
-          <button onClick={()=>void previewAction(true)} disabled={saving}>انصراف بدون تسجيل حضور</button>
+          <button onClick={()=>void previewAction(false)} disabled={saving || !canOpen('attendance.manage')}>{saving?'جارٍ التحقق...':'متابعة تسجيل الحركة'}</button>
+          <button onClick={()=>void previewAction(true)} disabled={saving || !canOpen('attendance.manage')}>انصراف بدون تسجيل حضور</button>
         </div>
       </div>
       {pending&&<div className="attendance-confirm-panel">
@@ -133,7 +146,7 @@ export default function AttendanceManagementPage({onBack}:Props){
         {pending.action==='close_previous_and_check_in'&&<p className="attendance-confirm-warning">يوجد يوم سابق مفتوح بتاريخ {pending.previous_work_date}. سيتم إغلاقه كغياب تسجيل انصراف بصفر ساعات، ثم تسجيل حضور اليوم الجديد.</p>}
         {pending.action==='missing_checkin'&&<p className="attendance-confirm-warning">سيتم تسجيل الانصراف فقط، واعتبار الحضور غير مسجل لهذا اليوم.</p>}
         <div className="attendance-confirm-actions">
-          <button onClick={()=>void confirmRecord()} disabled={saving}><CheckCircle2 size={15}/>{saving?'جارٍ الحفظ...':'تأكيد وحفظ الحركة'}</button>
+          <button onClick={()=>void confirmRecord()} disabled={saving || !canOpen('attendance.manage')}><CheckCircle2 size={15}/>{saving?'جارٍ الحفظ...':'تأكيد وحفظ الحركة'}</button>
           <button onClick={()=>setPending(null)} disabled={saving}>إلغاء</button>
         </div>
       </div>}
@@ -144,8 +157,8 @@ export default function AttendanceManagementPage({onBack}:Props){
     <section className="attendance-register attendance-cutoff-card">
       <div className="attendance-list-head"><h2><Clock3 size={17}/> إعدادات يوم العمل</h2><small>تُطبق على المطعم بالكامل</small></div>
       <div className="attendance-cutoff-control">
-        <label>بداية يوم العمل (ساعة القطع)<input type="number" min="0" max="23" value={cutoffHour} onChange={e=>setCutoffHour(e.target.value)}/></label>
-        <button onClick={()=>void saveCutoff()} disabled={savingCutoff}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
+        <label>بداية يوم العمل (ساعة القطع)<input type="text" inputMode="numeric" value={cutoffHour} onChange={e=>setCutoffHour(normalizeIntegerInput(e.target.value))}/></label>
+        <button onClick={()=>void saveCutoff()} disabled={savingCutoff || !canOpen('attendance.manage')}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
         <small>الافتراضي 06:00. قبل ساعة القطع تُحسب الحركة على يوم العمل السابق. الغياب الأول بعد 16 ساعة عند عدم وجود أي حركة سابقة، وبعد الحضور ينتظر النظام 36 ساعة لإغلاق اليوم كنسيان انصراف وتسجيل غياب اليوم الجديد، وبعد الانصراف أو الغياب ينتظر 24 ساعة للحركة التالية.</small>
       </div>
     </section>
