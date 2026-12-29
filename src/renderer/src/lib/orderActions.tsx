@@ -4,6 +4,7 @@ import { supabase } from './supabase'
 import { describeDbError } from './dbErrors'
 import { normalizeAmountInput } from './numbers'
 import { screenEnabled } from './shopScreens'
+import { WIFI_ACTIVE_STATUSES, wifiSessionCutoff } from './wifiSlices'
 
 // كل الأصناف والأوردرات بتتحرك من هنا: نفس قواعد الحذف والنقل والإلغاء في الصالة والتيك أواي والدليفري.
 
@@ -59,7 +60,8 @@ export async function recalcOrderTotals(orderId: string): Promise<ActionResult> 
   let notice: string | undefined
   if (subtotal === 0) {
     // أوردر بقى فاضي: بنقفله بس لو مفيش جلسة واي فاي شغالة ولا مبلغ واي فاي محسوب عليه.
-    const running = await supabase.from('wifi_sessions').select('id').eq('order_id', orderId).eq('status', 'running').limit(1)
+    // الجلسة المتوقفة مؤقتًا لسه مفتوحة على الطاولة، فالأوردر مش فاضي وهي موجودة.
+    const running = await supabase.from('wifi_sessions').select('id').eq('order_id', orderId).in('status', WIFI_ACTIVE_STATUSES).limit(1)
     const hasWifi = Number(order.data.wifi_amount || 0) > 0 || (running.data || []).length > 0
     if (!hasWifi) { status = 'cancelled'; notice = 'الأوردر اتقفل تلقائيًا لأنه بقى فاضي مفيش فيه أصناف.' }
   }
@@ -142,14 +144,30 @@ export async function cancelOrderNow(orderId: string, prepared: boolean, reason:
     }
   }
   // جلسة الواي فاي بتتقفل مع الأوردر: من غير كده تفضل بتحسب على العميل والطاولة تفضل مشغولة.
+  // الجلسة المتوقفة مؤقتًا بتتقفل عند لحظة الإيقاف، فالوقت اللي كانت واقفة فيه مايتحسبش.
   const endedAt = new Date().toISOString()
-  const stopPayload = { status: 'stopped', ended_at: endedAt, charged_amount: 0 }
-  const byOrder = await supabase.from('wifi_sessions').update(stopPayload).eq('order_id', orderId).eq('status', 'running')
-  if (byOrder.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + describeDbError(byOrder.error, 'تعذر تنفيذ العملية') }
+  const wifiRows = await supabase.from('wifi_sessions').select('id,status,paused_at').eq('order_id', orderId)
+  if (wifiRows.error) return { error: 'تعذر قراءة جلسات الواي فاي قبل الإلغاء: ' + describeDbError(wifiRows.error, 'تعذر تنفيذ العملية') }
+  for (const row of (wifiRows.data || []) as { id: string; status: string; paused_at?: string | null }[]) {
+    if (!WIFI_ACTIVE_STATUSES.includes(row.status)) continue
+    const closed = await supabase.from('wifi_sessions')
+      .update({ status: 'stopped', ended_at: wifiSessionCutoff(row, Date.now()), charged_amount: 0, paused_at: null })
+      .eq('id', row.id)
+      .eq('status', row.status)
+    if (closed.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + describeDbError(closed.error, 'تعذر تنفيذ العملية') }
+  }
   // بنقفل جلسات الأوردر ده بس، أو جلسة على نفس الطاولة لسه مش مربوطة بأوردر.
   if (tableId) {
-    const byTable = await supabase.from('wifi_sessions').update(stopPayload).eq('table_id', tableId).is('order_id', null).eq('status', 'running')
-    if (byTable.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + describeDbError(byTable.error, 'تعذر تنفيذ العملية') }
+    const looseRows = await supabase.from('wifi_sessions').select('id,status,paused_at').eq('table_id', tableId).is('order_id', null)
+    if (looseRows.error) return { error: 'تعذر قراءة جلسات الواي فاي قبل الإلغاء: ' + describeDbError(looseRows.error, 'تعذر تنفيذ العملية') }
+    for (const row of (looseRows.data || []) as { id: string; status: string; paused_at?: string | null }[]) {
+      if (!WIFI_ACTIVE_STATUSES.includes(row.status)) continue
+      const closed = await supabase.from('wifi_sessions')
+        .update({ status: 'stopped', ended_at: wifiSessionCutoff(row, Date.now()), charged_amount: 0, paused_at: null })
+        .eq('id', row.id)
+        .eq('status', row.status)
+      if (closed.error) return { error: 'تعذر إيقاف جلسة الواي فاي قبل الإلغاء: ' + describeDbError(closed.error, 'تعذر تنفيذ العملية') }
+    }
   }
   const result = await supabase.from('orders').update({ status: 'cancelled', wifi_amount: 0, cancel_requested_at: null, cancel_reason: reason.trim() || null, cancelled_by_user_id: await currentUserId(), cancelled_at: endedAt, updated_at: endedAt }).eq('id', orderId)
   if (result.error) return { error: describeDbError(result.error, 'تعذر إلغاء الأوردر.') }

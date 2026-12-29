@@ -1535,6 +1535,10 @@ body:has(.pos-fixed-layout){overflow:hidden}
 
 .wifi-stop-btn{border:1px solid #f0c7c7;border-radius:6px;background:#fff5f5;color:#b42318;padding:6px 8px;font:inherit;font-size:9px;white-space:nowrap;cursor:pointer}
 .wifi-stop-btn:disabled{opacity:.5;cursor:not-allowed}
+.wifi-pause-btn{border:1px solid #f2d9a8;border-radius:6px;background:#fffaef;color:#8a5a00;padding:6px 8px;font:inherit;font-size:9px;white-space:nowrap;cursor:pointer}
+.wifi-pause-btn:disabled{opacity:.5;cursor:not-allowed}
+.wifi-resume-btn{border:1px solid #a9dcc0;border-radius:6px;background:#effaf3;color:#14794f;padding:6px 8px;font:inherit;font-size:9px;white-space:nowrap;cursor:pointer}
+.wifi-resume-btn:disabled{opacity:.5;cursor:not-allowed}
 
 .wifi-tier-empty{margin:10px 0;padding:10px;border:1px dashed #d8e1eb;border-radius:7px;color:#8793a3;font-size:10px}
 

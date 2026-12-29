@@ -29,7 +29,8 @@ import {
   formatWifiElapsed,
   formatWifiClock,
   recalcWifiLinesForOrder,
-  wifiElapsedMinutes as wifiElapsedOf,
+  wifiElapsedMinutesOf,
+  wifiSessionActive,
   type WifiChargingMode,
   type WifiSession,
   type WifiTier
@@ -330,7 +331,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     // يوم التشغيل بتاع البصمة السريعة. يوم جديد = بصمة جديدة من الأول.
     const openDayId = String(openDay.data?.id || '')
     if (openDayId !== openDayIdRef.current) { openDayIdRef.current = openDayId; openOrdersStampRef.current = null }
-    const wifiColumns = 'id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount'
+    const wifiColumns = 'id,restaurant_id,branch_id,table_id,order_id,started_at,ended_at,status,device_count,billing_scope,charged_amount,paused_at,paused_ms'
     const db2 = supabase
     const readWifiSessions = async (build: (columns: string) => any) => {
       const first = await build(priceSnapshotRef.current ? wifiColumns + ',price_snapshot' : wifiColumns)
@@ -340,28 +341,31 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       }
       return first
     }
-    const activeWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id', branch.data!.id).eq('status','running'))
+    // الجلسة المتوقفة مؤقتًا لسه محتلة الطاولة، فبتتقري مع الشغالة في نفس القايمة.
+    const activeWifi = await readWifiSessions(columns => db2.from('wifi_sessions').select(columns).eq('branch_id', branch.data!.id).in('status',['running','paused']))
     let wifiReadFailed = false
     if (activeWifi.error) { wifiReadFailed = true; ordersFailedAtRef.current = Date.now(); reportLoadError('تعذر تحديث جلسات الواي فاي، واللي معروض ممكن يكون قديم.') }
     else {
       const runningSessions = (activeWifi.data || []) as any[]
       const healedOff = new Set<string>()
-      const stopSession = async (sessionId: string) => {
+      // الجلسة المتوقفة مؤقتًا بتتقفل عند لحظة الإيقاف، مش عند اللحظة اللي بنقفلها فيها.
+      const stopSession = async (session: { id: string; status?: string; paused_at?: string | null }) => {
         const db = supabase
         if (!db) return
-        const closed = await db.from('wifi_sessions').update({status:'stopped', ended_at:new Date().toISOString(), charged_amount:0}).eq('id', sessionId).eq('status','running')
-        if (!closed.error) healedOff.add(sessionId)
+        const endedAt = session.status === 'paused' && session.paused_at ? session.paused_at : new Date().toISOString()
+        const closed = await db.from('wifi_sessions').update({status:'stopped', ended_at:endedAt, charged_amount:0}).eq('id', session.id).eq('status', session.status || 'running')
+        if (!closed.error) healedOff.add(session.id)
       }
       if (heal) for (const session of runningSessions) {
         // الأول بنثق في الأوردر اللي الجلسة مربوطة بيه: لو لسه مفتوح مفيش أي إصلاح مطلوب.
         const linked = session.order_id ? await supabase.from('orders').select('id,status').eq('id', session.order_id).maybeSingle() : null
         if (linked?.data?.status === 'open') continue
-        if (linked?.data?.status === 'cancelled') { await stopSession(session.id); continue }
+        if (linked?.data?.status === 'cancelled') { await stopSession(session); continue }
         // مفيش أوردر مربوط أو الأوردر بتاعها مش مفتوح: بندور على أحدث أوردر على نفس الطاولة في نفس يوم التشغيل.
         let tableQuery = supabase.from('orders').select('id,status').eq('table_id', session.table_id).order('created_at',{ascending:false}).limit(1)
         if (openDay.data?.id) tableQuery = tableQuery.eq('business_day_id', openDay.data.id)
         const latestOnTable = await tableQuery.maybeSingle()
-        if (latestOnTable.data?.status === 'cancelled') { await stopSession(session.id); continue }
+        if (latestOnTable.data?.status === 'cancelled') { await stopSession(session); continue }
         let healedOrderId = latestOnTable.data?.status === 'open' ? latestOnTable.data.id : ''
         if (!healedOrderId) {
           const opened = await supabase.from('orders').insert({ restaurant_id: session.restaurant_id, branch_id: session.branch_id, business_day_id: openDay.data?.id || null, order_type:'dine_in', table_id: session.table_id, subtotal:0, discount:0, service_amount:0, tax_amount:0, wifi_amount:0, total:0, paid_amount:0, status:'open' }).select('id').single()
@@ -731,6 +735,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     await loadOrders({ heal: true, force: true })
     setRefreshVersion(value => value + 1)
   }
+  // العداد بيمشي بس على الجلسة الشغالة: المتوقفة مؤقتًا عدادها ثابت أصلًا.
   const hasRunningWifi = wifiSessions.some(session => session.status === 'running')
   useEffect(() => {
     // عداد الواي فاي بيشتغل بس لما تكون فيه جلسة شغالة، عشان الصفحة ماتعملش إعادة رسم كل ثانية من غير داعي.
@@ -742,7 +747,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setDiningTables(old => {
       const updated = old.map(t => {
         const active = orders.find(o => o.table_id===t.id && o.status==='مفتوحة')
-        const wifi = wifiSessions.some(session => session.table_id===t.id && session.status==='running')
+        const wifi = wifiSessions.some(session => session.table_id===t.id && wifiSessionActive(session))
         return {...t,occupied:!!active || wifi,amount:active ? active.total : 0}
       })
       return updated.every((table,index) => table.occupied===old[index]?.occupied && table.amount===old[index]?.amount) ? old : updated
@@ -752,9 +757,10 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // جلسة الواي فاي بتاعة الطاولة المختارة (شغالة أو خلصت): سطر معلومات تحت الأصناف،
   // والسطور نفسها بقت أصناف عادية في الأوردر.
   const selectedWifiSession = (selectedHallOrder
-    ? wifiSessions.find(session => session.order_id === selectedHallOrder.id) || wifiSessions.find(session => session.table_id === selectedTable && session.status === 'running')
-    : wifiSessions.find(session => session.table_id === selectedTable && session.status === 'running')) || null
-  const selectedWifiElapsed = selectedWifiSession ? wifiElapsedOf(selectedWifiSession.started_at, selectedWifiSession.ended_at, wifiNow) : 0
+    ? wifiSessions.find(session => session.order_id === selectedHallOrder.id) || wifiSessions.find(session => session.table_id === selectedTable && wifiSessionActive(session))
+    : wifiSessions.find(session => session.table_id === selectedTable && wifiSessionActive(session))) || null
+  // الدقايق المعروضة هي المحسوبة على العميل: الوقت اللي كانت الجلسة واقفة فيه مش داخل فيها.
+  const selectedWifiElapsed = selectedWifiSession ? wifiElapsedMinutesOf(selectedWifiSession, wifiNow) : 0
   const selectedWifiRunning = Boolean(selectedHallOrder && wifiSessions.some(session => session.order_id === selectedHallOrder.id && session.status === 'running'))
   const selectedAllOrder = orders.find(o => String(o.invoice)===selectedInvoice)
   const selectedAllWifiRunning = Boolean(selectedAllOrder && wifiSessions.some(session => session.order_id === selectedAllOrder.id && session.status === 'running'))
@@ -1536,7 +1542,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               {diningError && <p className="dining-pos-error">{diningError}</p>}
               {diningLoading ? <p className="dining-pos-empty">جارٍ تحميل الطاولات...</p> : visibleTables.length ? <div className="tables-grid">{visibleTables.map(table => {
                 const tableOrder = orders.find(order => order.table_id === table.id && order.status === 'مفتوحة')
-                const tableWifi = wifiSessions.some(session => session.table_id===table.id && session.status === 'running')
+                const tableWifi = wifiSessions.some(session => session.table_id===table.id && wifiSessionActive(session))
                 const hasOpenOrder = !!tableOrder
                 const hasActivity = hasOpenOrder || tableWifi
                 const isPrinted = !!tableOrder?.printed_at
@@ -1564,7 +1570,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 <div className="hall-items-scroll">
                   <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
                   {hallItems.map(item => <div className={selectedHallItemId===item.id?'item-row selected-order-row':'item-row'} key={item.id} onClick={()=>setSelectedHallItemId(item.id)}><span>{item.variant_name ? item.product_name + ' - ' + item.variant_name : item.product_name}</span><span>{item.quantity}</span><span>{money(item.unit_price)}</span><span>{money(item.line_total)}</span></div>)}
-                   {selectedWifiSession && <div className="item-row wifi-order-info-row"><span>واي فاي — بدأت {formatWifiClock(selectedWifiSession.started_at)}{selectedWifiSession.status === 'running' ? '' : ' (خلصت)'}</span><span>{formatWifiElapsed(selectedWifiElapsed)}</span><span>—</span><span>—</span></div>}
+                   {selectedWifiSession && <div className="item-row wifi-order-info-row"><span>واي فاي — بدأت {formatWifiClock(selectedWifiSession.started_at)}{selectedWifiSession.status === 'running' ? '' : selectedWifiSession.status === 'paused' ? ' (متوقفة مؤقتًا)' : ' (خلصت)'}</span><span>{formatWifiElapsed(selectedWifiElapsed)}</span><span>—</span><span>—</span></div>}
                 </div>
 
                 <div className="totals"><div><small>المجموع</small><b>{money(selectedHallOrder?.subtotal || 0)}</b></div><div><small>الخدمة</small><b>{money(selectedHallOrder?.service_amount || 0)}</b></div><div><small>الضريبة</small><b>{money(selectedHallOrder?.tax_amount || 0)}</b></div><div><small>الخصم</small><b>{money(selectedHallOrder?.discount || 0)}</b></div><div className="grand-total"><small>الإجمالي</small><b>{money(selectedHallOrder?.total || 0)} ج.م</b></div></div>

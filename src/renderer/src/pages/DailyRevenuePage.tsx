@@ -697,7 +697,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       if (zeroTotal.length) {
         const zeroIds = zeroTotal.map(order => order.id)
         // كل قوائم المعرفات هنا بتتبعت على دفعات 100، عشان الرابط مايطولش والسيرفر يرفض الطلب.
-        const runningWifi = await fetchInChunks<{ order_id: string | null }>(zeroIds, batch => db.from('wifi_sessions').select('order_id').in('order_id', batch).eq('status','running'))
+        // الجلسة المتوقفة مؤقتًا لسه مفتوحة على الطاولة، فالأوردر مش فاضي وهي موجودة.
+        const runningWifi = await fetchInChunks<{ order_id: string | null }>(zeroIds, batch => db.from('wifi_sessions').select('order_id').in('order_id', batch).in('status',['running','paused']))
         const busyWithWifi = new Set((runningWifi.data || []).map(row => row.order_id).filter(Boolean) as string[])
         const itemRows = await fetchInChunks<{ order_id: string }>(zeroIds, batch => db.from('order_items').select('order_id').in('order_id', batch))
         const idsWithItems = new Set((itemRows.data || []).map(row => row.order_id))

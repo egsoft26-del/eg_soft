@@ -15,11 +15,13 @@ import {
   closeWifiForOrder,
   formatWifiClock,
   formatWifiElapsed,
+  pauseWifiSession,
   recalcWifiLinesForOrder,
+  resumeWifiSession,
   sessionSlices,
   startWifiSession,
   stopWifiSession,
-  wifiElapsedMinutes,
+  wifiElapsedMinutesOf,
   wifiLineTotal,
   wifiLines as buildWifiLines,
   type WifiSession,
@@ -386,12 +388,13 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     let active = true
     const db = supabase
     const loadSession = async () => {
-      let sessionQuery = db.from('wifi_sessions').select('id,order_id,table_id,started_at,ended_at,device_count,billing_scope,status,price_snapshot').order('started_at',{ascending:false}).limit(1)
-      sessionQuery = existingOrderId ? sessionQuery.eq('order_id',existingOrderId).in('status',['running','stopped']) : sessionQuery.eq('table_id',tableId).eq('status','running')
+      // الجلسة المتوقفة مؤقتًا لسه مفتوحة على الطاولة، فبتظهر هنا زي الشغالة عشان تتشغّل تاني.
+      let sessionQuery = db.from('wifi_sessions').select('id,order_id,table_id,started_at,ended_at,device_count,billing_scope,status,price_snapshot,paused_at,paused_ms').order('started_at',{ascending:false}).limit(1)
+      sessionQuery = existingOrderId ? sessionQuery.eq('order_id',existingOrderId).in('status',['running','paused','stopped']) : sessionQuery.eq('table_id',tableId).in('status',['running','paused'])
       let result = await sessionQuery.maybeSingle()
-      if (result.error && /price_snapshot/i.test(result.error.message || '')) {
+      if (result.error && /price_snapshot|paused_at|paused_ms/i.test(result.error.message || '')) {
         let fallback = db.from('wifi_sessions').select('id,order_id,table_id,started_at,ended_at,device_count,billing_scope,status').order('started_at',{ascending:false}).limit(1)
-        fallback = existingOrderId ? fallback.eq('order_id',existingOrderId).in('status',['running','stopped']) : fallback.eq('table_id',tableId).eq('status','running')
+        fallback = existingOrderId ? fallback.eq('order_id',existingOrderId).in('status',['running','paused','stopped']) : fallback.eq('table_id',tableId).in('status',['running','paused'])
         result = await fallback.maybeSingle()
       }
       if (active && !result.error && result.data) {
@@ -410,7 +413,8 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     return () => window.clearInterval(timer)
   }, [wifiSession?.id])
 
-  const wifiElapsed = wifiSession ? wifiElapsedMinutes(wifiSession.started_at, wifiSession.ended_at, wifiNow) : 0
+  // العداد بيتوقف وهو متوقف مؤقتًا، فالدقايق اللي بتتعرض هي اللي هتتحاسب فعلاً.
+  const wifiElapsed = wifiSession ? wifiElapsedMinutesOf(wifiSession, wifiNow) : 0
   const activeWifiTiers = (wifiSnapshot && wifiSnapshot.length ? wifiSnapshot : wifiTiers) as WifiTier[]
   const wifiSessionSlices = wifiSession ? sessionSlices(wifiSession, activeWifiTiers, wifiSettings?.charging_mode === 'free' ? 'free' : 'paid') : []
   const liveWifiSession = wifiSession && wifiSession.billing_scope === 'device' ? { ...wifiSession, device_count: wifiDeviceCount } : wifiSession
@@ -452,7 +456,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
   }
 
   const stopWifi = async () => {
-    if (!supabase || !wifiSession || wifiSession.status !== 'running' || wifiBusy) return
+    if (!supabase || !wifiSession || (wifiSession.status !== 'running' && wifiSession.status !== 'paused') || wifiBusy) return
     setWifiBusy(true)
     const stopped = await stopWifiSession(supabase, wifiSession, {
       tiers: activeWifiTiers,
@@ -465,11 +469,41 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     setWifiBusy(false)
   }
 
+  // إيقاف مؤقت: العداد بيقف عند اللحظة دي، والجلسة تفضل على الطاولة عشان ترجع تشتغل تاني.
+  const pauseWifi = async () => {
+    if (!supabase || !wifiSession || wifiSession.status !== 'running' || wifiBusy) return
+    setWifiBusy(true); setSaveError('')
+    const paused = await pauseWifiSession(supabase, wifiSession, {
+      tiers: activeWifiTiers,
+      chargingMode: wifiSettings?.charging_mode === 'free' ? 'free' : 'paid'
+    })
+    if (paused.error) { setSaveError(paused.error); setWifiBusy(false); return }
+    setWifiSession(old => old ? { ...old, status: 'paused', paused_at: paused.paused_at || new Date().toISOString() } : old)
+    setWifiNow(Date.now())
+    setOrderReloadKey(key => key + 1)
+    setWifiBusy(false)
+  }
+
+  // تشغيل تاني: الدقايق بتكمّل من آخر دقيقة اتحسبت، والوقت اللي كانت واقفة فيه بيتخصم منها.
+  const resumeWifi = async () => {
+    if (!supabase || !wifiSession || wifiSession.status !== 'paused' || wifiBusy) return
+    setWifiBusy(true); setSaveError('')
+    const resumed = await resumeWifiSession(supabase, wifiSession, {
+      tiers: activeWifiTiers,
+      chargingMode: wifiSettings?.charging_mode === 'free' ? 'free' : 'paid'
+    })
+    if (resumed.error) { setSaveError(resumed.error); setWifiBusy(false); return }
+    setWifiSession(old => old ? { ...old, status: 'running', paused_at: null, paused_ms: resumed.paused_ms ?? old.paused_ms ?? 0 } : old)
+    setWifiNow(Date.now())
+    setOrderReloadKey(key => key + 1)
+    setWifiBusy(false)
+  }
+
   const changeWifiDevices = async (count:number) => {
     const next=Math.max(1,Math.min(50,count))
     setWifiDeviceCount(next)
     if (supabase && wifiSession && wifiSession.billing_scope==='device') {
-      const updated=await supabase.from('wifi_sessions').update({device_count:next}).eq('id',wifiSession.id).eq('status','running')
+      const updated=await supabase.from('wifi_sessions').update({device_count:next}).eq('id',wifiSession.id).in('status',['running','paused'])
       if(updated.error) setSaveError('تعذر تحديث عدد الأجهزة: ' + describeDbError(updated.error, 'تعذر تنفيذ العملية'))
       else if (existingOrderId) await recalcWifiLinesForOrder(supabase, existingOrderId)
     }
@@ -887,7 +921,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </>}
           {type==='صالة' && <label>الطاولة<select value={tableId} onChange={e=>setTableId(e.target.value)}><option value="">اختر الطاولة</option>{tables.map(t=><option key={t.id} value={t.id}>طاولة {t.table_number}{t.table_name ? ' - ' + t.table_name : ''}</option>)}</select></label>}
           {(wifiSettings?.is_enabled || wifiSession) && type==='صالة' && <section className="reference-side-section wifi-order-section">
-            <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{wifiSession ? (wifiSession.status === 'running' ? 'الخدمة شغالة' : 'الخدمة متوقفة') : 'مش متشغلة على الطاولة'}</small></div>
+            <div className="reference-section-head"><b>خدمة الواي فاي</b><small>{!wifiSession ? 'مش متشغلة على الطاولة' : wifiSession.status === 'running' ? 'الخدمة شغالة' : wifiSession.status === 'paused' ? 'الخدمة متوقفة مؤقتًا' : 'الخدمة متوقفة'}</small></div>
             {!wifiSession ? <div className="wifi-order-start">
               {wifiSettings?.billing_scope==='device' && <label>عدد الأجهزة<input type="text" inputMode="numeric" value={wifiDeviceCount} onChange={e=>setWifiDeviceCount(Math.max(1,Number(normalizeIntegerInput(e.target.value))||1))}/></label>}
               <button type="button" disabled={wifiBusy || !tableId} onClick={()=>void startWifi()}><Wifi size={15}/>{wifiBusy?'جارٍ التشغيل...':'بدء جلسة واي فاي'}</button>
@@ -895,9 +929,12 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
             </div> : <div className="wifi-order-running">
               <div><small>الوقت المستهلك</small><b>{formatWifiElapsed(wifiElapsed)}</b></div>
               <div><small>بداية الجلسة</small><b>{formatWifiClock(wifiSession.started_at)}</b></div>
+              {wifiSession.status==='paused' && <div><small>متوقفة مؤقتًا من</small><b>{formatWifiClock(wifiSession.paused_at || wifiSession.started_at)}</b></div>}
               {wifiSession.billing_scope==='device' && <label>عدد الأجهزة<input type="text" inputMode="numeric" value={wifiDeviceCount} onChange={e=>void changeWifiDevices(Number(normalizeIntegerInput(e.target.value))||1)}/></label>}
               <strong>{wifiCharge.toFixed(2)} ج.م</strong>
-              {wifiSession.status==='running' && <button type="button" className="wifi-stop-btn" disabled={wifiBusy} onClick={()=>void stopWifi()}>{wifiBusy?'جارٍ الإيقاف...':'إيقاف الخدمة'}</button>}
+              {wifiSession.status==='running' && <button type="button" className="wifi-pause-btn" disabled={wifiBusy} onClick={()=>void pauseWifi()}>{wifiBusy?'جارٍ الإيقاف...':'إيقاف مؤقت'}</button>}
+              {wifiSession.status==='paused' && <button type="button" className="wifi-resume-btn" disabled={wifiBusy} onClick={()=>void resumeWifi()}>{wifiBusy?'جارٍ التشغيل...':'تشغيل تاني'}</button>}
+              {(wifiSession.status==='running' || wifiSession.status==='paused') && <button type="button" className="wifi-stop-btn" disabled={wifiBusy} onClick={()=>void stopWifi()}>{wifiBusy?'جارٍ الإيقاف...':'إيقاف الخدمة'}</button>}
             </div>}
             {wifiSettings?.charging_mode==='free' && <small className="wifi-order-free">الخدمة مجانية حسب إعدادات الإدارة</small>}
           </section>}

@@ -3469,10 +3469,14 @@ CREATE TABLE IF NOT EXISTS "public"."wifi_sessions" (
     "price_snapshot" "jsonb",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "printed_at" timestamp with time zone,
+    -- إيقاف مؤقت: لحظة الإيقاف، ومجموع الوقت اللي كانت الجلسة واقفة فيه.
+    -- الدقايق المحسوبة = من البداية لآخر لحظة شغالة، ناقص الوقت ده.
+    "paused_at" timestamp with time zone,
+    "paused_ms" bigint DEFAULT 0 NOT NULL,
     CONSTRAINT "wifi_sessions_billing_scope_check" CHECK (("billing_scope" = ANY (ARRAY['table'::"text", 'device'::"text"]))),
     CONSTRAINT "wifi_sessions_charged_amount_check" CHECK (("charged_amount" >= (0)::numeric)),
     CONSTRAINT "wifi_sessions_device_count_check" CHECK (("device_count" >= 1)),
-    CONSTRAINT "wifi_sessions_status_check" CHECK (("status" = ANY (ARRAY['running'::"text", 'stopped'::"text", 'billed'::"text", 'cancelled'::"text"])))
+    CONSTRAINT "wifi_sessions_status_check" CHECK (("status" = ANY (ARRAY['running'::"text", 'paused'::"text", 'stopped'::"text", 'billed'::"text", 'cancelled'::"text"])))
 );
 
 

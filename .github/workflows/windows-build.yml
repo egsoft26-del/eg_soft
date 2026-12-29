@@ -104,6 +104,10 @@ jobs:
       - name: Check the WiFi slice maths
         run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs
 
+      # الجلسة اللي بتتوقف مؤقتًا: العداد بيقف، والوقت الواقف مايتحسبش، والتشغيل التاني بيكمّل من آخر دقيقة.
+      - name: Check a paused WiFi session keeps its remaining time
+        run: node --experimental-strip-types --test scripts/wifi-pause.test.mjs
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       - name: Build the Windows installer
