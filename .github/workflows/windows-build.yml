@@ -110,9 +110,13 @@ jobs:
 
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
+      # كل أمر في خطوة لوحده: PowerShell بيكمّل بعد ما أمر يفشل، فلو النت وقع
+      # وPostgreSQL ما نزلش، البناء كان بيكمل ويطلع إنستولر ناقص الداتابيز.
+      - name: Download the database files
+        run: npm run fetch-backend
+
       - name: Build the Windows installer
         run: |
-          npm run fetch-backend
           npx electron-vite build
           npx electron-builder --win --x64 --publish never
 
