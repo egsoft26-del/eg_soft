@@ -587,7 +587,7 @@ export type HourPayload = {
   payments: { cash: number; card: number; wallet: number }
   // كل الأصناف المتباعة في الساعة، مش أعلى 20 بس: اللوحة بتجمع الساعات، ولو قصينا هنا
   // مجموع اليوم على الموقع يطلع أقل من الحقيقة. الترتيب: الكمية، وبعدها القيمة، وبعدها الاسم.
-  top_items: { product_id: string; name: string; category: string; quantity: number; revenue: number }[]
+  top_items: { product_id: string; name: string; category: string; quantity: number; revenue: number; unit: string }[]
   expenses: { category: string; amount: number }[]
   expenses_total: number
   returns_count: number
@@ -649,7 +649,7 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   const db = supabase
   let items: Record<string, unknown>[] = []
   if (ids.length) {
-    const itemsResult = await fetchInChunks<Record<string, unknown>>(ids, batch => db.from('order_items').select('order_id,product_id,product_name,quantity,line_total').in('order_id', batch))
+    const itemsResult = await fetchInChunks<Record<string, unknown>>(ids, batch => db.from('order_items').select('order_id,product_id,product_name,quantity,line_total,wifi_slice_index').in('order_id', batch))
     if (itemsResult.error) throw new Error(describeDbError(itemsResult.error, 'تعذر قراءة أصناف الساعة'))
     items = itemsResult.data
   }
@@ -666,13 +666,20 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   // التجميع بالصنف نفسه (product_id) مش بالاسم: اسمين متشابهين ممكن يكونوا صنفين مختلفين،
   // والاسم بيتغير على الصنف فيبقى في أوردرات قديمة بالاسم القديم. الأصناف اللي بلا product_id
   // (سطر يدوي) بتتجمّع بالاسم.
-  const byItem = new Map<string, { product_id: string; name: string; category: string; quantity: number; revenue: number }>()
+  //
+  // الواي فاي استثناء: سطوره كمية = دقايق، وبتتكتب سطر لكل جلسة، فلو ترابيزتين خدوا ساعة
+  // في نفس الشريحة بيطلع سطرين 60 + 60. على «أكثر الأصناف مبيعًا» المفروض يبانوا سطر واحد
+  // 120 دقيقة، فبنتجمّعهم بالشريحة (wifi_slice_index) مش بالاسم، وبنقول الوحدة دقيقة.
+  const byItem = new Map<string, { product_id: string; name: string; category: string; quantity: number; revenue: number; unit: string }>()
   for (const item of items) {
     const productId = String(item.product_id || '')
     const name = String(item.product_name || '—')
-    const key = productId ? 'id:' + productId : 'name:' + name
+    const wifiSlice = item.wifi_slice_index === null || item.wifi_slice_index === undefined ? null : Number(item.wifi_slice_index)
+    const isWifi = Number.isFinite(wifiSlice as number)
+    const key = isWifi ? 'wifi:' + String(wifiSlice) : productId ? 'id:' + productId : 'name:' + name
     const category = categoryName.get(productCategory.get(productId) || '') || ''
-    const current = byItem.get(key) || { product_id: productId, name, category, quantity: 0, revenue: 0 }
+    const unit = isWifi ? 'دقيقة' : 'قطعة'
+    const current = byItem.get(key) || { product_id: productId, name, category, quantity: 0, revenue: 0, unit }
     byItem.set(key, { ...current, quantity: current.quantity + num(item.quantity), revenue: current.revenue + num(item.line_total) })
   }
   // ترتيب ثابت: الكمية الأول (هو اللي بيخصه)، وبعدها القيمة، وبعدها الاسم عشان التعادل ما يبقاش صدفة.
