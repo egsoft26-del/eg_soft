@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Plus, Pencil, Trash2, RefreshCw, X } from 'lucide-react'
+import { Plus, Pencil, Trash2, RefreshCw, X, Printer } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { askConfirm } from '../lib/dialogs'
@@ -21,6 +21,10 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const [customUnit,setCustomUnit]=useState('')
   const [editing,setEditing]=useState<string|null>(null)
   const [busy,setBusy]=useState(false)
+  // قايمة المشتريات: بتتطبع من هنا لأن دي شاشة الخامات اللي صاحب المحل بيشتغل عليها.
+  type PurchaseRow={id:string;order_date:string;kind:string|null;status:string;supplier_name:string|null;purchase_order_items:{quantity:number;unit_cost:number|null;item_name:string|null;unit:string|null;inventory_items:{name:string;base_unit:string}|null}[]}
+  const [purchaseRows,setPurchaseRows]=useState<PurchaseRow[]>([])
+  const [printPurchases,setPrintPurchases]=useState(false)
   const [error,setError]=useState('')
   const [notice,setNotice]=useState('')
   const load=async()=>{
@@ -46,6 +50,24 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
     setBusy(false)
   }
   useEffect(()=>{void load()},[])
+
+  // مشتريات آخر 90 يوم (المستلمة بس) — القايمة اللي بتتطبع.
+  const loadPurchases=async()=>{
+    if(!supabase)return
+    const from=new Date(Date.now()-90*24*60*60*1000).toISOString().slice(0,10)
+    const result=await supabase.from('purchase_orders')
+      .select('id,order_date,kind,status,supplier_name,purchase_order_items(quantity,unit_cost,item_name,unit,inventory_items(name,base_unit))')
+      .eq('status','received').gte('order_date',from).order('order_date',{ascending:false})
+    if(result.error){setError('تعذر تحميل المشتريات: ' + describeDbError(result.error,'تعذر تنفيذ العملية'));return}
+    setPurchaseRows((result.data||[]) as unknown as PurchaseRow[])
+    setPrintPurchases(true)
+  }
+
+  useEffect(()=>{
+    if(!printPurchases)return
+    const timer=setTimeout(()=>{window.print();setPrintPurchases(false)},120)
+    return ()=>clearTimeout(timer)
+  },[printPurchases])
   const reset=()=>{setEditing(null);setName('');setUnit('جرام');setCustomUnit('')}
   const startEdit=(item:Material)=>{
     setEditing(item.id);setName(item.name)
@@ -99,7 +121,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const suggestions=inventoryNames.filter(x=>!x.used_in_recipes&&x.name.toLowerCase().includes(name.trim().toLowerCase()))
   return <section className="menu-admin-card menu-resource-card" dir="rtl">
     <div className="menu-products-heading"><div><h2>خامات المنيو</h2><small>نفس خامات المخزن، مفيش قايمة تانية. اللي بتضيفه هنا بيتضاف في المخزن برصيد صفر، واللي بتحطه «مخزن بس» مش بيظهر في الوصفات.</small></div>
-      <div className="menu-resource-actions"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن خامة..."/><button className="menu-refresh" onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/> تحديث</button></div>
+      <div className="menu-resource-actions"><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ابحث عن خامة..."/><button className="menu-refresh" onClick={()=>void loadPurchases()} disabled={busy}><Printer size={15}/> طباعة قايمة المشتريات</button><button className="menu-refresh" onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/> تحديث</button></div>
     </div>
     <div className="menu-inline-editor menu-material-editor">
       <input list="inventory-material-name-suggestions" value={name} onChange={e=>setName(e.target.value)} placeholder="اسم الخامة، مثال: رومي"/>
@@ -115,5 +137,22 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
     {busy&&!items.length?<div className="menu-empty">جاري تحميل الخامات...</div>:visible.length?<div className="menu-products-table-wrap"><table className="menu-products-table"><thead><tr><th>اسم الخامة</th><th>وحدة القياس</th><th>الحالة</th><th>إجراءات</th></tr></thead><tbody>
       {visible.map(x=><tr key={x.id}><td><b>{x.name}</b></td><td>{x.base_unit}</td><td><span className={'menu-status '+(x.is_active?'on':'off')}>{x.is_active?'متاحة للوصفات':'مخزن بس'}</span></td><td className="menu-row-actions"><button title="تعديل الاسم والوحدة" onClick={()=>startEdit(x)} disabled={!canOpen('menu.ingredients.manage')}><Pencil size={15}/></button><button title="خليها مخزن بس" onClick={()=>void toggle(x)} disabled={!canOpen('menu.ingredients.manage')}>مخزن بس</button><button title="حذف" onClick={()=>void remove(x)} disabled={!canOpen('menu.ingredients.manage')}><Trash2 size={15}/></button></td></tr>)}
     </tbody></table></div>:<div className="menu-empty">مفيش خامات متاحة للوصفات. أضف الخامة من هنا (بتتضاف في المخزن برصيد صفر) أو من تاب المخزن وعلّم عليها «تستخدم في الوصفات».</div>}
+    {printPurchases && <div className="inventory-print-only" dir="rtl">
+      <h2>قايمة المشتريات — آخر 90 يوم</h2>
+      <p>تاريخ الطباعة: {new Date().toLocaleString('ar-EG')}</p>
+      <table className="inventory-table"><thead><tr><th>التاريخ</th><th>النوع</th><th>البند</th><th>الكمية</th><th>الوحدة</th><th>سعر الوحدة</th><th>القيمة</th></tr></thead><tbody>
+        {purchaseRows.flatMap(order => (order.purchase_order_items || []).map((line, index) => <tr key={order.id + '-' + index}>
+          <td>{index === 0 ? order.order_date : ''}</td>
+          <td>{index === 0 ? (order.kind === 'other' ? 'غير خامة' : 'خامة') : ''}</td>
+          <td>{line.inventory_items?.name || line.item_name || '—'}</td>
+          <td>{Number(line.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td>
+          <td>{line.inventory_items?.base_unit || line.unit || '—'}</td>
+          <td>{Number(line.unit_cost || 0).toFixed(2)}</td>
+          <td>{(Number(line.quantity || 0) * Number(line.unit_cost || 0)).toFixed(2)}</td>
+        </tr>))}
+        {!purchaseRows.length && <tr><td colSpan={7}>لا توجد مشتريات مستلمة في آخر 90 يوم.</td></tr>}
+      </tbody></table>
+      <p><b>إجمالي المشتريات: {purchaseRows.reduce((sum, order) => sum + (order.purchase_order_items || []).reduce((lineSum, line) => lineSum + Number(line.quantity || 0) * Number(line.unit_cost || 0), 0), 0).toFixed(2)} ج.م</b></p>
+    </div>}
   </section>
 }

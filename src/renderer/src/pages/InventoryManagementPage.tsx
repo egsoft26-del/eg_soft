@@ -9,9 +9,10 @@ import PreparedItemsPanel from './PreparedItemsPanel'
 import { askConfirm } from '../lib/dialogs'
 
 type InventoryItem = { id: string; restaurant_id: string; name: string; base_unit: string; reorder_level: number; is_active: boolean; used_in_recipes: boolean; notes: string | null; quantity: number }
-type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string; new_name: string; new_unit: string }
-type PurchaseLineView = { id: string; quantity: number; unit_cost?: number | null; inventory_items?: { name: string; base_unit: string } | null }
-type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
+type PurchaseLine = { inventory_item_id: string; quantity: string; unit_cost: string; new_name: string; new_unit: string; item_name: string; unit: string }
+type PurchaseLineView = { id: string; quantity: number; unit_cost?: number | null; item_name?: string | null; unit?: string | null; inventory_items?: { name: string; base_unit: string } | null }
+type PurchaseKind = 'raw' | 'other'
+type PurchaseOrder = { id: string; order_date: string; status: 'draft' | 'received' | 'cancelled'; kind?: PurchaseKind | null; notes: string | null; received_at: string | null; purchase_order_items: PurchaseLineView[] }
 type InventoryUnit = { id: string; name: string; is_active: boolean }
 type WasteRecord = { id: string; inventory_item_id: string; business_day_id: string | null; quantity_delta: number; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
 type StockMovement = { id: string; inventory_item_id: string; business_day_id: string | null; movement_type: string; quantity_delta: number; reference_type: string | null; reference_id: string | null; notes: string | null; created_at: string; inventory_items?: { name: string; base_unit: string } | null }
@@ -26,7 +27,9 @@ type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 // سطر الطلبية ممكن يكون صنف موجود، أو صنف جديد بيتعمل في نفس اللحظة (new_name + new_unit).
 // الصنف الجديد بيتضاف للمخزن برصيد صفر وبيدخل قايمة خامات المنيو على طول، والكمية بتتضاف للرصيد وقت الاستلام.
 const NEW_ITEM = '__new__'
-const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1', unit_cost: '', new_name: '', new_unit: 'كيلو' })
+const emptyLine = (): PurchaseLine => ({ inventory_item_id: '', quantity: '1', unit_cost: '', new_name: '', new_unit: 'كيلو', item_name: '', unit: 'قطعة' })
+// المشتريات نوعين: خامة بتحرّك رصيد المخزن، وغير خامة بتتسجل مصروف بس.
+const kindLabel = (kind?: string | null) => (kind === 'other' ? 'غير خامة' : 'خامة')
 
 export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [items, setItems] = useState<InventoryItem[]>([])
@@ -53,7 +56,11 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [itemNotes, setItemNotes] = useState('')
   const [itemUsedInRecipes, setItemUsedInRecipes] = useState(true)
   const [orderEditor, setOrderEditor] = useState(false)
-  const [orderDate, setOrderDate] = useState(new Date().toISOString().slice(0, 10))
+  const [orderKind, setOrderKind] = useState<PurchaseKind>('raw')
+  const [orderReceiveNow, setOrderReceiveNow] = useState(true)
+  // تاريخ القاهرة مش UTC: الساعة 1 بعد منتصف الليل في مصر لسه يوم جديد، وUTC لسه امبارح.
+  const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
+  const [orderDate, setOrderDate] = useState(cairoToday())
   const [orderNotes, setOrderNotes] = useState('')
   const [orderLines, setOrderLines] = useState<PurchaseLine[]>([emptyLine()])
   const [printMode, setPrintMode] = useState<'stock' | 'order' | 'shortages' | 'movements' | 'waste' | 'stocktake' | null>(null)
@@ -178,6 +185,14 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const filteredItems = useMemo(() => items.filter(i => i.name.toLowerCase().includes(search.toLowerCase())), [items, search])
   const preparedItemIds = useMemo(() => new Set(preparedRecipes.map(recipe => recipe.inventory_item_id)), [preparedRecipes])
   const shortageItems = useMemo(() => items.filter(i => i.is_active && i.quantity <= Number(i.reorder_level)).sort((a, b) => a.quantity - b.quantity || a.name.localeCompare(b.name, 'ar')), [items])
+  // مشتريات النهارده: الأوامر المستلمة اللي تاريخها النهارده (تاريخ القاهرة)، عشان صاحب المحل
+  // يشوف إجمالي اللي اتصرف على المشتريات في نفس اليوم من غير ما يحسبها بنفسه.
+  const todayPurchases = useMemo(() => {
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
+    return orders
+      .filter(order => order.status === 'received' && String(order.order_date).slice(0, 10) === today)
+      .reduce((sum, order) => sum + (order.purchase_order_items || []).reduce((lineSum, line) => lineSum + Number(line.quantity || 0) * Number(line.unit_cost || 0), 0), 0)
+  }, [orders])
   const lowStockCount = shortageItems.length
   const dayMovements = useMemo(() => movements.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [movements, selectedBusinessDayId])
   const dayWasteRecords = useMemo(() => wasteRecords.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [wasteRecords, selectedBusinessDayId])
@@ -267,16 +282,26 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   }
 
   const resetOrder = () => {
-    setOrderEditor(false); setOrderDate(new Date().toISOString().slice(0, 10)); setOrderNotes(''); setOrderLines([emptyLine()])
+    setOrderEditor(false); setOrderDate(cairoToday()); setOrderNotes(''); setOrderLines([emptyLine()]); setOrderKind('raw'); setOrderReceiveNow(true)
   }
-  const saveOrder = async () => {
-    const isNew = (l: PurchaseLine) => l.inventory_item_id === NEW_ITEM
-    if (!supabase || !restaurantId || !orderLines.length || orderLines.some(l => (!l.inventory_item_id || (isNew(l) && (!l.new_name.trim() || !l.new_unit.trim()))) || Number(l.quantity) <= 0)) {
-      setError('حدد صنف وكمية صحيحة لكل سطر.'); return
+  // receiveNow: تسجيل ووارد في خطوة واحدة — المستخدم بيسجل الشراء ويستلمه على طول،
+  // بدل مسودة وبعدها استلام. غير الخامة بتتسجل مصروف بس من غير أي حركة مخزون.
+  const saveOrder = async (receiveNow = false) => {
+    const isNew = (l: PurchaseLine) => orderKind === 'raw' && l.inventory_item_id === NEW_ITEM
+    if (!supabase || !restaurantId || !orderLines.length || orderLines.some(l => {
+      if (Number(l.quantity) <= 0) return true
+      if (orderKind === 'other') return !l.item_name.trim()
+      return !l.inventory_item_id || (isNew(l) && (!l.new_name.trim() || !l.new_unit.trim()))
+    })) {
+      setError(orderKind === 'other' ? 'اكتب اسم البند وكمية صحيحة لكل سطر.' : 'حدد صنف وكمية صحيحة لكل سطر.'); return
+    }
+    if (orderKind === 'other') {
+      const freeNames = orderLines.map(l => l.item_name.trim().toLowerCase())
+      if (new Set(freeNames).size !== freeNames.length) { setError('نفس البند مكتوب في أكتر من سطر؛ اجمع الكمية في سطر واحد.'); return }
     }
     const nameClash = orderLines.filter(isNew).map(l => l.new_name.trim().toLowerCase())
     if (new Set(nameClash).size !== nameClash.length) { setError('نفس الصنف الجديد مكتوب في أكتر من سطر؛ اجمع الكمية في سطر واحد.'); return }
-    const existingIds = orderLines.filter(l => !isNew(l)).map(l => l.inventory_item_id)
+    const existingIds = orderLines.filter(l => orderKind === 'raw' && !isNew(l)).map(l => l.inventory_item_id)
     if (new Set(existingIds).size !== existingIds.length) {
       setError('لا تكرر نفس الصنف في الطلبية؛ اجمع الكمية في سطر واحد.'); return
     }
@@ -299,14 +324,31 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       }
       createdIds.set(index, created.data.id)
     }
-    const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, status: 'draft', notes: orderNotes.trim() || null }).select('id').single()
+    const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, status: 'draft', kind: orderKind, notes: orderNotes.trim() || null }).select('id').single()
     if (header.error || !header.data) { setError('تعذر إنشاء الطلبية: ' + describeDbError(header.error, 'خطأ غير معروف')); setBusy(false); return }
-    const lines = await supabase.from('purchase_order_items').insert(orderLines.map((l, index) => ({ purchase_order_id: header.data.id, inventory_item_id: createdIds.get(index) || l.inventory_item_id, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost || 0) })))
+    const lines = await supabase.from('purchase_order_items').insert(orderLines.map((l, index) => ({
+      purchase_order_id: header.data.id,
+      inventory_item_id: orderKind === 'other' ? null : (createdIds.get(index) || l.inventory_item_id),
+      item_name: orderKind === 'other' ? l.item_name.trim() : null,
+      unit: orderKind === 'other' ? (l.unit.trim() || 'قطعة') : null,
+      quantity: Number(l.quantity),
+      unit_cost: Number(l.unit_cost || 0)
+    })))
     if (lines.error) {
       await supabase.from('purchase_orders').delete().eq('id', header.data.id)
       setError('تعذر حفظ أصناف الطلبية: ' + describeDbError(lines.error, 'تعذر تنفيذ العملية'))
+    } else if (receiveNow) {
+      const received = await supabase.rpc('receive_purchase_order', { p_order_id: header.data.id })
+      if (received.error) {
+        setError('اتحفظت كمسودة، لكن تعذر تسجيل الاستلام: ' + describeDbError(received.error, 'تعذر تنفيذ العملية'))
+      } else {
+        setNotice(orderKind === 'other' ? 'تم تسجيل الشراء كمصروف. مشتريات غير الخامات مش بتتحرك في المخزن.' : 'تم تسجيل الشراء وإضافته لرصيد المخزن.')
+      }
+      resetOrder(); setTab('orders'); await load()
     } else {
-      setNotice(createdIds.size ? 'تم حفظ الطلبية كمسودة، والأصناف الجديدة بقت في المخزن وفي خامات المنيو. الرصيد هيزيد لما تسجل استلام.' : 'تم حفظ الطلبية كمسودة. رصيد المخزن هيزيد لما تسجل استلام من تبويب سجلات الوارد.')
+      setNotice(orderKind === 'other'
+        ? 'تم حفظ الطلبية كمسودة. مشتريات غير الخامات بتتحسب مصروف لما تسجل الاستلام.'
+        : createdIds.size ? 'تم حفظ الطلبية كمسودة، والأصناف الجديدة بقت في المخزن وفي خامات المنيو. الرصيد هيزيد لما تسجل استلام.' : 'تم حفظ الطلبية كمسودة. رصيد المخزن هيزيد لما تسجل استلام من تبويب سجلات الوارد.')
       resetOrder(); setTab('orders'); await load()
     }
     setBusy(false)
@@ -511,42 +553,49 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
     </section> : tab === 'shortages' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>نواقص المخزن</h2><p>الأصناف التي وصلت إلى حد التنبيه أو أقل، مرتبة من الأقل رصيدًا.</p></div><div className="inventory-toolbar"><span className="inventory-status pending">{shortageItems.length} صنف يحتاج متابعة</span><button className="inventory-secondary" onClick={() => setPrintMode('shortages')}><Printer size={15}/> طباعة النواقص</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('shortages') }}><Printer size={15}/> تصدير PDF</button></div></div>
       <div className="inventory-table-wrap"><table className="inventory-table"><thead><tr><th>الصنف</th><th>الرصيد الحالي</th><th>حد التنبيه</th><th>الكمية للوصول لحد التنبيه</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody>
-        {shortageItems.map(item => <tr key={item.id}><td><b>{item.name}</b></td><td><strong className="low">{Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</strong></td><td>{Number(item.reorder_level).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td>{Math.max(0, Number(item.reorder_level) - Number(item.quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td><span className={'inventory-status ' + (item.quantity <= 0 ? 'off' : 'pending')}>{item.quantity <= 0 ? 'نفد من المخزن' : 'وصل لحد التنبيه'}</span></td><td><button className="inventory-secondary" onClick={() => { setTab('orders'); resetOrder(); setOrderEditor(true); setOrderLines([{ inventory_item_id: item.id, quantity: '1', unit_cost: '', new_name: '', new_unit: 'كيلو' }]) }}><Plus size={14}/> تسجيل وارد</button></td></tr>)}
+        {shortageItems.map(item => <tr key={item.id}><td><b>{item.name}</b></td><td><strong className="low">{Number(item.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</strong></td><td>{Number(item.reorder_level).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td>{Math.max(0, Number(item.reorder_level) - Number(item.quantity)).toLocaleString('en-US', { maximumFractionDigits: 3 })} {item.base_unit}</td><td><span className={'inventory-status ' + (item.quantity <= 0 ? 'off' : 'pending')}>{item.quantity <= 0 ? 'نفد من المخزن' : 'وصل لحد التنبيه'}</span></td><td><button className="inventory-secondary" onClick={() => { setTab('orders'); resetOrder(); setOrderEditor(true); setOrderLines([{ ...emptyLine(), inventory_item_id: item.id }]) }}><Plus size={14}/> تسجيل وارد</button></td></tr>)}
         {!shortageItems.length && <tr><td colSpan={6} className="inventory-empty">ممتاز! لا توجد نواقص حاليًا حسب حدود التنبيه المحددة.</td></tr>}
       </tbody></table></div>
     </section> : tab === 'orders' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>طلبيات التوريد</h2><p>سجل الطلبيات: كل طلبية تتحفظ كمسودة الأول، والكميات بتتضاف لرصيد المخزن لما تسجل استلام.</p></div><button className="inventory-primary" disabled={!canOpen('inventory.purchases.manage')} onClick={() => { resetOrder(); setOrderEditor(true) }}><Plus size={16}/> إضافة طلبية</button></div>
       {orderEditor && <div className="inventory-form">
-        <div className="inventory-form-title"><b>طلبية توريد جديدة</b><button onClick={resetOrder}><X size={16}/></button></div>
+        <div className="inventory-form-title"><b>تسجيل مشترى جديد</b><button onClick={resetOrder}><X size={16}/></button></div>
         <div className="inventory-form-grid">
+          <label className="wide">نوع المشترى<div className="inventory-unit-select"><select value={orderKind} onChange={e => { const next = e.target.value as PurchaseKind; setOrderKind(next); setOrderLines(rows => rows.map(r => ({ ...r, inventory_item_id: next === 'raw' ? r.inventory_item_id : '' }))) }}><option value="raw">خامة (الكمية بتتحرك في المخزن)</option><option value="other">غير خامة (مصروف بس، مش بتتحرك في المخزن)</option></select></div></label>
           <label>تاريخ الطلبية<input type="date" value={orderDate} onChange={e => setOrderDate(e.target.value)}/></label>
           <label className="wide">ملاحظات<input value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder="ملاحظات الطلبية"/></label>
         </div>
         <div className="inventory-lines-head"><b>أصناف الطلبية</b><button onClick={() => setOrderLines(rows => [...rows, emptyLine()])}><Plus size={14}/> إضافة صنف</button></div>
         {orderLines.map((line, index) => <div className="inventory-order-line" key={index}>
-          <label>الصنف<select value={line.inventory_item_id} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, inventory_item_id: e.target.value } : r))}><option value="">اختر صنف المخزن</option>{items.filter(i => i.is_active).map(i => <option key={i.id} value={i.id}>{i.name} ({i.base_unit})</option>)}<option value={NEW_ITEM}>+ صنف جديد (يدخل المخزن والمنيو)</option></select></label>
+          {orderKind === 'other' ? <>
+            <label>اسم البند<input value={line.item_name} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, item_name: e.target.value } : r))} placeholder="مثال: أسطوانة غاز"/></label>
+            <label>الوحدة<select value={line.unit} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, unit: e.target.value } : r))}>{units.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}<option value="قطعة">قطعة</option></select></label>
+          </> : <>
+            <label>الصنف<select value={line.inventory_item_id} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, inventory_item_id: e.target.value } : r))}><option value="">اختر صنف المخزن</option>{items.filter(i => i.is_active).map(i => <option key={i.id} value={i.id}>{i.name} ({i.base_unit})</option>)}<option value={NEW_ITEM}>+ صنف جديد (يدخل المخزن والمنيو)</option></select></label>
           {line.inventory_item_id === NEW_ITEM && <><label>اسم الصنف الجديد<input value={line.new_name} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, new_name: e.target.value } : r))} placeholder="مثال: رومي"/></label>
           <label>وحدته<select value={line.new_unit} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, new_unit: e.target.value } : r))}>{units.map(u => <option key={u.id} value={u.name}>{u.name}</option>)}</select></label></>}
+          </>}
           <label>الكمية<input type="text" inputMode="decimal" value={line.quantity} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, quantity: normalizeAmountInput(e.target.value) } : r))}/></label>
           <label>سعر الوحدة (اختياري)<input type="text" inputMode="decimal" value={line.unit_cost} onChange={e => setOrderLines(rows => rows.map((r, i) => i === index ? { ...r, unit_cost: normalizeAmountInput(e.target.value) } : r))}/></label>
           <button className="inventory-remove-line" disabled={orderLines.length === 1} onClick={() => setOrderLines(rows => rows.filter((_, i) => i !== index))}><Trash2 size={15}/></button>
         </div>)}
-        <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetOrder}>إلغاء</button><button className="inventory-primary" disabled={busy || !canOpen('inventory.purchases.manage')} onClick={() => void saveOrder()}>{busy ? 'جارٍ الحفظ...' : 'حفظ الطلبية كمسودة'}</button></div>
+        <div className="inventory-form-actions"><button className="inventory-secondary" onClick={resetOrder}>إلغاء</button><button className="inventory-secondary" disabled={busy || !canOpen('inventory.purchases.manage')} onClick={() => void saveOrder(false)}>{busy ? 'جارٍ الحفظ...' : 'حفظ كمسودة'}</button><button className="inventory-primary" disabled={busy || !canOpen('inventory.purchases.manage')} onClick={() => void saveOrder(true)}>{busy ? 'جارٍ الحفظ...' : orderKind === 'other' ? 'تسجيل المشترى كمصروف' : 'تسجيل ووارد للمخزن'}</button></div>
       </div>}
       <div className="inventory-orders-list">
         {orders.map(order => <article className="inventory-order-card" key={order.id}>
-          <div className="inventory-order-card-head"><div><b>وارد مخزن</b><small>تاريخ الوارد: {order.order_date} · {(order.purchase_order_items || []).length} أصناف</small></div><span className={'inventory-status ' + (order.status === 'received' ? 'on' : order.status === 'cancelled' ? 'off' : 'pending')}>{order.status === 'received' ? 'تم الاستلام' : order.status === 'cancelled' ? 'ملغاة' : 'مسودة'}</span></div>
+          <div className="inventory-order-card-head"><div><b>{order.kind === 'other' ? 'مشترى غير خامة' : 'وارد مخزن'}</b><span className={'inventory-status ' + (order.kind === 'other' ? 'pending' : 'on')}>{kindLabel(order.kind)}</span><small>تاريخ الوارد: {order.order_date} · {(order.purchase_order_items || []).length} أصناف</small></div><span className={'inventory-status ' + (order.status === 'received' ? 'on' : order.status === 'cancelled' ? 'off' : 'pending')}>{order.status === 'received' ? 'تم الاستلام' : order.status === 'cancelled' ? 'ملغاة' : 'مسودة'}</span></div>
           <div className="inventory-order-card-foot"><b>{(order.purchase_order_items || []).reduce((sum, line) => sum + Number(line.quantity), 0).toLocaleString('en-US', { maximumFractionDigits: 3 })} إجمالي الكميات</b><div><button className="inventory-secondary" onClick={() => setViewOrderId(viewOrderId === order.id ? null : order.id)}><Eye size={14}/>{viewOrderId === order.id ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPrintMode('order') }}><Printer size={14}/> طباعة</button><button className="inventory-secondary" onClick={() => { setPrintOrder(order); setPdfExport(true); setPrintMode('order') }}><Printer size={14}/> تصدير PDF</button>{order.status === 'draft' && <><button className="inventory-primary" disabled={busy || !canOpen('inventory.purchases.manage')} onClick={() => void receiveOrder(order)}><CheckCircle2 size={14}/> تسجيل استلام</button><button className="inventory-danger" disabled={!canOpen('inventory.purchases.manage')} onClick={() => void cancelOrder(order)}>إلغاء</button></>}</div></div>
           {viewOrderId === order.id && <div className="inventory-order-details">
             <div className="inventory-order-details-head"><b>تفاصيل الوارد</b><span>{order.received_at ? 'تاريخ الإضافة: ' + new Date(order.received_at).toLocaleString('ar-EG') : 'لم تتم الإضافة للمخزن بعد'}</span></div>
             <table className="inventory-table"><thead><tr><th>الصنف</th><th>الكمية</th><th>الوحدة</th><th>سعر الوحدة</th><th>القيمة</th></tr></thead><tbody>
-              {(order.purchase_order_items || []).map(line => <tr key={line.id}><td>{line.inventory_items?.name || 'صنف غير متاح'}</td><td>{Number(line.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td><td>{line.inventory_items?.base_unit || '—'}</td><td>{line.unit_cost ? Number(line.unit_cost).toFixed(2) : '—'}</td><td>{line.unit_cost ? (Number(line.quantity) * Number(line.unit_cost)).toFixed(2) : '—'}</td></tr>)}
+              {(order.purchase_order_items || []).map(line => <tr key={line.id}><td>{line.inventory_items?.name || line.item_name || 'صنف غير متاح'}</td><td>{Number(line.quantity).toLocaleString('en-US', { maximumFractionDigits: 3 })}</td><td>{line.inventory_items?.base_unit || line.unit || '—'}</td><td>{line.unit_cost ? Number(line.unit_cost).toFixed(2) : '—'}</td><td>{line.unit_cost ? (Number(line.quantity) * Number(line.unit_cost)).toFixed(2) : '—'}</td></tr>)}
             </tbody></table>
             {order.notes && <p className="inventory-order-notes">ملاحظات: {order.notes}</p>}
           </div>}
         </article>)}
-        {!orders.length && <div className="inventory-empty">لا توجد طلبيات مسجلة حتى الآن.</div>}
+        {!orders.length && <div className="inventory-empty">لا توجد مشتريات مسجلة حتى الآن.</div>}
       </div>
+      <div className="inventory-purchases-today"><b>مشتريات النهارده: {todayPurchases.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ج.م</b><small>مجموع المشتريات المستلمة بتاريخ النهارده (خامات وغير خامات)</small></div>
     </section> : tab === 'prepared' ? <PreparedItemsPanel items={items} recipes={preparedRecipes} lines={preparedLines} batches={preparedBatches} movements={movements} canOpen={canOpen} busy={busy} reload={load}/> : tab === 'movements' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>حركة المخزن</h2><p>حركة يوم التشغيل المحدد فقط، مع الاحتفاظ بسجل الأيام السابقة.</p></div><div className="inventory-toolbar"><label>يوم التشغيل<select value={selectedBusinessDayId} onChange={e => setSelectedBusinessDayId(e.target.value)}><option value="">اختر يوم التشغيل</option>{businessDays.map(day => <option key={day.id} value={day.id}>يوم {formatBusinessDate(day.business_date)} · {day.status === 'open' ? 'مفتوح' : 'مقفل'}</option>)}</select></label><button className="inventory-secondary" onClick={() => setPrintMode('movements')}><Printer size={15}/> طباعة الحركات</button><button className="inventory-secondary" onClick={() => { setPdfExport(true); setPrintMode('movements') }}><Printer size={15}/> تصدير PDF</button><button className="inventory-secondary" onClick={() => void exportInventoryExcel('movements')}>تصدير Excel</button><button className="inventory-secondary" onClick={() => { setMovementItemFilter(''); setMovementTypeFilter('all'); setMovementFrom(''); setMovementTo('') }}>مسح الفلاتر</button></div></div>
       <div className="inventory-form"><div className="inventory-form-grid">

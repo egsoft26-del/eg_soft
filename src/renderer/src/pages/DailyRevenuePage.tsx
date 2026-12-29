@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign } from 'lucide-react'
+import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign, Package } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, currentUserId, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
@@ -91,6 +91,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [historySearched, setHistorySearched] = useState(false)
+  // مشتريات الفترة: خامات (بتحرّك المخزن) وغير خامات (مصروف بس). بتتحسب من الأوامر المستلمة بس.
+  const [purchases, setPurchases] = useState<{ raw: number; other: number; total: number; count: number }>({ raw: 0, other: 0, total: 0, count: 0 })
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
   const [historyOrders, setHistoryOrders] = useState<Order[]>([])
@@ -180,16 +182,52 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
 
   useEffect(() => { void load() }, [load])
 
-  const searchHistory = async () => {
-    if (!supabase || !fromDate || !toDate) { setError('اختار تاريخ البداية والنهاية الأول'); return }
-    if (fromDate > toDate) { setError('تاريخ البداية لازم يكون قبل تاريخ النهاية'); return }
+  const loadPurchases = useCallback(async (from: string, to: string) => {
+    if (!supabase || !from || !to) { setPurchases({ raw: 0, other: 0, total: 0, count: 0 }); return }
+    const result = await supabase.from('purchase_orders')
+      .select('id,kind,order_date,purchase_order_items(quantity,unit_cost)')
+      .gte('order_date', from).lte('order_date', to).eq('status', 'received')
+    if (result.error) { setPurchases({ raw: 0, other: 0, total: 0, count: 0 }); return }
+    const rows = (result.data || []) as { kind?: string | null; purchase_order_items?: { quantity: number; unit_cost?: number | null }[] }[]
+    let raw = 0
+    let other = 0
+    for (const order of rows) {
+      const value = (order.purchase_order_items || []).reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.unit_cost || 0), 0)
+      if (order.kind === 'other') other += value
+      else raw += value
+    }
+    setPurchases({ raw, other, total: raw + other, count: rows.length })
+  }, [])
+
+  // قبل أي بحث في السجل، بوكس المشتريات بيتابع يوم التشغيل الحالي زي باقي أرقام الشاشة.
+  useEffect(() => {
+    if (!historySearched && businessDay?.business_date) void loadPurchases(businessDay.business_date, businessDay.business_date)
+  }, [businessDay?.business_date, historySearched, loadPurchases])
+
+  // فترات سريعة: شهر / شهرين / سنة. بتحط التاريخ وتعمل البحث، والمشتريات بتمشي على نفس الفترة
+  // لأنها بتتحمّل بنفس fromDate/toDate.
+  const cairoDate = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
+  const pickPeriod = (months: number) => {
+    const to = new Date()
+    const from = new Date(to)
+    from.setMonth(from.getMonth() - months)
+    setFromDate(cairoDate(from))
+    setToDate(cairoDate(to))
+    void searchHistoryFor(cairoDate(from), cairoDate(to))
+  }
+
+  const searchHistory = async () => searchHistoryFor(fromDate, toDate)
+
+  const searchHistoryFor = async (from: string, to: string) => {
+    if (!supabase || !from || !to) { setError('اختار تاريخ البداية والنهاية الأول'); return }
+    if (from > to) { setError('تاريخ البداية لازم يكون قبل تاريخ النهاية'); return }
     const db = supabase
     setHistoryLoading(true); setError(''); setHistorySearched(false)
     const branchResult = await supabase.from('branches').select('id').eq('is_active', true).limit(1).maybeSingle()
     if (branchResult.error || !branchResult.data?.id) { setError(describeDbError(branchResult.error, 'لا يوجد فرع نشط')); setHistoryLoading(false); return }
     const daysResult = await supabase.from('business_days')
       .select('id,business_date,business_day_number,opened_at,closed_at,status,closing_report')
-      .eq('branch_id', branchResult.data.id).gte('business_date', fromDate).lte('business_date', toDate)
+      .eq('branch_id', branchResult.data.id).gte('business_date', from).lte('business_date', to)
       .order('business_date', { ascending: true })
     if (daysResult.error) { setError('تعذر البحث عن أيام التشغيل: ' + describeDbError(daysResult.error, 'تعذر تنفيذ العملية')); setHistoryLoading(false); return }
     const days = (daysResult.data || []) as BusinessDay[]
@@ -214,6 +252,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setHistoryPayments((paymentsResult.data || []) as Payment[])
     setHistoryItems((itemsResult.data || []) as Item[])
     setHistorySearched(true); setHistoryLoading(false)
+    await loadPurchases(from, to)
   }
 
   const report = useMemo(() => {
@@ -891,6 +930,11 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <div><small>صافي مبيعات يوم التشغيل بعد خصم عمولات الدليفري</small><strong>{money(report.totals.all-deliveryCommissionTotal)}</strong><span>{report.orderCount} طلب · المدفوع وغير المدفوع</span></div>
         <div className="daily-revenue-total-icon"><Wallet size={30}/></div>
       </section>
+      <section className="daily-revenue-cards daily-revenue-purchases">
+        <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
+        <article><span><Package size={18}/> مشتريات غير خامات</span><b>{money(purchases.other)}</b></article>
+        <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
+      </section>
       <section className="daily-revenue-cards">
         <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(report.totals.cash)}</b></article>
         <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(report.totals.visa)}</b></article>
@@ -972,11 +1016,21 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <label>من تاريخ <input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
           <label>إلى تاريخ <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
           <button onClick={()=>void searchHistory()} disabled={historyLoading}><Search size={15}/>{historyLoading ? 'جارٍ البحث...' : 'بحث'}</button>
+          <div className="revenue-period-quick">
+            <button type="button" onClick={()=>pickPeriod(1)} disabled={historyLoading}>شهر</button>
+            <button type="button" onClick={()=>pickPeriod(2)} disabled={historyLoading}>شهرين</button>
+            <button type="button" onClick={()=>pickPeriod(12)} disabled={historyLoading}>سنة</button>
+          </div>
         </div>
         {!historySearched ? <div className="daily-revenue-empty">اختار فترة زمنية واضغط بحث لعرض أيام التشغيل والأوردرات.</div> : <>
           <div className="daily-revenue-total history-report-total">
             <div><small>صافي مبيعات الفترة بعد خصم عمولات الدليفري</small><strong>{money(historyReport.totals.all-historyDeliveryCommissionTotal)}</strong><span>{historyReport.orderCount} طلب · {historyDays.length} يوم تشغيل</span></div>
           </div>
+          <section className="daily-revenue-cards daily-revenue-purchases">
+            <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
+            <article><span><Package size={18}/> مشتريات غير خامات</span><b>{money(purchases.other)}</b></article>
+            <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
+          </section>
           <section className="daily-revenue-cards">
             <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(historyReport.totals.cash)}</b></article>
             <article><span><CreditCard size={18}/> المحصل بطاقة / فيزا</span><b>{money(historyReport.totals.visa)}</b></article>
