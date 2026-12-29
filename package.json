@@ -1,6 +1,6 @@
 {
   "name": "egsoft",
-  "version": "10.3.0",
+  "version": "10.3.1",
   "private": true,
   "description": "مطعم النخيل | EG SOFT Restaurant POS",
   "main": "out/main/index.js",
