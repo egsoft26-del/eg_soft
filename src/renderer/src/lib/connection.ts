@@ -4,6 +4,8 @@
 export const CONNECTION_LOST_EVENT = 'egsoft:connection-lost'
 export const CONNECTION_RESTORED_EVENT = 'egsoft:connection-restored'
 export const REQUEST_FAILED_EVENT = 'egsoft:request-failed'
+// الكاشير داس على مؤشر الحالة عشان يجرب يوصل تاني على طول (من غير ما يستنى المحاولة الجاية).
+export const CONNECTION_RETRY_EVENT = 'egsoft:retry-connection'
 
 let lost = false
 
@@ -19,6 +21,10 @@ export const reportConnectionRestored = () => {
   if (!lost) return
   lost = false
   window.dispatchEvent(new CustomEvent(CONNECTION_RESTORED_EVENT))
+}
+
+export const requestConnectionRetry = () => {
+  window.dispatchEvent(new CustomEvent(CONNECTION_RETRY_EVENT))
 }
 
 // خطأ الشبكة الحقيقي بييجي كـ TypeError من fetch، أو كرسالة من البوابة.

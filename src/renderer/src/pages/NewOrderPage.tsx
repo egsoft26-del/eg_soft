@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { currentDeviceId } from '../lib/deviceId'
 import { printAssignedOrderItemsInBackground, printModernReceiptInBackground } from './receiptPrinter'
 import { LiveClock } from '../components/LiveClock'
+import ConnectionStatus from '../components/ConnectionStatus'
 import { describeDbError, isUniqueViolation } from '../lib/dbErrors'
 import { normalizeAmountInput, normalizeIntegerInput, toNumber } from '../lib/numbers'
 import { screenEnabled } from '../lib/shopScreens'
@@ -786,6 +787,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
     <header className="topbar new-order-topbar" dir="rtl">
       <div className="brand"><img className="brand-logo" src={logoUrl} alt="EG SOFT"/><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
       <div className="header-breadcrumb"><b>طلب جديد</b><span>/</span><small>إضافة طلب</small></div>
+      <ConnectionStatus/>
       <div className="clock"><LiveClock withIcon={false}/></div>
       <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>
       <nav className="new-order-nav"><button className="tab">الصالة</button><button className="tab">التيك أواي</button><button className="tab active">الدليفري</button><button className="tab">الكل</button></nav>

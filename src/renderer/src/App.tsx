@@ -37,10 +37,12 @@ import BackupsPage from './pages/BackupsPage'
 import { isSupabaseConfigured, readDeviceConfig, supabase } from './lib/supabase'
 import { createSessionGuard } from './lib/sessionGuard'
 import { createFetchWithTimeout } from './lib/fetchTimeout'
-import { CONNECTION_RESTORED_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
+import { CONNECTION_RESTORED_EVENT, CONNECTION_RETRY_EVENT, REQUEST_FAILED_EVENT, looksLikeNetworkError, reportConnectionLost, reportConnectionRestored } from './lib/connection'
 import { describeDbError } from './lib/dbErrors'
 import { applyWindowTitle, readRestaurant } from './lib/restaurantName'
 import ShopCodeNotice from './components/ShopCodeNotice'
+import NoticeHost from './components/NoticeHost'
+import { focusedAnchor } from './lib/notices'
 import PasswordResetNotice from './components/PasswordResetNotice'
 import { readShopScreens, startShopScreensWatch, subscribeShopScreens, type ShopScreens } from './lib/shopScreens'
 
@@ -131,9 +133,10 @@ export default function App() {
   const [existingOrderId, setExistingOrderId] = useState('')
   // طلب طاولة جاي من QR: بنفتح شاشة الطلب الجديد مليانة بأصنافه، والقرار بيتاخد بعد الحفظ.
   const [globalError, setGlobalError] = useState('')
+  // الزرار اللي كان الكاشير داس عليه وقت ظهور الخطأ: الرسالة بتتعلق بيه بدل أول الصفحة.
+  const [globalErrorAnchor, setGlobalErrorAnchor] = useState<Element | null>(null)
   // الاتصال بجهاز الكاشير الرئيسي: لو ضاع، بنحاول لوحدنا لحد ما يرجع وبنحمّل الشاشة تاني.
   const [offline, setOffline] = useState(false)
-  const [retrying, setRetrying] = useState(false)
   const [pageKey, setPageKey] = useState(0)
   const [printNotice, setPrintNotice] = useState<{ text: string; kind: 'failed' | 'queued' | 'recovered' } | null>(null)
   // شاشات المحل (مطبخ / ريسيبشن / مخزن): بتتقفل وتتفتح من الإعدادات، وبتتطبق على كل الأجهزة.
@@ -334,6 +337,18 @@ export default function App() {
     return () => { alive = false; window.clearInterval(timer); window.removeEventListener(CONNECTION_RESTORED_EVENT, onRestored) }
   }, [offline])
 
+  // الكاشير داس على مؤشر الحالة في الشريط الجانبي: بنجرب نوصل دلوقتي بدل ما نستنى المحاولة الجاية.
+  useEffect(() => {
+    const onRetry = () => {
+      void probeConnection().then(outcome => {
+        if (outcome === 'ok') comeBackOnline()
+        else if (outcome === 'answered') serverAnswered()
+      })
+    }
+    window.addEventListener(CONNECTION_RETRY_EVENT, onRetry)
+    return () => window.removeEventListener(CONNECTION_RETRY_EVENT, onRetry)
+  }, [])
+
   useEffect(() => {
     const onPrintFailed = (event: Event) => {
       const detail = (event as CustomEvent<{ label?: string; message?: string }>).detail || {}
@@ -387,6 +402,7 @@ export default function App() {
   useEffect(() => {
     const showError = (message: string) => {
       if (!message.trim()) return
+      setGlobalErrorAnchor(focusedAnchor())
       setGlobalError(message)
       window.setTimeout(() => setGlobalError(current => current === message ? '' : current), 6000)
     }
@@ -557,20 +573,19 @@ export default function App() {
 
   const screenTitles: Record<AppPage, string> = { admin: 'لوحة التحكم', pos: 'نقاط البيع', 'new-order': 'شاشة الطلب', menu: 'إدارة المنيو', printers: 'الطابعات والطاولات', inventory: 'المخزن', billing: 'إعدادات الحسابات', employees: 'إدارة الموظفين', attendance: 'الحضور والانصراف', revenue: 'الإيراد اليومي', users: 'المستخدمون والصلاحيات', kds: 'شاشات التشغيل', 'kds-screen': 'شاشة تشغيل القسم', complaints: 'شكاوى العملاء', devices: 'إعدادات الجهاز', backups: 'النسخ الاحتياطية' }
   return <div className="app-shell" dir="rtl">
-    <LicenceBanner />
-    <BackupNotice />
+    {/* شرايط الحالة بتطفو فوق الشاشة: مالهاش مساحة في الصفحة، فظهورها ما بيزقّش
+        ولا بيعمل سكرول في شاشات الكاشير (المبيعات والطلبات). */}
+    <div className="app-float-stack" dir="rtl">
+      <LicenceBanner />
+      <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
+      <PasswordResetNotice onOpenDevices={() => setPage('devices')} />
+      {accessOffline && <div className="app-access-warning" role="status"><strong>شغالين بآخر صلاحيات معروفة</strong><span>{accessOffline}</span></div>}
+      <BackupNotice />
+    </div>
     <ShopCodeNotice />
-    <PasswordResetNotice onOpenDevices={() => setPage('devices')} />
-    <LinkBanner snapshot={link} onRetry={() => { void probeLink() }} />
     <DeviceOrderRelay />
     <WifiSliceTicker />
-    {offline && <div className="app-global-error app-offline-banner" role="alert">
-      <strong>مفيش اتصال بجهاز الكاشير الرئيسي</strong>
-      <span>بنجرب نوصل تاني لوحدنا كل ٥ ثواني، وأول ما يرجع الشاشة هتحمّل بياناتها من جديد.</span>
-      <button type="button" onClick={async () => { setRetrying(true); const outcome = await probeConnection(); setRetrying(false); if (outcome === 'ok') comeBackOnline(); else if (outcome === 'answered') serverAnswered() }}>{retrying ? 'بجرب...' : 'جرب دلوقتي'}</button>
-    </div>}
-    {globalError && <div className="app-global-error" role="alert"><strong>تعذر تنفيذ العملية</strong><span>{globalError}</span><button type="button" onClick={() => setGlobalError('')} aria-label="إغلاق الرسالة">×</button></div>}
-    {accessOffline && <div className="app-access-warning" role="status"><strong>شغالين بآخر صلاحيات معروفة</strong><span>{accessOffline}</span></div>}
+    <NoticeHost extra={globalError ? { text: globalError, tone: 'error', anchor: globalErrorAnchor, onClose: () => { setGlobalError(''); setGlobalErrorAnchor(null) } } : null} />
     <ScreenBoundary key={page + ':' + pageKey} title={screenTitles[page] || 'الشاشة'} onRetry={() => setPageKey(key => key + 1)}>
     {page === 'revenue' ? (canOpen('revenue.view') ? <DailyRevenuePage onBack={() => setPage('admin')} canOpen={canOpen} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية فتح الإيراد اليومي.<button onClick={() => setPage('admin')}>رجوع</button></div>)
     : page === 'users' ? (canOpen('users.manage') ? <UsersPermissionsPage onBack={() => setPage('admin')} /> : <div className="access-denied" dir="rtl">ليس لديك صلاحية إدارة المستخدمين.<button onClick={() => setPage('admin')}>رجوع</button></div>)

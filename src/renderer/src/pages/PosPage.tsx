@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { MakerContactDialog } from '../components/MakerContact'
 import { LiveClock } from '../components/LiveClock'
+import ConnectionStatus from '../components/ConnectionStatus'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
@@ -1512,6 +1513,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="brand"><img className="brand-logo" src={logoUrl} alt="EG SOFT" /><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
         <div className="global-search"><Search size={17}/><input value={invoiceSearch} onChange={e=>setInvoiceSearch(e.target.value)} placeholder="ابحث عن طاولة أو فاتورة أو رقمها"/></div>
         <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>
+        {/* الشريط الجانبي بيظهر في شاشة الصالة بس، فباقي الشاشات بتعرض حالة الاتصال في شريط العنوان */}
+        {section !== 'hall' && <ConnectionStatus/>}
         <div className="clock"><LiveClock/></div>
       </header>
 
@@ -1558,7 +1561,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                 </div>
               </section>
               <section className="panel detail-panel">
-                {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}<div className="hall-items-scroll">
+                <div className="hall-items-scroll">
                   <div className="items-head"><span>الصنف</span><span>الكمية</span><span>السعر</span><span>القيمة</span></div>
                   {hallItems.map(item => <div className={selectedHallItemId===item.id?'item-row selected-order-row':'item-row'} key={item.id} onClick={()=>setSelectedHallItemId(item.id)}><span>{item.variant_name ? item.product_name + ' - ' + item.variant_name : item.product_name}</span><span>{item.quantity}</span><span>{money(item.unit_price)}</span><span>{money(item.line_total)}</span></div>)}
                    {selectedWifiSession && <div className="item-row wifi-order-info-row"><span>واي فاي — بدأت {formatWifiClock(selectedWifiSession.started_at)}{selectedWifiSession.status === 'running' ? '' : ' (خلصت)'}</span><span>{formatWifiElapsed(selectedWifiElapsed)}</span><span>—</span><span>—</span></div>}
@@ -1700,6 +1703,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       )}
       {section === 'hall' && (
       <aside className="right-rail">
+        <div className="rail-status"><ConnectionStatus/></div>
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
         <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
