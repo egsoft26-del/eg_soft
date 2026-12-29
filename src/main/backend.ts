@@ -303,6 +303,15 @@ const psqlValue = async (sql: string) => {
   return result.output.split(/\r?\n/).map(line => line.trim()).filter(Boolean)[0] || ''
 }
 
+// اسم المحل للنسخ الاحتياطية: بيتقرأ من قاعدة التشغيل نفسها.
+export const shopNameFromDatabase = async (): Promise<string> => {
+  try {
+    const result = await psqlScript("select coalesce((select name from public.restaurants order by is_active desc limit 1), '');")
+    if (result.code !== 0) return ''
+    return result.output.split(/\r?\n/).map(line => line.trim()).filter(Boolean)[0] || ''
+  } catch { return '' }
+}
+
 // نفس psql، بس الاستعلام بيتبعت على الـstdin بدل سطر الأوامر.
 // باسورد المالك بيمشي في المسار ده، فمفيش أي وقت بيبان فيه في قائمة العمليات على الجهاز.
 const psqlScript = (script: string) => new Promise<{ code: number; output: string }>((resolve) => {

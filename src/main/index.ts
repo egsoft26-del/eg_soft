@@ -3,7 +3,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFileSync } from 'node:child_process'
-import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, startBackend } from './backend'
+import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend } from './backend'
 import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, setBackupFolder } from './backup'
 import { runCloseFlow } from './closeBackup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
@@ -628,7 +628,8 @@ function attachCloseFlow(win: BrowserWindow) {
         })
         return answer.response === 0
       },
-      backup: () => runExitBackup(),
+      // اسم المحل في اسم النسخة، ولو القاعدة مش متاحة بنرجع للاسم الافتراضي بدل ما نفشل النسخة.
+      backup: async () => runExitBackup(new Date(), (await shopNameFromDatabase()) || 'EGSOFT'),
       tellFailure: async (message) => {
         await dialog.showMessageBox(win, { type: 'warning', buttons: ['حسنًا'], noLink: true, message })
       },
@@ -700,13 +701,13 @@ function createWindow(page?: AppWindowPage, stationId?: string) {
 // النسخ الاحتياطية: الحالة، نسخة يوم التشغيل عند الإقفال، فتح المجلد، وعرض نسخة للقراءة بس.
 ipcMain.handle('egsoft:backup-status', async () => ({ ...backupStatus(), enabled: readBackendConfig().managed }))
 // نسخة يوم التشغيل: بتتاخد بعد ما اليوم يتقفل، باسم تاريخ اليوم، ومرة واحدة لكل يوم.
-ipcMain.handle('egsoft:backup-day-close', async (_event, businessDate: string) => {
+ipcMain.handle('egsoft:backup-day-close', async (_event, businessDate: string, dayNumber?: number | string) => {
   if (!readBackendConfig().managed) return { ...backupStatus(), enabled: false }
   // لو فيه نسخة شغالة (اليوم اللي قبله مثلاً) بنستناها تخلص بدل ما نرجع نتيجتها على إنها نسخة النهاردة.
   for (let waited = 0; waited < 120000 && backupStatus().running; waited += 500) {
     await new Promise(resolve => setTimeout(resolve, 500))
   }
-  return { ...(await runDailyBackup(String(businessDate || ''))), enabled: true }
+  return { ...(await runDailyBackup(String(businessDate || ''), dayNumber ?? null)), enabled: true }
 })
 ipcMain.handle('egsoft:backup-open-folder', async () => {
   try {

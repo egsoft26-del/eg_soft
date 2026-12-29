@@ -13,7 +13,11 @@ export const PG_PORT = 54329
 export const DB_NAME = 'egsoft'
 const KEEP = 30
 const TIMEOUT_MS = 120000
-const FILE_PATTERN = /^egsoft-\d{4}-\d{2}-\d{2}(?:-\d{6})?\.dump$/
+// أسماء النسخ: egsoft-<التاريخ> (النسخ القديمة)، final-<التاريخ>-<رقم اليوم> (إقفال اليوم)،
+// و<اسم المحل>-<التاريخ>-<الساعة> (نسخة الخروج). كلها .dump
+const FILE_PATTERN = /^(?:egsoft|final)-\d{4}-\d{2}-\d{2}(?:-\d{1,6})?\.dump$|^.+-\d{4}-\d{2}-\d{2}-\d{4}\.dump$/
+// اسم آمن للوندوز: ممنوع \ / : * ? " < > | والمسافات الزايدة.
+const safeFilePart = (raw: string) => String(raw || '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 40) || 'EGSOFT'
 
 export type BackupStatus = {
   running: boolean
@@ -79,16 +83,18 @@ const binaryPath = (name: string) => {
 
 // تاريخ يوم التشغيل اللي في اسم النسخة.
 const dateFromName = (name: string) => {
-  const match = /^egsoft-(\d{4}-\d{2}-\d{2})/.exec(name)
+  const match = /(\d{4}-\d{2}-\d{2})/.exec(name)
   return match ? match[1] : ''
 }
 
 // وقت النسخة بحسب اسمها (وقت محلي). النسخة اليومية تاريخها من غير ساعة، فبتبقى منتصف اليوم.
 const timeFromName = (name: string) => {
-  const match = /^egsoft-(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})(\d{2})(\d{2}))?\.dump$/.exec(name)
-  if (!match) return 0
-  const [, year, month, day, hour, minute, second] = match
-  return new Date(Number(year), Number(month) - 1, Number(day), Number(hour ?? 0), Number(minute ?? 0), Number(second ?? 0)).getTime()
+  const day = /(\d{4})-(\d{2})-(\d{2})/.exec(name)
+  if (!day) return 0
+  // آخر 4 أرقام قبل .dump في نسخة الخروج هي الساعة والدقيقة
+  const clock = /-(\d{2})(\d{2})\.dump$/.exec(name)
+  const [, year, month, dayOfMonth] = day
+  return new Date(Number(year), Number(month) - 1, Number(dayOfMonth), Number(clock?.[1] ?? 0), Number(clock?.[2] ?? 0)).getTime()
 }
 
 export const listBackups = (): BackupFile[] => {
@@ -107,8 +113,15 @@ export const listBackups = (): BackupFile[] => {
   }
 }
 
-export const backupFileName = (businessDate: string) => 'egsoft-' + businessDate + '.dump'
-export const backupForDate = (businessDate: string) => existsSync(join(backupsDir(), backupFileName(businessDate)))
+// نسخة إقفال اليوم: «final» + تاريخ يوم التشغيل + رقم اليوم. مفيش نسخة يوم من غير اسم واضح.
+export const backupFileName = (businessDate: string, dayNumber?: number | string | null) =>
+  'final-' + businessDate + '-' + String(dayNumber ?? '0') + '.dump'
+// اليوم ليه نسخة لو فيه ملف final لنفس التاريخ (أو النسخة القديمة egsoft-<التاريخ>).
+export const backupForDate = (businessDate: string) => {
+  try {
+    return readdirSync(backupsDir()).some(name => FILE_PATTERN.test(name) && dateFromName(name) === businessDate && (name.startsWith('final-') || name.startsWith('egsoft-')))
+  } catch { return false }
+}
 export const lastBackupPath = () => { try { const files = listBackups(); return files.length ? join(backupsDir(), files[0].name) : '' } catch { return '' } }
 
 export const backupStatus = (): BackupStatus => {
@@ -144,7 +157,7 @@ const reasonFrom = (text: string) => {
 
 // نسخة يوم التشغيل: بتتاخد بعد الإقفال، باسم تاريخ اليوم، ومرة واحدة بس لكل يوم.
 // لو فيه نسخة شغالة بالفعل، بنرجع الحالة من غير ما نبدأ واحدة تانية.
-export const runDailyBackup = async (businessDate: string): Promise<BackupStatus> => {
+export const runDailyBackup = async (businessDate: string, dayNumber?: number | string | null): Promise<BackupStatus> => {
   lastSkipped = false
   if (running) return backupStatus()
   if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
@@ -164,7 +177,7 @@ export const runDailyBackup = async (businessDate: string): Promise<BackupStatus
   }
 
   mkdirSync(backupsDir(), { recursive: true })
-  const name = backupFileName(businessDate)
+  const name = backupFileName(businessDate, dayNumber)
   const target = join(backupsDir(), name)
   // نسخة واحدة لكل يوم تشغيل: لو اليوم ده ليه نسخة، مفيش نسخة تانية.
   if (existsSync(target)) {
@@ -232,14 +245,20 @@ export const runDailyBackup = async (businessDate: string): Promise<BackupStatus
 // نسخة الخروج: بتتاخد كل مرة البرنامج بيتقفل، باسم فيه التاريخ والوقت
 // (egsoft-exit-2026-12-30-1218.dump) في نفس مجلد النسخ اللي اختاره صاحب المحل.
 // مابتستخدمش قاعدة «نسخة واحدة في اليوم»: كل قفلة ليها نسختها.
-export const runExitBackup = async (now = new Date()): Promise<{ ok: boolean; path: string; message: string }> => {
+// نسخة الخروج: اسم المحل + تاريخ ووقت الجهاز، عشان تتفرّق عن نسخة إقفال اليوم من الاسم.
+export const exitBackupFileName = (shopName: string, now: Date) => {
+  const date = now.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
+  const time = now.toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).replace(':', '')
+  return safeFilePart(shopName) + '-' + date + '-' + time + '.dump'
+}
+
+export const runExitBackup = async (now = new Date(), shopName = ''): Promise<{ ok: boolean; path: string; message: string }> => {
   const dumpTool = binaryPath('pg_dump')
   if (!existsSync(dumpTool)) {
     log('exit backup: pg_dump missing at ' + dumpTool)
     return { ok: false, path: '', message: 'مش لاقي أداة النسخ الاحتياطي على الجهاز.' }
   }
-  const stamp = now.toISOString().slice(0, 10) + '-' + String(now.getHours()).padStart(2, '0') + String(now.getMinutes()).padStart(2, '0')
-  const target = join(backupsDir(), 'egsoft-exit-' + stamp + '.dump')
+  const target = join(backupsDir(), exitBackupFileName(shopName, now))
   try { mkdirSync(backupsDir(), { recursive: true }) } catch (error) { return { ok: false, path: '', message: String(error) } }
   let fileHandle: number | null = null
   try { fileHandle = openSync(target, 'w') } catch (error) { return { ok: false, path: '', message: String(error) } }

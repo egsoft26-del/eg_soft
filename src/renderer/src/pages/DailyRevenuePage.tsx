@@ -865,7 +865,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setShiftClosed({ dayDate: formatBusinessDate(businessDay.business_date) })
     try {
       // نسخة اليوم بتتاخد هنا بس، باسم تاريخ يوم التشغيل اللي اتقفل، ومرة واحدة لكل يوم.
-      const result = await window.egsoft?.backupDayClose?.(businessDay.business_date)
+      const result = await window.egsoft?.backupDayClose?.(businessDay.business_date, businessDay.business_day_number)
       publishBackupNotice(backupNotice(result))
     } catch (failure) {
       publishBackupNotice(backupNotice(null, failure))

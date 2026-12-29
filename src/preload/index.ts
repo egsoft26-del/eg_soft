@@ -161,7 +161,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
   // نسخة يوم التشغيل: بتتاخد بعد الإقفال، باسم تاريخ اليوم، ومرة واحدة لكل يوم.
-  backupDayClose: (businessDate: string): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-day-close', businessDate),
+  backupDayClose: (businessDate: string, dayNumber?: number | string): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-day-close', businessDate, dayNumber),
   openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),
   backupFolder: (): Promise<{ folder: string; custom: boolean }> => ipcRenderer.invoke('egsoft:backup-folder'),
   chooseBackupFolder: (): Promise<{ ok: boolean; message?: string; folder: string }> => ipcRenderer.invoke('egsoft:backup-choose-folder'),
@@ -223,7 +223,7 @@ export type EgsoftBridge = {
   backendStart: () => Promise<BackendSnapshot>
   onBackendProgress: (callback: (state: BackendSnapshot) => void) => () => void
   backupStatus: () => Promise<BackupSnapshot>
-  backupDayClose: (businessDate: string) => Promise<BackupSnapshot>
+  backupDayClose: (businessDate: string, dayNumber?: number | string) => Promise<BackupSnapshot>
   openBackupsFolder: () => Promise<{ ok: boolean; message?: string }>
   backupFolder: () => Promise<{ folder: string; custom: boolean }>
   chooseBackupFolder: () => Promise<{ ok: boolean; message?: string; folder: string }>
