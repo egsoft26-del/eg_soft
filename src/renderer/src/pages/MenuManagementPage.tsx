@@ -292,7 +292,8 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
           <div className="menu-editor-grid">
             <div className="menu-field"><label>القسم التابع له الصنف *</label><select value={productCategory} onChange={e => setProductCategory(e.target.value)}><option value="">اختر القسم</option>{partitionCategories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="menu-field"><label>اسم الصنف / اسم الجروب *</label><input value={productName} onChange={e => setProductName(e.target.value)} placeholder="مثال: مكرونة كرسبي"/></div>
-            <div className="menu-field"><label>كود الصنف</label><input value={productSku} onChange={e => setProductSku(e.target.value)} placeholder="SKU (اختياري)"/></div>
+            {/* كود الصنف بيتولّد في القاعدة لوحده (26-product-sku.sql): الفورم ما بيسألش عنه. */}
+            <div className="menu-field"><label>كود الصنف</label><input value={productSku || 'هيتولّد تلقائيًا'} readOnly disabled /><small>الكود بيتولّد في قاعدة البيانات وما بيتغيرش.</small></div>
             {productKind === 'single' && <div className="menu-field"><label>السعر (ج.م) *</label><input type="text" inputMode="decimal" value={productPrice} onChange={e => setProductPrice(normalizeAmountInput(e.target.value))} placeholder="0.00"/></div>}
           </div>
           <div className="menu-kind-switch">
