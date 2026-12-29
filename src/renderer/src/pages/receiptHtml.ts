@@ -45,6 +45,8 @@ export type CustomerReceiptSettings = {
   social_accounts?: SocialAccount[]
   barcode_enabled?: boolean
   barcode_value?: string
+  /** سطر العملة اللي بيتطبع تحت بيانات الفرع («الأسعار بالجنيه المصري»). */
+  currency_note?: string
   layout_sections?: LayoutSection[]
 }
 
@@ -223,7 +225,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   // 58 مم و40 مم على ورق 80 مم، وكل مربع بيتطلع بعدد نقط صحيح (مش مقاس نسبي
   // بيتقسم على كسور) عشان الكود يتقري من الورق مش من الشاشة بس. حواليه هامش
   // أبيض 4 مربعات زي ما مواصفة QR بتطلب، والكود كله بيفضل جوه عرض الطباعة.
-  const qrDots = is58 ? 272 : 320
+  const qrDots = is58 ? 128 : 168
   const qrBuilt = qrOn ? qrSvgResult(qrValue, qrDots) : { svg: '', modules: 0, dimension: 0, error: '' }
   const qrCell = qrBuilt.modules ? Math.max(2, Math.floor(qrDots / qrBuilt.modules)) : 0
   const qrQuiet = qrCell * 4
@@ -232,22 +234,6 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   const sections: Record<string, string> = {
     header: `<header class="head"><strong class="shop-name">${esc(settings.place_name || input.restaurantName || 'المطعم')}</strong><div class="receipt-kind">فاتورة كاشير</div>${
       settings.place_number ? `<div>${esc(settings.place_number)}</div>` : ''
-    }${
-      settings.branch_name || input.branch?.name
-        ? `<div>${esc(settings.branch_name || input.branch?.name)}</div>`
-        : ''
-    }${
-      settings.address || input.branch?.address
-        ? `<div class="small">${esc(settings.address || input.branch?.address)}</div>`
-        : ''
-    }${
-      settings.phone || input.branch?.phone
-        ? `<div class="small">${esc(settings.phone || input.branch?.phone)}</div>`
-        : ''
-    }${
-      settings.tax_number
-        ? `<div class="small tax">الرقم الضريبي: <span class="tax-num">${esc(settings.tax_number)}</span></div>`
-        : ''
     }</header><div class="rule"></div>`,
     // التصميم المعتمد: صندوق الطاولة (أفتح) وجنبه صندوق رقم الطلب (تقيل)، وتحته سطر
     // «تاريخ فحص البيع» = تاريخ يوم التشغيل بتاع الوردية، مش تاريخ الجهاز.
@@ -297,7 +283,10 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
       'المدفوع',
       money(paid),
       true
-    )}${meta('الباقي', money(Math.max(0, total - paid)), true)}</section>`,
+    )}${
+      // الباقي بيظهر بس لما يكون فيه باقي فعلاً — الصفر مايتطبعش.
+      Math.max(0, total - paid) > 0 ? meta('الباقي', money(Math.max(0, total - paid)), true) : ''
+    }</section>`,
     // جملة التذييل بقت من إعدادات صاحب المحل بس (footer_lines): مفيش جملة ثابتة في الكود.
     footer: `<footer class="footer">${input.footerLine ? `<div class="small">${esc(input.footerLine)}</div>` : ''}${
       qrOn
@@ -305,7 +294,17 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
             qrBuilt.svg
           }</div>`
         : ''
-    }${socialAccounts}${
+    }<div class="shop-lines">${
+      settings.branch_name || input.branch?.name ? `<div>${esc(settings.branch_name || input.branch?.name)}</div>` : ''
+    }${
+      settings.address || input.branch?.address ? `<div class="small">${esc(settings.address || input.branch?.address)}</div>` : ''
+    }${
+      settings.phone || input.branch?.phone ? `<div class="small">${esc(settings.phone || input.branch?.phone)}</div>` : ''
+    }${
+      settings.tax_number ? `<div class="small tax">الرقم الضريبي: <span class="tax-num">${esc(settings.tax_number)}</span></div>` : ''
+    }${
+      settings.currency_note ? `<div class="small">${esc(settings.currency_note)}</div>` : ''
+    }</div>${socialAccounts}${
       settings.barcode_enabled && settings.barcode_value
         ? barcodeSvg(settings.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)
           ? `<div class="barcode">${barcodeSvg(settings.barcode_value, is58 ? 352 : 460, is58 ? 38 : 46)}</div>`
@@ -479,10 +478,10 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     .ticket-boxes .box span { display: block; font-size: 0.82em; }
     .ticket-boxes .box b { display: block; font-size: 1.5em; }
     .sales-check { text-align: center; font-size: 0.9em; margin: 4px 0 6px; }
+    .shop-lines { margin-top: 6px; }
     .printed-at { margin-top: 8px; font-size: 0.95em; font-weight: 700; }
     .qr {
       display: table;
-      border: 1px solid #000;
       margin: 8px auto 0;
       padding: ${qrQuiet}px;
     }
