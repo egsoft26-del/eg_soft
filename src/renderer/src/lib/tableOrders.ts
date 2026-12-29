@@ -1,5 +1,6 @@
-import { currentMachineId, readMachineBinding, readSyncConfig, syncRegistered, syncRpc } from './branchSync'
+import { currentMachineId, readMachineBinding, readSyncConfig, syncConfigured, syncEndpoint, syncKey, syncRegistered, syncRpc } from './branchSync'
 import { isMainDevice } from './deviceRole'
+import { configureLiveSignals, liveHealthy, onLiveSignal, sendLiveSignal } from './liveSignals'
 
 // طلبات الطاولات من QR: البرنامج بيسأل اللوحة عن الطلب اللي مستني، بيعرضه للكاشير واحد واحد
 // بترتيب الوصول، وبعد قراره بيقول للوحة النتيجة. طلب واحد بس في أي لحظة، ومفيش تأكيد
@@ -106,6 +107,8 @@ export const decideTableOrder = async (input: { orderId: string; accept: boolean
     // الموقع ممكن يرد بكائن ok:false (مش استثناء) — ما بنعتبرهوش نجاح.
     const body = (result.data || {}) as Record<string, unknown>
     if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض القرار.') }
+    // إشارة للعميل إن الرد جه، عشان صفحة الطاولة تقرا الحالة على طول.
+    sendLiveSignal('decided', { orderId: input.orderId, kind: 'table' })
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
 }
@@ -125,6 +128,13 @@ export const releaseTableOrder = async (orderId: string): Promise<{ ok: boolean;
 // بيقف تمامًا لو المشروع قال إن الجهاز مش معتمد (DVC01)، عشان ما نضربش الطلبات كل شوية.
 // والجهاز الفرعي مالوش دعوة بالسؤال خالص: بياخد كل حاجة من قاعدة الجهاز الرئيسي.
 const LINK_RECHECK = 15000
+// السؤال الاحتياطي: 10 ثواني والسوكيت شغال (الإشارة هي اللي بتحرّك السؤال
+// في الحالة العادية)، و3 ثواني لو السوكيت وقع. الرقمين أرخص من الأول في الحالة
+// العادية، والطلب اللي إشارته ضاعت بيتلقط في حدود 10 ثواني.
+const POLL_LIVE_MS = 10000
+const POLL_DOWN_MS = 3000
+// إشارة ورا التانية (طلب اتسجل وعميل تاني بيسأل) ما تعملش سؤالين ورا بعض.
+const SIGNAL_FLOOR_MS = 1000
 
 export type TableOrderLink = 'linked' | 'unlinked'
 
@@ -135,7 +145,10 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
   let busy = false
   let failures = 0
   let timer = 0
+  let lastSignalAt = 0
+  let wakeQueued = false
 
+  const fallback = () => (liveHealthy() ? POLL_LIVE_MS : POLL_DOWN_MS)
   const schedule = (delay: number) => { window.clearTimeout(timer); timer = window.setTimeout(tick, delay) }
 
   const tick = async () => {
@@ -145,7 +158,7 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
     // مفيش شرط على ظهور النافذة بقصد: الكاشير بيسيب البرنامج مفتوح ويفتح المتصفح،
     // وطلبات العملاء لازم تتاخد وهو مش شايف البرنامج. الوقوف على visibility كان
     // بيخلي الطلب يقعد على اللوحة من غير ما حد ياخده.
-    if (busy) { schedule(3000); return }
+    if (busy) { wakeQueued = true; return }
     // الفرع لسه مش مربوط بحساب صاحب المطعم: بنقرا الإعدادات المحلية بس، من غير أي طلب للموقع،
     // والسؤال بيرجع لوحده أول ما الربط يتم. دي حالة إعداد، فمش بنحسبها فشل اتصال.
     if (!syncRegistered(readSyncConfig())) { failures = 0; onLink?.('unlinked'); schedule(LINK_RECHECK); return }
@@ -162,16 +175,34 @@ export const startTableOrderPoll = (onOrder: (order: TableOrder, pending: number
         // بعد تلات محاولات فاشلة بنقول للكاشير بصراحة إن طلبات الطاولات مش واصلة،
         // بدل ما يقعد يستنى طلب مش هييجي ومفيش أي حاجة على الشاشة.
         if (failures >= 2) onReachable?.(false)
-        schedule(Math.min(30000, 3000 * Math.pow(2, failures)))
+        schedule(Math.min(30000, POLL_DOWN_MS * Math.pow(2, failures)))
         return
       }
       if (failures >= 2) onReachable?.(true)
       failures = 0
       if (result.order) onOrder(result.order, result.pending)
-      schedule(result.order ? 3000 : 3000)
-    } finally { busy = false }
+      schedule(result.order ? POLL_DOWN_MS : fallback())
+    } finally {
+      busy = false
+      // إشارة وصلت والسؤال كان شغال: بنسأل تاني على طول بدل ما نستنى الدورة.
+      if (wakeQueued && !stopped) { wakeQueued = false; schedule(0) }
+    }
   }
 
+  // إشارة من الموقع إن فيه طلب جديد: سؤال فوري. الإشارة نفسها مش بيانات،
+  // والسؤال هو اللي بياخد الطلب (ومحدش ياخد نفس الطلب مرتين: الدالة بتقفل الطلب).
+  const config = readSyncConfig()
+  if (syncConfigured(config)) configureLiveSignals(syncEndpoint(config), syncKey(config))
+  const stopSignal = onLiveSignal('order', (_event, payload) => {
+    if (stopped) return
+    const kind = String(payload.kind ?? '')
+    if (kind && kind !== 'table') return
+    if (Date.now() - lastSignalAt < SIGNAL_FLOOR_MS) return
+    lastSignalAt = Date.now()
+    if (busy) { wakeQueued = true; return }
+    schedule(0)
+  })
+
   schedule(2000)
-  return () => { stopped = true; window.clearTimeout(timer) }
+  return () => { stopped = true; window.clearTimeout(timer); stopSignal() }
 }

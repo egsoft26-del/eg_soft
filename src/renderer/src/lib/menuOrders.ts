@@ -1,5 +1,6 @@
-import { currentMachineId, readMachineBinding, readSyncConfig, syncRegistered, syncRpc } from './branchSync'
+import { currentMachineId, readMachineBinding, readSyncConfig, syncConfigured, syncEndpoint, syncKey, syncRegistered, syncRpc } from './branchSync'
 import { isMainDevice } from './deviceRole'
+import { configureLiveSignals, liveHealthy, onLiveSignal, sendLiveSignal } from './liveSignals'
 
 // طلبات المنيو (دليفري/تيك أواي) من كود QR: البرنامج بيسأل اللوحة عن الطلب اللي
 // مستني، بيعرضه للكاشير، وبعد القرار بيقول للوحة النتيجة.
@@ -110,6 +111,8 @@ export const decideMenuOrder = async (input: { orderId: string; accept: boolean;
     if (!result.ok) return { ok: false, message: result.message || 'تعذر إرسال القرار.' }
     const body = (result.data || {}) as Record<string, unknown>
     if (body.ok === false) return { ok: false, message: String(body.error || 'الموقع رفض القرار.') }
+    // إشارة للعميل إن الرد جه، عشان صفحة الطلب تقرا الحالة على طول.
+    sendLiveSignal('decided', { orderId: input.orderId, kind: 'menu' })
     return { ok: true, message: '' }
   } catch (error) { return { ok: false, message: error instanceof Error ? error.message : String(error) } }
 }
@@ -127,6 +130,11 @@ export const releaseMenuOrder = async (orderId: string): Promise<{ ok: boolean; 
 // السؤال الدوري: نفس إيقاع طلبات الطاولات (3 ثواني)، والجهاز الفرعي مالوش دعوة
 // بالسؤال خالص لأنه بياخد كل حاجة من قاعدة الجهاز الرئيسي.
 const LINK_RECHECK = 15000
+// نفس إيقاع طلبات الطاولات: الإشارة بتحرّك السؤال، والسؤال الاحتياطي 10 ثواني
+// والسوكيت شغال و3 ثواني لو وقع.
+const POLL_LIVE_MS = 10000
+const POLL_DOWN_MS = 3000
+const SIGNAL_FLOOR_MS = 1000
 
 export type MenuOrderLink = 'linked' | 'unlinked'
 
@@ -136,7 +144,10 @@ export const startMenuOrderPoll = (onOrder: (order: MenuOrder, pending: number) 
   let busy = false
   let failures = 0
   let timer = 0
+  let lastSignalAt = 0
+  let wakeQueued = false
 
+  const fallback = () => (liveHealthy() ? POLL_LIVE_MS : POLL_DOWN_MS)
   const schedule = (delay: number) => { window.clearTimeout(timer); timer = window.setTimeout(tick, delay) }
 
   const tick = async () => {
@@ -145,7 +156,7 @@ export const startMenuOrderPoll = (onOrder: (order: MenuOrder, pending: number) 
     // مفيش شرط على ظهور النافذة بقصد: الكاشير بيسيب البرنامج مفتوح ويفتح المتصفح،
     // وطلبات العملاء لازم تتاخد وهو مش شايف البرنامج. الوقوف على visibility كان
     // بيخلي الطلب يقعد على اللوحة من غير ما حد ياخده.
-    if (busy) { schedule(3000); return }
+    if (busy) { wakeQueued = true; return }
     if (!syncRegistered(readSyncConfig())) { failures = 0; onLink?.('unlinked'); schedule(LINK_RECHECK); return }
     onLink?.('linked')
     busy = true
@@ -157,16 +168,32 @@ export const startMenuOrderPoll = (onOrder: (order: MenuOrder, pending: number) 
       if (!result.ok) {
         failures += 1
         if (failures >= 2) onReachable?.(false)
-        schedule(Math.min(30000, 3000 * Math.pow(2, failures)))
+        schedule(Math.min(30000, POLL_DOWN_MS * Math.pow(2, failures)))
         return
       }
       if (failures >= 2) onReachable?.(true)
       failures = 0
       if (result.order) onOrder(result.order, result.pending)
-      schedule(3000)
-    } finally { busy = false }
+      schedule(result.order ? POLL_DOWN_MS : fallback())
+    } finally {
+      busy = false
+      if (wakeQueued && !stopped) { wakeQueued = false; schedule(0) }
+    }
   }
 
+  // إشارة من الموقع إن فيه طلب منيو جديد: سؤال فوري بدل ما نستنى الدورة.
+  const config = readSyncConfig()
+  if (syncConfigured(config)) configureLiveSignals(syncEndpoint(config), syncKey(config))
+  const stopSignal = onLiveSignal('order', (_event, payload) => {
+    if (stopped) return
+    const kind = String(payload.kind ?? '')
+    if (kind && kind !== 'menu') return
+    if (Date.now() - lastSignalAt < SIGNAL_FLOOR_MS) return
+    lastSignalAt = Date.now()
+    if (busy) { wakeQueued = true; return }
+    schedule(0)
+  })
+
   schedule(2000)
-  return () => { stopped = true; window.clearTimeout(timer) }
+  return () => { stopped = true; window.clearTimeout(timer); stopSignal() }
 }

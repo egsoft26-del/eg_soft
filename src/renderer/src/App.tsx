@@ -18,6 +18,7 @@ import ScreenBoundary from './components/ScreenBoundary'
 import { startBranchSync, syncCodesFromMain } from './lib/branchSync'
 import { startTableQrCache } from './lib/tableQr'
 import { startMenuPush } from './lib/menuPush'
+import { startLiveSignals } from './lib/liveSignals'
 import { startOrderDetailPoll } from './lib/orderDetails'
 import { setOwnerAccountSignedIn } from './lib/ownerAccount'
 import MenuManagementPage from './pages/MenuManagementPage'
@@ -245,6 +246,9 @@ export default function App() {
 
   // رفع ملخص الفرع للوحة المالك: كل ساعة، وبعد إقفال اليوم، ولما اللوحة تطلب، ولما النت يرجع.
   useEffect(() => {
+    // السوكيت اللي بيبلّغ بالطلبات الجديدة وطلبات التحديث. لو وقع، السؤال
+    // الاحتياطي في كل شاشة بيلقط اللي فات.
+    startLiveSignals()
     const stop = startBranchSync()
     // الفرع بياخد كود المحل وكود الفرع من الرئيسي مع الفتح، ومرة تانية بعد شوية لو الرئيسي
     // كان لسه بيقوم.
