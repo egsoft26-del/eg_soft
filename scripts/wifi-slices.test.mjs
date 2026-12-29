@@ -123,7 +123,7 @@ test('حساب الأجهزة بيضرب السعر، والدقايق بتفض�
 // قاعدة بيانات في الذاكرة: نفس الشكل اللي الكود بيستخدمه (select/insert/update/delete).
 function makeDb(state) {
   const rowsOf = (table) => (state[table] || (state[table] = []))
-  const matches = (row, filters) => filters.every(([key, value]) => String(row[key]) === String(value))
+  const matches = (row, filters) => filters.every(([key, value, op]) => op === 'in' ? (value || []).map(String).includes(String(row[key])) : String(row[key]) === String(value))
   const notNull = (row, keys) => keys.every(key => row[key] !== null && row[key] !== undefined)
   const make = (table, mode, payload, filters, nots) => {
     const run = () => {
@@ -161,6 +161,7 @@ function makeDb(state) {
     const api = {
       select: () => api,
       eq: (key, value) => make(table, mode, payload, [...filters, [key, value]], nots),
+      in: (key, values) => make(table, mode, payload, [...filters, [key, values, 'in']], nots),
       not: (key) => make(table, mode, payload, filters, [...nots, key]),
       limit: () => api,
       order: () => api,
