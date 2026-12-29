@@ -225,7 +225,8 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   // 58 مم و40 مم على ورق 80 مم، وكل مربع بيتطلع بعدد نقط صحيح (مش مقاس نسبي
   // بيتقسم على كسور) عشان الكود يتقري من الورق مش من الشاشة بس. حواليه هامش
   // أبيض 4 مربعات زي ما مواصفة QR بتطلب، والكود كله بيفضل جوه عرض الطباعة.
-  const qrDots = is58 ? 128 : 168
+  // 58 مم بياخد كود أكبر شوية (25 مم) عشان يتقري من الورق الصغير، و80 مم على مقاس التصميم.
+  const qrDots = is58 ? 200 : 168
   const qrBuilt = qrOn ? qrSvgResult(qrValue, qrDots) : { svg: '', modules: 0, dimension: 0, error: '' }
   const qrCell = qrBuilt.modules ? Math.max(2, Math.floor(qrDots / qrBuilt.modules)) : 0
   const qrQuiet = qrCell * 4
