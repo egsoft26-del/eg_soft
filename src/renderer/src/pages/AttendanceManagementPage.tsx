@@ -3,6 +3,8 @@ import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertT
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
+import { ingestAttendance } from '../lib/branchSync'
+import { cairoDate } from '../lib/businessDay'
 
 type Props={onBack:()=>void;canOpen:(permission:string)=>boolean}
 type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{name:string;job_title:string|null}|null}
@@ -94,6 +96,15 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
         setMessage('تم تسجيل حضور '+data.employee_name+' الساعة '+time(data.check_in_at))
       }
       setPin('');setPending(null)
+      // الحركة بتتبعت للوحة المالك على طول، مش مستنية رفعة الساعة: المالك بيفتح صفحة
+      // الحضور وبيعرف مين موجود دلوقتي، مش بعد ساعة.
+      const workDates = [cairoDate(new Date())]
+      if (data.previous_work_date && !workDates.includes(data.previous_work_date)) workDates.push(data.previous_work_date)
+      for (const workDate of workDates) {
+        const pushed = await ingestAttendance(workDate)
+        // الرفع فشل ما بيمنعش تسجيل الحركة نفسها (متسجلة في قاعدة المحل)؛ بنقول السبب بس.
+        if (!pushed.ok && pushed.message) setError('الحركة اتسجلت، لكن مش وصلت لموقع المالك: ' + pushed.message)
+      }
       await loadActiveAttendances()
     }
     setSaving(false)

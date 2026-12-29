@@ -8,6 +8,7 @@ import { NEW_RESTAURANT_RPC, newRestaurantRequest, readNewRestaurantResponse } f
 import { PASSWORD_RESETS_RPC, passwordResetsRequest, readPasswordResets, type PasswordResetRequest } from './passwordResets'
 import { normalizeServerUrl } from './serverUrl'
 import { configureLiveSignals, onLiveSignal, sendLiveSignal } from './liveSignals'
+import { drawerHasData, drawerPayload, readDrawer } from './cashDrawer'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -588,6 +589,9 @@ export type HourPayload = {
   sales_total: number
   // نفس رقم sales_total بالاسم الصريح، عشان اللوحة تسميه «المسجّل» وما يتلخبطش مع المحصّل.
   billed_total: number
+  // إجمالي الخصومات على أوردرات الساعة (بدون الملغي)، عشان اللوحة تعرض «إجمالي الخصومات»
+  // جنب المبيعات بدل ما الرقم يبان كأنه مبيعات كاملة.
+  discounts_total: number
   // المحصّل: اللي دخل فعلاً من العملاء على نفس أوردرات الساعة (بدون سداد عمولة الطيار).
   collected_total: number
   // عمولات الدليفري على نفس الأوردرات، عشان اللوحة تقدر تعرض الصافي لو حبّت.
@@ -644,7 +648,7 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   const dayId = String(day.data?.id || '')
   let ordersQuery = supabase
     .from('orders')
-    .select('id,invoice_number,order_type,status,total,paid_amount,table_id,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_commission_amount')
+    .select('id,invoice_number,order_type,status,total,paid_amount,discount,table_id,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_commission_amount')
     .gte('created_at', from)
     .lt('created_at', to)
   if (dayId) ordersQuery = ordersQuery.eq('business_day_id', dayId)
@@ -711,6 +715,8 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
   const openRows = (openOrders.data || []) as Record<string, unknown>[]
 
   const billed = live.reduce((sum, order) => sum + num(order.total), 0)
+  // الخصومات على نفس أوردرات الساعة اللي دخلت في المسجّل: الملغي مش مبيعات، فخصمه مش خصم.
+  const discounted = live.reduce((sum, order) => sum + Math.max(0, num(order.discount)), 0)
   // حساب المالك بيتقرا مرة واحدة: الاسم والوضع اللي هيتبعتوا مع الساعة.
   const syncConfig = readSyncConfig()
   return {
@@ -720,6 +726,7 @@ export const buildHourPayload = async (bucket: Date, businessDayId = ''): Promis
     owner_new_account: !syncConfig.ownerAccountExists,
     sales_total: money2(billed),
     billed_total: money2(billed),
+    discounts_total: money2(discounted),
     collected_total: money2(collected),
     delivery_commissions_total: money2(deliveryCommissions),
     orders_count: live.length,
@@ -766,34 +773,102 @@ export const ingestHour = async (bucket: Date, config = readSyncConfig(), busine
   return { ok: result.ok, message: result.ok ? '' : result.message }
 }
 
-// حضور اليوم: مرة واحدة عند إقفال اليوم، وكذلك لما اللوحة تطلب تحديث.
+// حضور اليوم: عند كل تسجيل حضور أو انصراف، ومرة مع كل رفعة ساعة (ووقت إقفال اليوم كمان).
+// الاسم هو المفتاح في العقد: صف الحضور بيتطابق مع الموظف بنفس الاسم داخل الفرع، فالاسمين
+// بيتبعتوا من نفس المصدر (employees.name) عشان ما يختلفوش أبدًا.
+export const attendanceStatus = (row: Record<string, unknown>): 'present' | 'absent' | 'late' => {
+  const checkIn = String(row.check_in_at || '')
+  const checkOut = String(row.check_out_at || '')
+  const status = String(row.status || '')
+  // اللي ليه حضور أو انصراف مسجل اشتغل، حتى لو اليوم متسجل «غياب تسجيل انصراف/حضور».
+  if (!checkIn && !checkOut) return 'absent'
+  if (status === 'leave' || status === 'holiday') return 'absent'
+  return num(row.late_minutes) > 0 ? 'late' : 'present'
+}
+
 export const ingestAttendance = async (workDate: string, config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
   if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
+  const date = String(workDate || '').slice(0, 10)
+  if (!date) return { ok: false, message: 'تاريخ يوم الحضور مش معروف.' }
   if (!config.branchId || !config.ingestKey) {
     const registered = await ensureRegistered(config)
     if (!registered.ok) return registered
     config = readSyncConfig()
   }
-  const staff = await supabase.from('employees').select('id,name,job_title,employee_type')
-  const attendance = await supabase.from('employee_attendance').select('employee_id,check_in_at,check_out_at,status,late_minutes,work_date').eq('work_date', workDate)
+  // الموظفين الشغالين بس: الموقع بيعمل صف لكل موظف بيوصله، فلو بعتنا اللي مشي
+  // هيفضل في قايمة الفرع على اللوحة ويعد في «من كام».
+  const staff = await supabase.from('employees').select('id,name,job_title,employee_type').eq('is_active', true)
+  const attendance = await supabase.from('employee_attendance').select('employee_id,check_in_at,check_out_at,status,late_minutes,work_date').eq('work_date', date)
   const staffRows = (staff.data || []) as Record<string, unknown>[]
   const nameOf = new Map(staffRows.map(row => [String(row.id), String(row.name || '')]))
-  const roleOf = new Map(staffRows.map(row => [String(row.id), String(row.job_title || row.employee_type || '')]))
   const result = await rpc('ingest_attendance', {
     p_branch_id: config.branchId,
     p_ingest_key: config.ingestKey,
-    p_work_date: workDate,
+    p_work_date: date,
     p_machine_id: await currentMachineId(),
-    p_staff: staffRows.map(row => ({ name: String(row.name || ''), role: String(row.job_title || row.employee_type || '') })),
+    p_staff: staffRows.map(row => ({
+      external_id: String(row.id),
+      name: String(row.name || ''),
+      role: String(row.job_title || row.employee_type || ''),
+    })),
     p_attendance: ((attendance.data || []) as Record<string, unknown>[]).map(row => ({
-      name: nameOf.get(String(row.employee_id)) || roleOf.get(String(row.employee_id)) || '',
+      name: nameOf.get(String(row.employee_id)) || '',
       check_in_at: row.check_in_at || null,
       check_out_at: row.check_out_at || null,
-      status: row.status || '',
+      status: attendanceStatus(row),
       late_minutes: num(row.late_minutes),
     })),
   }, config)
   return { ok: result.ok, message: result.ok ? '' : result.message }
+}
+
+// الدرج: بيتنادى عند الفتح، وعند القفل، ومرة مع كل رفعة ساعة (نفس الحالة، والصف واحد
+// لكل فرع في كل يوم تشغيلي على اللوحة). لو الدرج ما اتفتحش على الجهاز، مفيش حاجة تتبعت:
+// اللوحة بتقول «الفرع ما بعتش» بدل ما تعرض صفر.
+export const ingestDrawer = async (businessDate: string, config = readSyncConfig(), drawer = readDrawer(businessDate)): Promise<{ ok: boolean; message: string }> => {
+  const date = String(businessDate || '').slice(0, 10)
+  if (!date) return { ok: false, message: 'تاريخ يوم التشغيل مش معروف، فمش هرفع الدرج.' }
+  if (!drawerHasData(drawer)) return { ok: true, message: '' }
+  if (!config.branchId || !config.ingestKey) {
+    const registered = await ensureRegistered(config)
+    if (!registered.ok) return registered
+    config = readSyncConfig()
+  }
+  const result = await rpc('ingest_drawer', {
+    p_branch_id: config.branchId,
+    p_ingest_key: config.ingestKey,
+    p_business_date: date,
+    p_drawer: drawerPayload(drawer),
+    p_machine_id: await currentMachineId(),
+  }, config)
+  return { ok: result.ok, message: result.ok ? '' : result.message }
+}
+
+// تاريخ يوم التشغيل اللي الشاشة شغالة عليه: المفتوح، ولو مفيش (بعد الإقفال) آخر يوم.
+// الدرج بيتسجل على يوم التشغيل، والحضور بيتسجل على تاريخ اليوم الحقيقي (نفس اللي
+// شاشة الحضور بتكتب فيه)، فالاتنين مش بالضرورة نفس التاريخ.
+const resolveBusinessDate = async (): Promise<string> => {
+  if (!supabase) return ''
+  const branch = await supabase.from('branches').select('id').eq('is_active', true).order('created_at').limit(1).maybeSingle()
+  if (!branch.data?.id) return ''
+  const open = await supabase.from('business_days').select('id,business_date,status').eq('branch_id', branch.data.id).eq('status', 'open').order('business_date', { ascending: false }).limit(1).maybeSingle()
+  if (open.data?.business_date) return String(open.data.business_date)
+  const latest = await supabase.from('business_days').select('id,business_date,status').eq('branch_id', branch.data.id).order('business_date', { ascending: false }).limit(1).maybeSingle()
+  return String(latest.data?.business_date || '')
+}
+
+// الحضور والدرج مع بعض: بيتنادى مع كل رفعة ساعة (ومع إقفال اليوم). فشلهم ما بيوقفش
+// رفعة الساعة نفسها، بس بيتكتب في حالة الرفع عشان يبان على شاشة الجهاز مش يفضل فشل صامت.
+export const pushOpsSnapshot = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
+  const failures: string[] = []
+  const attendance = await ingestAttendance(cairoDate(new Date()), config)
+  if (!attendance.ok && attendance.message) failures.push(attendance.message)
+  const businessDate = await resolveBusinessDate()
+  if (businessDate) {
+    const drawer = await ingestDrawer(businessDate, config)
+    if (!drawer.ok && drawer.message) failures.push(drawer.message)
+  }
+  return { ok: failures.length === 0, message: failures.join(' ') }
 }
 
 // اللوحة بتطلب تحديث: سؤال رخيص كل دقيقة، والرد بيقفل الطلب بعد الرفع.
@@ -975,6 +1050,9 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
       await ingestHour(previous)
     }
     const result = await ingestHour(current)
+    // الحضور والدرج بيتبعتوا مع نفس نبضة الساعة، عشان اللوحة ما تفضلش تقول «الفرع ما بعتش»
+    // والكاشير شايف إن الحضور والدرج متسجلين على الجهاز.
+    const ops = await pushOpsSnapshot(config)
     lastPostAt = Date.now()
     if (result.ok) {
       failureCount = 0
@@ -984,7 +1062,8 @@ export const syncNow = async (reason: 'manual' | 'quarter' | 'request' | 'close'
       sendLiveSignal('synced', { branchId: config.branchId })
       writeSyncState({
         lastSuccessAt: new Date().toISOString(),
-        lastError: '',
+        // الساعة وصلت، وأي فشل في الحضور أو الدرج بيتكتب هنا عشان يبان في حالة الرفع.
+        lastError: ops.ok ? '' : ops.message,
         lastStatus: 'ok',
         lastBucket: currentKey,
         // أول مرة يوصل الفرع للوحة بنسجلها بالاسم والوقت عشان تبان له في نظرة واحدة.
@@ -1169,7 +1248,8 @@ export const startBranchSync = () => {
       const detail = (event as CustomEvent<{ businessDayId?: string }>).detail
       await syncNow('close')
       await repostBusinessDay(String(detail?.businessDayId || '') || await resolveBusinessDayId())
-      await ingestAttendance(cairoDate(new Date()))
+      // الحضور والدرج بيتعادوا بعد الإقفال كمان: آخر حالة في اليوم بتوصل مع الإقفال.
+      await pushOpsSnapshot()
     })
   }
   window.addEventListener('online', onOnline)
