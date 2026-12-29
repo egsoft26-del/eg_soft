@@ -862,6 +862,53 @@ const resolveBusinessDate = async (): Promise<string> => {
   return String(latest.data?.business_date || '')
 }
 
+// مشتريات يوم التشغيل: بتترفع مع نبضة الساعة (كل بند مشترى سطر)، ووقت الإقفال بترفع «نهائي»
+// فاليوم يقفل على أرقامه. نفس source_id بيحدّث السطر مكانه على الموقع، مش بيتكرر.
+export const ingestPurchases = async (businessDate: string, config = readSyncConfig(), options: { final?: boolean } = {}): Promise<{ ok: boolean; message: string }> => {
+  if (!isMainDevice()) return { ok: true, message: '' }
+  if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
+  const date = String(businessDate || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: true, message: '' }
+  const orders = await supabase.from('purchase_orders')
+    .select('id,order_date,kind,supplier_name,notes,purchase_order_items(id,item_name,unit,quantity,unit_cost,inventory_items(name,base_unit))')
+    .eq('status', 'received').eq('order_date', date)
+  if (orders.error) return { ok: false, message: 'تعذر تحميل مشتريات اليوم للرفع.' }
+  const rows: Record<string, unknown>[] = []
+  for (const order of (orders.data || []) as Array<Record<string, any>>) {
+    for (const line of (order.purchase_order_items || []) as Array<Record<string, any>>) {
+      const quantity = Number(line.quantity || 0)
+      const unitPrice = Number(line.unit_cost || 0)
+      rows.push({
+        source_id: String(order.id) + ':' + String(line.id),
+        business_date: date,
+        purchase_date: String(order.order_date || date).slice(0, 10),
+        kind: order.kind === 'other' ? 'other' : 'raw',
+        item_name: line.inventory_items?.name || line.item_name || 'بند',
+        unit: line.inventory_items?.base_unit || line.unit || '',
+        quantity,
+        unit_price: unitPrice,
+        total: quantity * unitPrice,
+        supplier: order.supplier_name || null,
+        notes: order.notes || null,
+      })
+    }
+  }
+  if (!config.branchId || !config.ingestKey) {
+    const registered = await ensureRegistered(config)
+    if (!registered.ok) return registered
+    config = readSyncConfig()
+  }
+  const result = await rpc('push_purchases', {
+    p_branch_id: config.branchId,
+    p_ingest_key: config.ingestKey,
+    p_rows: rows,
+    p_machine_id: await currentMachineId(),
+    p_replace_date: Boolean(options.final),
+    p_business_date: date,
+  }, config)
+  return { ok: result.ok, message: result.ok ? '' : result.message }
+}
+
 // الحضور والدرج مع بعض: بيتنادى مع كل رفعة ساعة (ومع إقفال اليوم). فشلهم ما بيوقفش
 // رفعة الساعة نفسها، بس بيتكتب في حالة الرفع عشان يبان على شاشة الجهاز مش يفضل فشل صامت.
 export const pushOpsSnapshot = async (config = readSyncConfig()): Promise<{ ok: boolean; message: string }> => {
@@ -872,6 +919,9 @@ export const pushOpsSnapshot = async (config = readSyncConfig()): Promise<{ ok: 
   if (businessDate) {
     const drawer = await ingestDrawer(businessDate, config)
     if (!drawer.ok && drawer.message) failures.push(drawer.message)
+    // المشتريات بترفع مع نفس النبضة: الموقع بيعرضها جنب الإيراد.
+    const purchases = await ingestPurchases(businessDate, config)
+    if (!purchases.ok && purchases.message) failures.push(purchases.message)
   }
   return { ok: failures.length === 0, message: failures.join(' ') }
 }

@@ -13,7 +13,7 @@ import ShiftCloseDialog from '../components/ShiftCloseDialog'
 import { backupNotice, publishBackupNotice } from '../lib/backupNotice'
 import { askConfirm, showMessage } from '../lib/dialogs'
 import { closeDrawer, drawerHasData, expectedDrawerCash, openDrawer, readCashierName, readDrawer, saveCashierName, type DrawerRecord } from '../lib/cashDrawer'
-import { ingestDrawer } from '../lib/branchSync'
+import { ingestDrawer, ingestPurchases } from '../lib/branchSync'
 import { isMainDevice } from '../lib/deviceRole'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
@@ -834,11 +834,52 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       }
       autoClosed = { count: stranded.length, how: AUTO_CLOSE_DISPOSITION, orders: stranded.map(order => ({ id: order.id, order_number: order.order_number, order_type: order.order_type, total: Number(order.total || 0) })) }
     }
+    // النسخة الاحتياطية جزء من إقفال اليوم: بتتاخد قبل ما اليوم يقفل، ولو فشلت ما بنقفلش
+    // في السكوت. بنسيب له يغيّر مجلد النسخ ويعيد المحاولة، ومايقفلش من غير نسخة إلا لو
+    // أكّد هو بنفسه بعد ما شاف الخطأ — ووقتها بنسجلها في تقرير الإقفال.
+    const takeCloseBackup = async (): Promise<{ ok: boolean; message: string; skipped?: boolean; notApplicable?: boolean }> => {
+      try {
+        const result = await window.egsoft?.backupDayClose?.(businessDay.business_date, businessDay.business_day_number)
+        if (!result) return { ok: true, message: '', notApplicable: true }
+        if (result.enabled === false) return { ok: true, message: '', notApplicable: true }
+        if (result.skipped) return { ok: true, message: '', skipped: true }
+        return { ok: !result.error, message: result.error || '' }
+      } catch (failure) {
+        return { ok: false, message: String(failure) }
+      }
+    }
+    let closedWithoutBackup = false
+    if (isMainDevice()) {
+      let backup = await takeCloseBackup()
+      while (!backup.ok) {
+        const changeFolder = await askConfirm(
+          'النسخة الاحتياطية فشلت: ' + (backup.message || 'السبب غير معروف') + ' — اليوم ما اتقفلش. تحب تغيّر مجلد النسخ وتحاول تاني؟',
+          { title: 'النسخة الاحتياطية', confirmLabel: 'تغيير المجلد والمحاولة' }
+        )
+        if (changeFolder) {
+          const picked = await window.egsoft?.chooseBackupFolder?.()
+          if (picked?.ok) { backup = await takeCloseBackup(); continue }
+          if (picked?.message) setError(picked.message)
+        }
+        const closeAnyway = await askConfirm(
+          'مفيش نسخة احتياطية. تقفل اليوم من غير نسخة؟ الحكاية دي بتتسجل في تقرير الإقفال.',
+          { title: 'إقفال من غير نسخة', confirmLabel: 'اقفل من غير نسخة', tone: 'danger' }
+        )
+        if (!closeAnyway) { setClosing(false); return }
+        closedWithoutBackup = true
+        break
+      }
+      // الإشعار بيقول الحقيقة: اتعملت، أو كانت موجودة بالفعل، أو مفيش نسخة (وقتها اليوم بيتقفل بموافقته).
+      if (closedWithoutBackup) publishBackupNotice(backupNotice({ enabled: true, error: 'اتقفل اليوم من غير نسخة احتياطية بموافقة الكاشير.' }))
+      else publishBackupNotice(backupNotice({ enabled: true, skipped: Boolean(backup.skipped) }))
+    }
+
     const closingReport = {
       order_count: report.orderCount,
       totals: report.totals,
       partitions: report.partitionRows,
       closed_from: businessDay.opened_at,
+      closed_without_backup: closedWithoutBackup,
       auto_closed_orders: autoClosed,
       delivery_commissions_total: deliveryCommissionTotal,
       cancelled_payments_total: cancelledPaymentsTotal,
@@ -858,18 +899,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
     await load()
     setClosing(false)
+    // مشتريات اليوم بتترفع «نهائي» مع الإقفال، فالموقع يقفل اليوم على أرقامه.
+    void ingestPurchases(businessDay.business_date, undefined, { final: true }).catch(() => {})
     // اليوم المقفول بيترفع للوحة المالك على طول، مش مستني رفعة الساعة.
     window.dispatchEvent(new CustomEvent('egsoft:sync-now', { detail: { reason: 'close', businessDayId: businessDay.id } }))
     // النسخة الاحتياطية بتبدأ على طول بعد الإقفال. لما تخلص بنطلع إشعار بيقول إنها اتعملت
     // وبيختفي لوحده، ومش بيتحفظ على الجهاز فمابيظهرش تاني لما البرنامج يفتح.
     setShiftClosed({ dayDate: formatBusinessDate(businessDay.business_date) })
-    try {
-      // نسخة اليوم بتتاخد هنا بس، باسم تاريخ يوم التشغيل اللي اتقفل، ومرة واحدة لكل يوم.
-      const result = await window.egsoft?.backupDayClose?.(businessDay.business_date, businessDay.business_day_number)
-      publishBackupNotice(backupNotice(result))
-    } catch (failure) {
-      publishBackupNotice(backupNotice(null, failure))
-    }
     } finally {
       closingRef.current = false
     }
