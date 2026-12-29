@@ -109,6 +109,9 @@ jobs:
         run: node --experimental-strip-types --import ./scripts/harness/register-renderer-harness.mjs --test scripts/menu-qr-link.test.mjs
 
       # خدمة الواي فاي بقت أصناف عادية في الأوردر: حساب الشرائح والدقايق لازم يعدّي قبل البناء.
+      - name: Check a paused WiFi session keeps its remaining time
+        run: node --experimental-strip-types --test scripts/wifi-pause.test.mjs
+
       - name: Check the WiFi slice maths
         run: node --experimental-strip-types --test scripts/wifi-slices.test.mjs
 
