@@ -22,6 +22,44 @@ function Stop-Build([string]$message) {
 
 New-Item -ItemType Directory -Force -Path $backend, $pgTarget, $binTarget, $work | Out-Null
 
+# التنزيل والفتح: التنزيل الكبير على رَنَّر جيتهاب بيرجع ملف ناقص من غير ما يرمي
+# خطأ، فالملف بيتأكد منه (الحجم وأول بايتين) وبعدين بيتفتح بـ tar، ولو فشل
+# بيتعاد التنزيل. من غير كده البناء بيقف عند «the archive could not be opened».
+function Get-ZipFile([string]$url, [string]$outFile, [int]$minMb) {
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    if (Test-Path $outFile) { Remove-Item $outFile -Force -ErrorAction SilentlyContinue }
+    Write-Host ("Downloading (attempt {0} of 3)..." -f $attempt)
+    & curl.exe --fail --location --retry 3 --retry-delay 5 --silent --show-error --output $outFile $url
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host ("The download failed (curl exit {0})." -f $LASTEXITCODE)
+      continue
+    }
+    if (-not (Test-Path $outFile)) { continue }
+    $sizeMb = [math]::Round((Get-Item $outFile).Length / 1MB, 0)
+    $fs = [System.IO.File]::OpenRead($outFile)
+    $head = New-Object byte[] 2
+    $read = $fs.Read($head, 0, 2)
+    $fs.Close()
+    $isZip = ($read -eq 2 -and $head[0] -eq 0x50 -and $head[1] -eq 0x4B)
+    Write-Host ("Downloaded {0} MB (zip file: {1})." -f $sizeMb, $isZip)
+    if ($sizeMb -ge $minMb -and $isZip) { return $outFile }
+    Write-Host 'The file came back incomplete - downloading it again.'
+  }
+  Stop-Build "could not download a complete archive from $url"
+}
+
+function Expand-ZipFile([string]$zip, [string]$dest) {
+  New-Item -ItemType Directory -Force -Path $dest | Out-Null
+  & tar.exe -xf $zip -C $dest
+  if ($LASTEXITCODE -eq 0) { return }
+  Write-Host 'tar could not open it - trying Expand-Archive.'
+  try {
+    Expand-Archive -Path $zip -DestinationPath $dest -Force
+  } catch {
+    Stop-Build 'the archive could not be opened after three downloads'
+  }
+}
+
 # ---------- PostgreSQL 17 ----------
 $postgresExe = Join-Path $pgTarget 'bin\postgres.exe'
 if (Test-Path $postgresExe) {
@@ -29,17 +67,9 @@ if (Test-Path $postgresExe) {
 } else {
   Write-Host 'Downloading PostgreSQL 17 (about 300 MB, this takes a few minutes)...'
   $zip = Join-Path $work 'postgres.zip'
-  try {
-    Invoke-WebRequest -Uri $PostgresUrl -OutFile $zip -UseBasicParsing
-  } catch {
-    Stop-Build "could not download PostgreSQL from $PostgresUrl"
-  }
+  Get-ZipFile -url $PostgresUrl -outFile $zip -minMb 200
   Write-Host 'Unpacking PostgreSQL...'
-  try {
-    Expand-Archive -Path $zip -DestinationPath $work -Force
-  } catch {
-    Stop-Build 'the PostgreSQL download finished but the archive could not be opened'
-  }
+  Expand-ZipFile -zip $zip -dest $work
   $inner = Join-Path $work 'pgsql'
   if (-not (Test-Path (Join-Path $inner 'bin\postgres.exe'))) {
     Stop-Build 'the downloaded PostgreSQL archive does not contain pgsql\bin\postgres.exe'
@@ -63,17 +93,9 @@ if (Test-Path $postgrestExe) {
 } else {
   Write-Host 'Downloading PostgREST 12.2.12...'
   $zip = Join-Path $work 'postgrest.zip'
-  try {
-    Invoke-WebRequest -Uri $PostgrestUrl -OutFile $zip -UseBasicParsing
-  } catch {
-    Stop-Build "could not download PostgREST from $PostgrestUrl"
-  }
+  Get-ZipFile -url $PostgrestUrl -outFile $zip -minMb 3
   Write-Host 'Unpacking PostgREST...'
-  try {
-    Expand-Archive -Path $zip -DestinationPath (Join-Path $work 'postgrest') -Force
-  } catch {
-    Stop-Build 'the PostgREST download finished but the archive could not be opened'
-  }
+  Expand-ZipFile -zip $zip -dest (Join-Path $work 'postgrest')
   $found = Get-ChildItem -Path (Join-Path $work 'postgrest') -Recurse -Filter 'postgrest.exe' | Select-Object -First 1
   if (-not $found) {
     Stop-Build 'the downloaded PostgREST archive does not contain postgrest.exe'
