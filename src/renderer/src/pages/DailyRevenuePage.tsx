@@ -12,6 +12,8 @@ import { screenEnabled } from '../lib/shopScreens'
 import ShiftCloseDialog from '../components/ShiftCloseDialog'
 import { backupNotice, publishBackupNotice } from '../lib/backupNotice'
 import { askConfirm, showMessage } from '../lib/dialogs'
+import { closeDrawer, drawerHasData, expectedDrawerCash, openDrawer, readCashierName, readDrawer, saveCashierName, type DrawerRecord } from '../lib/cashDrawer'
+import { ingestDrawer } from '../lib/branchSync'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
@@ -75,6 +77,14 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [shiftClosed, setShiftClosed] = useState<{ dayDate: string } | null>(null)
   const [error, setError] = useState('')
   const [businessDay, setBusinessDay] = useState<BusinessDay | null>(null)
+  // درج الكاشير: العهدة اللي الدرج اتفتح بيها والمعدود عند القفل، وبيتبعتوا لموقع المالك.
+  const [drawer, setDrawer] = useState<DrawerRecord | null>(null)
+  const [drawerFloat, setDrawerFloat] = useState('')
+  const [drawerCounted, setDrawerCounted] = useState('')
+  const [drawerCashier, setDrawerCashier] = useState('')
+  const [drawerBusy, setDrawerBusy] = useState(false)
+  const [drawerError, setDrawerError] = useState('')
+  const [drawerNotice, setDrawerNotice] = useState('')
   // اسم المطعم من قاعدة البيانات، عشان التقارير تتغير مع تغيير الاسم.
   const [restaurantName, setRestaurantName] = useState('')
   const [fromDate, setFromDate] = useState('')
@@ -120,6 +130,11 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
     const currentDay = dayResult.data as BusinessDay
     setBusinessDay(currentDay)
+    // حالة الدرج بتتقرا مع اليوم نفسه: العهدة والمعدود محفوظين على الجهاز اللي فيه الدرج.
+    const savedDrawer = readDrawer(currentDay.business_date)
+    setDrawer(savedDrawer)
+    setDrawerCashier(current => current || readCashierName())
+    setDrawerFloat(current => current || (savedDrawer ? String(savedDrawer.openingFloat || '') : ''))
     const [orderResult, partitionResult] = await Promise.all([
       supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,cancel_review_status,cancel_requested_at,cancel_reason').eq('business_day_id', currentDay.id).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
@@ -662,6 +677,38 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
   }
 
+  // ---- درج الكاشير
+  // الفتح بيسجل العهدة، والقفل بيسجل المتوقع والمعدود مع بعض. الاتنين بيتبعتوا لموقع المالك
+  // على طول، واللوحة بتعرض الفرق بين المتوقع والمعدود.
+  const expectedCash = () => expectedDrawerCash({ openingFloat: drawer?.openingFloat || 0, cashCollected: report.totals.cash })
+
+  const openCashDrawer = async () => {
+    if (!businessDay || drawerBusy) return
+    const value = Number(drawerFloat)
+    if (!Number.isFinite(value) || value < 0) { setDrawerError('اكتب مبلغ العهدة اللي الدرج بدأ بيه (ممكن يكون صفر).'); return }
+    setDrawerBusy(true); setDrawerError(''); setDrawerNotice('')
+    const record = openDrawer(businessDay.business_date, { by: drawerCashier, openingFloat: value })
+    saveCashierName(drawerCashier)
+    setDrawer(record)
+    const pushed = await ingestDrawer(businessDay.business_date, undefined, record)
+    setDrawerNotice(pushed.ok ? 'اتفتح الدرج، ووصل لموقع المالك.' : 'الدرج اتفتح على الجهاز، لكن مش وصل لموقع المالك: ' + pushed.message)
+    setDrawerBusy(false)
+  }
+
+  const closeCashDrawer = async () => {
+    if (!businessDay || !drawer || drawerBusy) return
+    const counted = Number(drawerCounted)
+    if (!Number.isFinite(counted) || counted < 0) { setDrawerError('اكتب المبلغ اللي عدّيته في الدرج (ممكن يكون صفر).'); return }
+    setDrawerBusy(true); setDrawerError(''); setDrawerNotice('')
+    const record = closeDrawer(drawer, { by: drawerCashier, counted, expected: expectedCash() })
+    saveCashierName(drawerCashier)
+    setDrawer(record)
+    setDrawerCounted('')
+    const pushed = await ingestDrawer(businessDay.business_date, undefined, record)
+    setDrawerNotice(pushed.ok ? 'اتقفل الدرج، والفرق وصل لموقع المالك.' : 'الدرج اتقفل على الجهاز، لكن مش وصل لموقع المالك: ' + pushed.message)
+    setDrawerBusy(false)
+  }
+
   // قفل بالمرجع مش بالحالة بس: دبل كليك على زرار الإقفال كان بيبعت إقفالين قبل ما الحالة تتحدث.
   const closingRef = useRef(false)
   const closeDay = async () => {
@@ -787,6 +834,41 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
   }
 
+  // كارت الدرج بيظهر في تاب الإيراد وتاب الإقفال: الكاشير بيفتح الدرج أول اليوم
+  // (وهو على تاب الإيراد) وبيقفله آخر اليوم (وهو على تاب الإقفال)، فمكان واحد يبقى مخفي.
+  const drawerCard = (
+    <section className="daily-revenue-panel">
+        <h2><Banknote size={18}/> درج الكاشير</h2>
+        {drawerError && <div className="daily-revenue-alert">{drawerError}</div>}
+        {!drawerHasData(drawer) ? <>
+          <p>سجّل العهدة اللي الدرج بدأ بيها يوم {formatBusinessDate(businessDay?.business_date)}، عشان موقع المالك يحسب المتوقع في الدرج.</p>
+          <div className="revenue-history-filters">
+            <label>العهدة (ج.م) <input type="text" inputMode="decimal" value={drawerFloat} onChange={event => setDrawerFloat(normalizeAmountInput(event.target.value))}/></label>
+            <label>الكاشير <input type="text" value={drawerCashier} onChange={event => setDrawerCashier(event.target.value)}/></label>
+            <button onClick={() => void openCashDrawer()} disabled={drawerBusy || !businessDay}>{drawerBusy ? 'جارٍ التسجيل...' : 'فتح الدرج'}</button>
+          </div>
+        </> : <div className="daily-revenue-rows">
+          <div className="daily-revenue-row"><span>اتفتح</span><b>{dateTime(drawer.openedAt)}{drawer.openedBy ? ' · ' + drawer.openedBy : ''}</b></div>
+          <div className="daily-revenue-row"><span>العهدة</span><b>{money(drawer.openingFloat)}</b></div>
+          <div className="daily-revenue-row"><span>المحصل نقدي</span><b>{money(report.totals.cash)}</b></div>
+          {drawer.closedAt && drawer.counted !== null && drawer.expected !== null ? <>
+            <div className="daily-revenue-row"><span>المتوقع في الدرج</span><b>{money(drawer.expected)}</b></div>
+            <div className="daily-revenue-row"><span>المعدود فعليًا</span><b>{money(drawer.counted)}</b></div>
+            <div className="daily-revenue-row"><span>الفرق</span><b>{money(drawer.counted - drawer.expected)}</b></div>
+            <div className="daily-revenue-row"><span>اتقفل</span><b>{dateTime(drawer.closedAt)}{drawer.closedBy ? ' · ' + drawer.closedBy : ''}</b></div>
+          </> : <>
+            <div className="daily-revenue-row"><span>المتوقع لحد دلوقتي</span><b>{money(expectedCash())}</b></div>
+            <div className="revenue-history-filters">
+              <label>المعدود فعليًا (ج.م) <input type="text" inputMode="decimal" value={drawerCounted} onChange={event => setDrawerCounted(normalizeAmountInput(event.target.value))}/></label>
+              <label>الكاشير <input type="text" value={drawerCashier} onChange={event => setDrawerCashier(event.target.value)}/></label>
+              <button onClick={() => void closeCashDrawer()} disabled={drawerBusy}>{drawerBusy ? 'جارٍ التسجيل...' : 'قفل الدرج'}</button>
+            </div>
+          </>}
+        </div>}
+        {drawerNotice && <small>{drawerNotice}</small>}
+    </section>
+  )
+
   return <div className="daily-revenue-page" dir="rtl">
     <header className="daily-revenue-header">
       <button className="daily-revenue-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
@@ -814,6 +896,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         {report.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(report.totals.other)}</b></article>}
         <article><span><Bike size={18}/> إجمالي عمولات الدليفري</span><b>{money(deliveryCommissionTotal)}</b></article>
       </section>
+      {drawerCard}
       <section className="daily-revenue-cards">
         <article><span><Utensils size={18}/> المتبقي على طاولات الصالة</span><b>{money(report.totals.unpaidDineIn)}</b></article>
         <article><span><ShoppingBag size={18}/> المتبقي على التيكاوي</span><b>{money(report.totals.unpaidTakeaway)}</b></article>
@@ -839,6 +922,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       </section>
       </>}
       {activeTab === 'closing' && <>
+      {drawerCard}
       <section className="daily-revenue-panel daily-revenue-close-panel">
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
         <p>يوم التشغيل الحالي: {formatBusinessDate(businessDay?.business_date)} · بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
