@@ -209,3 +209,15 @@ test('نبضة الساعة بترفع الساعة والحضور والدرج 
   assert.match(calls('ingest_attendance')[0].body.p_work_date, /^\d{4}-\d{2}-\d{2}$/)
   assert.equal(calls('ingest_drawer')[0].body.p_business_date, '2026-12-30')
 })
+
+test('جهاز فرعي ما بيرفعش درج ولا حضور على موقع المالك', async () => {
+  globalThis.window.localStorage.setItem('egsoft.device.role', 'client')
+  try {
+    sent.length = 0
+    assert.equal((await ingestDrawer('2026-12-30')).ok, true)
+    assert.equal((await ingestAttendance('2026-12-30')).ok, true)
+    assert.equal(sent.length, 0)
+  } finally {
+    globalThis.window.localStorage.removeItem('egsoft.device.role')
+  }
+})
