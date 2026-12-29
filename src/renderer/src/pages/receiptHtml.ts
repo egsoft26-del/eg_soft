@@ -1,5 +1,5 @@
 import { barcodeSvg } from '../lib/barcode'
-import { qrSvg } from '../lib/qr'
+import { qrSvg, qrSvgResult } from '../lib/qr'
 
 // بناء HTML لفاتورة العميل.
 // الملف ده مافيهوش أي اتصال بقاعدة البيانات ولا بالطابعة: بياخد البيانات الجاهزة ويرجّع الورقة.
@@ -209,6 +209,14 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   const complaintQrOn = settings.complaint_qr_enabled !== false && Boolean(complaintUrl)
   const qrValue = complaintQrOn ? complaintUrl : fallbackQr
   const qrOn = Boolean(qrValue)
+  // مقاس الكود محسوب بنقط الطباعة (الطابعة 8 نقط/مم): الكود بيطلع 34 مم على ورق
+  // 58 مم و40 مم على ورق 80 مم، وكل مربع بيتطلع بعدد نقط صحيح (مش مقاس نسبي
+  // بيتقسم على كسور) عشان الكود يتقري من الورق مش من الشاشة بس. حواليه هامش
+  // أبيض 4 مربعات زي ما مواصفة QR بتطلب، والكود كله بيفضل جوه عرض الطباعة.
+  const qrDots = is58 ? 272 : 320
+  const qrBuilt = qrOn ? qrSvgResult(qrValue, qrDots) : { svg: '', modules: 0, dimension: 0, error: '' }
+  const qrCell = qrBuilt.modules ? Math.max(2, Math.floor(qrDots / qrBuilt.modules)) : 0
+  const qrQuiet = qrCell * 4
   const socialAccounts = socialHtml(settings.social_accounts)
 
   const sections: Record<string, string> = {
@@ -263,7 +271,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     footer: `<footer class="footer">شكراً لزيارتكم${input.footerLine ? `<div class="small">${esc(input.footerLine)}</div>` : ''}${
       qrOn
         ? `<div class="qr">${complaintQrOn ? '<div class="qr-note">عندك شكوى؟ امسح الكود</div>' : ''}${
-            qrSvg(qrValue, is58 ? 88 : 112) || ''
+            qrBuilt.svg
           }</div>`
         : ''
     }${socialAccounts}${
@@ -429,10 +437,10 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
       font-size: 0.95em;
     }
     .qr {
-      width: 24mm;
+      display: table;
       border: 1px solid #000;
       margin: 8px auto 0;
-      padding: 2px;
+      padding: ${qrQuiet}px;
     }
     .qr-note {
       font-size: 0.72em;
@@ -441,8 +449,8 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     }
     .qr svg {
       display: block;
-      width: 100%;
-      height: auto;
+      width: ${qrBuilt.dimension}px;
+      height: ${qrBuilt.dimension}px;
       margin: 1px auto 0;
     }
     .social {
