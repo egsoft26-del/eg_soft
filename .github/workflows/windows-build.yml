@@ -7,7 +7,7 @@ name: Windows build
 on:
   workflow_dispatch:
   push:
-    branches: [local-stack]
+    branches: [local-stack, feat/portable-setup]
 
 permissions:
   contents: write
@@ -54,7 +54,9 @@ jobs:
           path: |
             resources/backend/pgsql
             resources/backend/bin
-          key: pg-17.12.2-postgrest-12.2.12
+          # النسخة r2: الكاش القديم كان ممكن يحتفظ بتنزيل ناقص (libpq.dll مش موجود)،
+          # فالمفتاح الجديد بيجبر تنزيل سليم مرة واحدة وبعدها يتخزن.
+          key: pg-17.12.2-postgrest-12.2.12-r2
 
       # فحص أمني ثابت: أي جدول جديد من غير RLS أو أي صلاحية متدية لـ anon تفشّل البناء.
       - name: Check the schema for missing row-level security
@@ -198,12 +200,19 @@ jobs:
       # A permanent, public download link: the newest build is always at
       # https://github.com/<owner>/<repo>/releases/latest
       - name: Publish the installer
-        if: github.ref == 'refs/heads/local-stack'
+        if: github.ref == 'refs/heads/local-stack' || github.ref == 'refs/heads/feat/portable-setup'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'build-' + (Get-Date -Format 'yyyyMMdd-HHmm')
+          $portable = ($env:GITHUB_REF -eq 'refs/heads/feat/portable-setup')
+          $prefix = if ($portable) { 'portable-' } else { 'build-' }
+          $tag = $prefix + (Get-Date -Format 'yyyyMMdd-HHmm')
           # --target $env:GITHUB_SHA: من غيره الوسم بيتحط على آخر كوميت في الفرع الافتراضي،
           # والريلز بيبان إنه جاي من كوميت مش اللي اتبني فعلاً.
-          gh release create $tag (Get-ChildItem dist/*.exe | ForEach-Object FullName) (Get-ChildItem dist/*.blockmap -ErrorAction SilentlyContinue | ForEach-Object FullName) --title "EG SOFT POS $tag" --notes "Windows installer, built from the latest push." --target $env:GITHUB_SHA --latest
+          $common = @($tag) + @(Get-ChildItem dist/*.exe | ForEach-Object FullName) + @(Get-ChildItem dist/*.blockmap -ErrorAction SilentlyContinue | ForEach-Object FullName)
+          if ($portable) {
+            gh release create @common --title "EG SOFT POS portable $tag" --notes "Portable line (11.x) Windows installer, built from the latest push." --target $env:GITHUB_SHA
+          } else {
+            gh release create @common --title "EG SOFT POS $tag" --notes "Windows installer, built from the latest push." --target $env:GITHUB_SHA --latest
+          }
