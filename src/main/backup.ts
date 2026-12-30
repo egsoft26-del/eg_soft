@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { spawn } from 'node:child_process'
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { deviceRunsLocalDatabase, readInstallerDevice } from './installerDevice'
 
 // النسخ الاحتياطية اليومية لقاعدة البيانات على الجهاز الرئيسي.
 // نسخة واحدة لكل يوم تشغيل، بتتاخد لما اليوم يتقفل، واسمها تاريخ اليوم نفسه
@@ -42,6 +43,12 @@ let lastTimedOut = false
 let lastSkipped = false
 
 const dataRoot = () => join(app.getPath('userData'), 'backend')
+// النسخة الاحتياطية لقاعدة البيانات، والقاعدة نفسها على الجهاز الرئيسي بس.
+// الجهاز الفرعي مالوش قاعدة محلية، فمحاولة النسخ عنده بتفشل وبتطلع رسالة مخيفة
+// كل مرة يقفل فيها البرنامج. بنسيبها له بهدوء.
+const holdsTheDatabase = (): boolean => {
+  try { return deviceRunsLocalDatabase(readInstallerDevice(dataRoot())) } catch { return true }
+}
 
 // مجلد النسخ: افتراضي جوه بيانات البرنامج، وصاحب المحل يقدر يغيّره من شاشة النسخ
 // الاحتياطية (مثلًا على فلاشة أو مجلد على الشبكة). الإعداد بيتحفظ في ملف صغير.
@@ -159,6 +166,14 @@ const reasonFrom = (text: string) => {
 // لو فيه نسخة شغالة بالفعل، بنرجع الحالة من غير ما نبدأ واحدة تانية.
 export const runDailyBackup = async (businessDate: string, dayNumber?: number | string | null): Promise<BackupStatus> => {
   lastSkipped = false
+  if (!holdsTheDatabase()) {
+    lastSkipped = true
+    lastError = ''
+    lastErrorDetail = ''
+    lastTimedOut = false
+    log('daily backup skipped: this device has no local database (secondary)')
+    return backupStatus()
+  }
   if (running) return backupStatus()
   if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) {
     lastError = 'تاريخ يوم التشغيل مش صحيح.'
@@ -253,6 +268,10 @@ export const exitBackupFileName = (shopName: string, now: Date) => {
 }
 
 export const runExitBackup = async (now = new Date(), shopName = ''): Promise<{ ok: boolean; path: string; message: string }> => {
+  if (!holdsTheDatabase()) {
+    log('exit backup skipped: this device has no local database (secondary)')
+    return { ok: true, path: '', message: '' }
+  }
   const dumpTool = binaryPath('pg_dump')
   if (!existsSync(dumpTool)) {
     log('exit backup: pg_dump missing at ' + dumpTool)
