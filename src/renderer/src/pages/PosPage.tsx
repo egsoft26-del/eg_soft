@@ -4,6 +4,7 @@ import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
+import { loadCashierNames } from '../lib/cashierNames'
 import { syncNow } from '../lib/branchSync'
 import { canUsePosTab } from '../lib/posTabs'
 import { printModernReceiptInBackground } from './receiptPrinter'
@@ -52,7 +53,7 @@ type DiningTableCard = { id: string; number: number; hallId: string; hallName: s
 type PosWifiSession = WifiSession & { charged_amount:number }
 type PosWifiTier = WifiTier
 
-type PosOrder = { id:string; delivery_driver_received?:boolean; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; }
+type PosOrder = { id:string; created_by?:string; settled_by?:string; closed_device?:string; delivery_driver_received?:boolean; wifi_amount:number; invoice:number; order:number; type:string; time:string; created_at:string; total:number; paid:number; discount:number; subtotal:number; delivery_fee:number; service_amount:number; tax_amount:number; service_enabled:boolean; service_rate:number; tax_enabled:boolean; tax_rate:number; status:string; table_id:string|null; customer_name:string|null; printed_at:string|null; cancel_requested_at:string|null; }
 type PosOrderItem = { id:string; product_name:string; quantity:number; unit_price:number; line_total:number; product_id?:string|null; variant_id?:string|null; variant_name?:string|null; printer_id?:string|null; service_rate?:number; service_amount?:number; tax_rate?:number; tax_amount?:number; notes?:string|null; kds_status?:string|null; wifi_session_id?:string|null; wifi_slice_index?:number|null }
 
 
@@ -74,8 +75,8 @@ const isoBound = (value: string, edge: 'start' | 'end') => {
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
 // سطر الفاتورة في تاب الكل: مكوّن مستقل ومحفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
-const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel, paymentLabel, onSelect }: {
-  order: PosOrder; selected: boolean; tableLabel: string; paymentLabel: string; onSelect: (invoice: string) => void
+const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel, paymentLabel, settledName, onSelect }: {
+  order: PosOrder; selected: boolean; tableLabel: string; paymentLabel: string; settledName: string; onSelect: (invoice: string) => void
 }) {
   return <tr className={selected ? 'selected-order-row' : ''} onClick={() => onSelect(String(order.invoice))}>
     <td>{new Date(order.created_at).toLocaleDateString('en-CA')}</td>
@@ -84,6 +85,8 @@ const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel,
     <td>{order.type}</td>
     <td>{tableLabel}</td>
     <td>{paymentLabel}</td>
+    <td>{settledName || '—'}</td>
+    <td>{order.closed_device || '—'}</td>
     <td>{order.time}</td>
     <td className={order.status === 'ملغية' ? 'cancelled-amount' : ''}>{order.status === 'ملغية' ? '−' + money(order.total) : money(order.total)}</td>
     <td>{money(order.discount)}</td>
@@ -105,6 +108,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [diningError, setDiningError] = useState('')
   const [selectedInvoice, setSelectedInvoice] = useState('')
   const [orders, setOrders] = useState<PosOrder[]>([])
+  // اسم كاشير التسوية: حساب البرنامج اللي حصّل الفاتورة وقفلها (settled_by_user_id)،
+  // وده ممكن يكون غير اللي أنشأ الأوردر. الجهاز اللي قفلها هو closed_by_device_id.
+  const [cashierNames, setCashierNames] = useState<Record<string, string>>({})
   const [wifiSessions, setWifiSessions] = useState<PosWifiSession[]>([])
   const [wifiTiers, setWifiTiers] = useState<PosWifiTier[]>([])
   const [wifiChargingMode, setWifiChargingMode] = useState<WifiChargingMode>('paid')
@@ -148,8 +154,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [allVisibleRows, setAllVisibleRows] = useState(ROWS_PAGE_SIZE)
   const allListRef = useRef<HTMLDivElement | null>(null)
   const [dayMissing, setDayMissing] = useState(false)
-  const [allFrom, setAllFrom] = useState(() => new Date().toLocaleDateString('en-CA'))
-  const [allTo, setAllTo] = useState(() => new Date().toLocaleDateString('en-CA'))
+  // فلاتر تاب الكل: النوع، اليوزر، طريقة الدفع، الخصم، والحالة. مفيش فلتر تاريخ:
+  // القايمة هي يوم التشغيل المفتوح، وبعد إقفال اليوم تبقى فاضية.
+  const [cashierFilter, setCashierFilter] = useState('الكل')
+  const [methodFilter, setMethodFilter] = useState('الكل')
+  const [discountFilter, setDiscountFilter] = useState('الكل')
+  const [statusFilter, setStatusFilter] = useState('الكل')
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   // الأوردر اللي نافذة الخصم/النقل/الدمج مفتوحة عليه (صالة أو تاب الكل).
   const [dialogOrderId, setDialogOrderId] = useState('')
@@ -241,8 +251,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const priceSnapshotRef = useRef(true)
   const ordersInFlightRef = useRef(false)
   const ordersFailedAtRef = useRef(0)
-  const orderQueryRef = useRef({ section, allFrom, allTo })
-  orderQueryRef.current = { section, allFrom, allTo }
+  const orderQueryRef = useRef({ section })
+  orderQueryRef.current = { section }
   const diningInFlightRef = useRef(false)
   const loadDining = async () => {
     if (!supabase || diningInFlightRef.current) return
@@ -402,54 +412,40 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         }
       }
     }
-    if (!wantsHistory && !openDay.data?.id) { setDayMissing(true); return }
+    // تاب الكل = أوردرات يوم التشغيل المفتوح، من أي جهاز ومن أي صالة.
+    const dayList = orderQueryRef.current.section === 'all'
+    if (!openDay.data?.id) {
+      setDayMissing(true)
+      if (dayList) { setOrders([]); setSelectedInvoice('') }
+      return
+    }
     setDayMissing(false)
-    const orderColumns = 'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,delivery_driver_received,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at,cancel_reason'
+    const orderColumns = 'id,invoice_number,order_number,order_type,created_at,created_by_user_id,settled_by_user_id,closed_by_device_id,subtotal,delivery_fee,wifi_amount,delivery_driver_received,service_amount,tax_amount,service_enabled,service_rate,tax_enabled,tax_rate,total,paid_amount,discount,status,table_id,customer_name,printed_at,cancel_requested_at'
     const db = supabase
     if (!db) return
     // الأوردرات المفتوحة بتتجاب كلها من غير أي حد أقصى، عشان مفيش أوردر مفتوح يختفي أبدًا.
     const openColumns = orderColumns
-    const fromBound = isoBound(orderQueryRef.current.allFrom, 'start')
-    const toBound = isoBound(orderQueryRef.current.allTo, 'end')
-    const runOpenQuery = (columns: string) => {
-      if (!wantsHistory) return db.from('orders').select(columns).eq('business_day_id', openDay.data!.id).eq('status','open').order('created_at',{ascending:false}).order('invoice_number',{ascending:false})
-      let query = db.from('orders').select(columns).eq('status','open')
-      if (fromBound) query = query.gte('created_at', fromBound)
-      if (toBound) query = query.lte('created_at', toBound)
-      return query.order('created_at',{ascending:false}).order('invoice_number',{ascending:false})
-    }
-    // القايمة التاريخية بس هي اللي بتتقص على صفحة، وبنقرا سطر زيادة عشان نعرف لو فيه أقدم منها.
-    const runHistoryQuery = (columns: string) => {
-      let query = db.from('orders').select(columns)
-      if (fromBound) query = query.gte('created_at', fromBound)
-      if (toBound) query = query.lte('created_at', toBound)
-      return query.neq('status','open').order('created_at',{ascending:false}).order('invoice_number',{ascending:false}).limit(HISTORY_PAGE_SIZE + 1)
+    const runOpenQuery = (columns: string) => db.from('orders').select(columns).eq('business_day_id', openDay.data!.id).eq('status','open').order('created_at',{ascending:false}).order('invoice_number',{ascending:false})
+    // يوم التشغيل كله في قراءة واحدة. الدالة بتقرا بصلاحية المستخدم الداخل مش بصلاحية
+    // الأوردر، عشان الكاشير اللي معاه صلاحية صالة بس يشوف التيك أواي والدليفري كمان.
+    const runDayQuery = async (columns: string) => {
+      const viaFunction = await db.rpc('pos_all_orders', { p_business_day_id: openDay.data!.id })
+      if (!viaFunction.error) return { data: (viaFunction.data || []) as any[], error: null as any }
+      // قاعدة قديمة من غير الدالة: بنقرا مباشر بنفس شرط يوم التشغيل.
+      const direct = db.from('orders').select(columns).eq('business_day_id', openDay.data!.id)
+      return await direct.order('created_at',{ascending:false}).order('invoice_number',{ascending:false})
     }
     let result: { data: any[] | null; error: any } = { data: null, error: null }
-    if (wantsHistory) {
-      let openResult = await runOpenQuery(openColumns)
-      let closedResult = await runHistoryQuery(orderColumns)
-      // عمود لسه مش موجود على قاعدة البيانات بيكسر الاستعلام كله، فبنجرب من غيره بدل ما القراءة تفشل كل مرة.
-      if ((openResult.error && /delivery_driver_received/i.test(openResult.error.message || '')) || (closedResult.error && /delivery_driver_received/i.test(closedResult.error.message || ''))) {
-        openResult = await runOpenQuery(openColumns.replace(',delivery_driver_received', ''))
-        closedResult = await runHistoryQuery(orderColumns.replace(',delivery_driver_received', ''))
-      }
-      if (openResult.error || closedResult.error) result = { data: null, error: openResult.error || closedResult.error }
-      else {
-        const closedRows = (closedResult.data || []) as any[]
-        const truncated = closedRows.length > HISTORY_PAGE_SIZE
-        setHistoryTruncated(previous => previous === truncated ? previous : truncated)
-        // بنشيل أي تكرار بالـ id (لو أوردر اتقفل بين القراءتين)، فمفيش سطر بيتكرر.
-        const merged = Array.from(new Map([...((openResult.data || []) as any[]), ...closedRows.slice(0, HISTORY_PAGE_SIZE)].map(row => [row.id, row])).values())
-        // الأحدث فوق دايمًا، ورقم الفاتورة بيفصل لو الوقتين متساويين، فالترتيب ثابت ومابيتغيرش بين التحديثات.
-        merged.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime() || Number(b.invoice_number || 0) - Number(a.invoice_number || 0))
-        result = { data: merged, error: null }
-      }
+    if (dayList) {
+      result = await runDayQuery(orderColumns)
+      // عمود لسه مش موجود على قاعدة البيانات بيكسر الاستعلام كله، فبنجرب من غيره.
+      if (result.error && /delivery_driver_received/i.test(result.error.message || '')) result = await runDayQuery(orderColumns.replace(',delivery_driver_received', ''))
+      if (result.error && /settled_by_user_id|closed_by_device_id/i.test(result.error.message || '')) result = await runDayQuery(orderColumns.replace(',settled_by_user_id', '').replace(',closed_by_device_id', ''))
     } else {
       result = await runOpenQuery(openColumns)
       if (result.error && /delivery_driver_received/i.test(result.error.message || '')) result = await runOpenQuery(openColumns.replace(',delivery_driver_received', ''))
-      setHistoryTruncated(previous => previous ? false : previous)
     }
+    setHistoryTruncated(previous => previous ? false : previous)
     if (result.error) { ordersFailedAtRef.current = Date.now(); reportLoadError('تعذر تحديث الأوردرات، واللي معروض ممكن يكون قديم.') }
     else {
       const orderRows = (result.data || []) as any[]
@@ -477,6 +473,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
       status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
+      created_by:String(o.created_by_user_id||''), settled_by:String(o.settled_by_user_id||''), closed_device:String(o.closed_by_device_id||''),
       table_id:o.table_id,delivery_driver_received:Boolean(o.delivery_driver_received),customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at
     } as PosOrder))
       // نفس البيانات؟ مفيش إعادة رسم خالص، فالأوردرات والطاولات مش بتتحرك من مكانها ولا الحقول بتتمسح.
@@ -484,7 +481,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setSelectedInvoice(old => old || (loaded[0] ? String(loaded[0].invoice) : ''))
       // الأصناف بتتجاب للملغي بس، لأن ده اللي بنستخدمها فيه (إخفاء الأوردر الملغي الفاضي).
       // مفيش أي قراءة أصناف لأوردرات مقفولة مدفوعة، وده اللي كان بيعلّق تاب الكل مع 300 أوردر.
-      if (wantsHistory) {
+      if (dayList) {
         const cancelledIds = loaded.filter(order => order.status === 'ملغية').map(order => order.id)
         if (cancelledIds.length) {
           const withItems = new Set<string>()
@@ -787,9 +784,32 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const invoiceTerm=invoiceSearch.trim().toUpperCase().replace(/^SH/,'')
   // أوردر ملغي من غير أصناف ومن غير فلوس مش بيتعرض: مفيش حاجة على الطاولة أصلًا.
   const isHiddenEmptyCancelled = (order: PosOrder) => order.status === 'ملغية' && !ordersWithItems.has(order.id) && Number(order.total) === 0
-  const allFilteredOrders = orders.filter(o=>!isHiddenEmptyCancelled(o)&&(orderTypeFilter==='الكل'||o.type===orderTypeFilter)&&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
+  const paymentMethodChoices = useMemo(() => {
+    const seen = new Set<string>()
+    for (const order of orders) for (const method of String(paymentMethodLabelsByOrder[order.id] || '').split(' + ')) if (method) seen.add(method)
+    return [...seen].sort()
+  }, [orders, paymentMethodLabelsByOrder])
+  const allFilteredOrders = orders.filter(o=>!isHiddenEmptyCancelled(o)
+    &&(orderTypeFilter==='الكل'||o.type===orderTypeFilter)
+    &&(cashierFilter==='الكل'||(cashierNames[o.settled_by||'']||'—')===cashierFilter)
+    &&(methodFilter==='الكل'||String(paymentMethodLabelsByOrder[o.id]||'').split(' + ').includes(methodFilter))
+    &&(discountFilter==='الكل'||(discountFilter==='فيها خصم' ? Number(o.discount)>0 : Number(o.discount)===0))
+    &&(statusFilter==='الكل'||o.status===statusFilter)
+    &&(!invoiceSearch||String(o.invoice).includes(invoiceTerm)||String(o.order).includes(invoiceTerm)))
   const allVisibleOrders = allFilteredOrders.slice(0, allVisibleRows)
   const allHiddenCount = Math.max(0, allFilteredOrders.length - allVisibleOrders.length)
+  useEffect(() => {
+    let stopped = false
+    const load = async () => {
+      if (!supabase) return
+      const map = await loadCashierNames(supabase)
+      if (stopped) return
+      setCashierNames(map)
+    }
+    void load()
+    return () => { stopped = true }
+  }, [])
+
   const selectInvoice = useCallback((invoice: string) => setSelectedInvoice(invoice), [])
   // اسم الطاولة لكل سطر بيتحسب مرة واحدة، فالسطر نفسه بياخد نص جاهز ومابيتأثرش بأي تحديث تاني.
   const tableLabelsByOrderId = useMemo(() => {
@@ -806,7 +826,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setAllVisibleRows(ROWS_PAGE_SIZE)
     // أي تغيير في الفلتر بيرجّع القايمة لأولها، مش بيسيب الشاشة تحت.
     allListRef.current?.scrollTo({ top: 0 })
-  }, [orderTypeFilter, invoiceSearch, allFrom, allTo, section])
+  }, [orderTypeFilter, invoiceSearch, cashierFilter, methodFilter, discountFilter, statusFilter, section])
   // الفاتورة المختارة لو برّه الصفحة المرسومة، بنوسّع الصفحة لحدها وبعدين ننزل عليها.
   // ده بيحصل مرة واحدة لما الاختيار يتغير، مش مع كل رسم، عشان القايمة ماترجعش لوحدها وانت بتنزل.
   const allFilteredRef = useRef(allFilteredOrders)
@@ -1287,7 +1307,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     printModernReceiptInBackground(selectedHallOrder.id, `طاولة ${selected.number} - ${selected.hallName}`)
     void loadOrders()
   }
-  // التصدير بياخد كل المدة المختارة من قاعدة البيانات، مش الصفحة اللي على الشاشة بس.
+  // التصدير بياخد يوم التشغيل المفتوح كله من قاعدة البيانات، مش الصفحة اللي على الشاشة بس.
   const exportOrders = async () => {
     if (!supabase) { reportLoadError('قاعدة البيانات غير متصلة.'); return }
     if (exportBusy) return
@@ -1295,17 +1315,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setExportBusy(true); setExportProgress(0); setLoadError(''); lastLoadErrorRef.current = ''
     try {
       const pageSize = 1000
-      const fromBound = isoBound(allFrom, 'start')
-      const toBound = isoBound(allTo, 'end')
-      type ExportRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; total: number; paid_amount: number; discount: number; status: string }
+      const exportDayId = openDayIdRef.current
+      if (!exportDayId) { reportLoadError('مفيش يوم تشغيل مفتوح، فمفيش حاجة تتصدّر.'); return }
+      type ExportRow = { id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; total: number; paid_amount: number; discount: number; status: string; settled_by_user_id: string | null }
       const collected: ExportRow[] = []
       let offset = 0
       // بنكمّل لحد ما السيرفر يرجّع صفحة فاضية، والمؤشر بيتحرك بعدد الصفوف اللي رجعت فعلًا،
       // فلو السيرفر بيرجّع أقل من الصفحة المطلوبة الملف ماينقصش من غير ما نعرف.
       for (let page = 0; page < 500; page += 1) {
-        let query = db.from('orders').select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,status')
-        if (fromBound) query = query.gte('created_at', fromBound)
-        if (toBound) query = query.lte('created_at', toBound)
+        const query = db.from('orders').select('id,invoice_number,order_number,order_type,created_at,total,paid_amount,discount,status,settled_by_user_id').eq('business_day_id', exportDayId)
         const chunk = await query.order('created_at', { ascending: true }).order('invoice_number', { ascending: true }).range(offset, offset + pageSize - 1)
         if (chunk.error) { reportLoadError('تعذر تجهيز ملف التصدير، جرب تاني.'); return }
         const rows = (chunk.data || []) as ExportRow[]
@@ -1326,6 +1344,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       const rowsToExport = collected.filter(order =>
         !(order.status === 'cancelled' && Number(order.total) === 0 && !withItems.has(order.id)) &&
         (orderTypeFilter === 'الكل' || typeLabel(order.order_type) === orderTypeFilter) &&
+        (cashierFilter === 'الكل' || (cashierNames[String(order.settled_by_user_id || '')] || '—') === cashierFilter) &&
+        (discountFilter === 'الكل' || (discountFilter === 'فيها خصم' ? Number(order.discount) > 0 : Number(order.discount) === 0)) &&
+        (statusFilter === 'الكل' || statusLabel(order.status) === statusFilter) &&
         (!invoiceTerm || String(order.invoice_number).includes(invoiceTerm) || String(order.order_number).includes(invoiceTerm)))
       const rows = [['التاريخ','رقم الفاتورة','رقم الطلب','النوع','الإجمالي','المدفوع','الخصم','الحالة'], ...rowsToExport.map(order => [new Date(order.created_at).toLocaleString('en-GB'), 'SH' + String(order.invoice_number), String(order.order_number), typeLabel(order.order_type), String(order.total), String(order.paid_amount), String(order.discount), statusLabel(order.status)])]
       const csv = '\uFEFF' + rows.map(row=>row.map(cell=>'"'+String(cell).replace(/"/g,'""')+'"').join(',')).join('\n')
@@ -1656,10 +1677,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <div className="all-orders-page">
               <section className="panel all-filter-panel">
                 <div className="all-filter-row">
-                  <label>من تاريخ<input type="date" value={allFrom} onChange={e=>setAllFrom(e.target.value)}/></label>
-                  <label>إلى تاريخ<input type="date" value={allTo} onChange={e=>setAllTo(e.target.value)}/></label>
                   <label>نوع الطلب<select value={orderTypeFilter} onChange={e=>setOrderTypeFilter(e.target.value)}><option>الكل</option><option>صالة</option><option>دليفري</option><option>تيك أواي</option></select></label>
-                  <label>اسم المطبخ<select defaultValue="الكل"><option>الكل</option></select></label>
+                  <label>كاشير التسوية<select value={cashierFilter} onChange={e=>setCashierFilter(e.target.value)}><option>الكل</option>{Object.entries(cashierNames).map(([id,name])=><option key={id} value={name||'—'}>{name||'—'}</option>)}</select></label>
+                  <label>طريقة الدفع<select value={methodFilter} onChange={e=>setMethodFilter(e.target.value)}><option>الكل</option>{paymentMethodChoices.map(method=><option key={method} value={method}>{method}</option>)}</select></label>
+                  <label>الخصم<select value={discountFilter} onChange={e=>setDiscountFilter(e.target.value)}><option>الكل</option><option>فيها خصم</option><option>من غير خصم</option></select></label>
+                  <label>الحالة<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option><option>ملغية</option></select></label>
                   
                   <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button>{canOpen('orders.export') && <button className="export-btn" onClick={()=>void exportOrders()} disabled={exportBusy}>{exportBusy ? `بيتصدّر... ${exportProgress}` : 'تصدير'}</button>}
                 </div>
@@ -1667,11 +1689,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <section className="panel all-invoices-panel">
                 <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
-                <div className="orders-table-wrap" ref={allListRef} onScroll={loadMoreAllRows}><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} onSelect={selectInvoice} />)}</tbody></table>{!allVisibleOrders.length && !loadError && <div className="empty-order-items">{lastSyncAt ? 'لا توجد فواتير في المدة المختارة' : 'جارٍ تحميل الفواتير...'}</div>}{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة — باقي الفواتير بتنزل لوحدها وانت بتنزل</span></div>}</div>
+                <div className="orders-table-wrap" ref={allListRef} onScroll={loadMoreAllRows}><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','كاشير التسوية','جهاز التسوية','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} settledName={cashierNames[o.settled_by || ''] || ''} onSelect={selectInvoice} />)}</tbody></table>{!allVisibleOrders.length && !loadError && <div className="empty-order-items">{lastSyncAt ? 'لا توجد فواتير في المدة المختارة' : 'جارٍ تحميل الفواتير...'}</div>}{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة — باقي الفواتير بتنزل لوحدها وانت بتنزل</span></div>}</div>
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('wallet');void collectSelectedOrder('wallet')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Smartphone/> محفظة إلكترونية</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void openCancelOrder(selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إلغاء الأوردر</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
-                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.variant_name ? item.product_name + ' - ' + item.variant_name : item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
+                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>حصّلها: {(selectedAllOrder && cashierNames[selectedAllOrder.settled_by || '']) || '—'}</span><span>جهاز التسوية: {(selectedAllOrder && selectedAllOrder.closed_device) || '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.variant_name ? item.product_name + ' - ' + item.variant_name : item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
                 <section className="panel all-movement-panel"><div className="all-movement-actions"><button disabled={!canOpen('orders.edit')} onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void openItemDialog('delete', selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !canOpen('orders.edit')}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void openItemDialog('transfer', selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>

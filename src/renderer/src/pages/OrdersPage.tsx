@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { loadCashierNames } from '../lib/cashierNames'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
@@ -9,7 +10,7 @@ import { showNotice } from '../lib/notices'
 
 type OrderKind = 'دليفري' | 'تيك أواي'
 type Order = {
-  id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; created_by_user_id?: string | null
+  id: string; invoice_number: number; order_number: number; order_type: string; created_at: string; created_by_user_id?: string | null; settled_by_user_id?: string | null; closed_by_device_id?: string | null
   subtotal:number; delivery_fee:number; total: number; paid_amount: number; discount: number; service_amount:number; tax_amount:number; status: string
   customer_name: string | null; customer_phone: string | null; customer_address: string | null; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number
 }
@@ -42,6 +43,7 @@ const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery,
     <td>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</td>
     <td>{order.customer_name || '—'}</td>
     <td>{cashierName || '—'}</td>
+    <td>{order.closed_by_device_id || '—'}</td>
     <td>{money(Number(order.total))}</td>
     <td>{money(Number(order.paid_amount))}</td>
     <td>{money(Math.max(0, Number(order.total) - Number(order.paid_amount)))}</td>
@@ -137,7 +139,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       setOrders([]); setSelectedId(''); setOrdersWithItems(new Set()); setLoading(true)
     }
     const result = await supabase.from('orders')
-      .select('id,invoice_number,order_number,order_type,created_at,created_by_user_id,subtotal,delivery_fee,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount')
+      .select('id,invoice_number,order_number,order_type,created_at,created_by_user_id,settled_by_user_id,closed_by_device_id,subtotal,delivery_fee,total,paid_amount,discount,service_amount,tax_amount,status,customer_name,customer_phone,customer_address,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount')
       .eq('business_day_id', openDay.data.id)
       .eq('order_type', kind === 'دليفري' ? 'delivery' : 'takeaway')
       .order('created_at', { ascending: false })
@@ -255,12 +257,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     let stopped = false
     const load = async () => {
       if (!supabase) return
-      const result = await supabase.from('app_users').select('id,display_name,username')
-      if (stopped || result.error) return
-      const map: Record<string, string> = {}
-      for (const row of (result.data || []) as { id: string; display_name: string | null; username: string | null }[]) {
-        map[String(row.id)] = String(row.display_name || row.username || '')
-      }
+      const map = await loadCashierNames(supabase)
+      if (stopped) return
       setCashierNames(map)
     }
     void load()
@@ -430,8 +428,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div></div>
       {/* رسالة واحدة للتحميل الفاشل مع زرار المحاولة، ورسالة تانية لأخطاء الإجراءات بس. */}
       {loadFailed && <p className="form-error">تعذر تحميل الفواتير. <button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()}>إعادة المحاولة</button></p>}
-      <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','الكاشير','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
-        {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} cashierName={cashierById[o.created_by_user_id || ''] || ''} onSelect={setSelectedId} />)}
+      <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','كاشير التسوية','جهاز التسوية','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+        {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} cashierName={cashierById[o.settled_by_user_id || ''] || ''} onSelect={setSelectedId} />)}
       </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة — الباقي بينزل لوحده وانت بتنزل</span></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !loadFailed && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
     <div className="kind-order-bottom">{selected ? (<>
