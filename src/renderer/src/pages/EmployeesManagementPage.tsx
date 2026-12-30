@@ -63,11 +63,12 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [attendanceSaving,setAttendanceSaving]=useState(false)
   // الخصومات وملخص الراتب للشهر المفتوح: كل الحساب في الدالة employee_month_summary،
   // فالشاشة ما بتحسبش بنفسها عشان الرقم ما يختلفش بين شاشة وتانية.
-  type SalarySummary={employee_id:string;employee_name:string;month_start:string;month_id:string;month_status:string;present_days:number;absent_days:number;leave_days_taken:number;paid_leave_allowance:number;required_days:number;worked_days:number;extra_days:number;short_days:number;extra_days_pay:number;short_days_deduction:number;overtime_minutes:number;shortage_minutes:number;base_salary:number;day_value:number;day_value_basis:string;overtime_pay:number;shortage_pay:number;money_deductions:number;time_deduction_days:number;time_deduction_value:number;net_before_deductions:number;net_salary:number}
-  type DeductionRow={id:string;kind:'money'|'time';amount:number;days:number;reason:string|null;created_at:string}
+  type SalarySummary={employee_id:string;employee_name:string;month_start:string;month_id:string;month_status:string;present_days:number;absent_days:number;leave_days_taken:number;paid_leave_allowance:number;required_days:number;worked_days:number;extra_days:number;short_days:number;extra_days_pay:number;short_days_deduction:number;overtime_minutes:number;shortage_minutes:number;base_salary:number;day_value:number;day_value_basis:string;overtime_pay:number;shortage_pay:number;money_deductions:number;time_deduction_days:number;time_deduction_value:number;money_incentives:number;time_incentive_days:number;time_incentive_value:number;total_incentives:number;net_before_deductions:number;net_salary:number}
+  type AdjustmentDirection='deduction'|'incentive'
+  type DeductionRow={id:string;kind:'money'|'time';direction:AdjustmentDirection;amount:number;days:number;reason:string|null;created_at:string}
   const [salarySummary,setSalarySummary]=useState<SalarySummary|null>(null)
   const [deductions,setDeductions]=useState<DeductionRow[]>([])
-  const [deductionForm,setDeductionForm]=useState<{kind:'money'|'time';amount:string;days:string;reason:string}>({kind:'money',amount:'',days:'0.5',reason:''})
+  const [deductionForm,setDeductionForm]=useState<{kind:'money'|'time';direction:AdjustmentDirection;amount:string;days:string;reason:string}>({kind:'money',direction:'deduction',amount:'',days:'0.5',reason:''})
   const [deductionSaving,setDeductionSaving]=useState(false)
   // أيام الإجازة المدفوعة للشهر المفتوح: أول شهر 3 وبعدها 4، وصاحب المحل بيعدّلها من هنا.
   const [monthAllowance,setMonthAllowance]=useState('0')
@@ -113,7 +114,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     const start=month+'-01'
     const summary=await supabase.rpc('employee_month_summary',{p_employee_id:employeeId,p_month_start:start})
     if(summary.error){setSalarySummary(null)}else{setSalarySummary((summary.data||null) as SalarySummary|null)}
-    const rows=await supabase.from('employee_deductions').select('id,kind,amount,days,reason,created_at').eq('employee_id',employeeId).order('created_at',{ascending:false})
+    const rows=await supabase.from('employee_deductions').select('id,kind,direction,amount,days,reason,created_at').eq('employee_id',employeeId).order('created_at',{ascending:false})
     setDeductions(rows.error?[]:((rows.data||[]) as DeductionRow[]))
   }
   const saveMonthAllowance=async()=>{
@@ -128,14 +129,16 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const addDeduction=async()=>{
     if(!supabase||!reportEmployee||!reportMonthRecord||deductionSaving)return
     const kind=deductionForm.kind
+    const direction=deductionForm.direction
+    const word=direction==='incentive'?'الحافز':'الخصم'
     const amount=Number(deductionForm.amount||0)
     const days=Number(deductionForm.days||0)
-    if(kind==='money'&&!(amount>0)){setReportError('اكتب مبلغ الخصم.');return}
-    if(kind==='time'&&!(days>0)){setReportError('حدد أيام أو جزء اليوم اللي هيتخصم.');return}
+    if(kind==='money'&&!(amount>0)){setReportError('اكتب مبلغ '+word+'.');return}
+    if(kind==='time'&&!(days>0)){setReportError('حدد أيام أو جزء اليوم اللي هيتحسب '+word+'.');return}
     setDeductionSaving(true);setReportError('')
-    const inserted=await supabase.from('employee_deductions').insert({restaurant_id:restaurantId,employee_id:reportEmployee.id,attendance_month_id:reportMonthRecord.id,kind,amount:kind==='money'?amount:0,days:kind==='time'?days:0,reason:deductionForm.reason.trim()||null})
+    const inserted=await supabase.from('employee_deductions').insert({restaurant_id:restaurantId,employee_id:reportEmployee.id,attendance_month_id:reportMonthRecord.id,kind,direction,amount:kind==='money'?amount:0,days:kind==='time'?days:0,reason:deductionForm.reason.trim()||null})
     if(inserted.error)setReportError(describeDbError(inserted.error,'تعذر تنفيذ العملية'))
-    else{setDeductionForm({kind:'money',amount:'',days:'0.5',reason:''});await loadPayroll(reportEmployee.id,reportMonth)}
+    else{setDeductionForm({kind:'money',direction:'deduction',amount:'',days:'0.5',reason:''});await loadPayroll(reportEmployee.id,reportMonth)}
     setDeductionSaving(false)
   }
   const removeDeduction=async(row:DeductionRow)=>{
@@ -307,19 +310,20 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       </div>}
       {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{audit.old_values.check_in_at?attendanceTime(String(audit.old_values.check_in_at)):'—'} / {audit.old_values.check_out_at?attendanceTime(String(audit.old_values.check_out_at)):'—'}</td><td>{audit.new_values.check_in_at?attendanceTime(String(audit.new_values.check_in_at)):'—'} / {audit.new_values.check_out_at?attendanceTime(String(audit.new_values.check_out_at)):'—'}</td></tr>)}</tbody></table></div></div>}
       {salarySummary&&<div className="employees-payroll-panel">
-        <h3>خصومات الشهر</h3>
+        <h3>خصومات وحوافز الشهر</h3>
         <div className="employees-form-grid">
-          <label className="employee-field">النوع<select value={deductionForm.kind} onChange={e=>setDeductionForm(s=>({...s,kind:e.target.value as 'money'|'time'}))}><option value="money">خصم مبلغ</option><option value="time">خصم وقت</option></select></label>
+          <label className="employee-field">التعديل<select value={deductionForm.direction} onChange={e=>setDeductionForm(s=>({...s,direction:e.target.value as AdjustmentDirection}))}><option value="deduction">خصم</option><option value="incentive">حافز</option></select></label>
+          <label className="employee-field">النوع<select value={deductionForm.kind} onChange={e=>setDeductionForm(s=>({...s,kind:e.target.value as 'money'|'time'}))}><option value="money">{deductionForm.direction==='incentive'?'حافز مبلغ':'خصم مبلغ'}</option><option value="time">{deductionForm.direction==='incentive'?'حافز وقت':'خصم وقت'}</option></select></label>
           {deductionForm.kind==='money'
             ?<label className="employee-field">المبلغ<input type="text" inputMode="decimal" value={deductionForm.amount} onChange={e=>setDeductionForm(s=>({...s,amount:e.target.value}))}/></label>
             :<label className="employee-field">المدة<select value={deductionForm.days} onChange={e=>setDeductionForm(s=>({...s,days:e.target.value}))}><option value="0.25">ربع يوم</option><option value="0.5">نص يوم</option><option value="1">يوم</option><option value="2">يومين</option><option value="3">3 أيام</option></select></label>}
           <label className="employee-field">السبب<input value={deductionForm.reason} onChange={e=>setDeductionForm(s=>({...s,reason:e.target.value}))} placeholder="اختياري"/></label>
         </div>
-        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void addDeduction()} disabled={deductionSaving||!reportMonthRecord||!canOpen('employees.salary.edit')}>{deductionSaving?'جارٍ الحفظ...':'تسجيل الخصم'}</button></div>
-        {deductions.length>0&&<div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>النوع</th><th>القيمة</th><th>السبب</th><th>حذف</th></tr></thead><tbody>
-          {deductions.map(row=><tr key={row.id}><td>{new Date(row.created_at).toLocaleDateString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{row.kind==='money'?'مبلغ':'وقت'}</td><td>{row.kind==='money'?Number(row.amount).toFixed(2)+' ج.م':Number(row.days)+' يوم'+(salarySummary?` (${(Number(row.days)*salarySummary.day_value).toFixed(2)} ج.م)`:'' )}</td><td>{row.reason||'—'}</td><td><button onClick={()=>void removeDeduction(row)} disabled={!canOpen('employees.salary.edit')}>حذف</button></td></tr>)}
+        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void addDeduction()} disabled={deductionSaving||!reportMonthRecord||!canOpen('employees.salary.edit')}>{deductionSaving?'جارٍ الحفظ...':(deductionForm.direction==='incentive'?'تسجيل الحافز':'تسجيل الخصم')}</button></div>
+        {deductions.length>0&&<div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>التعديل</th><th>النوع</th><th>القيمة</th><th>السبب</th><th>حذف</th></tr></thead><tbody>
+          {deductions.map(row=><tr key={row.id}><td>{new Date(row.created_at).toLocaleDateString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{row.direction==='incentive'?'حافز':'خصم'}</td><td>{row.kind==='money'?'مبلغ':'وقت'}</td><td>{row.kind==='money'?Number(row.amount).toFixed(2)+' ج.م':Number(row.days)+' يوم'+(salarySummary?` (${(Number(row.days)*salarySummary.day_value).toFixed(2)} ج.م)`:'' )}</td><td>{row.reason||'—'}</td><td><button onClick={()=>void removeDeduction(row)} disabled={!canOpen('employees.salary.edit')}>حذف</button></td></tr>)}
         </tbody></table></div>}
-        {!deductions.length&&<p className="employees-empty">مفيش خصومات مسجلة على الشهر ده.</p>}
+        {!deductions.length&&<p className="employees-empty">مفيش خصومات أو حوافز مسجلة على الشهر ده.</p>}
       </div>}
       {salarySummary&&<div className="employees-payroll-panel">
         <h3>راتب الشهر</h3>
@@ -332,6 +336,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
           <span>أيام نقص (بتتخصم)</span><b>{salarySummary.short_days} يوم · {Number(salarySummary.short_days_deduction).toFixed(2)} ج.م</b>
           <span>قيمة الأوفر / العجز</span><b>{Number(salarySummary.overtime_pay).toFixed(2)} / {Number(salarySummary.shortage_pay).toFixed(2)} ج.م</b>
           <span>خصومات مبلغ / وقت</span><b>{Number(salarySummary.money_deductions).toFixed(2)} / {Number(salarySummary.time_deduction_value).toFixed(2)} ج.م</b>
+          <span>حوافز مبلغ / وقت</span><b>{Number(salarySummary.money_incentives).toFixed(2)} / {Number(salarySummary.time_incentive_value).toFixed(2)} ج.م · إجمالي {Number(salarySummary.total_incentives).toFixed(2)} ج.م</b>
           <span><strong>صافي الراتب</strong></span><b><strong>{Number(salarySummary.net_salary).toFixed(2)} ج.م</strong></b>
         </div>
       </div>}
