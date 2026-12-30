@@ -19,7 +19,7 @@ import { isMainDevice } from '../lib/deviceRole'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string; cancel_review_status?: string | null; cancel_requested_at?: string | null; cancel_reason?: string | null }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string; cancel_review_status?: string | null; cancel_requested_at?: string | null; cancel_reason?: string | null; discount?: number | null }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number; commissionTotal: number }
 type ArchivedDriverSettlement = { dayDate: string; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
@@ -46,7 +46,7 @@ const describeLoadError = (error: { message?: string } | null | undefined) => {
 }
 
 type BusinessDay = { id: string; business_date: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
-type Totals = { all: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
+type Totals = { all: number; discounts: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
 
 // حالات الصنف اللي معناها إن الأكل اتعمل في المطبخ، فخاماته بتتحرق لو الأوردر اتلغى.
 const madeKdsStatuses = ['preparing', 'ready', 'delivered']
@@ -264,7 +264,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }
 
   const report = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
+    const totals: Totals = { all: 0, discounts: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -280,6 +280,9 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     for (const order of orders) {
       const orderTotal = Math.max(0, Number(order.total || 0))
       totals.all += orderTotal
+      // خصم الفاتورة (وقت الأوردر أو وقت السداد): بيتجمع في رقم واحد في الإيراد
+      // اليومي، من نفس العمود اللي شاشة الأوردرات بتعرضه.
+      totals.discounts += Math.max(0, Number(order.discount || 0))
       if (order.order_type === 'dine_in') totals.dineIn += orderTotal
       else if (order.order_type === 'takeaway') totals.takeaway += orderTotal
       else if (order.order_type === 'delivery') totals.delivery += orderTotal
@@ -369,7 +372,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }), [historyDays])
 
   const historyReport = useMemo(() => {
-    const totals: Totals = { all: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
+    const totals: Totals = { all: 0, discounts: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
     const productById = new Map(products.map(p => [p.id, p]))
     const categoryById = new Map(categories.map(c => [c.id, c]))
     const weightsByOrder = new Map<string, Map<string, number>>()
@@ -384,6 +387,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const partitionAmounts = new Map<string, number>()
     for (const order of historyOrders) {
       const total = Math.max(0, Number(order.total || 0)); totals.all += total
+      totals.discounts += Math.max(0, Number(order.discount || 0))
       if (order.order_type === 'dine_in') totals.dineIn += total
       else if (order.order_type === 'takeaway') totals.takeaway += total
       else if (order.order_type === 'delivery') totals.delivery += total
@@ -1015,7 +1019,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
     const tablesResult = await supabase.from('tables').select('id,label,hall_id')
     const tableRows = (tablesResult.error ? [] : (tablesResult.data || [])) as { id: string; label: string; hall_id: string | null }[]
-    const tables = tableRows.filter(table => table.hall_id && myHalls.has(table.hall_id)).map(table => {
+    // نفس قاعدة شاشة الطاولات: الجهاز اللي مفيش صالة متعلمة عليه مسؤول عن كل
+    // الطاولات (زي ما الشاشة بتعرضها له)، والجهاز اللي عليه صالات بيشوف صالاته بس.
+    const myTables = myHalls.size ? tableRows.filter(table => table.hall_id && myHalls.has(table.hall_id)) : tableRows
+    const tables = myTables.map(table => {
       const own = rows.filter(row => row.table_id === table.id)
       return { label: String(table.label || ''), count: own.length, total: own.reduce((sum, row) => sum + Number(row.total || 0), 0) }
     })
@@ -1067,6 +1074,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(report.totals.bank)}</b></article>
         {report.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(report.totals.other)}</b></article>}
         <article><span><Bike size={18}/> إجمالي عمولات الدليفري</span><b>{money(deliveryCommissionTotal)}</b></article>
+        <article><span><CreditCard size={18}/> إجمالي الخصومات على الفواتير</span><b>{money(report.totals.discounts)}</b><small>مجموع خصم كل فاتورة في يوم التشغيل ده</small></article>
       </section>
       {drawerCard}
       <section className="daily-revenue-cards">
@@ -1257,7 +1265,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         {deviceSales.loading ? <p className="daily-revenue-empty">جارٍ الحساب...</p> : <>
           <div className="daily-revenue-cards">
             <article><span><Wallet size={18}/> فواتير قفلها الجهاز ده</span><b>{deviceSales.count}</b></article>
-            <article><span><Wallet size={18}/> إجمالي اللي قفله</span><b>{money(deviceSales.total)}</b></article>
+            <article><span><Wallet size={18}/> إجمالي اللي قفله (بعد الخصم)</span><b>{money(deviceSales.total)}</b><small>صافي الإجماليات بعد خصم كل فاتورة</small></article>
             <article><span><CreditCard size={18}/> خصومات على فواتير الجهاز</span><b>{money(deviceSales.discounts)}</b></article>
             <article><span><Laptop size={18}/> طاولات مسؤولة عنك</span><b>{deviceSales.tables.length}</b></article>
           </div>

@@ -1038,9 +1038,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const change = Number((received-due).toFixed(2))
     const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',order.id)
     if (update.error) { setHallActionError(describeDbError(update.error, 'تعذر تنفيذ العملية')); return }
+    // خصم غطّى الفاتورة كلها: مفيش سداد، فالسداد مش هيسجّل الجهاز. بنسجّله هنا
+    // عشان الفاتورة تتحسب على الجهاز اللي قفلها زي أي فاتورة تانية.
+    if (due === 0 && deviceIdRef.current) {
+      const stamp = await supabase.rpc('mark_order_closed_by_device', { p_order_id: order.id, p_device_id: deviceIdRef.current })
+      if (stamp.error) setHallActionError('الخصم اتسجل، لكن تعذر تسجيل الجهاز على الفاتورة: ' + describeDbError(stamp.error, 'تعذر تنفيذ العملية'))
+    }
     if (due > 0) {
       const methodLabel = paymentMethodLabels[hallPaymentMethod]
-      const payment = await supabase.rpc('add_order_payment',{p_order_id:order.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+      const payment = await supabase.rpc('add_order_payment',{p_order_id:order.id,p_amount:due,p_method:hallPaymentMethod,p_device_id: deviceIdRef.current || undefined,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
       if (payment.error) {
         // الخصم كان اتكتب على الأوردر قبل السداد؛ لو السداد فشل بنرجعه عشان مايتحسبش مرتين لو الكاشير جرب تاني.
         const revert = await supabase.from('orders').update({discount:existingDiscount,total:gross,updated_at:new Date().toISOString()}).eq('id',order.id)
