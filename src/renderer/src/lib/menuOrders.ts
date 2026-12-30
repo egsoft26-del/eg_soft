@@ -66,6 +66,19 @@ const params = async () => {
   return { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_machine_id: await currentMachineId() }
 }
 
+// بصّة من غير ما ناخد الطلب: التنبيه الصوتي بيرن من أي شاشة، والطلب بيفضل على
+// اللوحة لحد ما الكاشير ياخده من شاشة الطاولات.
+export const peekMenuOrders = async (): Promise<{ ok: boolean; pending: number; latestId: string; latestAt: string }> => {
+  const config = readSyncConfig()
+  if (!syncRegistered(config)) return { ok: false, pending: 0, latestId: '', latestAt: '' }
+  try {
+    const result = await syncRpc('menu_order_peek', await params())
+    if (!result.ok) return { ok: false, pending: 0, latestId: '', latestAt: '' }
+    const body = (result.data || {}) as Record<string, unknown>
+    return { ok: true, pending: num(body.pending_count), latestId: text(body.latest_id), latestAt: text(body.latest_at) }
+  } catch { return { ok: false, pending: 0, latestId: '', latestAt: '' } }
+}
+
 export const claimNextMenuOrder = async (): Promise<MenuClaimResult> => {
   const config = readSyncConfig()
   if (!syncRegistered(config)) return { ok: false, order: null, pending: 0, blocked: 'unlinked', message: 'الفرع لسه مش مربوط بحساب صاحب المطعم.' }

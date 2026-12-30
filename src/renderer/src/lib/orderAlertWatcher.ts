@@ -9,6 +9,8 @@
 // عشان كده التنبيه بقى دالة واحدة (noteMenuOrderArrived) بينادي عليها الاتنين،
 // وعلامة «شفت» بتتحفظ على الجهاز بنفس المعرّف، فمفيش تنبيه مكرر لنفس الطلب.
 import { startDeviceMenuInboxPoll, type DeviceMenuOrderRow } from './menuOrderInbox'
+import { peekMenuOrders } from './menuOrders'
+import { isMainDevice } from './deviceRole'
 import { playOrderAlert, readOrderTone } from './orderAlert'
 
 const SEEN_KEY = 'egsoft.orderAlert.seen'
@@ -153,5 +155,19 @@ export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
     writeStatus()
   }
   const stop = startDeviceMenuInboxPoll(deviceId, () => { /* شاشة الطاولات بتعرض الطلب بنفسها */ }, handleRows)
-  return () => { stop() }
+  // الرئيسي كمان بيسأل اللوحة سؤال قراءة بس (من غير ما ياخد الطلب): الطلبات بتوصل
+  // من شاشة الطاولات، ولو الكاشير واقف على شاشة تانية التنبيه كان بيسكت. كده بيرن
+  // من أي شاشة، والطلب بيفضل مستني على اللوحة لحد ما حد ياخده.
+  let peekTimer = 0
+  const stopPeek = () => { if (peekTimer) { window.clearInterval(peekTimer); peekTimer = 0 } }
+  if (isMainDevice()) {
+    const peek = async () => {
+      const result = await peekMenuOrders()
+      if (!result.ok || !result.latestId) return
+      noteMenuOrderArrived({ id: result.latestId }, 'board')
+    }
+    void peek()
+    peekTimer = window.setInterval(() => { void peek() }, 3000)
+  }
+  return () => { stop(); stopPeek() }
 }
