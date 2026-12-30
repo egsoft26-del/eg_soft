@@ -569,6 +569,60 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       partitionRows + '</tbody></table><h2>إقفال الطيارين</h2>' + (driverRows || '<p>لا توجد أوردرات مستلمة بواسطة الطيارين بدون سداد.</p>') + '<h2>تفاصيل الأوردرات</h2>' + (orderRows || '<p>لا توجد أوردرات.</p>') + '</body></html>'
   }
 
+  // تقرير الفترة: نفس أرقام تاب الإيراد اليومي للفترة المختارة، بشكل ورقة تقرير.
+  const buildRangeReportHtml = () => {
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    } as Record<string, string>)[char] || char)
+    const from = rangeFrom || businessDay?.business_date || ''
+    const to = rangeTo || from
+    const box = (label: string, value: string) => '<div class="box">' + escapeHtml(label) + '<b>' + escapeHtml(value) + '</b></div>'
+    const row = (label: string, value: string) => '<tr><td>' + escapeHtml(label) + '</td><td>' + escapeHtml(value) + '</td></tr>'
+    const discountRows = deviceDiscounts.rows.map(item => row(item.device, money(item.discount))).join('')
+    const partitionRows = report.partitionRows.map(item => row(item.name, money(item.amount))).join('')
+    return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>تقرير الإيراد</title><style>' +
+      'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:22px;margin:0 0 6px}' +
+      '.meta{text-align:center;color:#555;margin-bottom:18px}h2{font-size:15px;margin:18px 0 8px;border-bottom:1px solid #ccd;padding-bottom:4px}' +
+      '.summary{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.box{border:1px solid #ccd;border-radius:6px;padding:8px 12px;min-width:150px}' +
+      '.box b{display:block;font-size:15px;margin-top:4px}table{width:100%;border-collapse:collapse;margin:6px 0}' +
+      'th,td{border:1px solid #ccd;padding:5px 8px;text-align:right}th{background:#f1f4f9}</style></head><body>' +
+      '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1>' +
+      '<div class="meta">تقرير الإيراد · الفترة: ' + escapeHtml(formatBusinessDate(from)) + (to !== from ? ' — ' + escapeHtml(formatBusinessDate(to)) : '') +
+      ' · طُبع: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
+      '<div class="summary">' +
+        box('إجمالي المبيعات', money(report.totals.all)) +
+        box('عدد الطلبات', String(report.orderCount)) +
+        box('إجمالي الخصومات', money(report.totals.discounts)) +
+        box('عمولات الدليفري', money(deliveryCommissionTotal)) +
+      '</div>' +
+      '<h2>المحصل حسب طريقة الدفع</h2><table><tbody>' +
+        row('نقدي', money(report.totals.cash)) + row('بطاقة / فيزا', money(report.totals.visa)) +
+        row('فودافون كاش / محفظة', money(report.totals.wallet)) + row('إنستا باي', money(report.totals.instapay)) +
+        row('تحويل بنكي', money(report.totals.bank)) + row('طرق أخرى', money(report.totals.other)) +
+      '</tbody></table>' +
+      '<h2>المبيعات حسب النوع</h2><table><tbody>' +
+        row('الصالة', money(report.totals.dineIn)) + row('تيكاوي', money(report.totals.takeaway)) + row('دليفري', money(report.totals.delivery)) +
+      '</tbody></table>' +
+      (partitionRows ? '<h2>المبيعات حسب البارتشن</h2><table><tbody>' + partitionRows + '</tbody></table>' : '') +
+      '<h2>المشتريات</h2><table><tbody>' +
+        row('مشتريات خامات', money(purchases.raw)) + row('مشتريات غير خامات', money(purchases.other)) +
+        row('إجمالي المشتريات', money(purchases.total)) + row('مصروف من الدرج', money(purchases.cashOut)) +
+      '</tbody></table>' +
+      '<h2>خصومات الفواتير على الأجهزة</h2><table><thead><tr><th>الجهاز</th><th>إجمالي الخصم</th></tr></thead><tbody>' +
+        (discountRows || row('مفيش خصومات في الفترة', '0.00')) + '</tbody></table>' +
+      '<h2>مبيعات الجهاز ده</h2><table><tbody>' +
+        row('الجهاز', deviceSales.deviceLabel || '—') + row('فواتير قفلها', String(deviceSales.count)) +
+        row('إجمالي اللي قفله (بعد الخصم)', money(deviceSales.total)) + row('خصومات على فواتيره', money(deviceSales.discounts)) +
+        row('طاولات مسؤولة عنه', String(deviceSales.tables.length)) +
+      '</tbody></table>' +
+      '</body></html>'
+  }
+
+  const printRangeReport = async () => {
+    const result = await window.egsoft.printDocument(buildRangeReportHtml())
+    if (!result.ok) setError(result.message)
+  }
+
   const printClosingReport = async () => {
     const result = await window.egsoft.printDocument(buildClosingHtml())
     if (!result.ok) setError(result.message)
@@ -1096,6 +1150,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <label className="daily-revenue-range">إلى <input type="date" value={rangeTo} onChange={event => setRangeTo(event.target.value)}/></label>
         <button type="button" onClick={() => void load(rangeFrom || undefined, rangeTo || undefined)}>تطبيق الفترة</button>
         <button type="button" onClick={() => void load(businessDay?.business_date, businessDay?.business_date)}>اليوم الحالي</button>
+        <button type="button" onClick={() => void printRangeReport()}><Printer size={15}/> طباعة تقرير الفترة</button>
         <span className="daily-revenue-session-label">الفترة: {formatBusinessDate(rangeFrom || businessDay?.business_date)}{rangeTo && rangeTo !== rangeFrom ? ' — ' + formatBusinessDate(rangeTo) : ''}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
     </header>
     {error && <div className="daily-revenue-alert">{error}</div>}
