@@ -1,6 +1,6 @@
 import { app, BrowserWindow } from 'electron'
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, chmodSync, rmSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, chmodSync, rmSync, renameSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import crypto from 'node:crypto'
 import { randomBytes } from 'node:crypto'
@@ -67,7 +67,7 @@ const REPAIR_MIGRATIONS = ['06-licence.sql', '07-business-day-date.sql', '08-sho
 const CORE_MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql']
 // ترحيلات فشلت في التشغيل ده: بتتسجل، والبرنامج بيكمّل من غيرها.
 const failedMigrations: string[] = []
-const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql', '07-business-day-date.sql', '08-shop-screens.sql', '09-owner-recovery.sql', '10-security.sql', '11-reception-sections.sql', '12-ready-announcement.sql', '13-close-day-blockers.sql', '14-licence-dates.sql', '15-release-order-item-stock.sql', '16-menu-order-contacts.sql', '17-order-cancel-actor.sql', '17-prepared-items.sql', '18-device-halls.sql', '19-device-channels.sql', '20-wifi-slices.sql', '21-one-material-list.sql', '22-wifi-pause.sql', '23-attendance-real-date.sql', '24-purchases-kind.sql', '25-employee-deductions.sql', '26-product-sku.sql', '27-permission-defaults.sql', '28-employee-adjustments.sql', '30-supply-vs-purchases.sql', '31-employee-month-ensure.sql', '32-attendance-window.sql', '33-device-sales.sql', '34-device-close-stamp.sql']
+const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql', '07-business-day-date.sql', '08-shop-screens.sql', '09-owner-recovery.sql', '10-security.sql', '11-reception-sections.sql', '12-ready-announcement.sql', '13-close-day-blockers.sql', '14-licence-dates.sql', '15-release-order-item-stock.sql', '16-menu-order-contacts.sql', '17-order-cancel-actor.sql', '17-prepared-items.sql', '18-device-halls.sql', '19-device-channels.sql', '20-wifi-slices.sql', '21-one-material-list.sql', '22-wifi-pause.sql', '23-attendance-real-date.sql', '24-purchases-kind.sql', '25-employee-deductions.sql', '26-product-sku.sql', '27-permission-defaults.sql', '28-employee-adjustments.sql', '30-supply-vs-purchases.sql', '31-employee-month-ensure.sql', '32-attendance-window.sql', '33-device-sales.sql', '34-device-close-stamp.sql', '35-shared-links.sql']
 
 // 5 محاولات بفواصل متزايدة في حدود دقيقة وربع: الشاشة بتفضل على «بنشغّل قاعدة البيانات»
 // لحد ما كل المحاولات تخلص، ومفيش أي ضغطة من الكاشير في النص.
@@ -578,6 +578,14 @@ const prepareDatabase = async (remainingMs: number) => {
   }
 
   if (failedMigrations.length) log('migrations failed this start: ' + failedMigrations.join(', '))
+
+  // ملف SQL موجود في المجلد ومش في القائمة = جدول أو عمود مش هيتعمل أبدًا. ده اللي
+  // خلّى جدول الروابط المشتركة (35) ما يوصلش لجهاز صاحب المحل، فبنقوله في السجل.
+  try {
+    const listed = new Set(MIGRATIONS)
+    const unlisted = readdirSync(join(backendRoot(), 'sql')).filter(name => name.endsWith('.sql') && !listed.has(name))
+    if (unlisted.length) log('SQL files not in MIGRATIONS (will never run): ' + unlisted.join(', '))
+  } catch { /* قراءة المجلد مش شرط */ }
 
   // بعد الترحيل: بنطابق قاعدة الجهاز مع السكيما الحالية عمود بعمود.
   // الإصلاح مش إجباري: لو فشل بنسجله ونكمّل، والشاشات بتقول إن العمود ناقص بدل ما البرنامج يقف.

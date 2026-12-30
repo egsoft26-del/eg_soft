@@ -12,6 +12,8 @@ import { licenceBlocksOrders, licenceMessage } from './lib/licence'
 import { unlockOrderAudio } from './lib/orderAlert'
 import { startOrderAlertWatcher } from './lib/orderAlertWatcher'
 import { currentDevice } from './lib/deviceHalls'
+import { isMainDevice } from './lib/deviceRole'
+import { resolveComplaintUrl } from './lib/branchSync'
 import LinkBanner from './components/LinkBanner'
 import DeviceOrderRelay from './components/DeviceOrderRelay'
 import WifiSliceTicker from './components/WifiSliceTicker'
@@ -116,6 +118,9 @@ export default function App() {
     void currentDevice().then(device => {
       if (cancelled || !device.deviceId) return
       stop = startOrderAlertWatcher(device.deviceId)
+      // رابط الشكوى بيتحل مرة عند فتح البرنامج على الرئيسي: بيتحفظ في قاعدة البرنامج
+      // المشتركة، فالجهاز الفرعي بيطبع كود الشكوى من غير ما يستنى الرئيسي يطبع فاتورة.
+      if (isMainDevice()) void resolveComplaintUrl()
     })
     return () => { cancelled = true; if (stop) stop() }
   }, [])
