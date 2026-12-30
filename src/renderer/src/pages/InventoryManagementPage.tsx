@@ -43,6 +43,9 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [restaurantName, setRestaurantName] = useState('')
   const [businessDays, setBusinessDays] = useState<BusinessDay[]>([])
   const [currentBusinessDayId, setCurrentBusinessDayId] = useState('')
+  // يوم التشغيل المفتوح: تاريخ الطلبيات والمشتريات بييجي منه، مش من تاريخ يختاره المستخدم.
+  const currentBusinessDay = businessDays.find(day => day.id === currentBusinessDayId) || null
+  const currentBusinessDate = String(currentBusinessDay?.business_date || '').slice(0, 10)
   const [selectedBusinessDayId, setSelectedBusinessDayId] = useState('')
   const [tab, setTab] = useState<'stock' | 'orders' | 'purchases' | 'stocktake' | 'waste' | 'movements' | 'shortages' | 'prepared'>('stock')
   const [search, setSearch] = useState('')
@@ -62,7 +65,6 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   const [orderReceiveNow, setOrderReceiveNow] = useState(true)
   // تاريخ القاهرة مش UTC: الساعة 1 بعد منتصف الليل في مصر لسه يوم جديد، وUTC لسه امبارح.
   const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
-  const [orderDate, setOrderDate] = useState(cairoToday())
   const [orderNotes, setOrderNotes] = useState('')
   const [orderLines, setOrderLines] = useState<PurchaseLine[]>([emptyLine()])
   const [printMode, setPrintMode] = useState<'stock' | 'order' | 'shortages' | 'movements' | 'waste' | 'stocktake' | null>(null)
@@ -191,11 +193,10 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   // مشتريات النهارده: الأوامر المستلمة اللي تاريخها النهارده (تاريخ القاهرة)، عشان صاحب المحل
   // يشوف إجمالي اللي اتصرف على المشتريات في نفس اليوم من غير ما يحسبها بنفسه.
   const todayPurchases = useMemo(() => {
-    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
     return orders
-      .filter(order => order.status === 'received' && String(order.order_date).slice(0, 10) === today)
+      .filter(order => order.status === 'received' && String(order.order_date).slice(0, 10) === currentBusinessDate)
       .reduce((sum, order) => sum + (order.purchase_order_items || []).reduce((lineSum, line) => lineSum + Number(line.quantity || 0) * Number(line.unit_cost || 0), 0), 0)
-  }, [orders])
+  }, [orders, currentBusinessDate])
   const lowStockCount = shortageItems.length
   const dayMovements = useMemo(() => movements.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [movements, selectedBusinessDayId])
   const dayWasteRecords = useMemo(() => wasteRecords.filter(m => !!selectedBusinessDayId && m.business_day_id === selectedBusinessDayId), [wasteRecords, selectedBusinessDayId])
@@ -285,7 +286,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
   }
 
   const resetOrder = () => {
-    setOrderEditor(false); setOrderDate(cairoToday()); setOrderNotes(''); setOrderLines([emptyLine()]); setOrderKind('raw'); setOrderReceiveNow(true)
+    setOrderEditor(false); setOrderNotes(''); setOrderLines([emptyLine()]); setOrderKind('raw'); setOrderReceiveNow(true)
   }
   // receiveNow: تسجيل ووارد في خطوة واحدة — المستخدم بيسجل الشراء ويستلمه على طول،
   // بدل مسودة وبعدها استلام. غير الخامة بتتسجل مصروف بس من غير أي حركة مخزون.
@@ -327,7 +328,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       }
       createdIds.set(index, created.data.id)
     }
-    const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: orderDate, status: 'draft', kind: orderKind, notes: orderNotes.trim() || null }).select('id').single()
+    const header = await supabase.from('purchase_orders').insert({ restaurant_id: restaurantId, order_date: currentBusinessDate, status: 'draft', kind: orderKind, notes: orderNotes.trim() || null }).select('id').single()
     if (header.error || !header.data) { setError('تعذر إنشاء الطلبية: ' + describeDbError(header.error, 'خطأ غير معروف')); setBusy(false); return }
     const lines = await supabase.from('purchase_order_items').insert(orderLines.map((l, index) => ({
       purchase_order_id: header.data.id,
@@ -535,7 +536,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       <button className={tab === 'movements' ? 'active' : ''} disabled={!canOpen('inventory.movements.view')} onClick={() => setTab('movements')}><RefreshCw size={16}/> حركة المخزن</button>
     </nav>
 
-    {tab === 'purchases' ? <PurchasesPanel restaurantId={restaurantId} branchId={branchId} businessDayId={currentBusinessDayId} items={items} canOpen={canOpen} onSaved={load} /> : tab === 'stock' ? <section className="inventory-panel inventory-no-print">
+    {tab === 'purchases' ? <PurchasesPanel restaurantId={restaurantId} branchId={branchId} businessDayId={currentBusinessDayId} businessDate={currentBusinessDate} items={items} canOpen={canOpen} onSaved={load} /> : tab === 'stock' ? <section className="inventory-panel inventory-no-print">
       <div className="inventory-panel-head"><div><h2>أصناف المخزن</h2><p>الرصيد الحالي محسوب من جميع حركات المخزن المسجلة.</p></div><div className="inventory-toolbar"><label className="inventory-search"><Search size={15}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث عن صنف..."/></label><button className="inventory-secondary" disabled={!canOpen('inventory.print')} onClick={() => setPrintMode('stock')}><Printer size={15}/> طباعة الكشف</button><button className="inventory-secondary" disabled={!canOpen('inventory.print')} onClick={() => { setPdfExport(true); setPrintMode('stock') }}><Printer size={15}/> تصدير PDF</button></div></div>
       {itemEditor && <div className="inventory-form">
         <div className="inventory-form-title"><b>{editingItem ? 'تعديل صنف مخزني' : 'إضافة صنف جديد للمخزن'}</b><button onClick={resetItemForm}><X size={16}/></button></div>
@@ -566,7 +567,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
         <div className="inventory-form-title"><b>تسجيل مشترى جديد</b><button onClick={resetOrder}><X size={16}/></button></div>
         <div className="inventory-form-grid">
 
-          <label>تاريخ الطلبية<input type="date" value={orderDate} onChange={e => setOrderDate(e.target.value)}/></label>
+          <span className="inventory-fixed-date">تاريخ الطلبية: يوم التشغيل {currentBusinessDate || '—'}</span>
           <label className="wide">ملاحظات<input value={orderNotes} onChange={e => setOrderNotes(e.target.value)} placeholder="ملاحظات الطلبية"/></label>
         </div>
         <div className="inventory-lines-head"><b>أصناف الطلبية</b><button onClick={() => setOrderLines(rows => [...rows, emptyLine()])}><Plus size={14}/> إضافة صنف</button></div>

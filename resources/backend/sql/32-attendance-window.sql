@@ -1,4 +1,40 @@
 -- ============================================================================
+-- الحضور بيتسجل بتاريخه الحقيقي (work_date)، وبيتعلق كمان بيوم التشغيل اللي البرنامج
+-- واقف عليه، عشان الموقع بيجمع على تاريخ التشغيل مش على التاريخ الحقيقي.
+ALTER TABLE public.employee_attendance ADD COLUMN IF NOT EXISTS business_day_id uuid;
+
+UPDATE public.employee_attendance a
+SET business_day_id = d.id
+FROM public.business_days d
+WHERE a.business_day_id IS NULL
+  AND d.branch_id = a.branch_id
+  AND d.business_date = a.work_date;
+
+CREATE OR REPLACE FUNCTION public.set_attendance_business_day()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+BEGIN
+  IF NEW.business_day_id IS NOT NULL THEN
+    RETURN NEW;
+  END IF;
+  -- يوم التشغيل المفتوح للفرع، ولو مفيش يبقى اليوم اللي تاريخه نفس تاريخ الحضور.
+  SELECT d.id INTO NEW.business_day_id
+  FROM public.business_days d
+  WHERE d.branch_id IS NOT DISTINCT FROM NEW.branch_id
+  ORDER BY (d.status = 'open') DESC, d.business_date DESC
+  LIMIT 1;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS employee_attendance_set_business_day ON public.employee_attendance;
+CREATE TRIGGER employee_attendance_set_business_day
+BEFORE INSERT ON public.employee_attendance
+FOR EACH ROW EXECUTE FUNCTION public.set_attendance_business_day();
+
 -- مواعيد فتح وإغلاق المكان، وتسوية الحضور عليها
 --
 -- صاحب المحل عايز مواعيد للمكان (فتح 8:00، إغلاق 1:00 بعد منتصف الليل)، والحضور
@@ -192,6 +228,7 @@ $$;
 REVOKE ALL ON FUNCTION public.settle_attendance_window(uuid, date) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.settle_attendance_window(uuid, date) TO "authenticated";
 GRANT ALL ON FUNCTION public.settle_attendance_window(uuid, date) TO "service_role";
+REVOKE ALL ON FUNCTION public.set_attendance_business_day() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.apply_restaurant_shift_hours() FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.settle_attendance_windows(uuid, date) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.settle_attendance_windows(uuid, date) TO "authenticated";

@@ -31,22 +31,23 @@ type Props = {
   restaurantId: string
   branchId: string
   businessDayId: string
+  // تاريخ المشترى من يوم التشغيل نفسه، مش تاريخ يختاره المستخدم.
+  businessDate: string
   items: Item[]
   canOpen: (permission: string) => boolean
   onSaved: () => void | Promise<void>
 }
 
 const emptyLine = (): Line => ({ inventory_item_id: '', quantity: '1', unit_cost: '' })
-const cairoToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })
+// تاريخ المشترى بييجي من يوم التشغيل المفتوح، ومفيش تاريخ يختاره حد.
 const money = (value: number) => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
-export default function PurchasesPanel({ restaurantId, branchId, businessDayId, items, canOpen, onSaved }: Props) {
+export default function PurchasesPanel({ restaurantId, branchId, businessDayId, businessDate, items, canOpen, onSaved }: Props) {
   const [rows, setRows] = useState<PurchaseRow[]>([])
   const [kind, setKind] = useState<Kind>('other')
   const [description, setDescription] = useState('')
   const [supplier, setSupplier] = useState('')
   const [amount, setAmount] = useState('')
-  const [purchaseDate, setPurchaseDate] = useState(cairoToday())
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<Line[]>([emptyLine()])
   const [busy, setBusy] = useState(false)
@@ -74,12 +75,12 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
     [lines]
   )
   const dayTotal = useMemo(
-    () => rows.filter(row => row.purchase_date === purchaseDate).reduce((sum, row) => sum + Number(row.amount || 0), 0),
-    [rows, purchaseDate]
+    () => rows.filter(row => row.purchase_date === businessDate).reduce((sum, row) => sum + Number(row.amount || 0), 0),
+    [rows, businessDate]
   )
   const dayCashOut = useMemo(
-    () => rows.filter(row => row.purchase_date === purchaseDate && row.paid_from_drawer).reduce((sum, row) => sum + Number(row.amount || 0), 0),
-    [rows, purchaseDate]
+    () => rows.filter(row => row.purchase_date === businessDate && row.paid_from_drawer).reduce((sum, row) => sum + Number(row.amount || 0), 0),
+    [rows, businessDate]
   )
 
   const reset = () => {
@@ -97,13 +98,14 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
       if (!clean.length) { setError('اختار صنف وكمية صحيحة لكل سطر.'); return }
       if (clean.length !== lines.length) { setError('فيه سطر فاضي: اختار الصنف والكمية أو احذف السطر.'); return }
     }
+    if (!businessDate || !businessDayId) { setError('مفيش يوم تشغيل مفتوح. افتح يوم تشغيل الأول والمشترى هيتسجل عليه.'); return }
     setBusy(true)
     const payload = kind === 'raw'
       ? lines.map(line => ({ inventory_item_id: line.inventory_item_id, quantity: Number(line.quantity), unit_cost: Number(line.unit_cost || 0) }))
       : []
     const result = await supabase.rpc('record_purchase', {
       p_restaurant_id: restaurantId,
-      p_purchase_date: purchaseDate,
+      p_purchase_date: businessDate,
       p_kind: kind,
       p_description: description.trim() || null,
       p_supplier: supplier.trim() || null,
@@ -174,7 +176,7 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
             <input value={description} onChange={event => setDescription(event.target.value)} placeholder="مثال: كهرباء، مواسير، جبنة" />
           </label>
           <label>المورد (اختياري)<input value={supplier} onChange={event => setSupplier(event.target.value)} placeholder="اسم المحل أو الجهة" /></label>
-          <label>التاريخ<input type="date" value={purchaseDate} onChange={event => setPurchaseDate(event.target.value)} /></label>
+          <span className="inventory-fixed-date">تاريخ المشترى: يوم التشغيل {businessDate || '—'}</span>
           {kind === 'other'
             ? <label>المبلغ<input type="text" inputMode="decimal" value={amount} onChange={event => setAmount(normalizeAmountInput(event.target.value))} placeholder="0.00" /></label>
             : null}
@@ -208,12 +210,12 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
       </div>
 
       <div className="inventory-purchases-today">
-        <b>مشتريات {purchaseDate}: {money(dayTotal)} ج.م</b>
+        <b>مشتريات يوم التشغيل {businessDate || '—'}: {money(dayTotal)} ج.م</b>
         <small>منها مدفوع من الدرج: {money(dayCashOut)} ج.م</small>
       </div>
 
       <div className="inventory-orders-list">
-        {rows.filter(row => row.purchase_date === purchaseDate).map(row => (
+        {rows.filter(row => row.purchase_date === businessDate).map(row => (
           <article className="inventory-order-card" key={row.id}>
             <div className="inventory-order-card-head">
               <div>
@@ -235,7 +237,7 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
             )}
           </article>
         ))}
-        {!rows.filter(row => row.purchase_date === purchaseDate).length && <div className="inventory-empty">لا توجد مشتريات مسجلة في اليوم ده.</div>}
+        {!rows.filter(row => row.purchase_date === businessDate).length && <div className="inventory-empty">لا توجد مشتريات مسجلة في اليوم ده.</div>}
       </div>
     </section>
   )
