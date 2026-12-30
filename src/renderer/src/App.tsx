@@ -14,6 +14,7 @@ import { startOrderAlertWatcher } from './lib/orderAlertWatcher'
 import { currentDevice } from './lib/deviceHalls'
 import { isMainDevice } from './lib/deviceRole'
 import { resolveComplaintUrl } from './lib/branchSync'
+import { registerDeviceName } from './lib/deviceNames'
 import LinkBanner from './components/LinkBanner'
 import DeviceOrderRelay from './components/DeviceOrderRelay'
 import WifiSliceTicker from './components/WifiSliceTicker'
@@ -121,6 +122,8 @@ export default function App() {
       // رابط الشكوى بيتحل مرة عند فتح البرنامج على الرئيسي: بيتحفظ في قاعدة البرنامج
       // المشتركة، فالجهاز الفرعي بيطبع كود الشكوى من غير ما يستنى الرئيسي يطبع فاتورة.
       if (isMainDevice()) void resolveComplaintUrl()
+      // كل جهاز بيسجّل اسمه، عشان شاشات الإيراد وإقفال اليوم تقول الاسم مش «غير معروف».
+      void registerDeviceName()
     })
     return () => { cancelled = true; if (stop) stop() }
   }, [])

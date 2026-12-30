@@ -7,6 +7,7 @@ import { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingClose
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
 import { currentDevice, hallsForDevice, listHallAssignments } from '../lib/deviceHalls'
+import { deviceNameMap, myDeviceName, nameForDevice } from '../lib/deviceNames'
 import { printHeaderName } from '../lib/restaurantName'
 import { paymentKind } from '../lib/paymentKinds'
 import { screenEnabled } from '../lib/shopScreens'
@@ -969,20 +970,20 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       .eq('business_day_id', businessDay.id)
     const rows = (result.error ? [] : (result.data || [])) as { discount: number | null; closed_by_device_id: string | null; status: string }[]
     const assignments = await listHallAssignments()
-    const nameOf = new Map(assignments.map(item => [item.device_id, item.device_name]))
+    const nameOf = await deviceNameMap(new Map(assignments.map(item => [item.device_id, item.device_name])))
     const mine = await currentDevice()
-    nameOf.set(mine.deviceId, mine.label)
+    if (!nameOf.has(mine.deviceId)) nameOf.set(mine.deviceId, await myDeviceName())
     const sums = new Map<string, number>()
     for (const row of rows) {
       const value = Number(row.discount || 0)
       if (value <= 0) continue
-      const key = String(row.closed_by_device_id || 'غير معروف')
+      const key = String(row.closed_by_device_id || '')
       sums.set(key, (sums.get(key) || 0) + value)
     }
     setDeviceDiscounts({
       loading: false,
       total: rows.reduce((sum, row) => sum + Number(row.discount || 0), 0),
-      rows: [...sums.entries()].map(([device, discount]) => ({ device: nameOf.get(device) || (device === 'غير معروف' ? 'غير معروف' : device), discount })).sort((a, b) => b.discount - a.discount),
+      rows: [...sums.entries()].map(([device, discount]) => ({ device: nameForDevice(nameOf, device), discount })).sort((a, b) => b.discount - a.discount),
     })
   }, [businessDay?.id])
 
@@ -992,13 +993,14 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if (!supabase || !businessDay?.id) return
     setDeviceSales(previous => ({ ...previous, loading: true }))
     const device = await currentDevice()
+    const ownName = await myDeviceName()
     const assignments = await listHallAssignments()
     const myHalls = new Set(hallsForDevice(assignments, device.deviceId))
     const ordersResult = await supabase.from('orders')
       .select('id,total,status,table_id,closed_by_device_id,discount')
       .eq('business_day_id', businessDay.id)
     if (ordersResult.error) {
-      setDeviceSales({ loading: false, deviceLabel: device.label, count: 0, total: 0, methods: [], tables: [], discounts: 0, cancelled: 0 })
+      setDeviceSales({ loading: false, deviceLabel: ownName, count: 0, total: 0, methods: [], tables: [], discounts: 0, cancelled: 0 })
       return
     }
     const rows = (ordersResult.data || []) as { id: string; total: number; status: string; table_id: string | null; closed_by_device_id: string | null; discount: number | null }[]
@@ -1028,7 +1030,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     })
     setDeviceSales({
       loading: false,
-      deviceLabel: device.label,
+      deviceLabel: ownName,
       count: mine.length,
       total: mine.reduce((sum, row) => sum + Number(row.total || 0), 0),
       methods,
@@ -1039,7 +1041,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   }, [businessDay?.id])
 
   useEffect(() => { if (activeTab === 'device') void loadDeviceSales() }, [activeTab, loadDeviceSales])
-  useEffect(() => { if (activeTab === 'closing') void loadDeviceDiscounts() }, [activeTab, loadDeviceDiscounts])
+  useEffect(() => { if (activeTab === 'revenue') void loadDeviceDiscounts() }, [activeTab, loadDeviceDiscounts])
 
   return <div className="daily-revenue-page" dir="rtl">
     <header className="daily-revenue-header">
@@ -1101,17 +1103,15 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         </article>
       </section>
       </>}
-      {activeTab === 'closing' && <>
-      {drawerCard}
-      <section className="daily-revenue-panel daily-revenue-close-panel">
-        <div className="daily-revenue-cards daily-revenue-discounts">
-          <article><span><CreditCard size={18}/> إجمالي خصومات اليوم</span><b>{money(deviceDiscounts.total)}</b></article>
-        </div>
-        <div className="daily-revenue-panel-head"><h2><CreditCard size={17}/> خصومات كل جهاز</h2><small>الجهاز اللي قفل الفاتورة هو اللي بيتحسب عليه خصمها — محلي، ما بيتروحش للموقع</small></div>
+      <section className="daily-revenue-panel">
+        <div className="daily-revenue-panel-head"><h2><CreditCard size={17}/> خصومات الفواتير على الأجهزة</h2><small>الجهاز اللي قفل الفاتورة هو اللي بيتحسب عليه خصمها</small></div>
         {deviceDiscounts.rows.length ? <table className="daily-revenue-table"><thead><tr><th>الجهاز</th><th>إجمالي الخصم</th></tr></thead>
           <tbody>{deviceDiscounts.rows.map(row => <tr key={row.device}><td>{row.device}</td><td>{money(row.discount)}</td></tr>)}</tbody>
         </table> : <p className="daily-revenue-empty">مفيش خصومات متسجلة في يوم التشغيل ده.</p>}
-
+      </section>
+      {activeTab === 'closing' && <>
+      {drawerCard}
+      <section className="daily-revenue-panel daily-revenue-close-panel">
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
         <p>يوم التشغيل الحالي: {formatBusinessDate(businessDay?.business_date)} · بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
         <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد بتاريخ {formatBusinessDate(nextBusinessDate(businessDay?.business_date))}.</p>
