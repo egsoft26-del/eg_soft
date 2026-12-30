@@ -283,10 +283,11 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
   // ولو الجسر مش موجود (نسخة الويب) بنشغّل النغمة المختارة جوه الصفحة.
   const testOrderAlert = async (tone: OrderToneId) => {
     setAlertNote('')
-    const bridge = (window as unknown as { egsoft?: { orderAlert?: (payload: { title: string; body: string; tone?: string }) => Promise<{ ok: boolean; message?: string }> } }).egsoft
+    const bridge = (window as unknown as { egsoft?: { orderAlert?: (payload: { title: string; body: string; tone?: string; test?: boolean }) => Promise<{ ok: boolean; message?: string; detail?: string }> } }).egsoft
     if (bridge?.orderAlert) {
-      const result = await bridge.orderAlert({ title: 'طلب جديد (تجربة)', body: 'ده نفس التنبيه اللي بيجي مع طلب المنيو.', tone })
-      setAlertNote(result?.ok ? 'اتشغّل التنبيه. لو ماسمعتش صوت، راجع إعدادات إشعارات ويندوز تحت.' : 'التنبيه ماشتغلش: ' + (result?.message || 'سبب غير معروف'))
+      const result = await bridge.orderAlert({ title: 'طلب جديد (تجربة)', body: 'ده نفس التنبيه اللي بيجي مع طلب المنيو.', tone, test: true })
+      // بنقول اللي حصل بالحرف: الملف اللي اتجرّب، وهل اتشغّل، وأي رسالة من ويندوز.
+      setAlertNote((result?.ok ? 'اتشغّل التنبيه. ' : 'التنبيه ماشتغلش. ') + (result?.detail || result?.message || 'مفيش تفاصيل'))
       return
     }
     const played = await playOrderAlert(tone)

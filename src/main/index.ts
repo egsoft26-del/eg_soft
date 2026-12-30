@@ -469,9 +469,14 @@ const ALERT_TONES: Record<string, string> = {
 const ALERT_REPEATS = 2
 const toneFilePath = (tone: string): string => {
   const file = ALERT_TONES[String(tone || '')] || ALERT_TONES['double-ding']
-  const packaged = join(process.resourcesPath || '', 'tones', file + '.mp3')
-  const dev = join(app.getAppPath(), 'resources', 'tones', file + '.mp3')
-  return existsSync(packaged) ? packaged : dev
+  // WAV مقصود: SoundPlayer بتاع ويندوز بيشغّله من غير أي مكتبة صوت زيادة.
+  const packagedWav = join(process.resourcesPath || '', 'tones', file + '.wav')
+  if (existsSync(packagedWav)) return packagedWav
+  const devWav = join(app.getAppPath(), 'resources', 'tones', file + '.wav')
+  if (existsSync(devWav)) return devWav
+  const packagedMp3 = join(process.resourcesPath || '', 'tones', file + '.mp3')
+  if (existsSync(packagedMp3)) return packagedMp3
+  return join(app.getAppPath(), 'resources', 'tones', file + '.mp3')
 }
 // صوت ويندوز الرسمي: بديل لما النغمة ما تتشغّلش.
 const playWindowsSound = () => {
@@ -482,45 +487,58 @@ const playWindowsSound = () => {
     child.unref()
   } catch { /* البديل مش شرط */ }
 }
-// تشغيل ملف النغمة من ويندوز نفسه (WPF MediaPlayer): بيشتغل ولو البرنامج في الخلفية،
-// وبيكررها مرتين زي ما صاحب المحل طلب.
-const playToneFile = (tone: string): boolean => {
+// تشغيل النغمة من نظام ويندوز نفسه: WAV + System.Media.SoundPlayer، وPlaySync عشان
+// الصوت يخلص قبل ما العملية تقفل. مابيعتمدش على أي حاجة في تشغيل الصوت جوه البرنامج،
+// وبيشتغل ولو النافذة مصغّرة أو برنامج تاني قدامها. النغمة بتتكرر مرتين.
+const playToneFile = (tone: string, waitForResult = false): { ok: boolean; detail: string } => {
+  const file = toneFilePath(tone)
+  const exists = existsSync(file)
+  if (!exists) return { ok: false, detail: 'ملف النغمة مش موجود: ' + file }
   try {
-    const file = toneFilePath(tone)
-    if (!existsSync(file)) return false
-    // مسار ملف حقيقي (file:///) عشان MediaPlayer يفتحه على ويندوز من غير لبس.
-    const path = pathToFileURL(file).toString().replace(/'/g, "''")
+    const path = file.replace(/'/g, "''")
     const script = [
-      'Add-Type -AssemblyName PresentationCore',
-      `$p = New-Object System.Windows.Media.MediaPlayer`,
-      `$p.Open([uri]'${path}')`,
-      'Start-Sleep -Milliseconds 600',
-      'for ($i = 0; $i -lt ' + ALERT_REPEATS + '; $i++) {',
-      '  $p.Position = [TimeSpan]::Zero',
-      '  $p.Play()',
-      '  Start-Sleep -Milliseconds ([Math]::Max(900, [int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 350))',
-      '}',
-      '$p.Close()'
+      '$ErrorActionPreference = "Stop"',
+      'try {',
+      `  $p = New-Object System.Media.SoundPlayer '${path}'`,
+      '  $p.Load()',
+      '  for ($i = 0; $i -lt ' + ALERT_REPEATS + '; $i++) { $p.PlaySync() }',
+      '  "PLAYED"',
+      '} catch { "ERR " + $_.Exception.Message }'
     ].join('; ')
+    // زرار التجربة بيستنى النتيجة عشان يقول السبب بالحرف؛ الطلب الحقيقي مابيستناش
+    // عشان الواجهة ما تتجمّدش ثانيتين مع كل أوردر.
+    if (waitForResult) {
+      const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { encoding: 'utf8', timeout: 20000, windowsHide: true }).trim()
+      if (output.includes('PLAYED')) return { ok: true, detail: 'اتشغّلت من ويندوز: ' + file }
+      return { ok: false, detail: 'ويندوز رجّع: ' + (output || 'مفيش رد') + ' | الملف: ' + file }
+    }
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { detached: true, stdio: 'ignore', windowsHide: true })
     child.unref()
-    return true
-  } catch { return false }
+    return { ok: true, detail: 'اتشغّلت من ويندوز: ' + file }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    return { ok: false, detail: 'فشل تشغيل الملف: ' + message + ' | الملف: ' + file }
+  }
 }
-ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string; tone?: string }) => {
+ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string; tone?: string; test?: boolean }) => {
   const title = String(payload?.title || 'طلب جديد').slice(0, 120)
   const body = String(payload?.body || '').slice(0, 240)
-  const tonePlayed = playToneFile(String(payload?.tone || 'double-ding'))
-  // صوت ويندوز بس لو نغمتنا ماشتغلتش، عشان مايتسمعش صوتين.
-  if (!tonePlayed) playWindowsSound()
+  const played = playToneFile(String(payload?.tone || 'double-ding'), Boolean(payload?.test))
+  // صوت ويندوز الرسمي بس لو ملف النغمة ماشتغلش، عشان مايتسمعش صوتين.
+  if (!played.ok) playWindowsSound()
+  let notificationNote = ''
   try {
-    if (!Notification.isSupported()) return { ok: tonePlayed, message: tonePlayed ? '' : 'الإشعارات مش مدعومة على الجهاز ده.' }
-    const notification = new Notification({ title, body, silent: true, urgency: 'critical', timeoutType: 'default' })
-    notification.show()
-    return { ok: true, message: tonePlayed ? '' : 'اتشغّل صوت ويندوز بدل النغمة.' }
+    if (Notification.isSupported()) {
+      // الإشعار صامت: الصوت جاي من الملف، وما بنبغيش صوتين فوق بعض.
+      const notification = new Notification({ title, body, silent: true, urgency: 'critical', timeoutType: 'default' })
+      notification.show()
+    } else {
+      notificationNote = ' | الإشعارات مش مدعومة على الجهاز'
+    }
   } catch (error) {
-    return { ok: tonePlayed, message: error instanceof Error ? error.message : String(error) }
+    notificationNote = ' | الإشعار فشل: ' + (error instanceof Error ? error.message : String(error))
   }
+  return { ok: played.ok, message: played.detail + notificationNote, detail: played.detail }
 })
 
 ipcMain.handle('egsoft:menu-link-publish', (_event, link: { url?: string; slug?: string; complaintUrl?: string }) => {
