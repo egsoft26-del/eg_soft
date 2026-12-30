@@ -869,26 +869,45 @@ export const ingestPurchases = async (businessDate: string, config = readSyncCon
   if (!supabase) return { ok: false, message: 'قاعدة البيانات غير متصلة.' }
   const date = String(businessDate || '').slice(0, 10)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: true, message: '' }
-  const orders = await supabase.from('purchase_orders')
-    .select('id,order_date,kind,supplier_name,notes,purchase_order_items(id,item_name,unit,quantity,unit_cost,inventory_items(name,base_unit))')
-    .eq('status', 'received').eq('order_date', date)
+  // المشتريات بس اللي بترفع: اللي اتدفع فيه فلوس. طلبيات التوريد من غير فلوس
+  // فمالهاش أي حاجة تتعرض على الموقع.
+  const orders = await supabase.from('purchases')
+    .select('id,purchase_date,kind,description,supplier,amount,notes,purchase_lines(id,quantity,unit_cost,inventory_items(name,base_unit))')
+    .eq('purchase_date', date)
   if (orders.error) return { ok: false, message: 'تعذر تحميل مشتريات اليوم للرفع.' }
   const rows: Record<string, unknown>[] = []
   for (const order of (orders.data || []) as Array<Record<string, any>>) {
-    for (const line of (order.purchase_order_items || []) as Array<Record<string, any>>) {
-      const quantity = Number(line.quantity || 0)
-      const unitPrice = Number(line.unit_cost || 0)
+    const lines = (order.purchase_lines || []) as Array<Record<string, any>>
+    if (order.kind === 'raw' && lines.length) {
+      for (const line of lines) {
+        const quantity = Number(line.quantity || 0)
+        const unitPrice = Number(line.unit_cost || 0)
+        rows.push({
+          source_id: String(order.id) + ':' + String(line.id),
+          business_date: date,
+          purchase_date: String(order.purchase_date || date).slice(0, 10),
+          kind: 'raw',
+          item_name: line.inventory_items?.name || 'بند',
+          unit: line.inventory_items?.base_unit || '',
+          quantity,
+          unit_price: unitPrice,
+          total: quantity * unitPrice,
+          supplier: order.supplier || null,
+          notes: order.notes || null,
+        })
+      }
+    } else {
       rows.push({
-        source_id: String(order.id) + ':' + String(line.id),
+        source_id: String(order.id),
         business_date: date,
-        purchase_date: String(order.order_date || date).slice(0, 10),
-        kind: order.kind === 'other' ? 'other' : 'raw',
-        item_name: line.inventory_items?.name || line.item_name || 'بند',
-        unit: line.inventory_items?.base_unit || line.unit || '',
-        quantity,
-        unit_price: unitPrice,
-        total: quantity * unitPrice,
-        supplier: order.supplier_name || null,
+        purchase_date: String(order.purchase_date || date).slice(0, 10),
+        kind: 'other',
+        item_name: order.description || 'مصروف',
+        unit: '',
+        quantity: 1,
+        unit_price: Number(order.amount || 0),
+        total: Number(order.amount || 0),
+        supplier: order.supplier || null,
         notes: order.notes || null,
       })
     }

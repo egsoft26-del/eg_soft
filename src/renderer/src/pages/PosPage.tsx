@@ -4,6 +4,7 @@ import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
+import { syncNow } from '../lib/branchSync'
 import { canUsePosTab } from '../lib/posTabs'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { MakerContactDialog } from '../components/MakerContact'
@@ -733,6 +734,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setDiningLoading(true)
     await Promise.all([loadDining(), loadOrders({ heal: true })])
     setRefreshVersion(value => value + 1)
+    // زرار التحديث بيرفع برضه: المبيعات والمشتريات والدرج بيطلعوا للسايت في اللحظة
+    // اللي بيدوس فيها، من غير ما يستنى نبضة الساعة. الفشل ما بيوقفش الشاشة.
+    void syncNow('manual').catch(() => undefined)
   }
   const refreshCurrentSection = async () => {
     await loadOrders({ heal: true, force: true })

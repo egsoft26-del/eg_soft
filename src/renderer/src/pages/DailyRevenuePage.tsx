@@ -92,7 +92,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [toDate, setToDate] = useState('')
   const [historySearched, setHistorySearched] = useState(false)
   // مشتريات الفترة: خامات (بتحرّك المخزن) وغير خامات (مصروف بس). بتتحسب من الأوامر المستلمة بس.
-  const [purchases, setPurchases] = useState<{ raw: number; other: number; total: number; count: number }>({ raw: 0, other: 0, total: 0, count: 0 })
+  const [purchases, setPurchases] = useState<{ raw: number; other: number; total: number; count: number; cashOut: number }>({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 })
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
   const [historyOrders, setHistoryOrders] = useState<Order[]>([])
@@ -183,20 +183,22 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   useEffect(() => { void load() }, [load])
 
   const loadPurchases = useCallback(async (from: string, to: string) => {
-    if (!supabase || !from || !to) { setPurchases({ raw: 0, other: 0, total: 0, count: 0 }); return }
-    const result = await supabase.from('purchase_orders')
-      .select('id,kind,order_date,purchase_order_items(quantity,unit_cost)')
-      .gte('order_date', from).lte('order_date', to).eq('status', 'received')
-    if (result.error) { setPurchases({ raw: 0, other: 0, total: 0, count: 0 }); return }
-    const rows = (result.data || []) as { kind?: string | null; purchase_order_items?: { quantity: number; unit_cost?: number | null }[] }[]
+    if (!supabase || !from || !to) { setPurchases({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 }); return }
+    const result = await supabase.from('purchases')
+      .select('id,kind,amount,paid_from_drawer,purchase_date')
+      .gte('purchase_date', from).lte('purchase_date', to)
+    if (result.error) { setPurchases({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 }); return }
+    const rows = (result.data || []) as { kind?: string | null; amount?: number | null; paid_from_drawer?: boolean | null }[]
     let raw = 0
     let other = 0
-    for (const order of rows) {
-      const value = (order.purchase_order_items || []).reduce((sum, line) => sum + Number(line.quantity || 0) * Number(line.unit_cost || 0), 0)
-      if (order.kind === 'other') other += value
+    let cashOut = 0
+    for (const row of rows) {
+      const value = Number(row.amount || 0)
+      if (row.kind === 'other') other += value
       else raw += value
+      if (row.paid_from_drawer) cashOut += value
     }
-    setPurchases({ raw, other, total: raw + other, count: rows.length })
+    setPurchases({ raw, other, total: raw + other, count: rows.length, cashOut })
   }, [])
 
   // قبل أي بحث في السجل، بوكس المشتريات بيتابع يوم التشغيل الحالي زي باقي أرقام الشاشة.
@@ -720,7 +722,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   // ---- درج الكاشير
   // الفتح بيسجل العهدة، والقفل بيسجل المتوقع والمعدود مع بعض. الاتنين بيتبعتوا لموقع المالك
   // على طول، واللوحة بتعرض الفرق بين المتوقع والمعدود.
-  const expectedCash = () => expectedDrawerCash({ openingFloat: drawer?.openingFloat || 0, cashCollected: report.totals.cash })
+  const expectedCash = () => expectedDrawerCash({ openingFloat: drawer?.openingFloat || 0, cashCollected: report.totals.cash, cashExpenses: purchases.cashOut })
 
   const openCashDrawer = async () => {
     if (!businessDay || drawerBusy) return
@@ -970,6 +972,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
         <article><span><Package size={18}/> مشتريات غير خامات</span><b>{money(purchases.other)}</b></article>
         <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
+        <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>بيتخصم من متوقع الدرج</small></article>
       </section>
       <section className="daily-revenue-cards">
         <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(report.totals.cash)}</b></article>
