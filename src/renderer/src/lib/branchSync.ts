@@ -9,6 +9,7 @@ import { PASSWORD_RESETS_RPC, passwordResetsRequest, readPasswordResets, type Pa
 import { normalizeServerUrl } from './serverUrl'
 import { configureLiveSignals, onLiveSignal, sendLiveSignal } from './liveSignals'
 import { drawerHasData, drawerPayload, readDrawer } from './cashDrawer'
+import { readSharedLink, writeSharedLink } from './sharedLinks'
 
 // رفع بيانات الفرع للوحة المالك على مشروع Supabase المستضاف.
 // العقد كله متجمّع في المكانين اللي تحت: rpc() للاتصال، و buildHourPayload/toContractPayload لشكل البيانات.
@@ -1002,18 +1003,29 @@ export const refreshComplaintLink = async (config = readSyncConfig()): Promise<s
 // - الجهاز الفرعي بياخده من الرئيسي على الشبكة (زي رابط المنيو) ويحفظه.
 // - الرئيسي بيسأل اللوحة مرة ويحفظه.
 // الفشل مش بيمنع الطباعة: الفاتورة بتطلع من غير كود، والشاشة اللي بتطبع بتقول السبب.
+const COMPLAINT_LINK_KEY = 'complaint_url'
+
 export const resolveComplaintUrl = async (): Promise<string> => {
   const stored = String(readSyncConfig().complaintUrl || '').trim()
-  if (/^https?:\/\//i.test(stored)) return stored
+  if (/^https?:\/\//i.test(stored)) { void writeSharedLink(COMPLAINT_LINK_KEY, stored); return stored }
+  // الرابط المشترك في قاعدة البرنامج: كل الأجهزة بتقرا منه، والفرعي مالوش مفتاح رفع.
+  const shared = await readSharedLink(COMPLAINT_LINK_KEY)
+  if (/^https?:\/\//i.test(shared)) {
+    if (shared !== stored) saveSyncConfig({ ...readSyncConfig(), complaintUrl: shared })
+    return shared
+  }
   if (!isMainDevice()) {
     const fromMain = await fetchMenuLinkFromMain()
     if (fromMain.complaintUrl) {
       saveSyncConfig({ ...readSyncConfig(), complaintUrl: fromMain.complaintUrl })
+      void writeSharedLink(COMPLAINT_LINK_KEY, fromMain.complaintUrl)
       return fromMain.complaintUrl
     }
     return ''
   }
-  return await refreshComplaintLink()
+  const url = await refreshComplaintLink()
+  if (url) void writeSharedLink(COMPLAINT_LINK_KEY, url)
+  return url
 }
 
 export const claimSyncRequest = async (config = readSyncConfig()): Promise<{ requested: boolean; message: string }> => {
