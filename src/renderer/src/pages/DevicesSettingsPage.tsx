@@ -6,6 +6,7 @@ import { ensureBranchIdentity, readSyncConfig, readSyncState, registerBranch, sa
 import RestaurantNameCard from '../components/RestaurantNameCard'
 import ShopScreensCard from '../components/ShopScreensCard'
 import { formatBusinessDate } from '../lib/businessDay'
+import { ORDER_TONES, DEFAULT_ORDER_TONE, readOrderTone, writeOrderTone, playOrderAlert, type OrderToneId } from '../lib/orderAlert'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean; lanUrl: string; lanReachable: boolean; addressUrl: string; addressFallback: string; shopId: string; firewall: string; gatewayMode: string }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupDate?: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
@@ -57,6 +58,9 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
   // جدار الحماية: بيتبان سطر واحد بس لو الجهاز ده رئيسي والقاعدة لسه مش موجودة.
   const [firewall, setFirewall] = useState<FirewallStatus | null>(null)
   const [firewallBusy, setFirewallBusy] = useState(false)
+  // نغمة تنبيه طلبات المنيو: اختيار على الجهاز نفسه.
+  const [orderTone, setOrderTone] = useState<OrderToneId>(DEFAULT_ORDER_TONE)
+  useEffect(() => { setOrderTone(readOrderTone()) }, [])
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   // طابعة فاتورة العميل على الجهاز ده: بتتحفظ على الجهاز نفسه، مش في قاعدة البيانات المشتركة.
@@ -381,6 +385,18 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
       </div>
     </section>}
 
+    <section className="panel devices-card">
+      <h2>نغمة تنبيه طلبات المنيو</h2>
+      <p>أي طلب جاي من منيو QR (توصيل، تيك أواي، صالة) بينبّه بصوت على الجهاز ده، حتى لو مفيش حد على الكاشير.</p>
+      <div className="devices-actions">
+        <label>النغمة
+          <select value={orderTone} onChange={event => { const next = event.target.value as OrderToneId; setOrderTone(next); writeOrderTone(next); void playOrderAlert(next) }}>
+            {ORDER_TONES.map(tone => <option key={tone.id} value={tone.id}>{tone.label}</option>)}
+          </select>
+        </label>
+        <button onClick={() => void playOrderAlert(orderTone)}>اسمع النغمة</button>
+      </div>
+    </section>
     <section className="panel devices-card devices-printer-card">
       <h2><Printer size={17}/> طابعة فاتورة العميل على الجهاز ده</h2>
       <p className="devices-hint">كل جهاز بيطبع فاتورة العميل على طابعته هو، عشان جهازين في نفس المحل ما يطبعوش على ورق بعض. الإعداد ده بيتحفظ على الجهاز ده بس، ومش بيتشارك مع الأجهزة التانية. طابعات المطبخ والبار بتفضل مشتركة من إعدادات الطابعات.</p>

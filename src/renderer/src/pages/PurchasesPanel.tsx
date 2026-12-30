@@ -13,7 +13,9 @@ import { askConfirm } from '../lib/dialogs'
 
 type Item = { id: string; name: string; base_unit: string }
 type Kind = 'raw' | 'other'
-type Line = { inventory_item_id: string; quantity: string; unit_cost: string }
+type Line = { inventory_item_id: string; quantity: string; unit_cost: string; new_name: string; new_unit: string }
+// صنف مش موجود في المخزن: بيتضاف من هنا على طول، والمشترى بيدخّل كميته للمخزن.
+const NEW_ITEM = '__new__'
 type PurchaseRow = {
   id: string
   purchase_date: string
@@ -38,7 +40,7 @@ type Props = {
   onSaved: () => void | Promise<void>
 }
 
-const emptyLine = (): Line => ({ inventory_item_id: '', quantity: '1', unit_cost: '' })
+const emptyLine = (): Line => ({ inventory_item_id: '', quantity: '1', unit_cost: '', new_name: '', new_unit: 'كيلو' })
 // تاريخ المشترى بييجي من يوم التشغيل المفتوح، ومفيش تاريخ يختاره حد.
 const money = (value: number) => Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -94,14 +96,28 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
     if (kind === 'other' && !(Number(amount) > 0)) { setError('اكتب مبلغ المشترى.'); return }
     if (kind === 'other' && !description.trim()) { setError('اكتب البيان: كهرباء، مواسير، جبنة…'); return }
     if (kind === 'raw') {
-      const clean = lines.filter(line => line.inventory_item_id && Number(line.quantity) > 0)
+      const clean = lines.filter(line => (line.inventory_item_id || line.new_name.trim()) && Number(line.quantity) > 0)
       if (!clean.length) { setError('اختار صنف وكمية صحيحة لكل سطر.'); return }
       if (clean.length !== lines.length) { setError('فيه سطر فاضي: اختار الصنف والكمية أو احذف السطر.'); return }
+      const missingName = lines.find(line => line.inventory_item_id === NEW_ITEM && !line.new_name.trim())
+      if (missingName) { setError('اكتب اسم الصنف الجديد اللي هيتضاف للمخزن.'); return }
     }
     if (!businessDate || !businessDayId) { setError('مفيش يوم تشغيل مفتوح. افتح يوم تشغيل الأول والمشترى هيتسجل عليه.'); return }
     setBusy(true)
+    // الأصناف الجديدة بتتضاف للمخزن الأول، وبعدها السطر بيشيل معرّفها عشان الكمية تدخل المخزن.
+    const createdIds = new Map<Line, string>()
+    if (kind === 'raw') {
+      for (const line of lines.filter(row => row.inventory_item_id === NEW_ITEM)) {
+        const created = await supabase.from('inventory_items')
+          .insert({ restaurant_id: restaurantId, name: line.new_name.trim(), base_unit: line.new_unit.trim() || 'كيلو', is_active: true })
+          .select('id').single()
+        if (created.error) { setBusy(false); setError(describeDbError(created.error, 'تعذر إضافة الصنف الجديد للمخزن')); return }
+        createdIds.set(line, String((created.data as { id: string }).id))
+      }
+    }
+    const resolved = lines.map(line => line.inventory_item_id === NEW_ITEM ? { ...line, inventory_item_id: createdIds.get(line) || '' } : line)
     const payload = kind === 'raw'
-      ? lines.map(line => ({ inventory_item_id: line.inventory_item_id, quantity: Number(line.quantity), unit_cost: Number(line.unit_cost || 0) }))
+      ? resolved.map(line => ({ inventory_item_id: line.inventory_item_id, quantity: Number(line.quantity), unit_cost: Number(line.unit_cost || 0) }))
       : []
     const result = await supabase.rpc('record_purchase', {
       p_restaurant_id: restaurantId,
@@ -191,8 +207,13 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
                 <select value={line.inventory_item_id} onChange={event => setLines(current => current.map((row, position) => position === index ? { ...row, inventory_item_id: event.target.value } : row))}>
                   <option value="">اختر صنف المخزن</option>
                   {items.filter(item => item.name).map(item => <option key={item.id} value={item.id}>{item.name} — {item.base_unit}</option>)}
+                  <option value={NEW_ITEM}>+ صنف جديد في المخزن</option>
                 </select>
               </label>
+              {line.inventory_item_id === NEW_ITEM && <>
+                <label>اسم الصنف الجديد<input value={line.new_name} onChange={event => setLines(current => current.map((row, position) => position === index ? { ...row, new_name: event.target.value } : row))} placeholder="مثال: زيت ذرة" /></label>
+                <label>الوحدة<input value={line.new_unit} onChange={event => setLines(current => current.map((row, position) => position === index ? { ...row, new_unit: event.target.value } : row))} placeholder="كيلو / لتر / علبة" /></label>
+              </>}
               <label>الكمية<input type="text" inputMode="decimal" value={line.quantity} onChange={event => setLines(current => current.map((row, position) => position === index ? { ...row, quantity: normalizeAmountInput(event.target.value) } : row))} /></label>
               <label>سعر الوحدة<input type="text" inputMode="decimal" value={line.unit_cost} onChange={event => setLines(current => current.map((row, position) => position === index ? { ...row, unit_cost: normalizeAmountInput(event.target.value) } : row))} placeholder="0.00" /></label>
               <button className="inventory-remove-line" disabled={lines.length === 1} onClick={() => setLines(current => current.filter((_, position) => position !== index))}><Trash2 size={15}/></button>

@@ -19,6 +19,7 @@ import { acceptTableOrderDirect } from '../lib/tableOrderAccept'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
 import { currentDevice, devicesForChannel, hallsForDevice, listDeviceChannels, listHallAssignments, routeForDevice, tablesForDevice, type ChannelAssignment, type HallAssignment } from '../lib/deviceHalls'
 import { claimDeviceMenuOrder, dropDeviceMenuOrder, queueMenuOrder, recordDeviceMenuDecision, relayMenuDecisionNow, startDeviceMenuInboxPoll } from '../lib/menuOrderInbox'
+import { playOrderAlert } from '../lib/orderAlert'
 import { dropDeviceOrder, handOffTableOrder, recordDeviceDecision, startDeviceInboxPoll } from '../lib/tableOrderInbox'
 import MenuOrderPanel from '../components/MenuOrderPanel'
 import { decideMenuOrder, releaseMenuOrder, startMenuOrderPoll, type MenuOrder } from '../lib/menuOrders'
@@ -687,7 +688,12 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const deviceId = deviceIdentity?.deviceId || ''
     if (!deviceId) return
     if (tableOrder) return
-    const stop = startDeviceMenuInboxPoll(deviceId, (row) => { setMenuOrder(current => current || row.order) })
+    const stop = startDeviceMenuInboxPoll(deviceId, (row) => {
+      // أي طلب جاي من منيو QR (توصيل/تيك أواي/صالة) بينبّه بصوت، عشان حد ياخد باله
+      // حتى لو مفيش حد واقف على الكاشير.
+      void playOrderAlert()
+      setMenuOrder(current => current || row.order)
+    })
     return stop
   }, [deviceIdentity, tableOrder])
 
