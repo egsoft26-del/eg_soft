@@ -9,6 +9,9 @@ import ChangePasswordPage from './pages/ChangePasswordPage'
 import LicenceBanner from './components/LicenceBanner'
 import BackupNotice from './components/BackupNotice'
 import { licenceBlocksOrders, licenceMessage } from './lib/licence'
+import { unlockOrderAudio } from './lib/orderAlert'
+import { startOrderAlertWatcher } from './lib/orderAlertWatcher'
+import { currentDeviceId } from './lib/deviceId'
 import LinkBanner from './components/LinkBanner'
 import DeviceOrderRelay from './components/DeviceOrderRelay'
 import WifiSliceTicker from './components/WifiSliceTicker'
@@ -102,6 +105,19 @@ const ACCOUNT_READ_ATTEMPTS = 3
 const ACCOUNT_READ_RETRY_MS = 1500
 
 export default function App() {
+  // تنبيه طلبات منيو QR من أي شاشة: الواتشر بيقرا طابور الجهاز ده بس (فالطلب بيرن على
+  // الجهاز اللي الطلب بينزل عليه)، والصوت بيتفتح مع أول لمسة عشان ويندوز يسمح بالتشغيل.
+  useEffect(() => {
+    unlockOrderAudio()
+    let stop: (() => void) | null = null
+    let cancelled = false
+    void currentDeviceId().then(deviceId => {
+      if (cancelled || !deviceId) return
+      stop = startOrderAlertWatcher(deviceId)
+    })
+    return () => { cancelled = true; if (stop) stop() }
+  }, [])
+
   const [session, setSession] = useState<Session | null>(null)
   // حراسة الجلسة: لو قاعدة البيانات شالت الجلسة لوحدها (تجديد التوكن فشل مرة)، بنرجّعها
   // بدل ما نطرد الكاشير. الخروج اللي بيعمله المستخدم بنفسه مش بنرجّعه.

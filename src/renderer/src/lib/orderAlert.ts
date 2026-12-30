@@ -50,14 +50,60 @@ type AudioContextLike = {
 
 const cachedBuffers = new Map<string, AudioBuffer>()
 
+// ويندوز/كروم بيمنع تشغيل الصوت قبل أول لمسة من المستخدم، فالسياق بيفضل «معلّق» ومالوش
+// صوت خالص. بنفتح سياق واحد مشترك أول ما المستخدم يلمس أي حاجة، وبعدها بنستخدمه هو نفسه.
+let sharedContext: AudioContextLike | null = null
+let unlocking = false
+
+const audioApi = () => (typeof window === 'undefined' ? null : window) as unknown as { AudioContext?: new () => AudioContextLike }
+
+const contextFor = async (): Promise<AudioContextLike | null> => {
+  const api = audioApi()
+  if (!api?.AudioContext) return null
+  if (!sharedContext) {
+    try { sharedContext = new api.AudioContext() } catch { return null }
+  }
+  const context = sharedContext as AudioContextLike & { state?: string; resume?: () => Promise<void> }
+  if (context.state === 'suspended' && typeof context.resume === 'function') {
+    try { await context.resume() } catch { /* هيفضل معلّق لحد أول لمسة */ }
+  }
+  return context
+}
+
+// بيتنادى مرة عند فتح البرنامج: أول لمسة أو ضغطة زرار بتفتح الصوت وتشغّل عيّنة صامتة،
+// وبكده أي طلب يوصل بعدها بيفضّل مسموع حتى لو الكاشير مش على شاشة الطاولات.
+export const unlockOrderAudio = () => {
+  if (typeof window === 'undefined' || unlocking) return
+  unlocking = true
+  const api = audioApi()
+  if (!api?.AudioContext) return
+  const open = async () => {
+    const context = await contextFor()
+    if (!context) return
+    try {
+      const buffer = context.createBufferSource()
+      buffer.buffer = null
+      buffer.connect(context.destination)
+    } catch { /* مش مشكلة */ }
+  }
+  const once = () => {
+    void open()
+    window.removeEventListener('pointerdown', once)
+    window.removeEventListener('keydown', once)
+    window.removeEventListener('touchstart', once)
+  }
+  window.addEventListener('pointerdown', once, { once: true })
+  window.addEventListener('keydown', once, { once: true })
+  window.addEventListener('touchstart', once, { once: true })
+}
+
 // بيشغّل النغمة المختارة. لو الصوت مش مدعوم أو الملف مش موجود، بيرجع للجرس القديم
 // بدل ما الطلب يعدي من غير أي صوت.
 export const playOrderAlert = async (id: OrderToneId = readOrderTone()): Promise<boolean> => {
-  const api = (typeof window === 'undefined' ? null : window) as unknown as { AudioContext?: new () => AudioContextLike }
-  if (!api?.AudioContext) return playReadyChime()
+  const context = await contextFor()
+  if (!context) return playReadyChime()
   const url = orderToneUrl(id)
   try {
-    const context = new api.AudioContext()
     let buffer = cachedBuffers.get(url)
     if (!buffer) {
       const response = await fetch(url)
@@ -74,8 +120,6 @@ export const playOrderAlert = async (id: OrderToneId = readOrderTone()): Promise
       source.connect(gain)
       source.start(context.currentTime + repeat * (length + REPEAT_GAP_SECONDS))
     }
-    const durationMs = Math.round((length + REPEAT_GAP_SECONDS) * ORDER_ALERT_REPEATS * 1000) + 400
-    window.setTimeout(() => { try { context.close?.() } catch { /* القفل مش مشكلة */ } }, durationMs)
     return true
   } catch {
     return playReadyChime()

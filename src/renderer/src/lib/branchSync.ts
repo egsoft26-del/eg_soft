@@ -245,7 +245,10 @@ export const syncCodesFromMain = async (): Promise<{ shopCode: string; branchCod
 export const publishMenuLink = (config = readSyncConfig()) => {
   if (typeof window === 'undefined' || !isMainDevice()) return
   const url = String(config.menuUrl || '').trim()
-  if (!/^https?:\/\//i.test(url)) return
+  const complaint = String(config.complaintUrl || '').trim()
+  // رابط الشكوى لوحده كفاية للنشر: الفاتورة على الفرع محتاجة كود الشكوى حتى لو
+  // المنيو لسه مالوش رابط.
+  if (!/^https?:\/\//i.test(url) && !/^https?:\/\//i.test(complaint)) return
   // رابط الشكوى بيطلع مع نفس الملف: الجهاز الفرعي مالوش مفتاح رفع، فبياخد الرابط من
   // الرئيسي زي رابط المنيو بالظبط — من غير كده الفاتورة بتطبع على الفرعي من غير كود QR.
   void window.egsoft?.menuLinkPublish?.({
@@ -986,7 +989,11 @@ export const refreshComplaintLink = async (config = readSyncConfig()): Promise<s
   const url = String(row?.url || '').trim()
   if (!row?.ok || !url) return ''
   const current = readSyncConfig()
-  if (url !== current.complaintUrl) saveSyncConfig({ ...current, complaintUrl: url })
+  if (url !== current.complaintUrl) {
+    saveSyncConfig({ ...current, complaintUrl: url })
+    // الرئيسي بينشر الرابط على البوابة، وإلا الفرع بيفضل يطبع من غير كود الشكوى.
+    publishMenuLink({ ...current, complaintUrl: url })
+  }
   return url
 }
 
