@@ -26,6 +26,9 @@ export type OrderAlertStatus = {
   seenCount: number
   // طلبات وصلت من سؤال اللوحة (الجهاز الرئيسي) - الطريق اللي كان التنبيه أعمى عنه.
   boardOrders: number
+  // آخر تنبيه: جه منين (اللوحة ولا الطابور)، والصوت اشتغل ولا لأ وليه.
+  lastRingSource: string
+  lastSound: string
 }
 
 const readSeen = (deviceId: string): Set<string> => {
@@ -42,14 +45,16 @@ const writeSeen = (deviceId: string, seen: Set<string>) => {
   } catch { /* التخزين مقفول: نشتغل بالذاكرة */ }
 }
 
-const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0, boardOrders: 0 }
+const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0, boardOrders: 0, lastRingSource: '', lastSound: '' }
 const writeStatus = () => {
   try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(status)) } catch { /* مش مشكلة */ }
 }
 export const orderAlertStatus = (): OrderAlertStatus => {
   try {
     const saved = JSON.parse(window.localStorage.getItem(STATUS_KEY) || 'null') as OrderAlertStatus | null
-    if (saved && (!status.lastPollAt || String(saved.lastPollAt) > String(status.lastPollAt))) return { ...saved, boardOrders: Number(saved.boardOrders || 0) }
+    if (saved && (!status.lastPollAt || String(saved.lastPollAt) > String(status.lastPollAt))) {
+      return { ...saved, boardOrders: Number(saved.boardOrders || 0), lastRingSource: String(saved.lastRingSource || ''), lastSound: String(saved.lastSound || '') }
+    }
   } catch { /* نرجع اللي في الذاكرة */ }
   return status
 }
@@ -66,23 +71,37 @@ const seenSet = (deviceId: string): Set<string> => {
 }
 
 type ArrivedOrder = { id?: string; order_number?: number }
-type OrderAlertBridge = { orderAlert?: (payload: { title: string; body: string; tone?: string }) => Promise<{ ok: boolean }> }
+type OrderAlertBridge = { orderAlert?: (payload: { title: string; body: string; tone?: string; source?: string }) => Promise<{ ok: boolean; detail?: string; message?: string }> }
 
-const ring = (order: ArrivedOrder) => {
+const ring = (order: ArrivedOrder, source: 'board' | 'queue') => {
   const number = Number(order?.order_number || 0)
   status.lastFiredAt = new Date().toISOString()
   status.lastOrderNumber = number
+  status.lastRingSource = source
+  status.lastSound = 'بيجرّب…'
   window.dispatchEvent(new CustomEvent('egsoft:menu-order-arrived', { detail: order }))
   // الصوت من ويندوز (WAV + SoundPlayer) من العملية الرئيسية؛ ولو الجسر مش موجود
-  // (نسخة الويب) النغمة جوه الصفحة.
+  // (نسخة الويب) النغمة جوه الصفحة. بنسجّل النتيجة في الحالة عشان شاشة الإعدادات
+  // تقول الصوت اشتغل ولا لأ وليه، بدل ما نفضل نخمّن.
   const bridge = (window as unknown as { egsoft?: OrderAlertBridge }).egsoft
   const tone = readOrderTone()
   if (bridge?.orderAlert) {
-    void bridge.orderAlert({ title: 'طلب جديد' + (number ? ' رقم ' + number : ''), body: 'طلب جديد من منيو QR', tone })
-      .then(result => { if (!result?.ok) void playOrderAlert(tone) })
+    void bridge.orderAlert({ title: 'طلب جديد' + (number ? ' رقم ' + number : ''), body: 'طلب جديد من منيو QR', tone, source })
+      .then(result => {
+        status.lastSound = result?.ok ? 'اتشغّل' : 'فشل: ' + String(result?.detail || result?.message || 'من غير سبب')
+        writeStatus()
+        if (!result?.ok) void playOrderAlert(tone)
+      })
+      .catch(error => {
+        status.lastSound = 'فشل: ' + (error instanceof Error ? error.message : String(error))
+        writeStatus()
+        void playOrderAlert(tone)
+      })
   } else {
+    status.lastSound = 'من غير جسر ويندوز (النغمة جوه الصفحة)'
     void playOrderAlert(tone)
   }
+  writeStatus()
 }
 
 // أي طلب منيو وصل البرنامج - من اللوحة أو من طابور الأجهزة. بينبّه مرة واحدة بس
@@ -98,7 +117,7 @@ export const noteMenuOrderArrived = (order: ArrivedOrder | null | undefined, sou
   writeSeen(deviceId, seen)
   status.seenCount = seen.size
   status.unseenTotal += 1
-  ring(order as ArrivedOrder)
+  ring(order as ArrivedOrder, source)
   writeStatus()
 }
 
@@ -130,7 +149,7 @@ export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
     // تنبيه واحد لكل دفعة، على آخر طلب وصل (نفس سلوك النسخة اللي قبل كده).
     status.unseenTotal += unseen.length
     const latest = unseen[unseen.length - 1]
-    ring({ id: latest.boardOrderId, order_number: orderNumberOf(latest) })
+    ring({ id: latest.boardOrderId, order_number: orderNumberOf(latest) }, 'queue')
     writeStatus()
   }
   const stop = startDeviceMenuInboxPoll(deviceId, () => { /* شاشة الطاولات بتعرض الطلب بنفسها */ }, handleRows)

@@ -3,13 +3,13 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, sh
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady } from './backend'
 import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, setBackupFolder } from './backup'
 import { runCloseFlow } from './closeBackup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
 import { runRestore } from './restoreBackup'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { prepareDataRoot } from './dataPath'
 import { deviceRunsLocalDatabase, readDeviceRoleMarker, readInstallerDevice, writeDeviceRoleMarker } from './installerDevice'
 import { applyFirewallRules, firewallStatusNow } from './firewall'
@@ -490,10 +490,10 @@ const playWindowsSound = () => {
 // تشغيل النغمة من نظام ويندوز نفسه: WAV + System.Media.SoundPlayer، وPlaySync عشان
 // الصوت يخلص قبل ما العملية تقفل. مابيعتمدش على أي حاجة في تشغيل الصوت جوه البرنامج،
 // وبيشتغل ولو النافذة مصغّرة أو برنامج تاني قدامها. النغمة بتتكرر مرتين.
-const playToneFile = (tone: string, waitForResult = false): { ok: boolean; detail: string } => {
+const playToneFile = (tone: string): Promise<{ ok: boolean; detail: string }> => {
   const file = toneFilePath(tone)
   const exists = existsSync(file)
-  if (!exists) return { ok: false, detail: 'ملف النغمة مش موجود: ' + file }
+  if (!exists) return Promise.resolve({ ok: false, detail: 'ملف النغمة مش موجود: ' + file })
   try {
     const path = file.replace(/'/g, "''")
     const script = [
@@ -507,23 +507,30 @@ const playToneFile = (tone: string, waitForResult = false): { ok: boolean; detai
     ].join('; ')
     // زرار التجربة بيستنى النتيجة عشان يقول السبب بالحرف؛ الطلب الحقيقي مابيستناش
     // عشان الواجهة ما تتجمّدش ثانيتين مع كل أوردر.
-    if (waitForResult) {
-      const output = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { encoding: 'utf8', timeout: 20000, windowsHide: true }).trim()
-      if (output.includes('PLAYED')) return { ok: true, detail: 'اتشغّلت من ويندوز: ' + file }
-      return { ok: false, detail: 'ويندوز رجّع: ' + (output || 'مفيش رد') + ' | الملف: ' + file }
-    }
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { detached: true, stdio: 'ignore', windowsHide: true })
-    child.unref()
-    return { ok: true, detail: 'اتشغّلت من ويندوز: ' + file }
+    // نفس الطريق للزرار وللطلب الحقيقي: بنستنى نتيجة ويندوز في الحالتين، عشان لو
+    // الصوت ماشتغلش نعرف السبب بالحرف بدل ما الطلب يعدي في صمت.
+    return new Promise<{ ok: boolean; detail: string }>(resolve => {
+      execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { encoding: 'utf8', timeout: 20000, windowsHide: true }, (error, stdout) => {
+        const output = String(stdout || '').trim()
+        if (!error && output.includes('PLAYED')) resolve({ ok: true, detail: 'اتشغّلت من ويندوز: ' + file })
+        else resolve({ ok: false, detail: 'ويندوز رجّع: ' + (output || (error ? error.message : 'مفيش رد')) + ' | الملف: ' + file })
+      })
+    })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    return { ok: false, detail: 'فشل تشغيل الملف: ' + message + ' | الملف: ' + file }
+    return Promise.resolve({ ok: false, detail: 'فشل تشغيل الملف: ' + message + ' | الملف: ' + file })
   }
 }
-ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string; tone?: string; test?: boolean }) => {
+ipcMain.handle('egsoft:order-alert', async (_event, payload: { title?: string; body?: string; tone?: string; test?: boolean; source?: string }) => {
   const title = String(payload?.title || 'طلب جديد').slice(0, 120)
   const body = String(payload?.body || '').slice(0, 240)
-  const played = playToneFile(String(payload?.tone || 'double-ding'), Boolean(payload?.test))
+  const tone = String(payload?.tone || 'double-ding')
+  const played = await playToneFile(tone)
+  // سجل صغير في مجلد البيانات: كل تنبيه ونتيجة الصوت بالحرف، عشان لو رنّ ولا
+  // ماشرنّش نعرف السبب بعدين من غير ما نعيد التجربة.
+  try {
+    appendFileSync(join(dataRootPath(), 'alert.log'), JSON.stringify({ at: new Date().toISOString(), source: String(payload?.source || (payload?.test ? 'test' : 'order')), tone, ok: played.ok, detail: played.detail }) + '\n', 'utf8')
+  } catch { /* السجل مش شرط */ }
   // صوت ويندوز الرسمي بس لو ملف النغمة ماشتغلش، عشان مايتسمعش صوتين.
   if (!played.ok) playWindowsSound()
   let notificationNote = ''

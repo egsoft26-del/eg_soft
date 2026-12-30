@@ -72,7 +72,7 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
       if (!state.deviceId) { setTriggerNote('المشغّل لسه ماشتغلش على الجهاز ده.'); return }
       const last = state.lastPollAt ? new Date(state.lastPollAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'
       const fired = state.lastFiredAt ? new Date(state.lastFiredAt).toLocaleTimeString('ar-EG-u-nu-latn') : 'ولا مرة'
-      setTriggerNote('المشغّل شاف ' + state.unseenTotal + ' طلب جديد من ' + state.pollCount + ' قراءة (' + state.boardOrders + ' منهم من اللوحة). آخر قراءة ' + last + '، آخر تنبيه ' + fired + (state.lastOrderNumber ? ' (أوردر ' + state.lastOrderNumber + ')' : '') + '.')
+      setTriggerNote('المشغّل شاف ' + state.unseenTotal + ' طلب جديد من ' + state.pollCount + ' قراءة (' + state.boardOrders + ' منهم من اللوحة). آخر قراءة ' + last + '، آخر تنبيه ' + fired + ' | آخر تنبيه من: ' + (state.lastRingSource === 'board' ? 'اللوحة' : state.lastRingSource === 'queue' ? 'طابور الأجهزة' : '—') + ' | الصوت: ' + (state.lastSound || '—') + (state.lastOrderNumber ? ' (أوردر ' + state.lastOrderNumber + ')' : '') + '.')
     }
     read()
     const timer = window.setInterval(read, 5000)

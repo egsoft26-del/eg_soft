@@ -698,7 +698,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (tableOrder) return
     // التنبيه الصوتي بقى على مستوى البرنامج كله (orderAlertWatcher)، عشان يرن حتى لو
     // الكاشير على شاشة تانية؛ هنا بنعرض الطلب بس.
-    const stop = startDeviceMenuInboxPoll(deviceId, (row) => { setMenuOrder(current => current || row.order) })
+    // العرض بيرن كمان: أي طلب بيظهر على الشاشة دي لازم يتسمع، مش بس اللي المشغّل
+    // العام بيقراه (نفس علامة «شفت» بتمنع الرنة المكررة).
+    const stop = startDeviceMenuInboxPoll(deviceId, (row) => { noteMenuOrderArrived(row.order, 'queue'); setMenuOrder(current => current || row.order) })
     return stop
   }, [deviceIdentity, tableOrder])
 
