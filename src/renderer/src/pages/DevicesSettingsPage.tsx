@@ -283,9 +283,9 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
   // ولو الجسر مش موجود (نسخة الويب) بنشغّل النغمة المختارة جوه الصفحة.
   const testOrderAlert = async (tone: OrderToneId) => {
     setAlertNote('')
-    const bridge = (window as unknown as { egsoft?: { orderAlert?: (payload: { title: string; body: string }) => Promise<{ ok: boolean; message?: string }> } }).egsoft
+    const bridge = (window as unknown as { egsoft?: { orderAlert?: (payload: { title: string; body: string; tone?: string }) => Promise<{ ok: boolean; message?: string }> } }).egsoft
     if (bridge?.orderAlert) {
-      const result = await bridge.orderAlert({ title: 'طلب جديد (تجربة)', body: 'ده نفس التنبيه اللي بيجي مع طلب المنيو.' })
+      const result = await bridge.orderAlert({ title: 'طلب جديد (تجربة)', body: 'ده نفس التنبيه اللي بيجي مع طلب المنيو.', tone })
       setAlertNote(result?.ok ? 'اتشغّل التنبيه. لو ماسمعتش صوت، راجع إعدادات إشعارات ويندوز تحت.' : 'التنبيه ماشتغلش: ' + (result?.message || 'سبب غير معروف'))
       return
     }

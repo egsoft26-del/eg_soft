@@ -64,7 +64,9 @@ const driverOrderRemaining = (order: Order, commissionPaid = 0) => {
 export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers' | 'device'>('revenue')
   // مبيعات الجهاز ده: محلي بالكامل، ما بيترفعش ولا بيظهر لصاحب المحل.
-  const [deviceSales, setDeviceSales] = useState<{ loading: boolean; deviceLabel: string; count: number; total: number; tables: { label: string; count: number; total: number }[] }>({ loading: false, deviceLabel: '', count: 0, total: 0, tables: [] })
+  // إقفال اليوم: إجمالي الخصومات، وتفصيلها على الأجهزة (اسم الجهاز ومجموع خصمه).
+  const [deviceDiscounts, setDeviceDiscounts] = useState<{ loading: boolean; total: number; rows: { device: string; discount: number }[] }>({ loading: false, total: 0, rows: [] })
+  const [deviceSales, setDeviceSales] = useState<{ loading: boolean; deviceLabel: string; count: number; total: number; methods: { key: string; label: string; amount: number }[]; tables: { label: string; count: number; total: number }[]; discounts: number; cancelled: number }>({ loading: false, deviceLabel: '', count: 0, total: 0, methods: [], tables: [], discounts: 0, cancelled: 0 })
   const [blockedOrders, setBlockedOrders] = useState<Array<{ id: string; label: string; total: number }>>([])
   const [cancelBlockedOrder, setCancelBlockedOrder] = useState<{ id: string; label: string } | null>(null)
   const [cancelBlockedItems, setCancelBlockedItems] = useState<ActionLine[]>([])
@@ -954,6 +956,84 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     </section>
   )
 
+  // خصومات اليوم على الأجهزة: الجهاز اللي قفل الفاتورة هو اللي بيتحسب عليه خصمها.
+  const loadDeviceDiscounts = useCallback(async () => {
+    if (!supabase || !businessDay?.id) return
+    setDeviceDiscounts(previous => ({ ...previous, loading: true }))
+    const result = await supabase.from('orders')
+      .select('discount,closed_by_device_id,status')
+      .eq('business_day_id', businessDay.id)
+    const rows = (result.error ? [] : (result.data || [])) as { discount: number | null; closed_by_device_id: string | null; status: string }[]
+    const assignments = await listHallAssignments()
+    const nameOf = new Map(assignments.map(item => [item.device_id, item.device_name]))
+    const mine = await currentDevice()
+    nameOf.set(mine.deviceId, mine.label)
+    const sums = new Map<string, number>()
+    for (const row of rows) {
+      const value = Number(row.discount || 0)
+      if (value <= 0) continue
+      const key = String(row.closed_by_device_id || 'غير معروف')
+      sums.set(key, (sums.get(key) || 0) + value)
+    }
+    setDeviceDiscounts({
+      loading: false,
+      total: rows.reduce((sum, row) => sum + Number(row.discount || 0), 0),
+      rows: [...sums.entries()].map(([device, discount]) => ({ device: nameOf.get(device) || (device === 'غير معروف' ? 'غير معروف' : device), discount })).sort((a, b) => b.discount - a.discount),
+    })
+  }, [businessDay?.id])
+
+  // مبيعات الجهاز ده: نفس تفصيل الإيراد اليومي، بس على الفواتير اللي الجهاز ده قفلها،
+  // وطاولات الصالات المتعلمة عليه. كل الحساب محلي ومن جداول الجهاز.
+  const loadDeviceSales = useCallback(async () => {
+    if (!supabase || !businessDay?.id) return
+    setDeviceSales(previous => ({ ...previous, loading: true }))
+    const device = await currentDevice()
+    const assignments = await listHallAssignments()
+    const myHalls = new Set(hallsForDevice(assignments, device.deviceId))
+    const ordersResult = await supabase.from('orders')
+      .select('id,total,status,table_id,closed_by_device_id,discount')
+      .eq('business_day_id', businessDay.id)
+    if (ordersResult.error) {
+      setDeviceSales({ loading: false, deviceLabel: device.label, count: 0, total: 0, methods: [], tables: [], discounts: 0, cancelled: 0 })
+      return
+    }
+    const rows = (ordersResult.data || []) as { id: string; total: number; status: string; table_id: string | null; closed_by_device_id: string | null; discount: number | null }[]
+    const mine = rows.filter(row => row.status === 'paid' && String(row.closed_by_device_id || '') === device.deviceId)
+    // تفصيل طرق السداد لنفس الفواتير
+    let methods: { key: string; label: string; amount: number }[] = []
+    if (mine.length) {
+      const paymentsResult = await supabase.from('order_payments').select('order_id,payment_method,amount').in('order_id', mine.map(row => row.id))
+      const sums = new Map<string, number>()
+      for (const payment of ((paymentsResult.error ? [] : paymentsResult.data) || []) as { payment_method: string; amount: number }[]) {
+        const kind = paymentKind(payment.payment_method)
+        if (!kind) continue
+        sums.set(kind, (sums.get(kind) || 0) + Number(payment.amount || 0))
+      }
+      methods = ([['cash', 'المحصّل النقدي'], ['visa', 'بطاقة/فيزا'], ['wallet', 'فودافون كاش/محفظة'], ['instapay', 'إنستا باي'], ['bank', 'تحويل بنكي'], ['other', 'طرق تانية']] as [string, string][])
+        .map(([key, label]) => ({ key, label, amount: sums.get(key) || 0 }))
+        .filter(row => row.amount > 0)
+    }
+    const tablesResult = await supabase.from('tables').select('id,label,hall_id')
+    const tableRows = (tablesResult.error ? [] : (tablesResult.data || [])) as { id: string; label: string; hall_id: string | null }[]
+    const tables = tableRows.filter(table => table.hall_id && myHalls.has(table.hall_id)).map(table => {
+      const own = rows.filter(row => row.table_id === table.id)
+      return { label: String(table.label || ''), count: own.length, total: own.reduce((sum, row) => sum + Number(row.total || 0), 0) }
+    })
+    setDeviceSales({
+      loading: false,
+      deviceLabel: device.label,
+      count: mine.length,
+      total: mine.reduce((sum, row) => sum + Number(row.total || 0), 0),
+      methods,
+      tables,
+      discounts: mine.reduce((sum, row) => sum + Number(row.discount || 0), 0),
+      cancelled: rows.filter(row => row.status === 'cancelled').length,
+    })
+  }, [businessDay?.id])
+
+  useEffect(() => { if (activeTab === 'device') void loadDeviceSales() }, [activeTab, loadDeviceSales])
+  useEffect(() => { if (activeTab === 'closing') void loadDeviceDiscounts() }, [activeTab, loadDeviceDiscounts])
+
   return <div className="daily-revenue-page" dir="rtl">
     <header className="daily-revenue-header">
       <button className="daily-revenue-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
@@ -1016,6 +1096,14 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       {activeTab === 'closing' && <>
       {drawerCard}
       <section className="daily-revenue-panel daily-revenue-close-panel">
+        <div className="daily-revenue-cards daily-revenue-discounts">
+          <article><span><CreditCard size={18}/> إجمالي خصومات اليوم</span><b>{money(deviceDiscounts.total)}</b></article>
+        </div>
+        <div className="daily-revenue-panel-head"><h2><CreditCard size={17}/> خصومات كل جهاز</h2><small>الجهاز اللي قفل الفاتورة هو اللي بيتحسب عليه خصمها — محلي، ما بيتروحش للموقع</small></div>
+        {deviceDiscounts.rows.length ? <table className="daily-revenue-table"><thead><tr><th>الجهاز</th><th>إجمالي الخصم</th></tr></thead>
+          <tbody>{deviceDiscounts.rows.map(row => <tr key={row.device}><td>{row.device}</td><td>{money(row.discount)}</td></tr>)}</tbody>
+        </table> : <p className="daily-revenue-empty">مفيش خصومات متسجلة في يوم التشغيل ده.</p>}
+
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
         <p>يوم التشغيل الحالي: {formatBusinessDate(businessDay?.business_date)} · بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
         <p>هيتم حفظ تقرير اليوم وإغلاقه، وفتح يوم تشغيل جديد بتاريخ {formatBusinessDate(nextBusinessDate(businessDay?.business_date))}.</p>
@@ -1170,8 +1258,14 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="daily-revenue-cards">
             <article><span><Wallet size={18}/> فواتير قفلها الجهاز ده</span><b>{deviceSales.count}</b></article>
             <article><span><Wallet size={18}/> إجمالي اللي قفله</span><b>{money(deviceSales.total)}</b></article>
+            <article><span><CreditCard size={18}/> خصومات على فواتير الجهاز</span><b>{money(deviceSales.discounts)}</b></article>
             <article><span><Laptop size={18}/> طاولات مسؤولة عنك</span><b>{deviceSales.tables.length}</b></article>
           </div>
+          {deviceSales.methods.length > 0 && <div className="daily-revenue-cards">
+            {deviceSales.methods.map(method => <article key={method.key}><span><CreditCard size={18}/> {method.label}</span><b>{money(method.amount)}</b></article>)}
+          </div>}
+          <p className="daily-revenue-empty">أوردرات ملغية في يوم التشغيل ده: {deviceSales.cancelled} (الإلغاء مش متسجل على جهاز، فالعدد للمحل كله).</p>
+          {deviceSales.count === 0 && <p className="daily-revenue-empty">مفيش فواتير اتقفلت من الجهاز ده في يوم التشغيل ده لحد دلوقتي.</p>}
           {deviceSales.tables.length ? <table className="daily-revenue-table"><thead><tr><th>الطاولة</th><th>عدد الأوردرات</th><th>الإجمالي</th></tr></thead>
             <tbody>{deviceSales.tables.map(table => <tr key={table.label}><td>{table.label}</td><td>{table.count}</td><td>{money(table.total)}</td></tr>)}</tbody>
           </table> : <p className="daily-revenue-empty">مفيش طاولات متسجلة على الجهاز ده. توزيع الصالات على الأجهزة من إعدادات الجهاز.</p>}

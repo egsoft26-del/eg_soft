@@ -978,7 +978,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       setHallBusy(false); return
     }
     const methodLabel = paymentMethodLabels[hallPaymentMethod]
-    const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
+    const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_device_id: deviceIdRef.current || undefined, p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
     if (result.error) setHallActionError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else {
       // الجهاز اللي قفل الفاتورة هو اللي بيمسك فلوسها (محلي بس، ما بيترفعش للموقع).

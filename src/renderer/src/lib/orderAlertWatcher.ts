@@ -33,9 +33,9 @@ export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
     window.dispatchEvent(new CustomEvent(EVENT, { detail: row }))
     // التنبيه إشعار من ويندوز نفسه (بصوت ويندوز): بيرن والنافذة مصغّرة أو برنامج تاني
     // قدامها. لو الجسر مش موجود (نسخة الويب) بنشغّل النغمة محليًا كبديل.
-    const bridge = (window as unknown as { egsoft?: { orderAlert?: (payload: { title: string; body: string }) => Promise<{ ok: boolean }> } }).egsoft
+    const bridge = (window as unknown as { egsoft?: { orderAlert?: (payload: { title: string; body: string; tone?: string }) => Promise<{ ok: boolean }> } }).egsoft
     const summary = orderAlertSummary(row)
-    if (bridge?.orderAlert) void bridge.orderAlert(summary).then(result => { if (!result?.ok) void playOrderAlert(readOrderTone()) })
+    if (bridge?.orderAlert) void bridge.orderAlert({ ...summary, tone: readOrderTone() }).then(result => { if (!result?.ok) void playOrderAlert(readOrderTone()) })
     else void playOrderAlert(readOrderTone())
   })
   return () => { stop(); alerted.clear() }

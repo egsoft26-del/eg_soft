@@ -455,30 +455,71 @@ ipcMain.handle('egsoft:table-qr-publish', (_event, payload: { rows?: unknown[]; 
 })
 // رابط صفحة المنيو اللي الرئيسي جابه من اللوحة: بيتحفظ في مجلد البوابة، والفرع بيقراه من
 // /gateway/menu-link ويطبع الكود بنفسه. الفرع مالوش مفتاح رفع ولا بيسأل الموقع.
-// تنبيه طلبات المنيو من ويندوز نفسه: إشعار نظام بصوت ويندوز، فبيرن والنافذة مصغّرة
-// أو برنامج تاني قدامها، ومن غير أي اعتماد على تشغيل صوت جوه الصفحة.
-// صوت ويندوز نفسه (ملف من C:\Windows\Media) بيتشغّل جنب الإشعار، عشان لو الإشعارات
-// مقفولة أو Focus assist شغال يفضل فيه صوت مسموع. بيتشغّل منفصل وما بيعطّلش حاجة.
+// تنبيه طلبات المنيو: النغمة المختارة بتتشغّل من العملية الرئيسية (ملف صوت جوه التطبيق)
+// عشان ترن والنافذة مصغّرة أو برنامج تاني قدامها، وصوت ويندوز بيتشغّل كبديل بس لو
+// الملف مش موجود أو التشغيل فشل. الإشعار بيطلع صامت عشان مايتسمعش صوتين مع بعض.
+const ALERT_TONES: Record<string, string> = {
+  'classic-bell': '1-classic-bell',
+  'rising-two-tone': '2-rising-two-tone',
+  'double-ding': '3-double-ding',
+  'fast-triple-beep': '4-fast-triple-beep',
+  'deep-bell': '5-deep-bell',
+  'ding-dong': '6-ding-dong',
+}
+const ALERT_REPEATS = 2
+const toneFilePath = (tone: string): string => {
+  const file = ALERT_TONES[String(tone || '')] || ALERT_TONES['double-ding']
+  const packaged = join(process.resourcesPath || '', 'tones', file + '.mp3')
+  const dev = join(app.getAppPath(), 'resources', 'tones', file + '.mp3')
+  return existsSync(packaged) ? packaged : dev
+}
+// صوت ويندوز الرسمي: بديل لما النغمة ما تتشغّلش.
 const playWindowsSound = () => {
   try {
     const sound = join(process.env.SystemRoot || 'C:\\Windows', 'Media', 'Windows Notify System Generic.wav')
     if (!existsSync(sound)) return
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', `(New-Object System.Media.SoundPlayer '${sound.replace(/'/g, "''")}').PlaySync()`], { detached: true, stdio: 'ignore', windowsHide: true })
     child.unref()
-  } catch { /* الصوت الزيادة مش شرط */ }
+  } catch { /* البديل مش شرط */ }
 }
-ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string }) => {
+// تشغيل ملف النغمة من ويندوز نفسه (WPF MediaPlayer): بيشتغل ولو البرنامج في الخلفية،
+// وبيكررها مرتين زي ما صاحب المحل طلب.
+const playToneFile = (tone: string): boolean => {
+  try {
+    const file = toneFilePath(tone)
+    if (!existsSync(file)) return false
+    // مسار ملف حقيقي (file:///) عشان MediaPlayer يفتحه على ويندوز من غير لبس.
+    const path = pathToFileURL(file).toString().replace(/'/g, "''")
+    const script = [
+      'Add-Type -AssemblyName PresentationCore',
+      `$p = New-Object System.Windows.Media.MediaPlayer`,
+      `$p.Open([uri]'${path}')`,
+      'Start-Sleep -Milliseconds 600',
+      'for ($i = 0; $i -lt ' + ALERT_REPEATS + '; $i++) {',
+      '  $p.Position = [TimeSpan]::Zero',
+      '  $p.Play()',
+      '  Start-Sleep -Milliseconds ([Math]::Max(900, [int]$p.NaturalDuration.TimeSpan.TotalMilliseconds + 350))',
+      '}',
+      '$p.Close()'
+    ].join('; ')
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', script], { detached: true, stdio: 'ignore', windowsHide: true })
+    child.unref()
+    return true
+  } catch { return false }
+}
+ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string; tone?: string }) => {
   const title = String(payload?.title || 'طلب جديد').slice(0, 120)
   const body = String(payload?.body || '').slice(0, 240)
-  // الصوت الأول: مابيعتمدش على إعدادات الإشعارات خالص.
-  playWindowsSound()
+  const tonePlayed = playToneFile(String(payload?.tone || 'double-ding'))
+  // صوت ويندوز بس لو نغمتنا ماشتغلتش، عشان مايتسمعش صوتين.
+  if (!tonePlayed) playWindowsSound()
   try {
-    if (!Notification.isSupported()) return { ok: true, message: 'اتشغّل صوت ويندوز؛ الإشعارات مش مدعومة.' }
-    const notification = new Notification({ title, body, silent: false, urgency: 'critical', timeoutType: 'default' })
+    if (!Notification.isSupported()) return { ok: tonePlayed, message: tonePlayed ? '' : 'الإشعارات مش مدعومة على الجهاز ده.' }
+    const notification = new Notification({ title, body, silent: true, urgency: 'critical', timeoutType: 'default' })
     notification.show()
-    return { ok: true, message: '' }
+    return { ok: true, message: tonePlayed ? '' : 'اتشغّل صوت ويندوز بدل النغمة.' }
   } catch (error) {
-    return { ok: true, message: error instanceof Error ? error.message : String(error) }
+    return { ok: tonePlayed, message: error instanceof Error ? error.message : String(error) }
   }
 })
 
