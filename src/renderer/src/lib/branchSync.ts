@@ -803,6 +803,10 @@ export const ingestAttendance = async (workDate: string, config = readSyncConfig
   // هيفضل في قايمة الفرع على اللوحة ويعد في «من كام».
   const staff = await supabase.from('employees').select('id,name,job_title,employee_type').eq('is_active', true)
   const attendance = await supabase.from('employee_attendance').select('employee_id,check_in_at,check_out_at,status,late_minutes,work_date').eq('work_date', date)
+  // يوم التشغيل اللي البرنامج واقف عليه: الحضور بيتعرض بتاريخه الحقيقي، والموقع بيجمعه
+  // على يوم التشغيل. لو مفيش يوم مفتوح بنبعت التاريخ الحقيقي.
+  const openDay = await supabase.from('business_days').select('business_date').eq('status', 'open').order('business_date', { ascending: false }).limit(1).maybeSingle()
+  const businessDate = String((openDay.data as { business_date?: string } | null)?.business_date || date).slice(0, 10)
   const staffRows = (staff.data || []) as Record<string, unknown>[]
   const nameOf = new Map(staffRows.map(row => [String(row.id), String(row.name || '')]))
   const result = await rpc('ingest_attendance', {
@@ -817,6 +821,7 @@ export const ingestAttendance = async (workDate: string, config = readSyncConfig
     })),
     p_attendance: ((attendance.data || []) as Record<string, unknown>[]).map(row => ({
       name: nameOf.get(String(row.employee_id)) || '',
+      business_date: businessDate,
       check_in_at: row.check_in_at || null,
       check_out_at: row.check_out_at || null,
       status: attendanceStatus(row),
