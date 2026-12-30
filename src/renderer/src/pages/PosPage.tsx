@@ -19,6 +19,7 @@ import { acceptTableOrderDirect } from '../lib/tableOrderAccept'
 import { tableOrderNotice } from '../lib/tableOrderNotice'
 import { currentDevice, devicesForChannel, hallsForDevice, listDeviceChannels, listHallAssignments, routeForDevice, tablesForDevice, type ChannelAssignment, type HallAssignment } from '../lib/deviceHalls'
 import { claimDeviceMenuOrder, dropDeviceMenuOrder, queueMenuOrder, recordDeviceMenuDecision, relayMenuDecisionNow, startDeviceMenuInboxPoll } from '../lib/menuOrderInbox'
+import { noteMenuOrderArrived } from '../lib/orderAlertWatcher'
 import { dropDeviceOrder, handOffTableOrder, recordDeviceDecision, startDeviceInboxPoll } from '../lib/tableOrderInbox'
 import MenuOrderPanel from '../components/MenuOrderPanel'
 import { decideMenuOrder, releaseMenuOrder, startMenuOrderPoll, type MenuOrder } from '../lib/menuOrders'
@@ -680,7 +681,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (menuOrderBlocked) return
     if (tableOrder) return
     const stop = startMenuOrderPoll(
-      (order, pending) => { setMenuOrderPending(pending); void routeIncomingMenuOrder(order) },
+      (order, pending) => { setMenuOrderPending(pending); noteMenuOrderArrived(order, 'board'); void routeIncomingMenuOrder(order) },
       (reason) => setMenuOrderBlocked(reason),
       (reachable) => setMenuOrderUnreachable(!reachable),
       (link) => setMenuOrderLinked(link === 'linked'),

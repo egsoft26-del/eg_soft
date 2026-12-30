@@ -1,8 +1,13 @@
-// تنبيه الطلبات الجاية من منيو QR من أي شاشة، وعلى كل طلب جديد فعلاً:
-//   • بيقرا طابور طلبات الجهاز ده كل ٣ ثواني (الجهاز اللي الطلب بينزل عليه بس).
-//   • كل طلب لسه ما اتنبّهش عليه بينبّه عليه، مش أول صف في الرد بس.
-//   • علامة «شفت» بتتحفظ على الجهاز، فالطلب اللي كان في الطابور قبل ما البرنامج يفتح
-//     بينبّه عليه مرة واحدة، وإعادة تشغيل البرنامج ما بتعيدش تنبيه الطلبات القديمة.
+// تنبيه الطلبات الجاية من منيو QR من أي شاشة، وعلى كل طلب جديد فعلاً.
+//
+// الطلب بيوصل البرنامج من طريقين مختلفين، والتنبيه لازم يغطيهم الاتنين:
+//   • الجهاز الرئيسي: بيسأل اللوحة كل ثانية/3 ثواني (startMenuOrderPoll) وهي اللي
+//     بترجّع الطلب. ده الطريق اللي شاشة الطاولات بتعرض منه الطلب، ومابيعديش على
+//     طابور الأجهزة خالص لما الرئيسي هو الجهاز المسؤول الوحيد.
+//   • أي جهاز: طابور device_menu_orders اللي الرئيسي بيسجّل فيه الطلبات للأجهزة
+//     المسؤولة (startDeviceMenuInboxPoll).
+// عشان كده التنبيه بقى دالة واحدة (noteMenuOrderArrived) بينادي عليها الاتنين،
+// وعلامة «شفت» بتتحفظ على الجهاز بنفس المعرّف، فمفيش تنبيه مكرر لنفس الطلب.
 import { startDeviceMenuInboxPoll, type DeviceMenuOrderRow } from './menuOrderInbox'
 import { playOrderAlert, readOrderTone } from './orderAlert'
 
@@ -19,6 +24,8 @@ export type OrderAlertStatus = {
   lastOrderNumber: number
   pollCount: number
   seenCount: number
+  // طلبات وصلت من سؤال اللوحة (الجهاز الرئيسي) - الطريق اللي كان التنبيه أعمى عنه.
+  boardOrders: number
 }
 
 const readSeen = (deviceId: string): Set<string> => {
@@ -35,16 +42,64 @@ const writeSeen = (deviceId: string, seen: Set<string>) => {
   } catch { /* التخزين مقفول: نشتغل بالذاكرة */ }
 }
 
-const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0 }
+const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0, boardOrders: 0 }
 const writeStatus = () => {
   try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(status)) } catch { /* مش مشكلة */ }
 }
 export const orderAlertStatus = (): OrderAlertStatus => {
   try {
     const saved = JSON.parse(window.localStorage.getItem(STATUS_KEY) || 'null') as OrderAlertStatus | null
-    if (saved && (!status.lastPollAt || String(saved.lastPollAt) > String(status.lastPollAt))) return saved
+    if (saved && (!status.lastPollAt || String(saved.lastPollAt) > String(status.lastPollAt))) return { ...saved, boardOrders: Number(saved.boardOrders || 0) }
   } catch { /* نرجع اللي في الذاكرة */ }
   return status
+}
+
+// علامة «شفت» في الذاكرة، مربوطة بمعرّف الجهاز اللي المشغّل شغال عليه.
+let seenIds: Set<string> | null = null
+let seenFor = ''
+const seenSet = (deviceId: string): Set<string> => {
+  if (seenIds && seenFor === deviceId) return seenIds
+  seenFor = deviceId
+  seenIds = readSeen(deviceId)
+  status.seenCount = seenIds.size
+  return seenIds
+}
+
+type ArrivedOrder = { id?: string; order_number?: number }
+type OrderAlertBridge = { orderAlert?: (payload: { title: string; body: string; tone?: string }) => Promise<{ ok: boolean }> }
+
+const ring = (order: ArrivedOrder) => {
+  const number = Number(order?.order_number || 0)
+  status.lastFiredAt = new Date().toISOString()
+  status.lastOrderNumber = number
+  window.dispatchEvent(new CustomEvent('egsoft:menu-order-arrived', { detail: order }))
+  // الصوت من ويندوز (WAV + SoundPlayer) من العملية الرئيسية؛ ولو الجسر مش موجود
+  // (نسخة الويب) النغمة جوه الصفحة.
+  const bridge = (window as unknown as { egsoft?: OrderAlertBridge }).egsoft
+  const tone = readOrderTone()
+  if (bridge?.orderAlert) {
+    void bridge.orderAlert({ title: 'طلب جديد' + (number ? ' رقم ' + number : ''), body: 'طلب جديد من منيو QR', tone })
+      .then(result => { if (!result?.ok) void playOrderAlert(tone) })
+  } else {
+    void playOrderAlert(tone)
+  }
+}
+
+// أي طلب منيو وصل البرنامج - من اللوحة أو من طابور الأجهزة. بينبّه مرة واحدة بس
+// لكل طلب، مهما اتقرا تاني ومهما وصل من الطريقين مع بعض.
+export const noteMenuOrderArrived = (order: ArrivedOrder | null | undefined, source: 'board' | 'queue'): void => {
+  const key = String(order?.id || '')
+  if (source === 'board') status.boardOrders += 1
+  if (!key) { writeStatus(); return }
+  const deviceId = status.deviceId || seenFor || 'unknown'
+  const seen = seenSet(deviceId)
+  if (seen.has(key)) { writeStatus(); return }
+  seen.add(key)
+  writeSeen(deviceId, seen)
+  status.seenCount = seen.size
+  status.unseenTotal += 1
+  ring(order as ArrivedOrder)
+  writeStatus()
 }
 
 const orderNumberOf = (row: DeviceMenuOrderRow): number => Number((row as unknown as { order?: { order_number?: number } })?.order?.order_number || 0)
@@ -52,8 +107,7 @@ const orderNumberOf = (row: DeviceMenuOrderRow): number => Number((row as unknow
 export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
   if (!String(deviceId || '').trim()) return () => {}
   status.deviceId = deviceId
-  const seen = readSeen(deviceId)
-  status.seenCount = seen.size
+  seenSet(deviceId)
   // بنكتب الحالة من أول لحظة، عشان شاشة الإعدادات تقول المشغّل شغال على الجهاز ده
   // حتى قبل ما يوصل أي طلب.
   writeStatus()
@@ -61,6 +115,7 @@ export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
     status.lastPollAt = new Date().toISOString()
     status.pollCount += 1
     const list = Array.isArray(rows) ? rows : []
+    const seen = seenSet(deviceId)
     const unseen = list.filter(item => {
       const key = String(item.boardOrderId || '')
       return key && !seen.has(key)
@@ -72,23 +127,11 @@ export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
     writeSeen(deviceId, seen)
     status.seenCount = seen.size
     if (!unseen.length) { writeStatus(); return }
+    // تنبيه واحد لكل دفعة، على آخر طلب وصل (نفس سلوك النسخة اللي قبل كده).
     status.unseenTotal += unseen.length
     const latest = unseen[unseen.length - 1]
-    status.lastFiredAt = new Date().toISOString()
-    status.lastOrderNumber = orderNumberOf(latest)
+    ring({ id: latest.boardOrderId, order_number: orderNumberOf(latest) })
     writeStatus()
-    window.dispatchEvent(new CustomEvent('egsoft:menu-order-arrived', { detail: latest }))
-    // الصوت من ويندوز (WAV + SoundPlayer) من العملية الرئيسية؛ ولو الجسر مش موجود
-    // (نسخة الويب) النغمة جوه الصفحة.
-    const bridge = (window as unknown as { egsoft?: { orderAlert?: (payload: { title: string; body: string; tone?: string }) => Promise<{ ok: boolean }> } }).egsoft
-    const tone = readOrderTone()
-    const number = status.lastOrderNumber
-    if (bridge?.orderAlert) {
-      void bridge.orderAlert({ title: 'طلب جديد' + (number ? ' رقم ' + number : ''), body: 'طلب جديد من منيو QR', tone })
-        .then(result => { if (!result?.ok) void playOrderAlert(tone) })
-    } else {
-      void playOrderAlert(tone)
-    }
   }
   const stop = startDeviceMenuInboxPoll(deviceId, () => { /* شاشة الطاولات بتعرض الطلب بنفسها */ }, handleRows)
   return () => { stop() }
