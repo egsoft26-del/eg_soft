@@ -196,7 +196,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       const value = Number(row.amount || 0)
       if (row.kind === 'other') other += value
       else raw += value
-      if (row.paid_from_drawer) cashOut += value
+      // كل المشتريات بتخرج من الدرج: خامات وغير خامات.
+      cashOut += value
     }
     setPurchases({ raw, other, total: raw + other, count: rows.length, cashOut })
   }, [])
@@ -972,7 +973,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
         <article><span><Package size={18}/> مشتريات غير خامات</span><b>{money(purchases.other)}</b></article>
         <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
-        <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>بيتخصم من متوقع الدرج</small></article>
+        <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>كل المشتريات بتتخصم من متوقع الدرج</small></article>
       </section>
       <section className="daily-revenue-cards">
         <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(report.totals.cash)}</b></article>

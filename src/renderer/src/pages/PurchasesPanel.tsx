@@ -47,7 +47,6 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
   const [supplier, setSupplier] = useState('')
   const [amount, setAmount] = useState('')
   const [purchaseDate, setPurchaseDate] = useState(cairoToday())
-  const [paidFromDrawer, setPaidFromDrawer] = useState(true)
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<Line[]>([emptyLine()])
   const [busy, setBusy] = useState(false)
@@ -84,7 +83,7 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
   )
 
   const reset = () => {
-    setKind('other'); setDescription(''); setSupplier(''); setAmount(''); setPaidFromDrawer(true)
+    setKind('other'); setDescription(''); setSupplier(''); setAmount(''); 
     setNotes(''); setLines([emptyLine()]); setError('')
   }
 
@@ -109,7 +108,7 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
       p_description: description.trim() || null,
       p_supplier: supplier.trim() || null,
       p_amount: kind === 'other' ? Number(amount || 0) : 0,
-      p_paid_from_drawer: paidFromDrawer,
+      p_paid_from_drawer: true,
       p_notes: notes.trim() || null,
       p_lines: payload,
       p_branch_id: branchId || null,
@@ -200,7 +199,7 @@ export default function PurchasesPanel({ restaurantId, branchId, businessDayId, 
           <p className="inventory-order-total"><Wallet size={15}/> إجمالي المشترى: {money(lineTotal)} ج.م</p>
         </>}
 
-        <label className="inventory-check"><input type="checkbox" checked={paidFromDrawer} onChange={event => setPaidFromDrawer(event.target.checked)} /> مدفوع من الدرج (بيتخصم من المتوقع آخر اليوم)</label>
+        <p className="inventory-note">كل المشتريات بتخرج من درج الكاشير، فبتتخصم كلها من المتوقع آخر اليوم.</p>
 
         <div className="inventory-form-actions">
           <button className="inventory-secondary" onClick={reset}>إلغاء</button>
