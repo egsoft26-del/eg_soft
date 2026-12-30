@@ -33,17 +33,17 @@ export const hallOwnerName = (assignments: HallAssignment[], hallId: string): st
 }
 
 // صالات الجهاز: الصالات المتعلمة عليه. القايمة الفاضية معناها إن الجهاز مش متعلم
-// على أي صالة، وساعتها شاشة الصالات بتعرض كل الطاولات زي الأول.
+// على أي صالة — ومفيش أي استثناء للرئيسي: اللي مش متعلم عليه مابيوصلهوش.
 export const hallsForDevice = (assignments: HallAssignment[], deviceId: string): string[] => {
   const id = String(deviceId || '').trim()
   if (!id) return []
   return assignments.filter(row => String(row.device_id || '').trim() === id).map(row => row.hall_id).filter(Boolean)
 }
 
-// الطاولات اللي شاشة الصالات بتعرضها للجهاز ده: طاولات صالاته بس.
+// الطاولات اللي شاشة الصالات بتعرضها للجهاز ده: طاولات صالاته المتعلمة عليه بس.
+// مفيش صالة متعلمة = مفيش طاولات، وده بيطبّق على الرئيسي والفرعي بنفس الطريقة.
 export const tablesForDevice = <T extends { hallId: string }>(tables: T[], assignments: HallAssignment[], deviceId: string): T[] => {
   const mine = hallsForDevice(assignments, deviceId)
-  if (!mine.length) return tables
   const allowed = new Set(mine)
   return tables.filter(table => allowed.has(table.hallId))
 }
@@ -62,7 +62,8 @@ export const routeForDevice = (input: { hallId: string; assignments: HallAssignm
 // الدليفري والتيك أواي: نفس فكرة الصالات، بس نوع الطلب بدل الصالة.
 //   • كل جهاز بيتعلم عليه الأنواع اللي بيستقبلها، وأكتر من جهاز يقدروا ياخدوا نفس النوع.
 //   • الطلب بيظهر على كل الأجهزة اللي عليها علامة نوعه، وأول واحد يقرر بيكسب.
-//   • مفيش أي علامة على أي جهاز: الرئيسي بيعرض كل الطلبات زي الأول.
+//   • مفيش أي علامة على أي جهاز: الطلب بيفضل مستني في الطابور لحد ما جهاز يتعلم
+//     على نوعه. الرئيسي مالوش أي استثناء — اللي مش متعلم عليه مابيوصلهوش.
 export type OrderChannel = 'delivery' | 'takeaway'
 
 export const orderChannels: OrderChannel[] = ['delivery', 'takeaway']

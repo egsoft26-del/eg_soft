@@ -364,6 +364,12 @@ export default function DiningManagementPage({ canOpen }: { canOpen: (permission
             </label>
           })}
         </div>
+        {(() => {
+          const anyHall = Boolean(device?.deviceId) && assignments.some(row => String(row.device_id || '') === device?.deviceId)
+          const anyChannel = Boolean(device?.deviceId) && channels.some(row => String(row.device_id || '') === device?.deviceId)
+          if (!device?.deviceId || anyHall || anyChannel) return null
+          return <p className="dining-pos-error">الجهاز ده مش متعلم على أي صالة ولا أي نوع طلب، فمش هيوصله أي أوردر جديد. علّم عليه اللي بيستقبله فوق — الرئيسي زي الفرعي بالظبط.</p>
+        })()}
       </div>
     </section>
   </div>

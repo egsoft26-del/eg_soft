@@ -571,22 +571,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return () => { stopped = true }
   }, [])
 
-  // شاشة الصالات على الجهاز ده: الجهاز اللي متعلم عليه صالات بيعرض طاولات الصالات دي بس.
-  // جهاز من غير أي صالة متعلمة عليه بيعرض كل الطاولات زي الأول، عشان إعداد لسه ما اتعملش
-  // ما يقفلش الشاشة على الكاشير.
-  const myHallIds = useMemo(() => {
-    const mine = hallsForDevice(hallAccess, deviceIdentity?.deviceId || '')
-    return mine.length ? new Set(mine) : null
-  }, [hallAccess, deviceIdentity])
+  // شاشة الصالات على الجهاز ده: طاولات الصالات المتعلمة عليه بس. مفيش صالة متعلمة
+  // = مفيش طاولات، والرئيسي زي الفرعي بالظبط.
+  const myHallIds = useMemo(() => new Set(hallsForDevice(hallAccess, deviceIdentity?.deviceId || '')), [hallAccess, deviceIdentity])
   const visibleTables = useMemo(() => tablesForDevice(diningTables, hallAccess, deviceIdentity?.deviceId || ''), [diningTables, hallAccess, deviceIdentity])
   // إجمالي فلوس الطاولات المشغولة على الجهاز ده بس: طاولات الصالات المتعلمة عليه،
   // مش كل طاولات المحل. جهاز من غير صالة متعلمة عليه بيفضل يحسب الكل زي الأول.
   const busyTablesTotal = useMemo(() => {
-    const mine = myHallIds ? new Set(visibleTables.map(table => table.id)) : null
+    const mine = new Set(visibleTables.map(table => table.id))
     return orders
-      .filter(order => order.status === 'مفتوحة' && order.table_id && (!mine || mine.has(order.table_id)))
+      .filter(order => order.status === 'مفتوحة' && order.table_id && mine.has(order.table_id))
       .reduce((sum, order) => sum + Number(order.total || 0), 0)
-  }, [orders, myHallIds, visibleTables])
+  }, [orders, visibleTables])
   // الطاولة المختارة لو بقت بره صالات الجهاز، الاختيار بيتشال بدل ما يفضل مخفي ومحدد.
   useEffect(() => {
     if (!selectedTable) return
@@ -653,20 +649,26 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return stop
   }, [deviceIdentity])
 
-  // طلب المنيو اللي جاي من اللوحة: لو نوعه (دليفري/تيك أواي) متعلم على أجهزة تانية،
-  // بيتسجل للأجهزة دي وهي اللي بتعرضه، ولو الجهاز ده واحد منهم بيتعرض هنا كمان.
-  // مفيش أي علامة على أي جهاز: بيتعرض هنا زي الأول.
+  // طلب المنيو اللي جاي من اللوحة: بيتعرض على الأجهزة اللي عليها علامة نوعه بس.
+  // الجهاز ده لو مش متعلم على النوع، الطلب بيتسجل لباقي الأجهزة المتعلمة عليه؛
+  // ولو مفيش أي جهاز متعلم على النوع، الطلب بيفضل مستني في الطابور لحد ما حد يتعلم
+  // عليه. الرئيسي مالوش استثناء: مش بياخد كل حاجة لمجرد إنه الرئيسي.
   const routeIncomingMenuOrder = useCallback(async (order: MenuOrder) => {
     const targets = devicesForChannel(channelAccessRef.current, order.kind)
     const mine = deviceIdRef.current
-    const onlyMe = targets.length === 1 && targets[0] === mine
-    if (targets.length && !onlyMe) {
-      const queued = await queueMenuOrder(order, targets)
-      if (queued.ok) {
-        if (targets.includes(mine)) setMenuOrder(current => current || order)
-        return
-      }
-      setMenuOrderError(queued.message || 'تعذر تحويل الطلب للأجهزة المسؤولة، بيتعرض هنا.')
+    const iTakeIt = Boolean(mine) && targets.includes(mine)
+    if (!targets.length) {
+      setMenuOrderError('طلب ' + (order.kind === 'delivery' ? 'دليفري' : 'تيك أواي') + ' وصل، ومفيش أي جهاز متعلم على النوع ده. علّم جهاز من إدارة الصالات.')
+      return
+    }
+    if (!iTakeIt) {
+      const queued = await queueMenuOrder(order, targets.filter(id => id !== mine))
+      if (!queued.ok) setMenuOrderError(queued.message || 'تعذر تحويل الطلب للأجهزة المسؤولة.')
+      return
+    }
+    if (targets.length > 1) {
+      const queued = await queueMenuOrder(order, targets.filter(id => id !== mine))
+      if (!queued.ok) setMenuOrderError(queued.message || 'تعذر تحويل الطلب للأجهزة المسؤولة.')
     }
     setMenuOrder(current => current || order)
   }, [])
