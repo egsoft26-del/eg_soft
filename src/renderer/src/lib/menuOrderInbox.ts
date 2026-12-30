@@ -205,7 +205,7 @@ export const cleanupDeviceMenuOrders = async (): Promise<void> => {
 export const menuDecisionIsFinal = (message: string): boolean => /اتقرر خلاص|وقت الطلب فات|مش موجود/.test(String(message || ''))
 
 // سؤال دوري لطابور طلبات المنيو على الجهاز: كل 3 ثواني.
-export const startDeviceMenuInboxPoll = (deviceId: string, onOrder: (row: DeviceMenuOrderRow) => void): (() => void) => {
+export const startDeviceMenuInboxPoll = (deviceId: string, onOrder: (row: DeviceMenuOrderRow, rows: DeviceMenuOrderRow[]) => void, onPoll?: (rows: DeviceMenuOrderRow[]) => void): (() => void) => {
   if (!String(deviceId || '').trim()) return () => {}
   let stopped = false
   let busy = false
@@ -217,7 +217,9 @@ export const startDeviceMenuInboxPoll = (deviceId: string, onOrder: (row: Device
     busy = true
     try {
       const rows = await readDeviceMenuInbox(deviceId)
-      if (rows.length) onOrder(rows[0])
+      // كل قراءة بتبلّغ عن نفسها حتى لو الطابور فاضي، عشان حالة التنبيه تبان في الشاشة.
+      onPoll?.(rows)
+      if (rows.length) onOrder(rows[0], rows)
     } finally { busy = false }
     schedule(POLL_MS)
   }

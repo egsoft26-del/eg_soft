@@ -11,7 +11,7 @@ import BackupNotice from './components/BackupNotice'
 import { licenceBlocksOrders, licenceMessage } from './lib/licence'
 import { unlockOrderAudio } from './lib/orderAlert'
 import { startOrderAlertWatcher } from './lib/orderAlertWatcher'
-import { currentDeviceId } from './lib/deviceId'
+import { currentDevice } from './lib/deviceHalls'
 import LinkBanner from './components/LinkBanner'
 import DeviceOrderRelay from './components/DeviceOrderRelay'
 import WifiSliceTicker from './components/WifiSliceTicker'
@@ -111,9 +111,11 @@ export default function App() {
     unlockOrderAudio()
     let stop: (() => void) | null = null
     let cancelled = false
-    void currentDeviceId().then(deviceId => {
-      if (cancelled || !deviceId) return
-      stop = startOrderAlertWatcher(deviceId)
+    // نفس تعريف الجهاز اللي شاشة الطاولات بتستخدمه: الطلبات بتتوجّه للجهاز بالمعرّف
+    // ده بالظبط، فأي معرّف تاني (زي بصمة الترخيص) بيخلي الطابور يبان فاضي وما يرنش.
+    void currentDevice().then(device => {
+      if (cancelled || !device.deviceId) return
+      stop = startOrderAlertWatcher(device.deviceId)
     })
     return () => { cancelled = true; if (stop) stop() }
   }, [])

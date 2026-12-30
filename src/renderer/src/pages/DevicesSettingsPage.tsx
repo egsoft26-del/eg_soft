@@ -7,6 +7,7 @@ import RestaurantNameCard from '../components/RestaurantNameCard'
 import ShopScreensCard from '../components/ShopScreensCard'
 import { formatBusinessDate } from '../lib/businessDay'
 import { ORDER_TONES, DEFAULT_ORDER_TONE, readOrderTone, writeOrderTone, playOrderAlert, type OrderToneId } from '../lib/orderAlert'
+import { orderAlertStatus } from '../lib/orderAlertWatcher'
 
 type DeviceInfo = { hostname: string; addresses: { name: string; address: string }[]; isPackaged: boolean; autostart: boolean; lanUrl: string; lanReachable: boolean; addressUrl: string; addressFallback: string; shopId: string; firewall: string; gatewayMode: string }
 type BackupSnapshot = { running: boolean; lastBackupAt: string; lastBackupDate?: string; lastBackupSize: number; count: number; error: string; enabled: boolean }
@@ -61,7 +62,22 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
   // نغمة تنبيه طلبات المنيو: اختيار على الجهاز نفسه، وزرار تجربة بيشغّل نفس التنبيه.
   const [orderTone, setOrderTone] = useState<OrderToneId>(DEFAULT_ORDER_TONE)
   const [alertNote, setAlertNote] = useState('')
+  // حالة المشغّل: كام مرة سأل الطابور، وشاف كام طلب، وآخر مرة نَبّه إمتى — عشان لو
+  // سكت نعرف إذا كان شايف الطلب أصلاً ولا لأ.
+  const [triggerNote, setTriggerNote] = useState('')
   useEffect(() => { setOrderTone(readOrderTone()) }, [])
+  useEffect(() => {
+    const read = () => {
+      const state = orderAlertStatus()
+      if (!state.deviceId) { setTriggerNote('المشغّل لسه ماشتغلش على الجهاز ده.'); return }
+      const last = state.lastPollAt ? new Date(state.lastPollAt).toLocaleTimeString('ar-EG-u-nu-latn') : '—'
+      const fired = state.lastFiredAt ? new Date(state.lastFiredAt).toLocaleTimeString('ar-EG-u-nu-latn') : 'ولا مرة'
+      setTriggerNote('المشغّل شاف ' + state.unseenTotal + ' طلب جديد من ' + state.pollCount + ' قراءة. آخر قراءة ' + last + '، آخر تنبيه ' + fired + (state.lastOrderNumber ? ' (أوردر ' + state.lastOrderNumber + ')' : '') + '.')
+    }
+    read()
+    const timer = window.setInterval(read, 5000)
+    return () => window.clearInterval(timer)
+  }, [])
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   // طابعة فاتورة العميل على الجهاز ده: بتتحفظ على الجهاز نفسه، مش في قاعدة البيانات المشتركة.
@@ -413,6 +429,7 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
         <button onClick={() => void testOrderAlert(orderTone)}>جرّب التنبيه</button>
       </div>
       {alertNote && <small>{alertNote}</small>}
+      {triggerNote && <small>{triggerNote}</small>}
       <small>لو مفيش صوت: اتأكد إن إشعارات التطبيق مسموحة في ويندوز، وإن Focus assist (عدم الإزعاج) مقفول، وإن صوت النظام مش مكتوم.</small>
     </section>
     <section className="panel devices-card devices-printer-card">
