@@ -189,7 +189,7 @@ INSERT INTO public.purchases
   (restaurant_id, branch_id, purchase_date, kind, description, amount, paid_from_drawer, notes, created_at, legacy_order_id)
 SELECT
   po.restaurant_id,
-  po.branch_id,
+  NULL::uuid,
   po.order_date,
   CASE WHEN po.kind = 'other' THEN 'other' ELSE 'raw' END,
   coalesce(nullif(trim(po.notes), ''), CASE WHEN po.kind = 'other' THEN 'مشترى قديم' ELSE 'مشترى خامة قديم' END),

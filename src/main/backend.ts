@@ -63,6 +63,10 @@ const SQL_API_PASSWORD = '__API_PASSWORD__'
 // ترحيلات آمنة التكرار (IF NOT EXISTS) بنعيد تنفيذها لو كانت متسجلة قبل كده، عشان أي جهاز
 // عدّاها بالغلط في نسخة قديمة يتصلح لوحده. مفيش هنا أي ملف بيمسح بيانات أو بيعيد كتابة باسورد.
 const REPAIR_MIGRATIONS = ['06-licence.sql', '07-business-day-date.sql', '08-shop-screens.sql', '11-reception-sections.sql', '12-ready-announcement.sql', '13-close-day-blockers.sql', '14-licence-dates.sql', '15-release-order-item-stock.sql', '16-menu-order-contacts.sql', '17-order-cancel-actor.sql', '17-prepared-items.sql', '18-device-halls.sql', '19-device-channels.sql', '20-wifi-slices.sql', '21-one-material-list.sql', '22-wifi-pause.sql', '23-attendance-real-date.sql', '24-purchases-kind.sql', '25-employee-deductions.sql', '26-product-sku.sql', '27-permission-defaults.sql', '28-employee-adjustments.sql', '30-supply-vs-purchases.sql', '31-employee-month-ensure.sql']
+// الملفات اللي من غيرها البرنامج ما بيشتغلش أصلًا: لو واحد فيهم فشل، الوقوف أصدق من شاشة فاضية.
+const CORE_MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql']
+// ترحيلات فشلت في التشغيل ده: بتتسجل، والبرنامج بيكمّل من غيرها.
+const failedMigrations: string[] = []
 const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-credentials.sql', '05-owner-password.sql', '06-demo-cleanup.sql', '06-licence.sql', '07-business-day-date.sql', '08-shop-screens.sql', '09-owner-recovery.sql', '10-security.sql', '11-reception-sections.sql', '12-ready-announcement.sql', '13-close-day-blockers.sql', '14-licence-dates.sql', '15-release-order-item-stock.sql', '16-menu-order-contacts.sql', '17-order-cancel-actor.sql', '17-prepared-items.sql', '18-device-halls.sql', '19-device-channels.sql', '20-wifi-slices.sql', '21-one-material-list.sql', '22-wifi-pause.sql', '23-attendance-real-date.sql', '24-purchases-kind.sql', '25-employee-deductions.sql', '26-product-sku.sql', '27-permission-defaults.sql', '28-employee-adjustments.sql', '30-supply-vs-purchases.sql', '31-employee-month-ensure.sql']
 
 // 5 محاولات بفواصل متزايدة في حدود دقيقة وربع: الشاشة بتفضل على «بنشغّل قاعدة البيانات»
@@ -558,12 +562,22 @@ const prepareDatabase = async (remainingMs: number) => {
     const progress = file.startsWith('01') ? 40 : file.startsWith('02') ? 55 : file.startsWith('03') ? 68 : 78
     setState({ step: file.startsWith('02') ? 'تجهيز الجداول' : file.startsWith('03') ? 'تحميل البيانات' : 'تجهيز الصلاحيات', progress, message: 'بنجهّز قاعدة البيانات...' })
     const result = await psql('', path)
-    // ترحيل فشل مش بيصلح نفسه بمحاولة تانية، فبنوقفه على طول بدل ما نضيّع دقيقة في إعادة المحاولة.
-    if (result.code !== 0) throw new StartupError('تجهيز قاعدة البيانات (' + file + ')', 'migration ' + file + ' failed: ' + result.output.slice(-400), { retryable: false })
+    if (result.code !== 0) {
+      const detail = 'migration ' + file + ' failed: ' + result.output.slice(-400)
+      // ملفات الأساس اللي من غيرها مفيش برنامج أصلًا: لو واحد فيهم فشل بنوقف ونقول السبب.
+      if (CORE_MIGRATIONS.includes(file)) throw new StartupError('تجهيز قاعدة البيانات (' + file + ')', detail, { retryable: false })
+      // أي ترحيل تاني فشل ما بيقفلش البرنامج: بنسجله، وما بنعلّمش عليه إنه اتنفذ، فبيتحاول تاني
+      // مع التشغيل اللي بعده. المحل بيفضل شغال على اللي موجود بدل ما الشاشة تقف على الخطأ.
+      failedMigrations.push(file)
+      log('FAILED ' + detail)
+      continue
+    }
     appliedFiles.add(file)
     saveMarker()
     log('applied ' + file)
   }
+
+  if (failedMigrations.length) log('migrations failed this start: ' + failedMigrations.join(', '))
 
   // بعد الترحيل: بنطابق قاعدة الجهاز مع السكيما الحالية عمود بعمود.
   // الإصلاح مش إجباري: لو فشل بنسجله ونكمّل، والشاشات بتقول إن العمود ناقص بدل ما البرنامج يقف.
