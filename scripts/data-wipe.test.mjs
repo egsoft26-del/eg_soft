@@ -99,7 +99,9 @@ test('العملية الرئيسية والشاشة والـpreload مربوط�
   const page = read('src/renderer/src/pages/BackupsPage.tsx')
   assert.match(page, /window\.egsoft\?\.wipeData\?\.\(\)/)
   assert.match(page, /إعادة ضبط المصنع/)
-  assert.equal((page.match(/await askConfirm\(/g) || []).length, 2)
+  // الاسترجاع بقى فيه تأكيدات برضه، فبنعدّ التأكيدات اللي جوّه خطوة المسح نفسها.
+  const wipeBody = page.slice(page.indexOf('const wipeAllData'), page.indexOf('window.egsoft?.wipeData'))
+  assert.equal((wipeBody.match(/await askConfirm\(/g) || []).length, 2)
   assert.match(page, /مش بترجع/)
   assert.match(page, /tone: 'danger'/)
   // الباسورد بيتعرض على الشاشة مرة واحدة، ومعاه إنه يتغير بعد الدخول.
