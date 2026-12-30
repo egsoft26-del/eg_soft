@@ -68,15 +68,28 @@ const params = async () => {
 
 // بصّة من غير ما ناخد الطلب: التنبيه الصوتي بيرن من أي شاشة، والطلب بيفضل على
 // اللوحة لحد ما الكاشير ياخده من شاشة الطاولات.
-export const peekMenuOrders = async (): Promise<{ ok: boolean; pending: number; latestId: string; latestAt: string }> => {
+export type MenuPeekResult = { ok: boolean; pending: number; latestId: string; latestAt: string; mode: 'peek' | 'claim' | 'none' }
+
+export const peekMenuOrders = async (): Promise<MenuPeekResult> => {
   const config = readSyncConfig()
-  if (!syncRegistered(config)) return { ok: false, pending: 0, latestId: '', latestAt: '' }
+  if (!syncRegistered(config)) return { ok: false, pending: 0, latestId: '', latestAt: '', mode: 'none' }
   try {
     const result = await syncRpc('menu_order_peek', await params())
-    if (!result.ok) return { ok: false, pending: 0, latestId: '', latestAt: '' }
-    const body = (result.data || {}) as Record<string, unknown>
-    return { ok: true, pending: num(body.pending_count), latestId: text(body.latest_id), latestAt: text(body.latest_at) }
-  } catch { return { ok: false, pending: 0, latestId: '', latestAt: '' } }
+    if (result.ok) {
+      const body = (result.data || {}) as Record<string, unknown>
+      return { ok: true, pending: num(body.pending_count), latestId: text(body.latest_id), latestAt: text(body.latest_at), mode: 'peek' }
+    }
+    // الدالة مش منزّلة على المشروع (حد رفع نسخة قديمة من SQL): بناخد أقدم طلب
+    // ونرجّعه على طول. الطلب بيرجع للوحة في نفس اللحظة، والتنبيه بيرن برضه،
+    // فالصوت مابيبقاش معلّق على إن الدالة الجديدة موجودة.
+    const claim = await syncRpc('claim_next_menu_order', { ...(await params()), p_device_id: config.branchCode || 'till' })
+    const claimed = claim.ok ? parseMenuOrder(((claim.data || {}) as Record<string, unknown>).order) : null
+    if (claimed?.id) {
+      await syncRpc('release_menu_order', { ...(await params()), p_order_id: claimed.id })
+      return { ok: true, pending: 1, latestId: claimed.id, latestAt: '', mode: 'claim' }
+    }
+    return { ok: false, pending: 0, latestId: '', latestAt: '', mode: 'claim' }
+  } catch { return { ok: false, pending: 0, latestId: '', latestAt: '', mode: 'none' } }
 }
 
 export const claimNextMenuOrder = async (): Promise<MenuClaimResult> => {

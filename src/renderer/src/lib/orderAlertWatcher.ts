@@ -31,6 +31,8 @@ export type OrderAlertStatus = {
   // آخر تنبيه: جه منين (اللوحة ولا الطابور)، والصوت اشتغل ولا لأ وليه.
   lastRingSource: string
   lastSound: string
+  // طريقة متابعة اللوحة: peek (الدالة موجودة) أو claim (مش موجودة فبناخد ونرجّع).
+  peekMode: string
 }
 
 const readSeen = (deviceId: string): Set<string> => {
@@ -47,7 +49,7 @@ const writeSeen = (deviceId: string, seen: Set<string>) => {
   } catch { /* التخزين مقفول: نشتغل بالذاكرة */ }
 }
 
-const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0, boardOrders: 0, lastRingSource: '', lastSound: '' }
+const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0, boardOrders: 0, lastRingSource: '', lastSound: '', peekMode: '' }
 const writeStatus = () => {
   try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(status)) } catch { /* مش مشكلة */ }
 }
@@ -55,7 +57,7 @@ export const orderAlertStatus = (): OrderAlertStatus => {
   try {
     const saved = JSON.parse(window.localStorage.getItem(STATUS_KEY) || 'null') as OrderAlertStatus | null
     if (saved && (!status.lastPollAt || String(saved.lastPollAt) > String(status.lastPollAt))) {
-      return { ...saved, boardOrders: Number(saved.boardOrders || 0), lastRingSource: String(saved.lastRingSource || ''), lastSound: String(saved.lastSound || '') }
+      return { ...saved, boardOrders: Number(saved.boardOrders || 0), lastRingSource: String(saved.lastRingSource || ''), lastSound: String(saved.lastSound || ''), peekMode: String(saved.peekMode || '') }
     }
   } catch { /* نرجع اللي في الذاكرة */ }
   return status
@@ -163,7 +165,8 @@ export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
   if (isMainDevice()) {
     const peek = async () => {
       const result = await peekMenuOrders()
-      if (!result.ok || !result.latestId) return
+      status.peekMode = result.mode
+      if (!result.ok || !result.latestId) { writeStatus(); return }
       noteMenuOrderArrived({ id: result.latestId }, 'board')
     }
     void peek()
