@@ -94,6 +94,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [drawerNotice, setDrawerNotice] = useState('')
   // اسم المطعم من قاعدة البيانات، عشان التقارير تتغير مع تغيير الاسم.
   const [restaurantName, setRestaurantName] = useState('')
+  // فلتر التاريخ: كل رقم في تاب الإيراد اليومي بيقرا من الفترة دي، مش من اليوم بس.
+  const [rangeFrom, setRangeFrom] = useState('')
+  const [rangeTo, setRangeTo] = useState('')
+  const [rangeDays, setRangeDays] = useState<{ id: string; business_date: string }[]>([])
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [historySearched, setHistorySearched] = useState(false)
@@ -117,7 +121,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [driverPaymentAmounts, setDriverPaymentAmounts] = useState({ wallet: '0', cash: '0', card: '0' })
   const [savingDriverSettlement, setSavingDriverSettlement] = useState(false)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fromArg?: string, toArg?: string) => {
     if (!supabase) { setError('قاعدة البيانات غير متصلة'); return }
     const db = supabase
     setLoading(true); setError('')
@@ -144,8 +148,21 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setDrawer(savedDrawer)
     setDrawerCashier(current => current || readCashierName())
     setDrawerFloat(current => current || (savedDrawer ? String(savedDrawer.openingFloat || '') : ''))
+    // الفترة المختارة: من/إلى تاريخ يوم التشغيل. الافتراضي يوم التشغيل الحالي، وكل
+    // الأرقام في التاب بتتحسب من أيام الفترة دي.
+    const rangeStart = fromArg || rangeFrom || currentDay.business_date
+    const rangeEnd = toArg || rangeTo || rangeStart
+    setRangeFrom(rangeStart); setRangeTo(rangeEnd)
+    const daysResult = await supabase.from('business_days')
+      .select('id,business_date')
+      .eq('branch_id', activeBranchId)
+      .gte('business_date', rangeStart).lte('business_date', rangeEnd)
+      .order('business_date')
+    const dayRows = (daysResult.error ? [] : (daysResult.data || [])) as { id: string; business_date: string }[]
+    const dayIds = dayRows.length ? dayRows.map(row => row.id) : [currentDay.id]
+    setRangeDays(dayRows.length ? dayRows : [{ id: currentDay.id, business_date: currentDay.business_date }])
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,cancel_review_status,cancel_requested_at,cancel_reason').eq('business_day_id', currentDay.id).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,cancel_review_status,cancel_requested_at,cancel_reason').in('business_day_id', dayIds).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
@@ -184,7 +201,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setCategories((categoryResult.data || []) as Category[])
     setPartitions((partitionResult.data || []) as Partition[])
     setLoading(false)
-  }, [])
+  }, [rangeFrom, rangeTo])
 
   useEffect(() => { void load() }, [load])
 
@@ -210,8 +227,11 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
 
   // قبل أي بحث في السجل، بوكس المشتريات بيتابع يوم التشغيل الحالي زي باقي أرقام الشاشة.
   useEffect(() => {
-    if (!historySearched && businessDay?.business_date) void loadPurchases(businessDay.business_date, businessDay.business_date)
-  }, [businessDay?.business_date, historySearched, loadPurchases])
+    if (historySearched) return
+    const from = rangeFrom || businessDay?.business_date
+    if (!from) return
+    void loadPurchases(from, rangeTo || from)
+  }, [businessDay?.business_date, rangeFrom, rangeTo, historySearched, loadPurchases])
 
   // فترات سريعة: شهر / شهرين / سنة. بتحط التاريخ وتعمل البحث، والمشتريات بتمشي على نفس الفترة
   // لأنها بتتحمّل بنفس fromDate/toDate.
@@ -926,10 +946,32 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
 
   // كارت الدرج بيظهر في تاب الإيراد وتاب الإقفال: الكاشير بيفتح الدرج أول اليوم
   // (وهو على تاب الإيراد) وبيقفله آخر اليوم (وهو على تاب الإقفال)، فمكان واحد يبقى مخفي.
+  // درج الكاشير بيتسجل لكل يوم على حدة؛ لو الفترة أكتر من يوم بنعرض مجموع الأيام
+  // اللي عليها تسجيل (عهدة/متوقع/معدود/فرق) بدون أزرار، لأن الفتح والقفل بيتموا في يومهم.
+  const drawerRange = useMemo(() => {
+    if (rangeDays.length <= 1) return null
+    let floats = 0, counted = 0, expected = 0, days = 0
+    for (const day of rangeDays) {
+      const record = readDrawer(day.business_date)
+      if (!record) continue
+      days += 1
+      floats += Number(record.openingFloat || 0)
+      if (record.counted !== null && record.counted !== undefined) counted += Number(record.counted || 0)
+      if (record.expected !== null && record.expected !== undefined) expected += Number(record.expected || 0)
+    }
+    return { days, floats, counted, expected, difference: counted - expected }
+  }, [rangeDays])
+
   const drawerCard = (
     <section className="daily-revenue-panel">
         <h2><Banknote size={18}/> درج الكاشير</h2>
-        {!isMainDevice() ? <p>الدرج بيتسجل من الجهاز الرئيسي اللي فيه الدرج، ومابيتسجلش من جهاز فرعي.</p> : <>
+        {drawerRange ? <div className="daily-revenue-rows">
+          <div className="daily-revenue-row"><span>أيام عليها تسجيل درج</span><b>{drawerRange.days}</b></div>
+          <div className="daily-revenue-row"><span>إجمالي العُهد</span><b>{money(drawerRange.floats)}</b></div>
+          <div className="daily-revenue-row"><span>المحصل نقدي في الفترة</span><b>{money(report.totals.cash)}</b></div>
+          <div className="daily-revenue-row"><span>إجمالي المعدود</span><b>{money(drawerRange.counted)}</b></div>
+          <div className="daily-revenue-row"><span>إجمالي الفرق</span><b>{money(drawerRange.difference)}</b></div>
+        </div> : !isMainDevice() ? <p>الدرج بيتسجل من الجهاز الرئيسي اللي فيه الدرج، ومابيتسجلش من جهاز فرعي.</p> : <>
         {drawerError && <div className="daily-revenue-alert">{drawerError}</div>}
         {!drawerHasData(drawer) ? <>
           <p>سجّل العهدة اللي الدرج بدأ بيها يوم {formatBusinessDate(businessDay?.business_date)}، عشان موقع المالك يحسب المتوقع في الدرج.</p>
@@ -965,9 +1007,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const loadDeviceDiscounts = useCallback(async () => {
     if (!supabase || !businessDay?.id) return
     setDeviceDiscounts(previous => ({ ...previous, loading: true }))
+    const dayIds = rangeDays.length ? rangeDays.map(row => row.id) : [businessDay.id]
     const result = await supabase.from('orders')
       .select('discount,closed_by_device_id,status')
-      .eq('business_day_id', businessDay.id)
+      .in('business_day_id', dayIds)
     const rows = (result.error ? [] : (result.data || [])) as { discount: number | null; closed_by_device_id: string | null; status: string }[]
     const assignments = await listHallAssignments()
     const nameOf = await deviceNameMap(new Map(assignments.map(item => [item.device_id, item.device_name])))
@@ -985,7 +1028,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       total: rows.reduce((sum, row) => sum + Number(row.discount || 0), 0),
       rows: [...sums.entries()].map(([device, discount]) => ({ device: nameForDevice(nameOf, device), discount })).sort((a, b) => b.discount - a.discount),
     })
-  }, [businessDay?.id])
+  }, [businessDay?.id, rangeDays])
 
   // مبيعات الجهاز ده: نفس تفصيل الإيراد اليومي، بس على الفواتير اللي الجهاز ده قفلها،
   // وطاولات الصالات المتعلمة عليه. كل الحساب محلي ومن جداول الجهاز.
@@ -996,9 +1039,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const ownName = await myDeviceName()
     const assignments = await listHallAssignments()
     const myHalls = new Set(hallsForDevice(assignments, device.deviceId))
+    const dayIds = rangeDays.length ? rangeDays.map(row => row.id) : [businessDay.id]
     const ordersResult = await supabase.from('orders')
       .select('id,total,status,table_id,closed_by_device_id,discount')
-      .eq('business_day_id', businessDay.id)
+      .in('business_day_id', dayIds)
     if (ordersResult.error) {
       setDeviceSales({ loading: false, deviceLabel: ownName, count: 0, total: 0, methods: [], tables: [], discounts: 0, cancelled: 0 })
       return
@@ -1038,7 +1082,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       discounts: mine.reduce((sum, row) => sum + Number(row.discount || 0), 0),
       cancelled: rows.filter(row => row.status === 'cancelled').length,
     })
-  }, [businessDay?.id])
+  }, [businessDay?.id, rangeDays])
 
   useEffect(() => { if (activeTab === 'device') void loadDeviceSales() }, [activeTab, loadDeviceSales])
   useEffect(() => { if (activeTab === 'revenue') void loadDeviceDiscounts() }, [activeTab, loadDeviceDiscounts])
@@ -1046,8 +1090,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   return <div className="daily-revenue-page" dir="rtl">
     <header className="daily-revenue-header">
       <button className="daily-revenue-back" onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
-      <div><h1><Wallet size={22}/> الإيراد اليومي</h1><p>الحساب حسب يوم التشغيل، وليس تاريخ الجهاز</p></div>
-      <div className="daily-revenue-tools"><span className="daily-revenue-session-label">يوم التشغيل {formatBusinessDate(businessDay?.business_date)}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
+      <div><h1><Wallet size={22}/> الإيراد اليومي</h1><p>الحساب حسب يوم التشغيل، مش تاريخ الجهاز · اختار فترة لعرض أكتر من يوم</p></div>
+      <div className="daily-revenue-tools">
+        <label className="daily-revenue-range">من <input type="date" value={rangeFrom} onChange={event => setRangeFrom(event.target.value)}/></label>
+        <label className="daily-revenue-range">إلى <input type="date" value={rangeTo} onChange={event => setRangeTo(event.target.value)}/></label>
+        <button type="button" onClick={() => void load(rangeFrom || undefined, rangeTo || undefined)}>تطبيق الفترة</button>
+        <button type="button" onClick={() => void load(businessDay?.business_date, businessDay?.business_date)}>اليوم الحالي</button>
+        <span className="daily-revenue-session-label">الفترة: {formatBusinessDate(rangeFrom || businessDay?.business_date)}{rangeTo && rangeTo !== rangeFrom ? ' — ' + formatBusinessDate(rangeTo) : ''}</span><button onClick={()=>void load()} disabled={loading || closing}><RefreshCw size={15}/> تحديث</button></div>
     </header>
     {error && <div className="daily-revenue-alert">{error}</div>}
     <nav className="daily-revenue-tabs">
@@ -1102,13 +1151,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           </div>
         </article>
       </section>
-      </>}
       <section className="daily-revenue-panel">
         <div className="daily-revenue-panel-head"><h2><CreditCard size={17}/> خصومات الفواتير على الأجهزة</h2><small>الجهاز اللي قفل الفاتورة هو اللي بيتحسب عليه خصمها</small></div>
         {deviceDiscounts.rows.length ? <table className="daily-revenue-table"><thead><tr><th>الجهاز</th><th>إجمالي الخصم</th></tr></thead>
           <tbody>{deviceDiscounts.rows.map(row => <tr key={row.device}><td>{row.device}</td><td>{money(row.discount)}</td></tr>)}</tbody>
         </table> : <p className="daily-revenue-empty">مفيش خصومات متسجلة في يوم التشغيل ده.</p>}
       </section>
+      </>}
       {activeTab === 'closing' && <>
       {drawerCard}
       <section className="daily-revenue-panel daily-revenue-close-panel">
