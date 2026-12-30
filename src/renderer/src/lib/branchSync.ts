@@ -872,7 +872,7 @@ export const ingestPurchases = async (businessDate: string, config = readSyncCon
   // المشتريات بس اللي بترفع: اللي اتدفع فيه فلوس. طلبيات التوريد من غير فلوس
   // فمالهاش أي حاجة تتعرض على الموقع.
   const orders = await supabase.from('purchases')
-    .select('id,purchase_date,kind,description,supplier,amount,notes,purchase_lines(id,quantity,unit_cost,inventory_items(name,base_unit))')
+    .select('id,purchase_date,kind,description,supplier,amount,paid_from_drawer,notes,purchase_lines(id,quantity,unit_cost,inventory_items(name,base_unit))')
     .eq('purchase_date', date)
   if (orders.error) return { ok: false, message: 'تعذر تحميل مشتريات اليوم للرفع.' }
   const rows: Record<string, unknown>[] = []
@@ -894,6 +894,7 @@ export const ingestPurchases = async (businessDate: string, config = readSyncCon
           total: quantity * unitPrice,
           supplier: order.supplier || null,
           notes: order.notes || null,
+          paid_from_drawer: order.paid_from_drawer !== false,
         })
       }
     } else {
@@ -909,6 +910,7 @@ export const ingestPurchases = async (businessDate: string, config = readSyncCon
         total: Number(order.amount || 0),
         supplier: order.supplier || null,
         notes: order.notes || null,
+        paid_from_drawer: order.paid_from_drawer !== false,
       })
     }
   }
