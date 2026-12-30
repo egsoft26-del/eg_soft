@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Fingerprint, LogIn, UserRound, Clock3, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { ArrowRight, Fingerprint, LogIn, UserRound, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeIntegerInput } from '../lib/numbers'
@@ -30,9 +30,6 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
   const [pending,setPending]=useState<Preview|null>(null)
   const [activeAttendances,setActiveAttendances]=useState<ActiveAttendance[]>([])
   const [loadingActive,setLoadingActive]=useState(true)
-  const [restaurantId,setRestaurantId]=useState('')
-  const [cutoffHour,setCutoffHour]=useState('6')
-  const [savingCutoff,setSavingCutoff]=useState(false)
 
   const loadActiveAttendances=useCallback(async()=>{
     if(!supabase){setLoadingActive(false);return}
@@ -49,14 +46,7 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
     setLoadingActive(false)
   },[])
 
-  const loadSettings=useCallback(async()=>{
-    if(!supabase)return
-    const {data,error:loadError}=await supabase.from('restaurants').select('id,attendance_cutoff_hour').eq('is_active',true).limit(1).maybeSingle()
-    if(loadError){setError(describeDbError(loadError,'تعذر تحميل بيانات الحضور.'));return}
-    if(data){setRestaurantId(data.id);setCutoffHour(String(data.attendance_cutoff_hour??6))}
-  },[])
-
-  useEffect(()=>{void loadActiveAttendances();void loadSettings()},[loadActiveAttendances,loadSettings])
+  useEffect(()=>{void loadActiveAttendances()},[loadActiveAttendances])
 
   const previewAction=async(missingCheckin=false)=>{
     if(!supabase||saving)return
@@ -110,17 +100,6 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
     setSaving(false)
   }
 
-  const saveCutoff=async()=>{
-    if(!supabase||!restaurantId||savingCutoff)return
-    const value=Number(cutoffHour)
-    if(!Number.isInteger(value)||value<0||value>23){setError('ساعة بداية يوم العمل لازم تكون من 0 إلى 23');return}
-    setSavingCutoff(true);setError('')
-    const result=await supabase.rpc('set_employee_attendance_cutoff',{p_restaurant_id:restaurantId,p_cutoff_hour:value})
-    if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
-    else setMessage('تم حفظ بداية يوم العمل الساعة '+String(value).padStart(2,'0')+':00')
-    setSavingCutoff(false)
-  }
-
   return <div className="attendance-page" dir="rtl">
     <header className="attendance-header">
       <button onClick={onBack}><ArrowRight size={17}/> رجوع للإدارة</button>
@@ -153,14 +132,6 @@ export default function AttendanceManagementPage({onBack,canOpen}:Props){
       {error&&<p className="attendance-message error">{error}</p>}
       {message&&<p className="attendance-message success">{message}</p>}
       <small>بعد 5 محاولات خاطئة يتم إيقاف المحاولة لمدة 15 دقيقة.</small>
-    </section>
-    <section className="attendance-register attendance-cutoff-card">
-      <div className="attendance-list-head"><h2><Clock3 size={17}/> إعدادات يوم العمل</h2><small>تُطبق على المطعم بالكامل</small></div>
-      <div className="attendance-cutoff-control">
-        <label>بداية يوم العمل (ساعة القطع)<input type="text" inputMode="numeric" value={cutoffHour} onChange={e=>setCutoffHour(normalizeIntegerInput(e.target.value))}/></label>
-        <button onClick={()=>void saveCutoff()} disabled={savingCutoff || !canOpen('attendance.manage')}>{savingCutoff?'جارٍ الحفظ...':'حفظ الإعداد'}</button>
-        <small>الافتراضي 06:00. قبل ساعة القطع تُحسب الحركة على يوم العمل السابق. الغياب الأول بعد 16 ساعة عند عدم وجود أي حركة سابقة، وبعد الحضور ينتظر النظام 36 ساعة لإغلاق اليوم كنسيان انصراف وتسجيل غياب اليوم الجديد، وبعد الانصراف أو الغياب ينتظر 24 ساعة للحركة التالية.</small>
-      </div>
     </section>
     <section className="attendance-list-panel attendance-active-panel">
       <div className="attendance-list-head"><h2><UserRound size={17}/> الموظفون المسجل حضورهم حاليًا</h2><small>تظل البيانات ظاهرة حتى تسجيل الانصراف أو اعتماد تصحيح</small></div>

@@ -69,6 +69,14 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [salarySummary,setSalarySummary]=useState<SalarySummary|null>(null)
   const [deductions,setDeductions]=useState<DeductionRow[]>([])
   const [payrollError,setPayrollError]=useState('')
+  // مواعيد فتح وإغلاق المكان: الحضور بيتسوّى عليها لوحده.
+  const [placeOpen,setPlaceOpen]=useState('08:00')
+  const [placeClose,setPlaceClose]=useState('01:00')
+  const [windowSaving,setWindowSaving]=useState(false)
+  const [windowNotice,setWindowNotice]=useState('')
+  const [settleBusy,setSettleBusy]=useState(false)
+  const [shiftHours,setShiftHours]=useState('8')
+  const [cutoffHour,setCutoffHour]=useState('6')
   const [deductionForm,setDeductionForm]=useState<{kind:'money'|'time';direction:AdjustmentDirection;amount:string;days:string;reason:string}>({kind:'money',direction:'deduction',amount:'',days:'0.5',reason:''})
   const [deductionSaving,setDeductionSaving]=useState(false)
   // أيام الإجازة المدفوعة للشهر المفتوح: أول شهر 3 وبعدها 4، وصاحب المحل بيعدّلها من هنا.
@@ -85,6 +93,14 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     if(restaurant.error||!restaurant.data){setError(describeDbError(restaurant.error, 'لم يتم العثور على المطعم'));setLoading(false);return}
     setRestaurantId(restaurant.data.id)
     setRestaurantName(String(restaurant.data.name||''))
+    const windowRow = await supabase.from('restaurants').select('place_open_time,place_close_time,shift_hours,attendance_cutoff_hour').eq('id', restaurant.data.id).maybeSingle()
+    if (!windowRow.error && windowRow.data) {
+      const row = windowRow.data as { place_open_time?: string | null; place_close_time?: string | null; shift_hours?: number | string | null; attendance_cutoff_hour?: number | null }
+      setPlaceOpen(String(row.place_open_time || '08:00').slice(0, 5))
+      setPlaceClose(String(row.place_close_time || '01:00').slice(0, 5))
+      setShiftHours(String(row.shift_hours ?? 8))
+      setCutoffHour(String(row.attendance_cutoff_hour ?? 6))
+    }
     // القائمة بتتقرا من واجهات السكيما بدل جدول employees: القراءة المباشرة بـ select('*')
     // بتطلب أعمدة الراتب المقفولة على دور التطبيق، فقاعدة البيانات بترفض الطلب كله.
     const [branchResult,employeeResult]=await Promise.all([
@@ -110,6 +126,9 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   useEffect(()=>{void load()},[])
 
   const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';
+    // التسوية بتحصل لوحدها على مواعيد المكان قبل ما السجل يظهر، عشان اليوم الناقص
+    // يبان بحالته الحقيقية من غير ما حد يفتكر يضغط زرار.
+    await supabase.rpc('settle_attendance_window',{p_employee_id:employeeId,p_month_start:start})
     // سجل الشهر بيتعمل لو مش موجود، عشان الخصم والحافز يتسجلوا على الشهر ده بالظبط
     // حتى لو لسه مفيش أي حركة حضور.
     await supabase.rpc('employee_month_ensure',{p_employee_id:employeeId,p_month_start:start})
@@ -122,6 +141,31 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     if(summary.error){setSalarySummary(null);setPayrollError(describeDbError(summary.error,'تعذر حساب ملخص الشهر'))}else{setSalarySummary((summary.data||null) as SalarySummary|null);setPayrollError('')}
     const rows=await supabase.from('employee_deductions').select('id,kind,direction,amount,days,reason,created_at').eq('employee_id',employeeId).order('created_at',{ascending:false})
     setDeductions(rows.error?[]:((rows.data||[]) as DeductionRow[]))
+  }
+  const savePlaceWindow=async()=>{
+    if(!supabase||!restaurantId||windowSaving)return
+    const hours=Number(shiftHours)
+    if(!Number.isFinite(hours)||hours<=0||hours>24){setReportError('عدد ساعات الشفت لازم يكون أكبر من صفر وأقل من 24');return}
+    const cutoff=Number(cutoffHour)
+    if(!Number.isInteger(cutoff)||cutoff<0||cutoff>23){setReportError('بداية يوم العمل لازم تكون من 0 إلى 23');return}
+    if(placeOpen===placeClose){setReportError('ميعاد الفتح وميعاد الإغلاق ما ينفعش يكونوا نفس الوقت');return}
+    setWindowSaving(true);setWindowNotice('');setReportError('')
+    const result=await supabase.from('restaurants').update({place_open_time:placeOpen,place_close_time:placeClose,shift_hours:hours}).eq('id',restaurantId)
+    if(result.error){setWindowSaving(false);setReportError(describeDbError(result.error,'تعذر حفظ إعدادات الحضور'));return}
+    const cutoffResult=await supabase.rpc('set_employee_attendance_cutoff',{p_restaurant_id:restaurantId,p_cutoff_hour:cutoff})
+    setWindowSaving(false)
+    if(cutoffResult.error){setReportError(describeDbError(cutoffResult.error,'تعذر حفظ بداية يوم العمل'));return}
+    setWindowNotice('اتحفظت إعدادات الحضور، وهي شاملة كل الموظفين.')
+  }
+  const settleAttendance=async()=>{
+    if(!supabase||!restaurantId||settleBusy)return
+    setSettleBusy(true);setWindowNotice('');setReportError('')
+    const result=await supabase.rpc('settle_attendance_windows',{p_restaurant_id:restaurantId,p_month_start:reportMonth+'-01'})
+    setSettleBusy(false)
+    if(result.error){setReportError(describeDbError(result.error,'تعذر تسوية الحضور'));return}
+    const data=(result.data||{}) as {auto_checkout?:number;auto_checkin?:number;auto_leave?:number}
+    setWindowNotice('اتسوّى حضور الشهر: '+Number(data.auto_checkout||0)+' انصراف تلقائي، و'+Number(data.auto_checkin||0)+' حضور تلقائي، و'+Number(data.auto_leave||0)+' يوم اتسجل إجازة.')
+    if(reportEmployee)await loadAttendanceReport(reportEmployee.id,reportMonth)
   }
   const saveMonthAllowance=async()=>{
     if(!supabase||!reportMonthRecord||allowanceSaving)return
@@ -177,7 +221,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       const externalCommission=Number(form.delivery_commission_per_order||0)
       if(!Number.isFinite(externalCommission)||externalCommission<0){setError('عمولة الأوردر لازم تكون رقم صحيح غير سالب');return}
       setSaving(true);setError('');setMessage('')
-      const payload={restaurant_id:restaurantId,employee_type:'external_driver',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,name:form.name.trim(),job_title:'طيار خارجي',department:null,phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,base_salary:0,delivery_commission_per_order:externalCommission,overtime_hour_rate:0,shortage_hour_rate:0,shift_start:null,shift_end:null,shift_hours:8,break_minutes:0,grace_minutes:0,hire_date:null,emergency_contact_name:null,emergency_contact_phone:null,notes:form.notes.trim()||null}
+      const payload={restaurant_id:restaurantId,employee_type:'external_driver',branch_id:form.branch_id||null,employee_code:form.employee_code.trim()||null,name:form.name.trim(),job_title:'طيار خارجي',department:null,phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,base_salary:0,delivery_commission_per_order:externalCommission,overtime_hour_rate:0,shortage_hour_rate:0,shift_start:null,shift_end:null,shift_hours:Number(shiftHours)||8,break_minutes:0,grace_minutes:0,hire_date:null,emergency_contact_name:null,emergency_contact_phone:null,notes:form.notes.trim()||null}
       const result=editingId?await supabase.from('employees').update(payload).eq('id',editingId):await supabase.from('employees').insert(payload)
       if(result.error)setError(describeDbError(result.error, 'تعذر تنفيذ العملية'));else{setMessage(editingId?'تم تحديث بيانات الطيار الخارجي':'تمت إضافة الطيار الخارجي');setShowForm(false);setForm(emptyForm);setEditingId('');await load()}
       setSaving(false);return
@@ -195,7 +239,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       name:form.name.trim(),job_title:form.job_title.trim(),department:form.department.trim()||null,
       phone:form.phone.trim()||null,landline:form.landline.trim()||null,address:form.address.trim()||null,
       base_salary:numeric[0],delivery_commission_per_order:activeTab==='drivers'?deliveryCommission:0,overtime_hour_rate:numeric[1],shortage_hour_rate:numeric[2],
-      shift_start:null,shift_end:null,shift_hours:numeric[3],break_minutes:0,grace_minutes:0,
+      shift_start:null,shift_end:null,shift_hours:Number(shiftHours)||8,break_minutes:0,grace_minutes:0,
       hire_date:form.hire_date||null,emergency_contact_name:form.emergency_contact_name.trim()||null,
       emergency_contact_phone:form.emergency_contact_phone.trim()||null,notes:form.notes.trim()||null
     }
@@ -263,6 +307,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     <div className="employees-tabs"><button className={activeTab==='employees'?'active':''} onClick={()=>{setActiveTab('employees');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الموظفون العاديون ({employees.filter(e=>e.employee_type==='employee').length})</button><button className={activeTab==='drivers'?'active':''} onClick={()=>{setActiveTab('drivers');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>الطيارين ({employees.filter(e=>e.employee_type==='driver').length})</button><button className={activeTab==='external'?'active':''} onClick={()=>{setActiveTab('external');setShowForm(false);setReportEmployee(null);setFilter('active');setError('');setMessage('')}}>طيار خارجي ({employees.filter(e=>e.employee_type==='external_driver').length})</button></div>
     {error&&<p className="employees-alert error">{error}</p>}
     {message&&<p className="employees-alert success">{message}</p>}
+    {windowNotice&&<p className="employees-alert ok">{windowNotice}</p>}
     {showForm&&<section className="employees-form-panel">
       <div className="employees-form-title"><h2>{editingId?(activeTab==='drivers'?'تعديل بيانات طيار':activeTab==='external'?'تعديل بيانات طيار خارجي':'تعديل بيانات موظف'):(activeTab==='drivers'?'إضافة طيار جديد':activeTab==='external'?'إضافة طيار خارجي جديد':'إضافة موظف جديد')}</h2><button onClick={()=>setShowForm(false)}>إغلاق</button></div>
       <div className="employees-form-grid">
@@ -279,7 +324,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         {activeTab==='drivers'&&field('عمولة الطيار لكل أوردر (جنيه)','delivery_commission_per_order','number')}
         {field('سعر ساعة الإضافي','overtime_hour_rate','number')}
         {field('سعر ساعة العجز','shortage_hour_rate','number')}
-        {field('عدد ساعات العمل المطلوبة يوميًا','shift_hours','number')}</>}
+        </>}
         {field('اسم شخص للطوارئ','emergency_contact_name')}
         {field('رقم شخص للطوارئ','emergency_contact_phone','tel')}
         <label className="employee-field employee-field-wide">العنوان<textarea rows={2} value={form.address} onChange={e=>setForm(s=>({...s,address:e.target.value}))}/></label>
@@ -287,6 +332,19 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       </div>
       <div className="employees-form-actions"><button className="employees-save" onClick={()=>void save()} disabled={saving || !canOpen(editingId?'employees.edit':(activeTab==='drivers'||activeTab==='external'?'employees.drivers.manage':'employees.create'))}><Save size={16}/>{saving?'جارٍ الحفظ...':activeTab==='drivers'?'حفظ بيانات الطيار':activeTab==='external'?'حفظ بيانات الطيار الخارجي':'حفظ بيانات الموظف'}</button><button onClick={()=>setShowForm(false)}>إلغاء</button></div>
     </section>}
+    {/* مواعيد المكان وعدد ساعات الشفت: إعداد واحد لكل الموظفين، مش لكل موظف لوحده. */}
+    <section className="employees-form-panel employees-attendance-settings">
+      <div className="employees-form-title"><h2>مواعيد المكان والحضور</h2><small>إعداد واحد لكل الموظفين</small></div>
+      <div className="employees-list-head">
+        <label className="employee-field">فتح المكان<input type="time" value={placeOpen} onChange={e=>setPlaceOpen(e.target.value)}/></label>
+        <label className="employee-field">إغلاق المكان<input type="time" value={placeClose} onChange={e=>setPlaceClose(e.target.value)}/></label>
+        <label className="employee-field">عدد ساعات الشفت<input type="number" min="1" max="24" step="0.5" value={shiftHours} onChange={e=>setShiftHours(e.target.value)}/></label>
+        <label className="employee-field">بداية يوم العمل (ساعة القطع)<input type="number" min="0" max="23" step="1" value={cutoffHour} onChange={e=>setCutoffHour(e.target.value)}/></label>
+        <button onClick={()=>void savePlaceWindow()} disabled={windowSaving||!canOpen('attendance.manage')}>{windowSaving?'جارٍ الحفظ...':'حفظ إعدادات الحضور'}</button>
+        <button onClick={()=>void settleAttendance()} disabled={settleBusy||!canOpen('attendance.manage')}>{settleBusy?'جارٍ التسوية...':'تسوية حضور الشهر'}</button>
+      </div>
+      <small>الحضور بيتسوّى لوحده على المواعيد دي: اللي سجّل حضور وما سجّلش انصراف بيتقفل انصرافه بعد إغلاق المكان، واللي سجّل انصراف بس بيتفتح حضوره، واليوم اللي مفيهوش أي تسجيل بيتسجل إجازة.</small>
+    </section>
     <main className="employees-list-panel">
       <div className="employees-list-head"><div><h2>{activeTab==='drivers'?'قائمة الطيارين':activeTab==='external'?'قائمة الطيارين الخارجيين':'قائمة الموظفين'}</h2><small>الإجمالي: {tabEmployees.length}</small></div><select value={filter} onChange={e=>setFilter(e.target.value as typeof filter)}><option value="active">الموظفون النشطون</option><option value="inactive">الموقوفون</option><option value="all">الكل</option></select></div>
       {loading?<p className="employees-empty">جارٍ تحميل الموظفين...</p>:visible.length===0?<p className="employees-empty">لا توجد سجلات في هذا التصنيف.</p>:
