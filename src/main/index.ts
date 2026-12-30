@@ -1,5 +1,5 @@
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell , screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, shell , screen } from 'electron'
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
@@ -455,56 +455,15 @@ ipcMain.handle('egsoft:table-qr-publish', (_event, payload: { rows?: unknown[]; 
 })
 // رابط صفحة المنيو اللي الرئيسي جابه من اللوحة: بيتحفظ في مجلد البوابة، والفرع بيقراه من
 // /gateway/menu-link ويطبع الكود بنفسه. الفرع مالوش مفتاح رفع ولا بيسأل الموقع.
-// تنبيه صوتي لطلبات المنيو: بيتشغّل من العملية الرئيسية بنافذة مخفية، عشان يرن
-// والنافذة مصغّرة أو برنامج تاني قدامها. الملفات في resources/tones جوه التطبيق.
-const TONES = ['1-classic-bell', '2-rising-two-tone', '3-double-ding', '4-fast-triple-beep', '5-deep-bell', '6-ding-dong']
-const ALERT_TONES: Record<string, string> = {
-  'classic-bell': '1-classic-bell',
-  'rising-two-tone': '2-rising-two-tone',
-  'double-ding': '3-double-ding',
-  'fast-triple-beep': '4-fast-triple-beep',
-  'deep-bell': '5-deep-bell',
-  'ding-dong': '6-ding-dong',
-}
-let alertWindow: BrowserWindow | null = null
-const alertToneFile = (tone: string) => {
-  const file = ALERT_TONES[String(tone || '')] || ALERT_TONES['double-ding']
-  return TONES.includes(file) ? file : '3-double-ding'
-}
-const ensureAlertWindow = async (): Promise<BrowserWindow | null> => {
-  if (alertWindow && !alertWindow.isDestroyed()) return alertWindow
+// تنبيه طلبات المنيو من ويندوز نفسه: إشعار نظام بصوت ويندوز، فبيرن والنافذة مصغّرة
+// أو برنامج تاني قدامها، ومن غير أي اعتماد على تشغيل صوت جوه الصفحة.
+ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string }) => {
   try {
-    const win = new BrowserWindow({
-      show: false,
-      width: 200,
-      height: 120,
-      skipTaskbar: true,
-      focusable: false,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false }
-    })
-    const html = '<!doctype html><html><body><audio id="a" preload="auto"></audio>'
-      + '<script>window.playTone = (src, repeats) => { const a = document.getElementById("a"); a.src = src;'
-      + ' let left = repeats || 1; const next = () => { if (left <= 0) return; left -= 1; a.currentTime = 0;'
-      + ' a.play().catch(() => {}); if (left > 0) setTimeout(next, Math.round(((a.duration || 1) + 0.35) * 1000)) };'
-      + ' a.onloadedmetadata = () => next(); if (a.readyState >= 1) next(); };'
-      + '</script></body></html>'
-    await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
-    alertWindow = win
-    return win
-  } catch { return null }
-}
-ipcMain.handle('egsoft:order-alert', async (_event, payload: { tone?: string }) => {
-  try {
-    const win = await ensureAlertWindow()
-    if (!win) return { ok: false, message: 'مش قادر أشغّل صوت التنبيه.' }
-    const file = alertToneFile(String(payload?.tone || ''))
-    // الملفات بتروح مع التسطيب في resources/tones، وفي التطوير بتتقرا من مجلد المشروع.
-    const packaged = join(process.resourcesPath || '', 'tones', file + '.mp3')
-    const dev = join(app.getAppPath(), 'resources', 'tones', file + '.mp3')
-    const path = existsSync(packaged) ? packaged : dev
-    const url = pathToFileURL(path).toString()
-    // مرتين ورا بعض، زي ما صاحب المحل طلب.
-    await win.webContents.executeJavaScript(`window.playTone(${JSON.stringify(url)}, 2)`)
+    if (!Notification.isSupported()) return { ok: false, message: 'إشعارات ويندوز مش مدعومة على الجهاز ده.' }
+    const title = String(payload?.title || 'طلب جديد').slice(0, 120)
+    const body = String(payload?.body || '').slice(0, 240)
+    const notification = new Notification({ title, body, silent: false })
+    notification.show()
     return { ok: true, message: '' }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }

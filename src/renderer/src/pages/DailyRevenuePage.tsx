@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign, Package } from 'lucide-react'
+import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, Bike, ShoppingBag, Layers3, LockKeyhole, History, Search, Printer, FileDown, Zap, Landmark, CircleDollarSign, Package, Laptop } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, currentUserId, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
 import { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingCloseOrders, closeBlockMessage, strandedCloseOrders } from '../lib/dayClose'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
+import { currentDevice, hallsForDevice, listHallAssignments } from '../lib/deviceHalls'
 import { printHeaderName } from '../lib/restaurantName'
 import { paymentKind } from '../lib/paymentKinds'
 import { screenEnabled } from '../lib/shopScreens'
@@ -61,7 +62,9 @@ const driverOrderRemaining = (order: Order, commissionPaid = 0) => {
 }
 
 export default function DailyRevenuePage({ onBack, canOpen }: Props) {
-  const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers'>('revenue')
+  const [activeTab, setActiveTab] = useState<'revenue' | 'closing' | 'drivers' | 'device'>('revenue')
+  // مبيعات الجهاز ده: محلي بالكامل، ما بيترفعش ولا بيظهر لصاحب المحل.
+  const [deviceSales, setDeviceSales] = useState<{ loading: boolean; deviceLabel: string; count: number; total: number; tables: { label: string; count: number; total: number }[] }>({ loading: false, deviceLabel: '', count: 0, total: 0, tables: [] })
   const [blockedOrders, setBlockedOrders] = useState<Array<{ id: string; label: string; total: number }>>([])
   const [cancelBlockedOrder, setCancelBlockedOrder] = useState<{ id: string; label: string } | null>(null)
   const [cancelBlockedItems, setCancelBlockedItems] = useState<ActionLine[]>([])
@@ -962,6 +965,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       <button className={activeTab === 'revenue' ? 'active' : ''} onClick={() => setActiveTab('revenue')}><Wallet size={16}/> الإيراد اليومي</button>
       <button className={activeTab === 'closing' ? 'active' : ''} onClick={() => setActiveTab('closing')}><LockKeyhole size={16}/> إقفال اليوم</button>
       <button className={activeTab === 'drivers' ? 'active' : ''} onClick={() => setActiveTab('drivers')}><Bike size={16}/> إقفال الطيارين</button>
+      <button className={activeTab === 'device' ? 'active' : ''} onClick={() => setActiveTab('device')}><Laptop size={16}/> مبيعات الجهاز ده</button>
     </nav>
     <main className="daily-revenue-content">
       {activeTab === 'revenue' && <>
@@ -1159,6 +1163,19 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <footer><strong>إجمالي الطيار: {money(entry.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printArchivedDriverSettlement(entry)}><Printer size={15}/> طباعة الكشف</button><button onClick={()=>void exportArchivedDriverSettlementPdf(entry)}><FileDown size={15}/> تصدير PDF</button></div></footer>
           </article>) : <div className="daily-revenue-empty">مفيش كشوف طيارين محفوظة في الفترة دي.</div> : <div className="daily-revenue-empty">اختار فترة واضغط بحث لعرض كشوف الطيارين السابقة.</div>}
         </div>
+      </section>}
+      {activeTab === 'device' && <section className="daily-revenue-panel">
+        <div className="daily-revenue-panel-head"><h2><Laptop size={17}/> مبيعات الجهاز ده</h2><small>{deviceSales.deviceLabel || 'الجهاز الحالي'} · محلي على الجهاز، ما بيترفعش للموقع</small></div>
+        {deviceSales.loading ? <p className="daily-revenue-empty">جارٍ الحساب...</p> : <>
+          <div className="daily-revenue-cards">
+            <article><span><Wallet size={18}/> فواتير قفلها الجهاز ده</span><b>{deviceSales.count}</b></article>
+            <article><span><Wallet size={18}/> إجمالي اللي قفله</span><b>{money(deviceSales.total)}</b></article>
+            <article><span><Laptop size={18}/> طاولات مسؤولة عنك</span><b>{deviceSales.tables.length}</b></article>
+          </div>
+          {deviceSales.tables.length ? <table className="daily-revenue-table"><thead><tr><th>الطاولة</th><th>عدد الأوردرات</th><th>الإجمالي</th></tr></thead>
+            <tbody>{deviceSales.tables.map(table => <tr key={table.label}><td>{table.label}</td><td>{table.count}</td><td>{money(table.total)}</td></tr>)}</tbody>
+          </table> : <p className="daily-revenue-empty">مفيش طاولات متسجلة على الجهاز ده. توزيع الصالات على الأجهزة من إعدادات الجهاز.</p>}
+        </>}
       </section>}
       {loading && <div className="daily-revenue-loading">جارٍ تحديث البيانات...</div>}
     </main>

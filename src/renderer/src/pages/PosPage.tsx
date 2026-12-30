@@ -880,6 +880,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const discountDialogDue = Math.max(0, Number((discountGross - dialogTotalDiscount - Number(dialogOrder?.paid || 0)).toFixed(2)))
 
 
+  // ختم الجهاز على الفاتورة المقفولة: القراءة من orders بتتحقق إنها «مدفوعة» فعلاً
+  // قبل ما نكتب، عشان ما نوسمش فاتورة لسه مفتوحة.
+  const markClosedByThisDevice = async (orderId: string) => {
+    if (!supabase || !orderId) return
+    const deviceId = deviceIdRef.current || (await currentDevice()).deviceId
+    if (!deviceId) return
+    await supabase.rpc('mark_order_closed_by_device', { p_order_id: orderId, p_device_id: deviceId })
+  }
   const orderExtras = async (orderId: string) => {
     if (!supabase) return { deliveryFee: 0, wifiAmount: 0 }
     const row = await supabase.from('orders').select('delivery_fee,wifi_amount').eq('id', orderId).single()
@@ -898,7 +906,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (closed.error) setHallActionError('الواي فاي: ' + closed.error + ' — الطاولة هتتقفل عادي.')
     const update = await supabase.from('orders').update({status:'paid', updated_at:new Date().toISOString()}).eq('id', order.id)
     if (update.error) setHallActionError(describeDbError(update.error, 'تعذر تنفيذ العملية'))
-    else { if (order.table_id) setSelectedTable(''); await loadOrders(); await loadDining() }
+    else {
+      await markClosedByThisDevice(order.id)
+      if (order.table_id) setSelectedTable('')
+      await loadOrders(); await loadDining()
+    }
     setHallBusy(false)
   }
   const openPaymentDialog = (order: PosOrder | undefined, method: PaymentMethod = 'cash') => {
@@ -961,6 +973,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const result = await supabase.rpc('add_order_payment',{p_order_id:paymentOrder.id,p_amount:due,p_method:hallPaymentMethod,p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
     if (result.error) setHallActionError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
     else {
+      // الجهاز اللي قفل الفاتورة هو اللي بيمسك فلوسها (محلي بس، ما بيترفعش للموقع).
+      await markClosedByThisDevice(paymentOrder.id)
       setCashDialogOpen(false)
       setCashReceived('')
       setPaymentOrderId('')
