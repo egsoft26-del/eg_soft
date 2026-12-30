@@ -3,7 +3,7 @@ import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, sh
 import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady } from './backend'
 import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, setBackupFolder } from './backup'
 import { runCloseFlow } from './closeBackup'
@@ -457,16 +457,28 @@ ipcMain.handle('egsoft:table-qr-publish', (_event, payload: { rows?: unknown[]; 
 // /gateway/menu-link ويطبع الكود بنفسه. الفرع مالوش مفتاح رفع ولا بيسأل الموقع.
 // تنبيه طلبات المنيو من ويندوز نفسه: إشعار نظام بصوت ويندوز، فبيرن والنافذة مصغّرة
 // أو برنامج تاني قدامها، ومن غير أي اعتماد على تشغيل صوت جوه الصفحة.
-ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string }) => {
+// صوت ويندوز نفسه (ملف من C:\Windows\Media) بيتشغّل جنب الإشعار، عشان لو الإشعارات
+// مقفولة أو Focus assist شغال يفضل فيه صوت مسموع. بيتشغّل منفصل وما بيعطّلش حاجة.
+const playWindowsSound = () => {
   try {
-    if (!Notification.isSupported()) return { ok: false, message: 'إشعارات ويندوز مش مدعومة على الجهاز ده.' }
-    const title = String(payload?.title || 'طلب جديد').slice(0, 120)
-    const body = String(payload?.body || '').slice(0, 240)
-    const notification = new Notification({ title, body, silent: false })
+    const sound = join(process.env.SystemRoot || 'C:\\Windows', 'Media', 'Windows Notify System Generic.wav')
+    if (!existsSync(sound)) return
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', `(New-Object System.Media.SoundPlayer '${sound.replace(/'/g, "''")}').PlaySync()`], { detached: true, stdio: 'ignore', windowsHide: true })
+    child.unref()
+  } catch { /* الصوت الزيادة مش شرط */ }
+}
+ipcMain.handle('egsoft:order-alert', (_event, payload: { title?: string; body?: string }) => {
+  const title = String(payload?.title || 'طلب جديد').slice(0, 120)
+  const body = String(payload?.body || '').slice(0, 240)
+  // الصوت الأول: مابيعتمدش على إعدادات الإشعارات خالص.
+  playWindowsSound()
+  try {
+    if (!Notification.isSupported()) return { ok: true, message: 'اتشغّل صوت ويندوز؛ الإشعارات مش مدعومة.' }
+    const notification = new Notification({ title, body, silent: false, urgency: 'critical', timeoutType: 'default' })
     notification.show()
     return { ok: true, message: '' }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    return { ok: true, message: error instanceof Error ? error.message : String(error) }
   }
 })
 

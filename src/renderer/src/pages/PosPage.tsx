@@ -581,6 +581,14 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     return mine.length ? new Set(mine) : null
   }, [hallAccess, deviceIdentity])
   const visibleTables = useMemo(() => tablesForDevice(diningTables, hallAccess, deviceIdentity?.deviceId || ''), [diningTables, hallAccess, deviceIdentity])
+  // إجمالي فلوس الطاولات المشغولة على الجهاز ده بس: طاولات الصالات المتعلمة عليه،
+  // مش كل طاولات المحل. جهاز من غير صالة متعلمة عليه بيفضل يحسب الكل زي الأول.
+  const busyTablesTotal = useMemo(() => {
+    const mine = myHallIds ? new Set(visibleTables.map(table => table.id)) : null
+    return orders
+      .filter(order => order.status === 'مفتوحة' && order.table_id && (!mine || mine.has(order.table_id)))
+      .reduce((sum, order) => sum + Number(order.total || 0), 0)
+  }, [orders, myHallIds, visibleTables])
   // الطاولة المختارة لو بقت بره صالات الجهاز، الاختيار بيتشال بدل ما يفضل مخفي ومحدد.
   useEffect(() => {
     if (!selectedTable) return
@@ -1775,7 +1783,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className="rail-status"><ConnectionStatus/></div>
         <div className="rail-brand"><div className="rail-user">EG</div><div><b>{restaurantName || 'EGSOFT'}</b><small>{branchName || 'فرع رئيسي'}</small></div></div>
         <div className="rail-selected-table"><small>الطاولة المحددة</small><b>{selected.number ? 'طاولة ' + selected.number : 'لا توجد طاولة محددة'}</b><span>{selected.occupied ? 'مشغولة' : 'متاحة'}</span></div>
-        <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس كل الطاولات المشغولة</small><strong>{money(orders.filter(order => order.status === 'مفتوحة' && order.table_id).reduce((sum, order) => sum + order.total, 0))} <small>ج.م</small></strong></div>
+        <div className="rail-selected-table rail-selected-money"><small>إجمالي فلوس طاولات الجهاز المشغولة</small><strong>{money(busyTablesTotal)} <small>ج.م</small></strong></div>
         <button className="rail-action" onClick={onBackToAdmin}><LayoutGrid/> لوحة الإدارة</button>
         <button className="rail-action" onClick={() => void refreshPos()} disabled={diningLoading}><RefreshCw/> تحديث التطبيق</button>
         {screens.inventory && canOpen('inventory.view') && <button className="rail-action" onClick={onOpenInventory}><ClipboardList/> تصفير الجرد</button>}
