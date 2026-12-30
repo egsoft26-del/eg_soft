@@ -215,7 +215,7 @@ ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintRequest)
   return await getPrintQueue().enqueue({
     key: String(args.key || '').trim(),
     label: String(args.label || '').trim() || 'طباعة',
-    args: { html: args.html, ipAddress: args.ipAddress, port: args.port, paperWidth: args.paperWidth, copies: args.copies },
+    args: { html: args.html, ipAddress: args.ipAddress, port: args.port, paperWidth: args.paperWidth, copies: args.copies, layoutWidth: args.layoutWidth },
   })
 })
 

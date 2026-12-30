@@ -18,7 +18,7 @@ type PrinterTestResult = { ok: boolean; message: string }
 type PrintResult = { ok: boolean; message: string; canceled?: boolean; queued?: boolean; duplicate?: boolean }
 type PdfResult = { ok: boolean; canceled?: boolean; message: string; filePath?: string }
 // key: مفتاح الورقة في طابور الطباعة، عشان نفس الفاتورة ما تتحفظش مرتين لو اتبعتت مرتين.
-type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number; key?: string; label?: string }
+type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number; layoutWidth?: number; key?: string; label?: string }
 type InstallerDevice = { role: 'main' | 'sub'; url: string; key: string; link: string; fallbackUrl: string; shopId: string; branchName: string; currency: string; restaurantName: string; branchCode: string; restaurantCode: string; setupMode: 'new' | 'branch'; problem: string }
 // نتيجة اختبار الاتصال: خطوات بالعربي البسيط، ونتيجة واحدة مفهومة، وتفاصيل تقنية تحت سطر «تفاصيل».
 type ConnectionStep = { id: string; ok: boolean; label: string }

@@ -1,7 +1,9 @@
 import { BrowserWindow } from 'electron'
 import { isIP, Socket } from 'node:net'
 
-export type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number }
+// layoutWidth: العرض اللي الورقة اترسمت بيه فعلاً (نقاط). فاتورة العميل بتترسم 512
+// على كل الأجهزة، وأوراق التحضير بتترسم بعرض طابعتها. لو مش مبعوت، بنستخدم عرض الطابعة.
+export type ReceiptPrintArgs = { html: string; ipAddress: string; port: number; paperWidth: number; copies: number; layoutWidth?: number }
 export type PrinterSendResult = { ok: boolean; message: string }
 
 // إعدادات الطابعة الغلط (عنوان أو منفذ أو عرض ورق) مش بتتصلح بإعادة المحاولة،
@@ -22,7 +24,12 @@ export const receiptPrintArgsProblem = (args: ReceiptPrintArgs | null | undefine
 // هو اللي بيقرر يحفظها للطابعة لما ترجع.
 export async function sendReceiptToPrinter(args: ReceiptPrintArgs, iconPath: string): Promise<PrinterSendResult> {
   const copies = Math.min(5, Math.max(1, Math.floor(args.copies || 1)))
-  const width = args.paperWidth === 58 ? 384 : 512
+  // عرض الرسم هو العرض اللي الورقة اتبنت بيه: فاتورة العميل بتتبني 512 نقطة على كل
+  // الأجهزة، وبعد الرسم بتتصغّر لعرض الطابعة (384 لورق 58 مم) بنفس النسبة، فجهازين
+  // بطابعتين مختلفتين بيطلعوا نفس الفاتورة بالظبط. أوراق التحضير بتيجي بعرض طابعتها
+  // زي ما هي، فبتترسم وتتبعت بنفس المقاس من غير تصغير.
+  const width = Number(args.layoutWidth) > 0 ? Number(args.layoutWidth) : (args.paperWidth === 58 ? 384 : 512)
+  const targetWidth = args.paperWidth === 58 ? 384 : 512
   const printWindow = new BrowserWindow({
     show: false, width, height: 1200, useContentSize: true, icon: iconPath,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
@@ -35,7 +42,7 @@ export async function sendReceiptToPrinter(args: ReceiptPrintArgs, iconPath: str
     const capturedImage = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: Math.min(12000, Math.ceil(height + 8)) })
     // Normalize the captured bitmap to the printer's exact dot width. Electron may
     // capture at a different device scale factor, which can make the right edge clip.
-    const image = capturedImage.resize({ width, quality: 'best' })
+    const image = capturedImage.resize({ width: targetWidth, quality: 'best' })
     const size = image.getSize()
     const bitmap = image.toBitmap()
     const bytesPerRow = Math.ceil(size.width / 8)

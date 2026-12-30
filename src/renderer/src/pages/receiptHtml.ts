@@ -151,8 +151,13 @@ const socialHtml = (accounts: SocialAccount[] | undefined) => {
 export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   const settings = input.settings || {}
   const o = input.order
-  const is58 = Number(input.paperWidth) === 58
-  const width = is58 ? 384 : 512
+  // تصميم واحد لكل الأجهزة: الورقة بتترسم بعرض 80 مم (512 نقطة) على كل جهاز، ومهما كان
+  // مقاس طابعة الجهاز (58 أو 80) الصورة بتتصغّر بنفس النسبة وقت الإرسال للطابعة.
+  // قبل كده التصميم كان بيتغيّر مع مقاس طابعة كل جهاز، فجهازين في نفس المحل بيطلعوا
+  // فاتورتين مختلفتين: خط كبير وخط صغير. مقاس الطابعة بقى بيأثر في عرض الورقة بس،
+  // مش في شكل الفاتورة.
+  const is58 = false
+  const width = 512
   const pad = Math.round((width * 4) / 80)
 
   const paid = Number(o.paid_amount || 0)

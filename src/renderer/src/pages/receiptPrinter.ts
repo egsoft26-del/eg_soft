@@ -342,6 +342,9 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     ipAddress: printerEndpoint.ip_address,
     port: printerEndpoint.port,
     paperWidth: Number(printerEndpoint.paper_width),
+    // الفاتورة بتترسم بتصميم واحد بعرض 80 مم على كل الأجهزة، ومقاس طابعة الجهاز
+    // بيصغّر الصورة بس. كده فاتورة كل جهاز طالعة زي التانية بالظبط.
+    layoutWidth: 512,
     copies: Number(printerEndpoint.copies),
     key: 'receipt:' + orderId,
     label: 'فاتورة العميل',

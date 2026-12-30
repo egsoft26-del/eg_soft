@@ -119,6 +119,11 @@ jobs:
       - name: Check a paused WiFi session keeps its remaining time
         run: node --experimental-strip-types --test scripts/wifi-pause.test.mjs
 
+      # فاتورة العميل لازم تطلع زي بعضها من كل جهاز: تصميم واحد مهما كان مقاس طابعة الجهاز،
+      # وكود الـQR بيتجاب على أي جهاز مش على الرئيسي بس.
+      - name: Check the customer receipt prints the same on every device
+        run: node --experimental-strip-types --test scripts/receipt-parity.test.mjs
+
       # fetch-backend بينزّل PostgreSQL وPostgREST ويحطهم في resources/backend،
       # وبعدها electron-vite build، وبعدها electron-builder.
       # كل أمر في خطوة لوحده: PowerShell بيكمّل بعد ما أمر يفشل، فلو النت وقع
