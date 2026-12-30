@@ -654,7 +654,32 @@ const RETURN_HEADERS = [
 
 async function proxyRest(req, res, url) {
   const target = new URL(config.postgrestUrl);
-  const restPath = url.pathname.replace(/^\/rest\/v1/, '') || '/';
+  
+// مجلد النسخ على الرئيسي: نفس مكان نسخ البرنامج (dataRoot/backups).
+const BACKUP_NAME = /^(?:egsoft|final)-\d{4}-\d{2}-\d{2}(?:-\d{1,6})?\.dump$|^.+?-\d{4}-\d{2}-\d{2}-\d{4}\.dump$/;
+const backupsDirPath = () => path.join(__dirname, '..', 'backups');
+const backupList = () => {
+  try {
+    const dir = backupsDirPath();
+    return fs.readdirSync(dir)
+      .filter((name) => BACKUP_NAME.test(name))
+      .map((name) => {
+        const stat = fs.statSync(path.join(dir, name));
+        return { name, size: stat.size, at: stat.mtime.toISOString() };
+      })
+      .sort((a, b) => (a.at < b.at ? 1 : -1));
+  } catch { return []; }
+};
+const sendBackupFile = (req, res, name) => {
+  if (req.method !== 'GET' || !BACKUP_NAME.test(name)) return sendJson(res, 400, { error: 'bad_name' });
+  const file = path.join(backupsDirPath(), name);
+  if (!fs.existsSync(file)) return sendJson(res, 404, { error: 'not_found' });
+  const stat = fs.statSync(file);
+  res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': stat.size });
+  fs.createReadStream(file).pipe(res);
+};
+
+const restPath = url.pathname.replace(/^\/rest\/v1/, '') || '/';
   target.pathname = restPath;
   target.search = url.search;
 
@@ -728,6 +753,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/gateway/table-qr') return sendJson(res, 200, tableQr());
     // رابط صفحة المنيو: الفرع بيطبعه من غير مفتاح رفع ولا طلب للموقع من جهازه.
     if (url.pathname === '/gateway/menu-link') return sendJson(res, 200, menuLink());
+
+    // نسخ قاعدة البيانات: الجهاز الفرعي بياخد أحدث نسخة من هنا، عشان يبقى عنده
+    // نسخة على قرصه لو الرئيسي باظ. القراءة بس، والأسماء محدودة بنمط النسخ.
+    if (url.pathname === '/gateway/backups') return sendJson(res, 200, backupList());
+    if (url.pathname.startsWith('/gateway/backups/')) return sendBackupFile(req, res, decodeURIComponent(url.pathname.slice('/gateway/backups/'.length)));
     // صفحة بسيطة على العنوان نفسه: صاحب المحل لما يكتب عنوان الجهاز الرئيسي في المتصفح
     // كان بيشوف صفحة فاضية ويحسب إن الاتصال واقع. الصفحة دي بتقول إن الخدمة شغالة وبتعرض
     // اسم الجهاز وكود المحل، فالتأكد مابقتش محتاجة مسار طويل.

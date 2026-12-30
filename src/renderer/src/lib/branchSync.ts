@@ -207,7 +207,7 @@ export const readMainBranchCode = (): string => readStoredCode(MAIN_BRANCH_CODE_
 
 // عنوان الجهاز الرئيسي اللي الفرع متصل بيه: نفس العنوان اللي قاعدة البيانات اتبنت عليه،
 // ولو البرنامج لقى الرئيسي على عنوان جديد فده هو اللي مكتوب هنا.
-const mainGatewayUrl = () => {
+export const mainGatewayUrl = () => {
   if (typeof window === 'undefined') return ''
   const installed = window.egsoft?.installerDevice
   const savedUrl = String(window.localStorage.getItem('egsoft.server.url') || '')

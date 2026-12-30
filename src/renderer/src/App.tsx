@@ -15,6 +15,7 @@ import { currentDevice } from './lib/deviceHalls'
 import { isMainDevice } from './lib/deviceRole'
 import { resolveComplaintUrl } from './lib/branchSync'
 import { registerDeviceName } from './lib/deviceNames'
+import { syncBackupFromMain } from './lib/backupPull'
 import LinkBanner from './components/LinkBanner'
 import DeviceOrderRelay from './components/DeviceOrderRelay'
 import WifiSliceTicker from './components/WifiSliceTicker'
@@ -113,6 +114,7 @@ export default function App() {
   useEffect(() => {
     unlockOrderAudio()
     let stop: (() => void) | null = null
+    let backupPullTimer = 0
     let cancelled = false
     // نفس تعريف الجهاز اللي شاشة الطاولات بتستخدمه: الطلبات بتتوجّه للجهاز بالمعرّف
     // ده بالظبط، فأي معرّف تاني (زي بصمة الترخيص) بيخلي الطابور يبان فاضي وما يرنش.
@@ -124,8 +126,13 @@ export default function App() {
       if (isMainDevice()) void resolveComplaintUrl()
       // كل جهاز بيسجّل اسمه، عشان شاشات الإيراد وإقفال اليوم تقول الاسم مش «غير معروف».
       void registerDeviceName()
+      // الفرعي بينزّل أحدث نسخة احتياطية من الرئيسي: عند الفتح، وكل نص ساعة.
+      if (!isMainDevice()) {
+        void syncBackupFromMain()
+        backupPullTimer = window.setInterval(() => { void syncBackupFromMain() }, 30 * 60 * 1000)
+      }
     })
-    return () => { cancelled = true; if (stop) stop() }
+    return () => { cancelled = true; if (stop) stop(); if (backupPullTimer) window.clearInterval(backupPullTimer) }
   }, [])
 
   const [session, setSession] = useState<Session | null>(null)

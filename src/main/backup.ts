@@ -131,6 +131,18 @@ export const backupForDate = (businessDate: string) => {
 }
 export const lastBackupPath = () => { try { const files = listBackups(); return files.length ? join(backupsDir(), files[0].name) : '' } catch { return '' } }
 
+// بيحفظ نسخة جاية من الرئيسي على قرص الجهاز ده (الفرعي): ملف .dump زي أي نسخة محلية.
+export const saveRemoteBackup = (name: string, bytes: Uint8Array): { ok: boolean; path: string; message: string } => {
+  if (!FILE_PATTERN.test(String(name || ''))) return { ok: false, path: '', message: 'اسم نسخة غير صالح.' }
+  try {
+    mkdirSync(backupsDir(), { recursive: true })
+    const target = join(backupsDir(), name)
+    writeFileSync(target, Buffer.from(bytes))
+    log('saved a copy of the main backup on this device: ' + name + ' (' + bytes.length + ' bytes)')
+    return { ok: true, path: target, message: '' }
+  } catch (error) { return { ok: false, path: '', message: String(error) } }
+}
+
 export const backupStatus = (): BackupStatus => {
   const backups = listBackups()
   const newest = backups[0]

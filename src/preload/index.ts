@@ -162,6 +162,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   installerDevice,
   backendState: (): Promise<{ phase: string; step: string; progress: number; message: string; apiUrl: string; detail?: string; attempt?: number; attempts?: number }> => ipcRenderer.invoke('egsoft:backend-state'),
   backupStatus: (): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-status'),
+  saveRemoteBackup: (name: string, bytes: Uint8Array): Promise<{ ok: boolean; path: string; message: string }> => ipcRenderer.invoke('egsoft:save-remote-backup', name, bytes),
   // نسخة يوم التشغيل: بتتاخد بعد الإقفال، باسم تاريخ اليوم، ومرة واحدة لكل يوم.
   backupDayClose: (businessDate: string, dayNumber?: number | string): Promise<BackupSnapshot> => ipcRenderer.invoke('egsoft:backup-day-close', businessDate, dayNumber),
   openBackupsFolder: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:backup-open-folder'),

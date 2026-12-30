@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady } from './backend'
-import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, setBackupFolder } from './backup'
+import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, saveRemoteBackup, setBackupFolder } from './backup'
 import { runCloseFlow } from './closeBackup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
 import { runRestore } from './restoreBackup'
@@ -547,6 +547,8 @@ ipcMain.handle('egsoft:order-alert', async (_event, payload: { title?: string; b
   }
   return { ok: played.ok, message: played.detail + notificationNote, detail: played.detail }
 })
+
+ipcMain.handle('egsoft:save-remote-backup', (_event, name: string, bytes: Uint8Array) => saveRemoteBackup(name, bytes))
 
 ipcMain.handle('egsoft:menu-link-publish', (_event, link: { url?: string; slug?: string; complaintUrl?: string }) => {
   try {
