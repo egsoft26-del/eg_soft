@@ -54,6 +54,27 @@ const params = async () => {
   return { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_machine_id: await currentMachineId() }
 }
 
+// بصّة على طلبات الطاولات من غير ما ناخد الطلب: التنبيه الصوتي بيرن لطلب
+// الصالة كمان، والطلب بيفضل على اللوحة لحد ما الكاشير ياخده من شاشة الطاولات.
+export const peekTableOrders = async (): Promise<{ ok: boolean; pending: number; latestId: string; mode: 'peek' | 'claim' | 'none' }> => {
+  const config = readSyncConfig()
+  if (!syncRegistered(config)) return { ok: false, pending: 0, latestId: '', mode: 'none' }
+  try {
+    const result = await syncRpc('table_order_peek', await params())
+    if (result.ok) {
+      const body = (result.data || {}) as Record<string, unknown>
+      return { ok: true, pending: num(body.pending_count), latestId: text(body.latest_id), mode: 'peek' }
+    }
+    // الدالة مش منزّلة على المشروع: بناخد الطلب ونرجّعه في نفس اللحظة، زي طلبات المنيو.
+    const claim = await claimNextTableOrder()
+    if (claim.ok && claim.order?.id) {
+      await releaseTableOrder(claim.order.id)
+      return { ok: true, pending: 1, latestId: String(claim.order.id), mode: 'claim' }
+    }
+    return { ok: false, pending: 0, latestId: '', mode: 'claim' }
+  } catch { return { ok: false, pending: 0, latestId: '', mode: 'none' } }
+}
+
 export const claimNextTableOrder = async (): Promise<ClaimResult> => {
   const config = readSyncConfig()
   // الفرع اللي لسه مش مربوط بحساب صاحب المطعم: دي حالة إعداد مش انقطاع، ومفيش طلب بيتعمل أصلاً.

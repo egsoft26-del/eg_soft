@@ -10,6 +10,7 @@
 // وعلامة «شفت» بتتحفظ على الجهاز بنفس المعرّف، فمفيش تنبيه مكرر لنفس الطلب.
 import { startDeviceMenuInboxPoll, type DeviceMenuOrderRow } from './menuOrderInbox'
 import { peekMenuOrders } from './menuOrders'
+import { peekTableOrders } from './tableOrders'
 import { isMainDevice } from './deviceRole'
 import { playOrderAlert, readOrderTone } from './orderAlert'
 
@@ -33,6 +34,9 @@ export type OrderAlertStatus = {
   lastSound: string
   // طريقة متابعة اللوحة: peek (الدالة موجودة) أو claim (مش موجودة فبناخد ونرجّع).
   peekMode: string
+  // عدد الطلبات المستنية قرار دلوقتي (منيو + طاولات)، والتكرار شغال ولا لأ.
+  waiting: number
+  repeating: boolean
 }
 
 const readSeen = (deviceId: string): Set<string> => {
@@ -49,7 +53,7 @@ const writeSeen = (deviceId: string, seen: Set<string>) => {
   } catch { /* التخزين مقفول: نشتغل بالذاكرة */ }
 }
 
-const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0, boardOrders: 0, lastRingSource: '', lastSound: '', peekMode: '' }
+const status: OrderAlertStatus = { deviceId: '', lastPollAt: '', unseenTotal: 0, lastFiredAt: '', lastOrderNumber: 0, pollCount: 0, seenCount: 0, boardOrders: 0, lastRingSource: '', lastSound: '', peekMode: '', waiting: 0, repeating: false }
 const writeStatus = () => {
   try { window.localStorage.setItem(STATUS_KEY, JSON.stringify(status)) } catch { /* مش مشكلة */ }
 }
@@ -57,7 +61,7 @@ export const orderAlertStatus = (): OrderAlertStatus => {
   try {
     const saved = JSON.parse(window.localStorage.getItem(STATUS_KEY) || 'null') as OrderAlertStatus | null
     if (saved && (!status.lastPollAt || String(saved.lastPollAt) > String(status.lastPollAt))) {
-      return { ...saved, boardOrders: Number(saved.boardOrders || 0), lastRingSource: String(saved.lastRingSource || ''), lastSound: String(saved.lastSound || ''), peekMode: String(saved.peekMode || '') }
+      return { ...saved, boardOrders: Number(saved.boardOrders || 0), lastRingSource: String(saved.lastRingSource || ''), lastSound: String(saved.lastSound || ''), peekMode: String(saved.peekMode || ''), waiting: Number(saved.waiting || 0), repeating: Boolean(saved.repeating) }
     }
   } catch { /* نرجع اللي في الذاكرة */ }
   return status
@@ -77,8 +81,9 @@ const seenSet = (deviceId: string): Set<string> => {
 type ArrivedOrder = { id?: string; order_number?: number }
 type OrderAlertBridge = { orderAlert?: (payload: { title: string; body: string; tone?: string; source?: string }) => Promise<{ ok: boolean; detail?: string; message?: string }> }
 
-const ring = (order: ArrivedOrder, source: 'board' | 'queue') => {
+const ring = (order: ArrivedOrder, source: 'board' | 'queue' | 'repeat') => {
   const number = Number(order?.order_number || 0)
+  lastRingAt = Date.now()
   status.lastFiredAt = new Date().toISOString()
   status.lastOrderNumber = number
   status.lastRingSource = source
@@ -127,6 +132,14 @@ export const noteMenuOrderArrived = (order: ArrivedOrder | null | undefined, sou
 
 const orderNumberOf = (row: DeviceMenuOrderRow): number => Number((row as unknown as { order?: { order_number?: number } })?.order?.order_number || 0)
 
+// التنبيه بيفضل يعيد نفس النغمة كل شوية طول ما فيه طلب مستني قرار، وبيقف أول ما
+// مفيش طلب مستني (الكاشير قبل أو رفض، أو الطلب خلص وقته). الفاصل ثواني قليلة
+// عشان اللي بعيد يسمع، ومش أسرع من كده عشان ما يبقاش إزعاج.
+const REPEAT_EVERY_MS = 8000
+let lastRingAt = 0
+let waitingNow = 0
+let repeatTimer = 0
+
 export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
   if (!String(deviceId || '').trim()) return () => {}
   status.deviceId = deviceId
@@ -161,13 +174,41 @@ export const startOrderAlertWatcher = (deviceId: string): (() => void) => {
   // من شاشة الطاولات، ولو الكاشير واقف على شاشة تانية التنبيه كان بيسكت. كده بيرن
   // من أي شاشة، والطلب بيفضل مستني على اللوحة لحد ما حد ياخده.
   let peekTimer = 0
-  const stopPeek = () => { if (peekTimer) { window.clearInterval(peekTimer); peekTimer = 0 } }
+  let menuPending = 0
+  let tablePending = 0
+  const stopRepeat = () => {
+    if (repeatTimer) { window.clearInterval(repeatTimer); repeatTimer = 0 }
+    status.repeating = false
+  }
+  const startRepeat = () => {
+    if (repeatTimer) return
+    status.repeating = true
+    repeatTimer = window.setInterval(() => {
+      if (waitingNow <= 0) { stopRepeat(); writeStatus(); return }
+      if (Date.now() - lastRingAt < REPEAT_EVERY_MS) return
+      // نفس النغمة تاني، من غير ما نحسبها طلب جديد: الطلب لسه هو هو مستني قرار.
+      ring({ id: 'waiting', order_number: status.lastOrderNumber }, 'repeat')
+    }, 1000)
+  }
+  const refreshWaiting = () => {
+    waitingNow = menuPending + tablePending
+    status.waiting = waitingNow
+    if (waitingNow > 0) startRepeat()
+    else stopRepeat()
+    writeStatus()
+  }
+  const stopPeek = () => { if (peekTimer) { window.clearInterval(peekTimer); peekTimer = 0 }; stopRepeat() }
   if (isMainDevice()) {
     const peek = async () => {
-      const result = await peekMenuOrders()
-      status.peekMode = result.mode
-      if (!result.ok || !result.latestId) { writeStatus(); return }
-      noteMenuOrderArrived({ id: result.latestId }, 'board')
+      const menu = await peekMenuOrders()
+      status.peekMode = menu.mode
+      menuPending = menu.ok ? menu.pending : 0
+      if (menu.ok && menu.latestId) noteMenuOrderArrived({ id: menu.latestId }, 'board')
+      // طلبات الصالة كمان: كانت بتوصل من غير رنة لأن البصّة كانت للمنيو بس.
+      const table = await peekTableOrders()
+      tablePending = table.ok ? table.pending : 0
+      if (table.ok && table.latestId) noteMenuOrderArrived({ id: table.latestId }, 'board')
+      refreshWaiting()
     }
     void peek()
     peekTimer = window.setInterval(() => { void peek() }, 3000)
