@@ -56,6 +56,12 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [items, setItems] = useState<OrderItem[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [filter, setFilter] = useState('الكل')
+  // نفس فلاتر تاب الكل: كاشير التسوية، طريقة الدفع، والخصم. مفيش فلتر تاريخ —
+  // القايمة هي يوم التشغيل المفتوح.
+  const [cashierFilter, setCashierFilter] = useState('الكل')
+  const [methodFilter, setMethodFilter] = useState('الكل')
+  const [discountFilter, setDiscountFilter] = useState('الكل')
+  const [methodByOrder, setMethodByOrder] = useState<Record<string, string>>({})
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [discountDialogOpen, setDiscountDialogOpen] = useState(false)
   const [discountValue, setDiscountValue] = useState('')
@@ -151,6 +157,22 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       ordersCache[kind] = { dayId: openDay.data.id, rows }
       setOrders(previous => sameData(previous, rows) ? previous : rows)
       setLoading(false)
+      // طريقة الدفع لكل فاتورة، عشان فلتر طريقة الدفع يشتغل على نفس اللي بيتعرض في العمود.
+      const paymentIds = rows.map(row => row.id)
+      const methods: Record<string, string[]> = {}
+      for (let start = 0; start < paymentIds.length; start += 100) {
+        const payments = await supabase.from('order_payments').select('order_id,payment_method').in('order_id', paymentIds.slice(start, start + 100))
+        if (payments.error) break
+        for (const row of ((payments.data || []) as { order_id: string; payment_method: string }[])) {
+          const label = ({ cash: 'كاش', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' } as Record<string, string>)[row.payment_method] || row.payment_method
+          if (!(methods[row.order_id] || []).includes(label)) (methods[row.order_id] ||= []).push(label)
+        }
+      }
+      setMethodByOrder(previous => {
+        const next: Record<string, string> = {}
+        for (const [id, labels] of Object.entries(methods)) next[id] = labels.join(' + ')
+        return sameData(previous, next) ? previous : next
+      })
       // الأوردر الملغي الفاضي مايظهرش في القايمة، فبنسأل على أصناف الملغي الفاضي بس
       // وعلى دفعات 100، عشان الرابط مايبقاش طويل بمئات المعرفات ويفشل الطلب.
       const zeroCancelledIds = rows.filter(row => row.status === 'cancelled' && Number(row.total) === 0).map(row => row.id)
@@ -243,15 +265,6 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     void loadItems()
   }, [selectedId])
 
-  const filtered = useMemo(() => orders.filter(o => {
-    if (o.status === 'cancelled' && !ordersWithItems.has(o.id) && Number(o.total) === 0) return false
-    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
-    const term = search.trim()
-    return status && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
-  }), [orders, filter, search, ordersWithItems])
-  const visibleOrders = filtered.slice(0, visibleRows)
-  const hiddenCount = Math.max(0, filtered.length - visibleOrders.length)
-  // اسم الكاشير اللي عمل الفاتورة: الأوردر محفوظ عليه created_by_user_id وقت الإنشاء.
   const [cashierNames, setCashierNames] = useState<Record<string, string>>({})
   useEffect(() => {
     let stopped = false
@@ -264,6 +277,23 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     void load()
     return () => { stopped = true }
   }, [])
+  const filtered = useMemo(() => orders.filter(o => {
+    if (o.status === 'cancelled' && !ordersWithItems.has(o.id) && Number(o.total) === 0) return false
+    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
+    const term = search.trim()
+    const cashierOk = cashierFilter === 'الكل' || (cashierNames[o.settled_by_user_id || ''] || '—') === cashierFilter
+    const methodOk = methodFilter === 'الكل' || String(methodByOrder[o.id] || '').split(' + ').includes(methodFilter)
+    const discountOk = discountFilter === 'الكل' || (discountFilter === 'فيها خصم' ? Number(o.discount) > 0 : Number(o.discount) === 0)
+    return status && cashierOk && methodOk && discountOk && (!term || String(o.invoice_number).includes(term.toUpperCase().replace(/^SH/,'')) || String(o.order_number).includes(term) || (o.customer_name || '').includes(term))
+  }), [orders, filter, search, ordersWithItems, cashierFilter, methodFilter, discountFilter, methodByOrder, cashierNames])
+  const methodChoices = useMemo(() => {
+    const seen = new Set<string>()
+    for (const value of Object.values(methodByOrder)) for (const method of String(value || '').split(' + ')) if (method) seen.add(method)
+    return [...seen].sort()
+  }, [methodByOrder])
+  const visibleOrders = filtered.slice(0, visibleRows)
+  const hiddenCount = Math.max(0, filtered.length - visibleOrders.length)
+  // اسم كاشير التسوية: اللي حصّل الفاتورة وقفلها (settled_by_user_id)، مش اللي أنشأها.
   const cashierById = cashierNames
   const driverNameById = useMemo(() => {
     const names: Record<string, string> = {}
@@ -425,7 +455,12 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   }
   return <section className="kind-page">
     <section className="panel orders-panel kind-orders-list">
-      <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter"><select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select></div></div></div>
+      <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter">
+          <select value={cashierFilter} onChange={e=>setCashierFilter(e.target.value)} title="كاشير التسوية"><option>الكل</option>{Object.entries(cashierNames).map(([id,name])=><option key={id} value={name||'—'}>{name||'—'}</option>)}</select>
+          <select value={methodFilter} onChange={e=>setMethodFilter(e.target.value)} title="طريقة الدفع"><option>الكل</option>{methodChoices.map(method=><option key={method} value={method}>{method}</option>)}</select>
+          <select value={discountFilter} onChange={e=>setDiscountFilter(e.target.value)} title="الخصم"><option>الكل</option><option>فيها خصم</option><option>من غير خصم</option></select>
+          <select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select>
+        </div></div></div>
       {/* رسالة واحدة للتحميل الفاشل مع زرار المحاولة، ورسالة تانية لأخطاء الإجراءات بس. */}
       {loadFailed && <p className="form-error">تعذر تحميل الفواتير. <button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()}>إعادة المحاولة</button></p>}
       <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','كاشير التسوية','جهاز التسوية','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
