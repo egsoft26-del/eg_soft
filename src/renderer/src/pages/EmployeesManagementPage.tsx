@@ -63,11 +63,12 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   const [attendanceSaving,setAttendanceSaving]=useState(false)
   // الخصومات وملخص الراتب للشهر المفتوح: كل الحساب في الدالة employee_month_summary،
   // فالشاشة ما بتحسبش بنفسها عشان الرقم ما يختلفش بين شاشة وتانية.
-  type SalarySummary={employee_id:string;employee_name:string;month_start:string;month_id:string;month_status:string;present_days:number;absent_days:number;leave_days_taken:number;paid_leave_allowance:number;required_days:number;worked_days:number;extra_days:number;short_days:number;extra_days_pay:number;short_days_deduction:number;overtime_minutes:number;shortage_minutes:number;base_salary:number;day_value:number;day_value_basis:string;overtime_pay:number;shortage_pay:number;money_deductions:number;time_deduction_days:number;time_deduction_value:number;money_incentives:number;time_incentive_days:number;time_incentive_value:number;total_incentives:number;net_before_deductions:number;net_salary:number}
+  type SalarySummary={employee_id:string;employee_name:string;month_start:string;month_id:string;month_status:string;present_days:number;absent_days:number;leave_days_taken:number;paid_leave_allowance:number;required_days:number;worked_days:number;extra_days:number;short_days:number;extra_days_pay:number;short_days_deduction:number;overtime_minutes:number;shortage_minutes:number;base_salary:number;day_value:number;day_value_basis:string;overtime_pay:number;shortage_pay:number;money_deductions:number;time_deduction_days:number;time_deduction_value:number;money_incentives:number;time_incentive_days:number;time_incentive_value:number;total_incentives:number;attendance_recorded:boolean;net_before_deductions:number;net_salary:number}
   type AdjustmentDirection='deduction'|'incentive'
   type DeductionRow={id:string;kind:'money'|'time';direction:AdjustmentDirection;amount:number;days:number;reason:string|null;created_at:string}
   const [salarySummary,setSalarySummary]=useState<SalarySummary|null>(null)
   const [deductions,setDeductions]=useState<DeductionRow[]>([])
+  const [payrollError,setPayrollError]=useState('')
   const [deductionForm,setDeductionForm]=useState<{kind:'money'|'time';direction:AdjustmentDirection;amount:string;days:string;reason:string}>({kind:'money',direction:'deduction',amount:'',days:'0.5',reason:''})
   const [deductionSaving,setDeductionSaving]=useState(false)
   // أيام الإجازة المدفوعة للشهر المفتوح: أول شهر 3 وبعدها 4، وصاحب المحل بيعدّلها من هنا.
@@ -108,12 +109,17 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
   }
   useEffect(()=>{void load()},[])
 
-  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(describeDbError(monthResult.error, 'تعذر تنفيذ العملية'));setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);setMonthAllowance(String(monthly.paid_leave_days??0));const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(describeDbError(audit.error, 'تعذر تنفيذ العملية'));else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
+  const loadAttendanceReport=async(employeeId:string,month:string)=>{if(!supabase||!month)return;setReportLoading(true);setReportError('');const start=month+'-01';
+    // سجل الشهر بيتعمل لو مش موجود، عشان الخصم والحافز يتسجلوا على الشهر ده بالظبط
+    // حتى لو لسه مفيش أي حركة حضور.
+    await supabase.rpc('employee_month_ensure',{p_employee_id:employeeId,p_month_start:start})
+    const monthResult=await supabase.from('employee_attendance_months').select('id,status,month_start,closed_at').eq('employee_id',employeeId).eq('month_start',start).maybeSingle();if(monthResult.error){setReportError(describeDbError(monthResult.error, 'تعذر تنفيذ العملية'));setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}if(!monthResult.data){setReportMonthRecord(null);setReportRows([]);setAuditRows([]);setReportLoading(false);return}const monthly=monthResult.data as AttendanceMonth;setReportMonthRecord(monthly);setMonthAllowance(String(monthly.paid_leave_days??0));const result=await supabase.from('employee_attendance').select('id,work_date,check_in_at,check_out_at,actual_minutes,overtime_minutes,shortage_minutes,status,scheduled_minutes,break_minutes').eq('attendance_month_id',monthly.id).order('work_date',{ascending:true});if(result.error){setReportError(describeDbError(result.error, 'تعذر تنفيذ العملية'));setReportLoading(false);return}const rows=(result.data||[]) as AttendanceRow[];setReportRows(rows);if(rows.length){const audit=await supabase.from('employee_attendance_audit').select('id,manager_email,old_values,new_values,created_at').eq('employee_id',employeeId).in('attendance_id',rows.map(row=>row.id)).order('created_at',{ascending:false});if(audit.error)setReportError(describeDbError(audit.error, 'تعذر تنفيذ العملية'));else setAuditRows((audit.data||[]) as AttendanceAudit[])}else setAuditRows([]);setReportLoading(false)}
   const loadPayroll=async(employeeId:string,month:string)=>{
     if(!supabase||!month){setSalarySummary(null);setDeductions([]);return}
     const start=month+'-01'
     const summary=await supabase.rpc('employee_month_summary',{p_employee_id:employeeId,p_month_start:start})
-    if(summary.error){setSalarySummary(null)}else{setSalarySummary((summary.data||null) as SalarySummary|null)}
+    // لو الملخص رجع بخطأ بنقوله، بدل ما البلوك يختفي من غير سبب ويبان كأنه مش موجود.
+    if(summary.error){setSalarySummary(null);setPayrollError(describeDbError(summary.error,'تعذر حساب ملخص الشهر'))}else{setSalarySummary((summary.data||null) as SalarySummary|null);setPayrollError('')}
     const rows=await supabase.from('employee_deductions').select('id,kind,direction,amount,days,reason,created_at').eq('employee_id',employeeId).order('created_at',{ascending:false})
     setDeductions(rows.error?[]:((rows.data||[]) as DeductionRow[]))
   }
@@ -136,7 +142,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
     if(kind==='money'&&!(amount>0)){setReportError('اكتب مبلغ '+word+'.');return}
     if(kind==='time'&&!(days>0)){setReportError('حدد أيام أو جزء اليوم اللي هيتحسب '+word+'.');return}
     setDeductionSaving(true);setReportError('')
-    const inserted=await supabase.from('employee_deductions').insert({restaurant_id:restaurantId,employee_id:reportEmployee.id,attendance_month_id:reportMonthRecord.id,kind,direction,amount:kind==='money'?amount:0,days:kind==='time'?days:0,reason:deductionForm.reason.trim()||null})
+    const inserted=await supabase.from('employee_deductions').insert({restaurant_id:restaurantId,employee_id:reportEmployee.id,attendance_month_id:reportMonthRecord?.id||null,kind,direction,amount:kind==='money'?amount:0,days:kind==='time'?days:0,reason:deductionForm.reason.trim()||null})
     if(inserted.error)setReportError(describeDbError(inserted.error,'تعذر تنفيذ العملية'))
     else{setDeductionForm({kind:'money',direction:'deduction',amount:'',days:'0.5',reason:''});await loadPayroll(reportEmployee.id,reportMonth)}
     setDeductionSaving(false)
@@ -309,8 +315,10 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         <div className="employees-form-actions"><button className="employees-save" onClick={()=>void saveAttendanceEdit()} disabled={attendanceSaving || !canOpen('attendance.manage')}>{attendanceSaving?'جارٍ الحفظ...':'اعتماد التعديل'}</button></div>
       </div>}
       {auditRows.length>0&&<div className="employees-audit-panel"><h3>سجل اعتماد التعديلات</h3><div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>وقت الاعتماد</th><th>المدير</th><th>القيم قبل التعديل</th><th>القيم بعد التعديل</th></tr></thead><tbody>{auditRows.map(audit=><tr key={audit.id}><td>{new Date(audit.created_at).toLocaleString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{audit.manager_email||'مدير النظام'}</td><td>{audit.old_values.check_in_at?attendanceTime(String(audit.old_values.check_in_at)):'—'} / {audit.old_values.check_out_at?attendanceTime(String(audit.old_values.check_out_at)):'—'}</td><td>{audit.new_values.check_in_at?attendanceTime(String(audit.new_values.check_in_at)):'—'} / {audit.new_values.check_out_at?attendanceTime(String(audit.new_values.check_out_at)):'—'}</td></tr>)}</tbody></table></div></div>}
-      {salarySummary&&<div className="employees-payroll-panel">
+      <div className="employees-payroll-panel">
         <h3>خصومات وحوافز الشهر</h3>
+        {!canSeeSalary&&<p className="employees-empty">مالكش صلاحية عرض الرواتب والخصومات. محتاج «employees.salary.view» من شاشة الصلاحيات.</p>}
+        {canSeeSalary&&payrollError&&<p className="employees-alert error">{payrollError}</p>}
         <div className="employees-form-grid">
           <label className="employee-field">التعديل<select value={deductionForm.direction} onChange={e=>setDeductionForm(s=>({...s,direction:e.target.value as AdjustmentDirection}))}><option value="deduction">خصم</option><option value="incentive">حافز</option></select></label>
           <label className="employee-field">النوع<select value={deductionForm.kind} onChange={e=>setDeductionForm(s=>({...s,kind:e.target.value as 'money'|'time'}))}><option value="money">{deductionForm.direction==='incentive'?'حافز مبلغ':'خصم مبلغ'}</option><option value="time">{deductionForm.direction==='incentive'?'حافز وقت':'خصم وقت'}</option></select></label>
@@ -319,19 +327,21 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
             :<label className="employee-field">المدة<select value={deductionForm.days} onChange={e=>setDeductionForm(s=>({...s,days:e.target.value}))}><option value="0.25">ربع يوم</option><option value="0.5">نص يوم</option><option value="1">يوم</option><option value="2">يومين</option><option value="3">3 أيام</option></select></label>}
           <label className="employee-field">السبب<input value={deductionForm.reason} onChange={e=>setDeductionForm(s=>({...s,reason:e.target.value}))} placeholder="اختياري"/></label>
         </div>
-        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void addDeduction()} disabled={deductionSaving||!reportMonthRecord||!canOpen('employees.salary.edit')}>{deductionSaving?'جارٍ الحفظ...':(deductionForm.direction==='incentive'?'تسجيل الحافز':'تسجيل الخصم')}</button></div>
+        <div className="employees-form-actions"><button className="employees-save" onClick={()=>void addDeduction()} disabled={deductionSaving||!canOpen('employees.salary.edit')}>{deductionSaving?'جارٍ الحفظ...':(deductionForm.direction==='incentive'?'تسجيل الحافز':'تسجيل الخصم')}</button></div>
         {deductions.length>0&&<div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>التعديل</th><th>النوع</th><th>القيمة</th><th>السبب</th><th>حذف</th></tr></thead><tbody>
           {deductions.map(row=><tr key={row.id}><td>{new Date(row.created_at).toLocaleDateString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{row.direction==='incentive'?'حافز':'خصم'}</td><td>{row.kind==='money'?'مبلغ':'وقت'}</td><td>{row.kind==='money'?Number(row.amount).toFixed(2)+' ج.م':Number(row.days)+' يوم'+(salarySummary?` (${(Number(row.days)*salarySummary.day_value).toFixed(2)} ج.م)`:'' )}</td><td>{row.reason||'—'}</td><td><button onClick={()=>void removeDeduction(row)} disabled={!canOpen('employees.salary.edit')}>حذف</button></td></tr>)}
         </tbody></table></div>}
         {!deductions.length&&<p className="employees-empty">مفيش خصومات أو حوافز مسجلة على الشهر ده.</p>}
-      </div>}
+      </div>
       {salarySummary&&<div className="employees-payroll-panel">
         <h3>راتب الشهر</h3>
         <div className="employees-payroll-grid">
           <span>الراتب الأساسي</span><b>{Number(salarySummary.base_salary).toFixed(2)} ج.م</b>
           <span>قيمة اليوم ({salarySummary.day_value_basis})</span><b>{Number(salarySummary.day_value).toFixed(2)} ج.م</b>
           <span>أيام الإجازة المدفوعة</span><b>{salarySummary.paid_leave_allowance} يوم · متبقّي {Math.max(salarySummary.paid_leave_allowance-salarySummary.leave_days_taken,0)}</b>
-          <span>الأيام المطلوبة / اللي اشتغلها</span><b>{salarySummary.required_days} / {salarySummary.worked_days}</b>
+          {salarySummary.attendance_recorded
+            ? <><span>الأيام المطلوبة / اللي اشتغلها</span><b>{salarySummary.required_days} / {salarySummary.worked_days}</b></>
+            : <><span>الأيام</span><b>مفيش حركات حضور مسجلة في الشهر ده، فالأيام مش محسوبة</b></>}
           <span>أيام زيادة (بتتحسب فوق)</span><b>{salarySummary.extra_days} يوم · {Number(salarySummary.extra_days_pay).toFixed(2)} ج.م</b>
           <span>أيام نقص (بتتخصم)</span><b>{salarySummary.short_days} يوم · {Number(salarySummary.short_days_deduction).toFixed(2)} ج.م</b>
           <span>قيمة الأوفر / العجز</span><b>{Number(salarySummary.overtime_pay).toFixed(2)} / {Number(salarySummary.shortage_pay).toFixed(2)} ج.م</b>
