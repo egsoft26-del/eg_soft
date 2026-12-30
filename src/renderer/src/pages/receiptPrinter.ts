@@ -30,18 +30,33 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
 
   const itemsResult = await supabase
     .from('order_items')
-    .select('id,printer_id,product_name,variant_name,quantity,notes')
+    .select('id,printer_id,product_id,product_name,variant_name,quantity,notes')
     .eq('order_id', orderId)
     .in('id', orderItemIds)
     .order('created_at')
   if (itemsResult.error) throw new Error('مش قادر أحمّل أصناف الطباعة: ' + describeDbError(itemsResult.error, 'تعذر تنفيذ العملية'))
 
+  // الصنف ممكن يكون متوزّع على أكتر من طابعة تحضير (product_printers). لو الجدول
+  // لسه ما اتعملش أو الصنف مش متسجل فيه، بنرجع لعمود الطابعة القديم على السطر.
+  const productIds = Array.from(new Set((itemsResult.data || []).map(item => String(item.product_id || '')).filter(Boolean)))
+  const printersByProduct = new Map<string, string[]>()
+  if (productIds.length) {
+    const links = await supabase.from('product_printers').select('product_id,printer_id').in('product_id', productIds)
+    for (const row of ((links.error ? [] : links.data) || []) as { product_id: string; printer_id: string }[]) {
+      printersByProduct.set(row.product_id, [...(printersByProduct.get(row.product_id) || []), row.printer_id])
+    }
+  }
+
   const groups = new Map<string, typeof itemsResult.data>()
   for (const item of itemsResult.data || []) {
-    if (!item.printer_id) continue
-    const group = groups.get(item.printer_id) || []
-    group.push(item)
-    groups.set(item.printer_id, group)
+    const assigned = printersByProduct.get(String(item.product_id || '')) || []
+    const targets = assigned.length ? assigned : (item.printer_id ? [item.printer_id] : [])
+    for (const printerId of new Set(targets)) {
+      if (!printerId) continue
+      const group = groups.get(printerId) || []
+      group.push(item)
+      groups.set(printerId, group)
+    }
   }
   if (!groups.size) return { printed: 0 }
 

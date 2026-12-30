@@ -44,6 +44,11 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
   const [productDescription, setProductDescription] = useState('')
   const [productSku, setProductSku] = useState('')
   const [productPrinterId, setProductPrinterId] = useState('')
+  // الصنف ممكن يطلع على أكتر من طابعة تحضير: بنحفظ الاختيار كله، وأول واحدة في
+  // العمود القديم للتوافق مع أي حاجة لسه بتقراه.
+  const [productPrinterIds, setProductPrinterIds] = useState<string[]>([])
+  const [printerPickerOpen, setPrinterPickerOpen] = useState(false)
+  const [productPrinters, setProductPrinters] = useState<Record<string, string[]>>({})
   const [productKind, setProductKind] = useState<'single' | 'group'>('single')
   const [editing, setEditing] = useState<string | null>(null)
   const [editingPartition, setEditingPartition] = useState<string | null>(null)
@@ -59,10 +64,11 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const db = supabase
     if (!db) { setError('إعدادات الاتصال بقاعدة البيانات غير مكتملة. راجع ملف .env'); return }
     setBusy(true); setError('')
-    const [rest, parts, cats, items, vars, printerRows] = await Promise.all([
+    const [rest, parts, cats, productPrinterRows, items, vars, printerRows] = await Promise.all([
       db.from('restaurants').select('id').order('is_active',{ascending:false}).limit(1).maybeSingle(),
       db.from('menu_partitions').select('id,restaurant_id,name,description,sort_order,is_active').order('sort_order').order('name'),
       db.from('menu_categories').select('id,name,description,sort_order,is_active,partition_id').order('sort_order').order('name'),
+      db.from('product_printers').select('product_id,printer_id'),
       db.from('products').select('id,category_id,name,description,sku,base_price,image_url,is_active,sort_order,printer_name,printer_id').order('sort_order').order('name'),
       db.from('product_variants').select('id,product_id,name,price_delta,price_override,printer_name,printer_id,is_active,sort_order').order('sort_order'),
       db.from('printers').select('id,name,printer_type,is_active').order('name')
@@ -73,6 +79,14 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     else setPartitions((parts.data || []) as Partition[])
     if (cats.error) setError('تعذر تحميل الأقسام: ' + describeDbError(cats.error, 'تعذر تنفيذ العملية'))
     else setCategories((cats.data || []) as Category[])
+    if (productPrinterRows.error) { /* الجدول لسه ما اتعملش على قاعدة قديمة: بنرجع للعمود القديم */ }
+    else {
+      const map: Record<string, string[]> = {}
+      for (const row of (productPrinterRows.data || []) as { product_id: string; printer_id: string }[]) {
+        map[row.product_id] = [...(map[row.product_id] || []), row.printer_id]
+      }
+      setProductPrinters(map)
+    }
     if (items.error) setError('تعذر تحميل الأصناف: ' + describeDbError(items.error, 'تعذر تنفيذ العملية'))
     else setProducts((items.data || []) as Product[])
     if (vars.error) setError('تعذر تحميل اختيارات الأصناف: ' + describeDbError(vars.error, 'تعذر تنفيذ العملية'))
@@ -179,6 +193,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
   }
 
   const resetProduct = () => {
+    setProductPrinterIds([]); setPrinterPickerOpen(false)
     setEditing(null); setProductName(''); setProductPrice(''); setProductCategory(activeCategory === 'all' ? partitionCategories[0]?.id || '' : activeCategory)
     setProductDescription(''); setProductSku(''); setProductPrinterId('')
     setProductKind('single'); setFormVariants([emptyVariant()]); setShowProductForm(false)
@@ -188,6 +203,8 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const pv = productVariants(p.id)
     setEditing(p.id); setProductName(p.name); setProductPrice(String(p.base_price)); setProductCategory(p.category_id)
     setProductDescription(p.description || ''); setProductSku(p.sku || ''); setProductPrinterId(p.printer_id || '')
+    setProductPrinterIds(productPrinters[p.id]?.length ? productPrinters[p.id] : (p.printer_id ? [p.printer_id] : []))
+    setPrinterPickerOpen(false)
     setProductKind(pv.length ? 'group' : 'single')
     setFormVariants(pv.length ? pv.map(v => {
       return { id: v.id, name: v.name, price: String(v.price_override ?? (Number(p.base_price) + Number(v.price_delta))), printerId: v.printer_id || '' }
@@ -209,6 +226,17 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       : await db.from('products').insert({ ...payload, restaurant_id: restaurantId }).select('id').single()
     if (result.error || !result.data) { setError(describeDbError(result.error, 'مش قادر أحفظ الصنف.')); setBusy(false); return }
     const productId = result.data.id as string
+    // طابعات الصنف: بنمسح القديم ونكتب المختار، وأول طابعة بتتحفظ في العمود القديم.
+    const chosenPrinters = Array.from(new Set(productPrinterIds.filter(Boolean)))
+    const firstPrinter = chosenPrinters[0] || null
+    if (firstPrinter !== (payload.printer_id || null)) {
+      await db.from('products').update({ printer_id: firstPrinter, printer_name: null }).eq('id', productId)
+    }
+    const clearPrinters = await db.from('product_printers').delete().eq('product_id', productId)
+    if (!clearPrinters.error && chosenPrinters.length) {
+      const insertPrinters = await db.from('product_printers').insert(chosenPrinters.map(printerId => ({ product_id: productId, printer_id: printerId })))
+      if (insertPrinters.error) { setError('اتحفظ الصنف، لكن طابعاته ما اتحفظوش: ' + describeDbError(insertPrinters.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
+    }
     if (productKind === 'group') {
       const existingActive = productVariants(productId)
       const keptIds = formVariants.map(v => v.id).filter(Boolean) as string[]
@@ -301,7 +329,12 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
             <button className={productKind === 'group' ? 'active' : ''} onClick={() => setProductKind('group')}><Layers3 size={16}/> جروب له اختيارات</button>
           </div>
           {productKind === 'single' ? <div className="menu-editor-grid">
-            <div className="menu-field"><label><Printer size={13}/> الطابعة المسؤولة</label><select value={productPrinterId} onChange={e => setProductPrinterId(e.target.value)}><option value="">بدون طابعة محددة</option>{printers.filter(p => p.is_active).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{printers.length===0 && <small>أضف الطابعات أولاً من إدارة الطابعات.</small>}</div>
+            <div className="menu-field"><label><Printer size={13}/> طابعات التحضير</label>
+              <button type="button" className="menu-printer-picker" onClick={() => setPrinterPickerOpen(true)}>
+                {productPrinterIds.length
+                  ? productPrinterIds.map(id => printers.find(pr => pr.id === id)?.name || '').filter(Boolean).join('، ') || 'بدون طابعة'
+                  : 'بدون طابعة'}
+              </button></div>
 
           </div> : <div className="menu-variants-area">
             <div className="menu-variants-title"><div><b>اختيارات الجروب</b><small>كل اختيار له سعر وطابعة مستقلة</small></div><button onClick={() => setFormVariants(v => [...v, emptyVariant()])}><Plus size={14}/> إضافة اختيار</button></div>
@@ -316,6 +349,19 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
           <div className="menu-field"><label>وصف الصنف</label><textarea value={productDescription} onChange={e => setProductDescription(e.target.value)} placeholder="وصف مختصر يظهر في المنيو"/></div>
           <div className="menu-form-actions"><button className="menu-cancel" onClick={resetProduct}>إلغاء</button><button className="menu-save" onClick={() => void saveProduct()} disabled={!canOpen(editing ? 'menu.products.edit' : 'menu.products.create') || busy || !productName.trim() || !productCategory || (productKind === 'single' && (productPrice === '' || Number(productPrice) < 0)) || (productPrice !== '' && Number(productPrice) < 0)}>{busy ? 'جاري الحفظ...' : editing ? 'حفظ التعديلات' : 'حفظ الصنف'}</button></div>
         </section>}
+
+      {printerPickerOpen && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog menu-printer-dialog">
+        <h3><Printer size={16}/> طابعات التحضير</h3>
+        <p>علّم كل الطابعات اللي الصنف بيتحضّر عليها — الصنف الواحد ممكن يطلع على أكتر من طابعة.</p>
+        <div className="menu-printer-grid">
+          {printers.filter(pr => pr.is_active).map(pr => <label key={pr.id} className={'menu-printer-box' + (productPrinterIds.includes(pr.id) ? ' on' : '')}>
+            <input type="checkbox" checked={productPrinterIds.includes(pr.id)} onChange={event => setProductPrinterIds(ids => event.target.checked ? [...ids, pr.id] : ids.filter(id => id !== pr.id))}/>
+            <span>{pr.name}</span>
+          </label>)}
+          {!printers.filter(pr => pr.is_active).length && <p className="menu-empty">مفيش طابعات مضافة. ضيفها من إدارة الطابعات الأول.</p>}
+        </div>
+        <div className="pos-dialog-actions"><button type="button" className="pos-dialog-primary" onClick={() => setPrinterPickerOpen(false)}>تم</button></div>
+      </section></div>}
 
         <section className="menu-admin-card menu-v2-products">
           <div className="menu-products-heading"><div><h2>الأصناف</h2><small>{visibleProducts.length} صنف</small></div><div className="menu-search"><Search size={16}/><input value={search} onChange={e => setSearch(e.target.value)} placeholder="ابحث عن صنف..."/></div></div>
