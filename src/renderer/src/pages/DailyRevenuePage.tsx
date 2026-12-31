@@ -356,6 +356,11 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const grouped = new Map<string, Order[]>()
     for (const order of driverOrders) {
       if (!order.delivery_driver_id) continue
+      // الدفعة اللي اتصفت بتقفل: اللي بيفضل في الشاشة أوردرات لسه ما اتصفتش،
+      // فأي أوردر جديد بعد التصفية يبدأ دفعة جديدة لوحده.
+      const settled = Number(order.paid_amount || 0) >= Number(order.total || 0)
+      const cancelledWithCommission = order.status === 'cancelled' && !driverCommissionPaidByOrder.has(order.id)
+      if (settled && !cancelledWithCommission) continue
       grouped.set(order.delivery_driver_id, [...(grouped.get(order.delivery_driver_id) || []), order])
     }
     return [...grouped.entries()].map(([id, driverOrdersForDriver]) => {
@@ -807,6 +812,12 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   // ---- درج الكاشير
   // الفتح بيسجل العهدة، والقفل بيسجل المتوقع والمعدود مع بعض. الاتنين بيتبعتوا لموقع المالك
   // على طول، واللوحة بتعرض الفرق بين المتوقع والمعدود.
+  // فلوس مع الطيارين: أوردرات دليفري خرجت معاهم ولسه ما وصلتش للدرج. دي مبيعات
+  // محققة في الإيراد، لكنها مش في الدرج لحد ما تتصفى حساب الطيار.
+  const courierHeld = useMemo(() => Math.round(driverOrders
+    .filter(order => order.status !== 'cancelled' && Number(order.paid_amount || 0) < Number(order.total || 0))
+    .reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0) * 100) / 100,
+  [driverOrders])
   const expectedCash = () => expectedDrawerCash({ openingFloat: drawer?.openingFloat || 0, cashCollected: report.totals.cash, cashExpenses: purchases.cashOut })
 
   const openCashDrawer = async () => {
@@ -1038,13 +1049,16 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="daily-revenue-row"><span>اتفتح</span><b>{dateTime(drawer.openedAt)}{drawer.openedBy ? ' · ' + drawer.openedBy : ''}</b></div>
           <div className="daily-revenue-row"><span>العهدة</span><b>{money(drawer.openingFloat)}</b></div>
           <div className="daily-revenue-row"><span>المحصل نقدي</span><b>{money(report.totals.cash)}</b></div>
+          <div className="daily-revenue-row"><span>مع الطيارين (لسه ما وصلش للدرج)</span><b>{money(courierHeld)}</b></div>
+          <div className="daily-revenue-row"><span>المبيعات المحققة (كل الأوردرات ما عدا الملغي)</span><b>{money(report.totals.all)}</b></div>
           {drawer.closedAt && drawer.counted !== null && drawer.expected !== null ? <>
             <div className="daily-revenue-row"><span>المتوقع في الدرج</span><b>{money(drawer.expected)}</b></div>
             <div className="daily-revenue-row"><span>المعدود فعليًا</span><b>{money(drawer.counted)}</b></div>
             <div className="daily-revenue-row"><span>الفرق</span><b>{money(drawer.counted - drawer.expected)}</b></div>
             <div className="daily-revenue-row"><span>اتقفل</span><b>{dateTime(drawer.closedAt)}{drawer.closedBy ? ' · ' + drawer.closedBy : ''}</b></div>
           </> : <>
-            <div className="daily-revenue-row"><span>المتوقع لحد دلوقتي</span><b>{money(expectedCash())}</b></div>
+            <div className="daily-revenue-row"><span>المتوقع في الدرج</span><b>{money(expectedCash())}</b></div>
+            <div className="daily-revenue-row"><span>الفرق بين المتوقع والمعدود</span><b>{drawerCounted.trim() ? money(Number(drawerCounted) - expectedCash()) : '—'}</b></div>
             <div className="revenue-history-filters">
               <label>المعدود فعليًا (ج.م) <input type="text" inputMode="decimal" value={drawerCounted} onChange={event => setDrawerCounted(normalizeAmountInput(event.target.value))}/></label>
               <label>الكاشير <input type="text" value={drawerCashier} onChange={event => setDrawerCashier(event.target.value)}/></label>
@@ -1324,7 +1338,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <h2><Bike size={18}/> إقفال الطيارين — يوم التشغيل {formatBusinessDate(businessDay?.business_date)}</h2>
         <p>الأوردرات اللي الطيار استلمها، والعمولة بتتخصم من المبلغ المطلوب من الطيار عند التصفية.</p>
         {driverSettlements.length ? driverSettlements.map(driver => <article className="daily-driver-card" key={driver.id}>
-          <header><strong>{driver.name}</strong><span>{driver.orders.length} أوردر</span></header>
+          <header><strong>{driver.name}</strong><span>{driver.orders.filter(order => order.status !== 'cancelled').length} أوردر · العمولة {money(driver.commissionTotal)} ج.م</span></header>
           <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th><th>المتبقي</th></tr></thead><tbody>
             {driver.orders.map(order => <tr key={order.id}><td>#{order.order_number ?? order.invoice_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.delivery_driver_received_at || order.created_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.status === 'cancelled' ? 0 : Number(order.total || 0))}</td><td>{money(Number(order.delivery_driver_commission_amount || 0))}</td><td>{money(driverOrderRemaining(order, driverCommissionPaidByOrder.get(order.id) || 0))}</td></tr>)}
           </tbody></table></div>

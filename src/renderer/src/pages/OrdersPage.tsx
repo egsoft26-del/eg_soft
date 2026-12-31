@@ -3,6 +3,8 @@ import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Pe
 import { supabase } from '../lib/supabase'
 import { loadCashierNames } from '../lib/cashierNames'
 import { deviceNameMap, nameForDevice } from '../lib/deviceNames'
+import { askConfirm } from '../lib/dialogs'
+import { currentDevice } from '../lib/deviceHalls'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
@@ -83,6 +85,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [reassignOpen, setReassignOpen] = useState(false)
   const [reassignBusy, setReassignBusy] = useState('')
   const [reassignError, setReassignError] = useState('')
+  // رسوم التوصيل اللي بتتضاف لحظة تسليم الأوردر للطيار.
+  const [handoverFee, setHandoverFee] = useState('')
   const [driverDiscountValue, setDriverDiscountValue] = useState('')
   const [driverDiscountKind, setDriverDiscountKind] = useState<'amount'|'percent'>('amount')
   const [selectedDriverId, setSelectedDriverId] = useState('')
@@ -477,21 +481,37 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   }
   // تحويل الأوردر المختار لطيار تاني: الدالة في قاعدة البيانات بتتحقق من الحالة
   // (يوم مفتوح، مش مقفول، والعمولة لسه ما اتدفعتش) وبتنقل الأوردر بفلوسه وعمولته.
-  const reassignDriver = async (driverId: string) => {
+  // تسليم الأوردر للطيار: بيضيف رسوم التوصيل، بيختار الطيار، بيختم وقت التسليم،
+  // وبيسجّل عمولته. ولو الأوردر كان مع طيار تاني، بيتحوّل بفلوسه وعمولته.
+  const handOverToCourier = async (driverId: string) => {
     if (!selected || !supabase) return
     if (selected.order_type !== 'delivery') { setReassignError('الأوردر ده مش دليفري.'); return }
-    if (selected.delivery_driver_id === driverId) { setReassignOpen(false); return }
+    const fee = Number(handoverFee || 0)
+    if (!Number.isFinite(fee) || fee < 0) { setReassignError('رسوم التوصيل لازم تكون رقم مش سالب.'); return }
     setReassignBusy(driverId); setReassignError('')
-    const result = await supabase.rpc('reassign_order_driver', { p_order_id: selected.id, p_driver_id: driverId })
+    const result = await supabase.rpc('hand_order_to_courier', { p_order_id: selected.id, p_driver_id: driverId, p_delivery_fee: fee })
     setReassignBusy('')
-    if (result.error) { setReassignError(describeDbError(result.error, 'تعذر تحويل الأوردر')); return }
+    if (result.error) { setReassignError(describeDbError(result.error, 'تعذر تسليم الأوردر للطيار')); return }
     setReassignOpen(false)
+    await loadOrders(true)
+  }
+  // العميل جه خد الأوردر: سداد نقدي زي التيك أواي، بدون رسوم توصيل وبدون طيار.
+  const settleCashAtCounter = async () => {
+    if (!selected || !supabase) return
+    if (selected.order_type !== 'delivery') { setError('الأوردر ده مش دليفري.'); return }
+    if (!await askConfirm('تسجيل سداد نقدي للأوردر بدون رسوم توصيل؟ الفلوس هتدخل الدرج.')) return
+    setBusy(true); setError('')
+    const device = await currentDevice()
+    const result = await supabase.rpc('settle_delivery_cash_at_counter', { p_order_id: selected.id, p_device_id: device.deviceId })
+    setBusy(false)
+    if (result.error) { setError(describeDbError(result.error, 'تعذر السداد النقدي')); return }
     await loadOrders(true)
   }
   return <section className="kind-page">
     <section className="panel orders-panel kind-orders-list">
       <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter">
-          {kind === 'دليفري' && <button type="button" className="pos-refresh-btn" disabled={!selected || selected.order_type !== 'delivery' || selected.status === 'paid' || selected.status === 'cancelled' || !canOpen('orders.assign_driver')} title={selected && selected.order_type === 'delivery' ? 'حوّل الأوردر لطيار تاني' : 'اختار أوردر دليفري من القايمة الأول'} onClick={() => { setReassignError(''); setReassignOpen(true) }}>تغيير الطيار</button>}
+          {kind === 'دليفري' && <button type="button" className="pos-refresh-btn" disabled={!selected || selected.order_type !== 'delivery' || selected.status === 'paid' || selected.status === 'cancelled' || !canOpen('orders.pay')} title="العميل خد الأوردر بنفسه: سداد نقدي بدون رسوم توصيل" onClick={() => void settleCashAtCounter()}>سداد نقدي</button>}
+          {kind === 'دليفري' && <button type="button" className="primary-btn" disabled={!selected || selected.order_type !== 'delivery' || selected.status === 'paid' || selected.status === 'cancelled' || !canOpen('orders.assign_driver')} title={selected && selected.order_type === 'delivery' ? 'سلّم الأوردر لطيار أو حوّله لطيار تاني' : 'اختار أوردر دليفري من القايمة الأول'} onClick={() => { setReassignError(''); setHandoverFee(String(Number(selected?.delivery_fee || 0))); setReassignOpen(true) }}>تسليم الأوردر للطيار</button>}
           <select value={cashierFilter} onChange={e=>setCashierFilter(e.target.value)} title="كاشير التسوية"><option>الكل</option>{Object.entries(cashierNames).map(([id,name])=><option key={id} value={name||'—'}>{name||'—'}</option>)}</select>
           <select value={methodFilter} onChange={e=>setMethodFilter(e.target.value)} title="طريقة الدفع"><option>الكل</option>{methodChoices.map(method=><option key={method} value={method}>{method}</option>)}</select>
           <select value={discountFilter} onChange={e=>setDiscountFilter(e.target.value)} title="الخصم"><option>الكل</option><option>فيها خصم</option><option>من غير خصم</option></select>
@@ -556,10 +576,11 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       </div>
     </section></div>}
     {reassignOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog" role="dialog" aria-label="تغيير الطيار">
-      <h2>تحويل الأوردر لطيار تاني</h2>
-      <p className="delivery-reassign-note">الأوردر {selected.invoice_number ? 'SH' + selected.invoice_number : ''} — {selected.customer_name || 'بدون اسم'}. الفلوس والعمولة بتمشي مع الأوردر للطيار الجديد، ووقت التسليم بيتسجل من جديد.</p>
+      <h2>تسليم الأوردر للطيار</h2>
+      <p className="delivery-reassign-note">الأوردر {selected.invoice_number ? 'SH' + selected.invoice_number : ''} — {selected.customer_name || 'بدون اسم'}. رسوم التوصيل بتتضاف على الأوردر دلوقتي، ووقت التسليم بيتسجل. لو الأوردر كان مع طيار تاني، الفلوس والعمولة بتمشي معاه للطيار الجديد.</p>
+      <div className="devices-field"><label>رسوم التوصيل</label><input type="text" inputMode="decimal" value={handoverFee} onChange={e => setHandoverFee(normalizeAmountInput(e.target.value))} placeholder="0" /></div>
       {reassignError && <p className="form-error">{reassignError}</p>}
-      <div className="delivery-reassign-choices">{deliveryDrivers.map(driver => <button key={driver.id} type="button" className={selected.delivery_driver_id === driver.id ? 'active' : ''} disabled={Boolean(reassignBusy)} onClick={() => void reassignDriver(driver.id)}>{driver.name}{selected.delivery_driver_id === driver.id ? ' (الحالي)' : ''}{reassignBusy === driver.id ? ' ...' : ''}</button>)}</div>
+      <div className="delivery-reassign-choices">{deliveryDrivers.map(driver => <button key={driver.id} type="button" className={selected.delivery_driver_id === driver.id ? 'active' : ''} disabled={Boolean(reassignBusy)} onClick={() => void handOverToCourier(driver.id)}>{driver.name}{selected.delivery_driver_id === driver.id ? ' (الحالي)' : ''}{reassignBusy === driver.id ? ' ...' : ''}</button>)}</div>
       {!deliveryDrivers.length && <p className="form-error">مفيش طيارين متسجلين في الفرع ده.</p>}
       <div className="pos-dialog-actions"><button type="button" onClick={() => setReassignOpen(false)}>إلغاء</button></div>
     </section></div>}
