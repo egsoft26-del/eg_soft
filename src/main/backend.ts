@@ -82,7 +82,8 @@ const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-c
   '48-settlement-device.sql',
   '49-move-attribution.sql',
   '50-no-partial-payment.sql',
-  '51-settlement-all-or-nothing.sql']
+  '51-settlement-all-or-nothing.sql',
+  '52-discount-cap.sql']
 
 // 5 محاولات بفواصل متزايدة في حدود دقيقة وربع: الشاشة بتفضل على «بنشغّل قاعدة البيانات»
 // لحد ما كل المحاولات تخلص، ومفيش أي ضغطة من الكاشير في النص.
