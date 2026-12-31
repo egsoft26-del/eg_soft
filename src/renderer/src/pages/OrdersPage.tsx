@@ -461,6 +461,12 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     const update = await supabase.from('orders').update({ discount: 0, total: gross, updated_at: new Date().toISOString() }).eq('id', selected.id)
     setBusy(false)
     if (update.error) { setError(describeDbError(update.error, 'تعذر إلغاء الخصم')); return }
+    // نتأكد إن الخصم اتشال فعلًا قبل ما نقول تم، عشان مايظهرش إنه اتلغى وهو لسه موجود.
+    const check = await supabase.from('orders').select('discount').eq('id', selected.id).maybeSingle()
+    if (check.error || Number((check.data as { discount?: number } | null)?.discount || 0) !== 0) {
+      setError('الخصم ماتلغاش. جرّب تاني، ولو اتكرر بلّغنا.')
+      return
+    }
     setDiscountDialogOpen(false); await loadOrders(true)
   }
   const confirmKindDiscount = async () => {
@@ -608,7 +614,6 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       <div className={cashReceived.trim() !== '' && kindChange < 0 ? 'hall-payment-balance negative' : 'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:kindChange)} ج.م</b></div>
       {errorState && <p className="form-error">{errorState}</p>}
       <div className="pos-dialog-actions">
-        {kindDiscountExisting > 0 && <button onClick={() => void clearKindDiscount()} disabled={busy}>إلغاء الخصم المسجل</button>}
         <button onClick={()=>setDiscountDialogOpen(false)} disabled={busy}>إلغاء</button>
         <button className="primary-btn" disabled={busy || !canOpen('orders.discount') || !discountValue.trim()} onClick={() => void confirmKindDiscount()}>تأكيد الخصم والسداد</button>
       </div>
