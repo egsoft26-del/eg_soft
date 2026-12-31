@@ -48,6 +48,11 @@ const describeLoadError = (error: { message?: string } | null | undefined) => {
 }
 
 type BusinessDay = { id: string; business_date: string; business_day_number: number; opened_at: string; closed_at: string | null; status: 'open' | 'closed'; closing_report: Record<string, unknown> | null }
+// عمولة الدليفري بتتخصم من المبيعات: الفلوس دي من حق الطيار مش من حق المحل.
+// أي أوردر خارج المبيعات (ملغي) عمولته مش بتتخصم أصلاً لأنه مش داخل في المبيعات.
+const courierCommissionOf = (order: { delivery_driver_commission_amount?: number | string | null }) =>
+  Math.max(0, Number(order.delivery_driver_commission_amount || 0))
+
 type Totals = { all: number; discounts: number; cash: number; visa: number; wallet: number; instapay: number; bank: number; other: number; dineIn: number; takeaway: number; delivery: number; unknown: number; unpaidDineIn: number; unpaidTakeaway: number; unpaidDelivery: number; unpaidTotal: number }
 
 // حالات الصنف اللي معناها إن الأكل اتعمل في المطبخ، فخاماته بتتحرق لو الأوردر اتلغى.
@@ -299,8 +304,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       weightsByOrder.set(item.order_id, orderWeights)
     }
     const partitionAmounts = new Map<string, number>()
+    let salesCommission = 0
     for (const order of orders) {
-      const orderTotal = Math.max(0, Number(order.total || 0))
+      const orderTotal = Number(Math.max(0, Math.max(0, Number(order.total || 0)) - courierCommissionOf(order)).toFixed(2))
+      salesCommission += courierCommissionOf(order)
       totals.all += orderTotal
       // خصم الفاتورة (وقت الأوردر أو وقت السداد): بيتجمع في رقم واحد في الإيراد
       // اليومي، من نفس العمود اللي شاشة الأوردرات بتعرضه.
@@ -336,7 +343,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const unassigned = partitionAmounts.get('__unassigned__') || 0
     if (unassigned > 0) partitionRows.push({ id: '__unassigned__', name: 'بدون بارتشن', amount: unassigned })
     partitionRows.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'ar'))
-    return { totals, partitionRows, orderCount: orders.length }
+    return { totals, partitionRows, orderCount: orders.length, salesCommission: Number(salesCommission.toFixed(2)) }
   }, [payments, orders, items, products, categories, partitions])
 
   // طلبات الإلغاء اللي مستنية قرار من مسؤول: محدش بيقفل اليوم قبل ما تتقرر، والقرار هنا بدل شاشة الريسيبشن.
@@ -413,7 +420,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
     const partitionAmounts = new Map<string, number>()
     for (const order of historyOrders) {
-      const total = Math.max(0, Number(order.total || 0)); totals.all += total
+      const total = Number(Math.max(0, Math.max(0, Number(order.total || 0)) - courierCommissionOf(order)).toFixed(2)); totals.all += total
       totals.discounts += Math.max(0, Number(order.discount || 0))
       if (order.order_type === 'dine_in') totals.dineIn += total
       else if (order.order_type === 'takeaway') totals.takeaway += total
@@ -476,7 +483,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:15px;margin:18px 0 10px}.meta{text-align:center;color:#555;margin-bottom:18px}.summary{display:flex;justify-content:space-between;border:1px solid #bbb;padding:12px;margin:12px 0}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
       '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>تقرير الأوردرات من ' + escapeHtml(fromDate) + ' إلى ' + escapeHtml(toDate) + '</h2>' +
       '<div class="meta">عدد الأوردرات: ' + escapeHtml(historyOrders.length) + ' | عدد أيام التشغيل: ' + escapeHtml(historyDays.length) + '</div>' +
-      '<div class="summary"><strong>إجمالي المبيعات: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>نقدي: ' + escapeHtml(money(historyReport.totals.cash)) +
+      '<div class="summary"><strong>صافي المبيعات بعد العمولة: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>نقدي: ' + escapeHtml(money(historyReport.totals.cash)) +
       '</strong><strong>بطاقة / فيزا: ' + escapeHtml(money(historyReport.totals.visa)) +
       '</strong><strong>انستا باي: ' + escapeHtml(money(historyReport.totals.instapay)) +
       '</strong><strong>تحويل بنكي: ' + escapeHtml(money(historyReport.totals.bank)) + '</strong></div>' +
@@ -559,7 +566,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل ' + escapeHtml(formatBusinessDate(businessDay?.business_date)) + '</h2>' +
       '<div class="meta">بداية اليوم: ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '—') +
       ' | تاريخ إصدار التقرير: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
-      '<div class="summary"><div class="box">إجمالي المبيعات<b>' + escapeHtml(money(report.totals.all)) + '</b></div><div class="box">عمولات الدليفري<b>' + escapeHtml(money(deliveryCommissionTotal)) + '</b></div><div class="box">صافي المبيعات بعد العمولة<b>' + escapeHtml(money(report.totals.all-deliveryCommissionTotal)) +
+      '<div class="summary"><div class="box">صافي المبيعات بعد العمولة<b>' + escapeHtml(money(report.totals.all)) + '</b></div><div class="box">عمولات الدليفري<b>' + escapeHtml(money(deliveryCommissionTotal)) + '</b></div><div class="box">إجمالي المبيعات قبل العمولة<b>' + escapeHtml(money(report.totals.all+deliveryCommissionTotal)) +
       '</b></div><div class="box">عدد الطلبات<b>' + escapeHtml(report.orderCount) +
       '</b></div><div class="box">المحصل نقدي<b>' + escapeHtml(money(report.totals.cash)) +
       '</b></div><div class="box">المحصل بطاقة / فيزا<b>' + escapeHtml(money(report.totals.visa)) +
@@ -596,7 +603,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       '<div class="meta">تقرير الإيراد · الفترة: ' + escapeHtml(formatBusinessDate(from)) + (to !== from ? ' — ' + escapeHtml(formatBusinessDate(to)) : '') +
       ' · طُبع: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
       '<div class="summary">' +
-        box('إجمالي المبيعات', money(report.totals.all)) +
+        box('صافي المبيعات بعد العمولة', money(report.totals.all)) +
         box('عدد الطلبات', String(report.orderCount)) +
         box('إجمالي الخصومات', money(report.totals.discounts)) +
         box('عمولات الدليفري', money(deliveryCommissionTotal)) +
@@ -985,7 +992,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       auto_closed_orders: autoClosed,
       delivery_commissions_total: deliveryCommissionTotal,
       cancelled_payments_total: cancelledPaymentsTotal,
-      net_sales_after_delivery_commissions: report.totals.all - deliveryCommissionTotal,
+      net_sales_after_delivery_commissions: report.totals.all,
       driver_settlements: driverSettlements.map(driver => ({
         driver_id: driver.id, driver_name: driver.name, order_count: driver.orders.length, total: driver.total, commission_total: driver.commissionTotal,
         orders: driver.orders.map(order => ({ order_id: order.id, order_number: order.order_number, received_at: order.delivery_driver_received_at || order.created_at, customer_name: order.customer_name, customer_address: order.customer_address, total: order.status === 'cancelled' ? 0 : Number(order.total || 0), commission: Number(order.delivery_driver_commission_amount || 0), status: order.status }))
@@ -1113,13 +1120,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const myHalls = new Set(hallsForDevice(assignments, device.deviceId))
     const dayIds = rangeDays.length ? rangeDays.map(row => row.id) : [businessDay.id]
     const ordersResult = await supabase.from('orders')
-      .select('id,total,status,table_id,closed_by_device_id,discount')
+      .select('id,total,status,table_id,closed_by_device_id,discount,delivery_driver_commission_amount')
       .in('business_day_id', dayIds)
     if (ordersResult.error) {
       setDeviceSales({ loading: false, deviceLabel: ownName, count: 0, total: 0, methods: [], tables: [], discounts: 0, cancelled: 0 })
       return
     }
-    const rows = (ordersResult.data || []) as { id: string; total: number; status: string; table_id: string | null; closed_by_device_id: string | null; discount: number | null }[]
+    const rows = (ordersResult.data || []) as { id: string; total: number; status: string; table_id: string | null; closed_by_device_id: string | null; discount: number | null; delivery_driver_commission_amount: number | string | null }[]
     const mine = rows.filter(row => row.status === 'paid' && String(row.closed_by_device_id || '') === device.deviceId)
     // تفصيل طرق السداد لنفس الفواتير
     let methods: { key: string; label: string; amount: number }[] = []
@@ -1142,13 +1149,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const myTables = myHalls.size ? tableRows.filter(table => table.hall_id && myHalls.has(table.hall_id)) : tableRows
     const tables = myTables.map(table => {
       const own = rows.filter(row => row.table_id === table.id)
-      return { label: String(table.label || ''), count: own.length, total: own.reduce((sum, row) => sum + Number(row.total || 0), 0) }
+      return { label: String(table.label || ''), count: own.length, total: own.reduce((sum, row) => sum + Math.max(0, Number(row.total || 0) - courierCommissionOf(row)), 0) }
     })
     setDeviceSales({
       loading: false,
       deviceLabel: ownName,
       count: mine.length,
-      total: mine.reduce((sum, row) => sum + Number(row.total || 0), 0),
+      total: mine.reduce((sum, row) => sum + Math.max(0, Number(row.total || 0) - courierCommissionOf(row)), 0),
       methods,
       tables,
       discounts: mine.reduce((sum, row) => sum + Number(row.discount || 0), 0),
@@ -1181,7 +1188,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     <main className="daily-revenue-content">
       {activeTab === 'revenue' && <>
       <section className="daily-revenue-total">
-        <div><small>صافي مبيعات يوم التشغيل بعد خصم عمولات الدليفري</small><strong>{money(report.totals.all-deliveryCommissionTotal)}</strong><span>{report.orderCount} طلب · المدفوع وغير المدفوع</span></div>
+        <div><small>صافي مبيعات يوم التشغيل بعد خصم عمولات الدليفري</small><strong>{money(report.totals.all)}</strong><span>{report.orderCount} طلب · المدفوع وغير المدفوع · قبل العمولة {money(report.totals.all+report.salesCommission)}</span></div>
         <div className="daily-revenue-total-icon"><Wallet size={30}/></div>
       </section>
       <section className="daily-revenue-cards daily-revenue-purchases">
