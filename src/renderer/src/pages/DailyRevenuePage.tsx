@@ -667,8 +667,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if ([wallet, cash, card, instapay].some(value => !Number.isFinite(value) || value < 0)) {
       setError('راجع مبالغ طرق السداد، لازم تكون أرقام صحيحة ومش سالبة.'); return
     }
-    if (total + 0.01 < due) {
-      setError('مجموع المحفظة والنقدي والفيزا مينفعش يكون أقل من المتبقي على الطيار: ' + money(due)); return
+    if (Math.round(total * 100) !== Math.round(due * 100)) {
+      setError('التصفية كلها مرة واحدة: المستحق على ' + settlingDriver.name + ' ' + money(due) + ' بالظبط، والمُدخل ' + money(total) + '. عدّل المبالغ.'); return
     }
     if (!await askConfirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
     settlingRef.current = true
@@ -825,9 +825,14 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   // على طول، واللوحة بتعرض الفرق بين المتوقع والمعدود.
   // فلوس مع الطيارين: أوردرات دليفري خرجت معاهم ولسه ما وصلتش للدرج. دي مبيعات
   // محققة في الإيراد، لكنها مش في الدرج لحد ما تتصفى حساب الطيار.
+  // فلوس مع الطيارين: صافي اللي هيسلّمه للدرج (الإجمالي − المدفوع − عمولته)، والعمولة بتظهر جنبه.
   const courierHeld = useMemo(() => Math.round(driverOrders
     .filter(order => order.status !== 'cancelled' && Number(order.paid_amount || 0) < Number(order.total || 0))
-    .reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0) * 100) / 100,
+    .reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0) - courierCommissionOf(order)), 0) * 100) / 100,
+  [driverOrders])
+  const courierHeldCommission = useMemo(() => Math.round(driverOrders
+    .filter(order => order.status !== 'cancelled' && Number(order.paid_amount || 0) < Number(order.total || 0))
+    .reduce((sum, order) => sum + courierCommissionOf(order), 0) * 100) / 100,
   [driverOrders])
   // عرض كل نوع في شريط التوزيع بنسبة من أكبر نوع (مش من الإجمالي) عشان الفروق الصغيرة تبان
   const share = (amount: number) => {
@@ -1065,7 +1070,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="daily-revenue-row"><span>اتفتح</span><b>{dateTime(drawer.openedAt)}{drawer.openedBy ? ' · ' + drawer.openedBy : ''}</b></div>
           <div className="daily-revenue-row"><span>العهدة</span><b>{money(drawer.openingFloat)}</b></div>
           <div className="daily-revenue-row"><span>المحصل نقدي</span><b>{money(report.totals.cash)}</b></div>
-          <div className="daily-revenue-row"><span>مع الطيارين (لسه ما وصلش للدرج)</span><b>{money(courierHeld)}</b></div>
+          <div className="daily-revenue-row"><span>مع الطيارين (صافي اللي هيسلّموه للدرج)</span><b>{money(courierHeld)}</b></div>
+          {courierHeldCommission > 0 && <div className="daily-revenue-row"><span>عمولتهم المستحقة (من حقهم)</span><b>{money(courierHeldCommission)}</b></div>}
           <div className="daily-revenue-row"><span>المبيعات المحققة (كل الأوردرات ما عدا الملغي)</span><b>{money(report.totals.all)}</b></div>
           {drawer.closedAt && drawer.counted !== null && drawer.expected !== null ? <>
             <div className="daily-revenue-row"><span>المتوقع في الدرج</span><b>{money(drawer.expected)}</b></div>
