@@ -1033,8 +1033,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallBusy(false)
   }
   // نفس نافذة الخصم بتفتح من الصالة ومن تاب الكل على الأوردر المحدد.
+  // الخصم بيتقفل خلاص على الأوردر المحسوم، وعلى الدليفري اللي اتسلم لطيار (قبل كده مسموح).
+  const discountLockedReason = (order: PosOrder | null | undefined): string => {
+    if (!order) return ''
+    if (order.status === 'cancelled') return 'الأوردر ملغي.'
+    if (order.status !== 'open' || Number(order.paid || 0) > 0) return 'الأوردر اتحسم، فمفيش خصم يتضاف أو يتلغى.'
+    if (order.delivery_driver_received) return 'الأوردر اتسلم للطيار، فالخصم بقى نهائي.'
+    return ''
+  }
   const openDiscountDialog = (order: PosOrder | null | undefined) => {
     if (!order || hallBusy) return
+    const locked = discountLockedReason(order)
+    if (locked) { setHallActionError(locked); return }
     setDialogOrderId(order.id)
     setDiscountValue('')
     setDiscountKind('amount')
@@ -1048,7 +1058,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!supabase || !dialogOrder || hallBusy) return
     if (!await askConfirm('إلغاء الخصم المسجل على الفاتورة؟')) return
     setHallBusy(true); setHallActionError('')
-    const result = await supabase.rpc('clear_order_discount', { p_order_id: dialogOrder.id })
+    const result = await supabase.rpc('clear_order_discount', { p_order_id: dialogOrder.id, p_device_id: deviceIdRef.current || undefined })
     if (result.error) { setHallBusy(false); setHallActionError(describeDbError(result.error, 'تعذر إلغاء الخصم')); return }
     setHallBusy(false); setDiscountDialogOpen(false); await loadOrders()
   }
@@ -1676,7 +1686,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <section className="panel payment-panel">
                 <div className="action-grid">
                   <button className="action-tile green" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void collectHallOrder('cash')}><CreditCard/> سداد نقدي</button>
-                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.discount')} onClick={() => openDiscountDialog(selectedHallOrder)}><span>%</span> خصم على قيمة الفاتورة</button>
+                  <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.discount') || Boolean(discountLockedReason(selectedHallOrder))} onClick={() => openDiscountDialog(selectedHallOrder)}><span>%</span> خصم على قيمة الفاتورة</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.print')} onClick={() => void printHallReceipt()}><Printer/> طباعة فاتورة العميل</button>
                   <button className="action-tile" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.pay')} onClick={() => void clearHallTableAsPaid()}><ReceiptText/> إفراغ الطاولة</button>
                   <button className="action-tile danger" disabled={!selectedHallOrder || hallBusy || !canOpen('orders.cancel')} onClick={()=>void openCancelOrder(selectedHallOrder)}><Trash2/> إلغاء الطلب</button>

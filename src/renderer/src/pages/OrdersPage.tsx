@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { loadCashierNames } from '../lib/cashierNames'
 import { deviceNameMap, nameForDevice } from '../lib/deviceNames'
 import { askConfirm } from '../lib/dialogs'
+import { deviceIdNow } from '../lib/deviceId'
 import { currentDevice } from '../lib/deviceHalls'
 import { printModernReceiptInBackground } from './receiptPrinter'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
@@ -452,7 +453,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (!supabase || !selected || busy) return
     if (!await askConfirm('إلغاء الخصم المسجل على الفاتورة؟')) return
     setBusy(true); setError('')
-    const result = await supabase.rpc('clear_order_discount', { p_order_id: selected.id })
+    const result = await supabase.rpc('clear_order_discount', { p_order_id: selected.id, p_device_id: deviceIdNow() || undefined })
     if (result.error) { setBusy(false); setError(describeDbError(result.error, 'تعذر إلغاء الخصم')); return }
     const fresh = await supabase.from('orders').select('discount,total').eq('id', selected.id).maybeSingle()
     setBusy(false)
@@ -520,7 +521,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       p_order_id: selected.id,
       p_driver_id: driverId,
       p_delivery_fee: handoverMode === 'switch' ? Number(selected.delivery_fee || 0) : fee,
-      p_discount: handoverMode === 'switch' ? Number(selected.discount || 0) : discount
+      p_discount: handoverMode === 'switch' ? Number(selected.discount || 0) : discount,
+      p_device_id: deviceIdNow() || undefined
     })
     setReassignBusy('')
     if (result.error) { setReassignError(describeDbError(result.error, 'تعذر تسليم الأوردر للطيار')); return }
@@ -572,7 +574,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
         <div className="kind-payment-stats"><div><small>المدفوع</small><b>{money(Number(selected.paid_amount))} ج.م</b></div><div><small>المتبقي</small><b className="remaining-amount">{money(remaining)} ج.م</b></div></div>
         <div className="kind-payment-actions">
           <button className="kind-action-square primary-square" disabled={selected.status==='paid' || selected.status==='cancelled' || (remaining<=0 && !canMarkDriverReceived) || busy || (remaining<=0 ? !canOpen('orders.receive_driver') : !canOpen('orders.pay'))} onClick={()=>void collect()}><CreditCard/><span>{busy ? 'جارٍ التحصيل...' : remaining<=0 ? 'استلام الطيار' : 'تحصيل المتبقي'}</span></button>
-          <button className="kind-action-square" disabled={selected.status==='cancelled' || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
+          <button className="kind-action-square" disabled={selected.status!=='open' || Number(selected.paid_amount||0)>0 || Boolean(selected.delivery_driver_received) || Boolean(selected.delivery_driver_id) || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
           <button className="kind-action-square" disabled={selected.status==='cancelled' || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button>{kind === 'دليفري' ? <button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || !selected.delivery_driver_id || busy || !canOpen('orders.assign_driver')} onClick={()=>{ setReassignError(''); setHandoverMode('switch'); setReassignOpen(true) }}><ArrowLeftRight/><span>تبديل الطيار</span></button> : null}
           {kind === 'دليفري' ? <button className="kind-action-square primary-square" disabled={selected.status==='paid' || selected.status==='cancelled' || selected.delivery_driver_received || busy || !canOpen('orders.assign_driver')} title={selected.delivery_driver_received ? 'الأوردر اتسلّم لطيار بالفعل — استخدم تبديل الطيار' : undefined} onClick={()=>{ setReassignError(''); setHandoverMode('deliver'); setHandoverFee(String(Number(selected.delivery_fee || 0))); setHandoverDiscount(String(Number(selected.discount || 0))); setReassignOpen(true) }}><Bike/><span>تسليم الأوردر للطيار</span></button> : null}
           <button className="kind-action-square" hidden={kind === 'دليفري'} disabled={selected.status==='paid' || selected.status==='cancelled' || busy || !canOpen('orders.transfer')} onClick={()=>void openLinesDialog('transfer')}><ArrowLeftRight/><span>نقل أصناف</span></button><button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || Number(selected.paid_amount)>0 || busy || !canOpen('orders.edit')} onClick={()=>void openLinesDialog('delete')}><Trash2/><span>حذف أصناف</span></button>
