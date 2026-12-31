@@ -483,7 +483,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       'body{font-family:Arial,Tahoma,sans-serif;color:#172033;margin:24px;font-size:12px}h1{text-align:center;font-size:21px}h2{font-size:15px;margin:18px 0 10px}.meta{text-align:center;color:#555;margin-bottom:18px}.summary{display:flex;justify-content:space-between;border:1px solid #bbb;padding:12px;margin:12px 0}.order{border:1px solid #bbb;border-radius:6px;padding:10px;margin:12px 0;break-inside:avoid}.order h3{font-size:13px;margin:0 0 8px}.order p{margin:5px 0}table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #bbb;padding:7px;text-align:right}.order>strong{display:block;margin-top:8px}@page{size:A4;margin:12mm}</style></head><body>' +
       '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2>تقرير الأوردرات من ' + escapeHtml(fromDate) + ' إلى ' + escapeHtml(toDate) + '</h2>' +
       '<div class="meta">عدد الأوردرات: ' + escapeHtml(historyOrders.length) + ' | عدد أيام التشغيل: ' + escapeHtml(historyDays.length) + '</div>' +
-      '<div class="summary"><strong>صافي المبيعات بعد العمولة: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>نقدي: ' + escapeHtml(money(historyReport.totals.cash)) +
+      '<div class="summary"><strong>صافي المبيعات بعد العمولة: ' + escapeHtml(money(historyReport.totals.all)) + '</strong><strong>عمولات مخصومة: ' + escapeHtml(money(historyDeliveryCommissionTotal)) + '</strong><strong>نقدي: ' + escapeHtml(money(historyReport.totals.cash)) +
       '</strong><strong>بطاقة / فيزا: ' + escapeHtml(money(historyReport.totals.visa)) +
       '</strong><strong>انستا باي: ' + escapeHtml(money(historyReport.totals.instapay)) +
       '</strong><strong>تحويل بنكي: ' + escapeHtml(money(historyReport.totals.bank)) + '</strong></div>' +
@@ -566,7 +566,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       '<h1>' + escapeHtml(restaurantName || 'EG SOFT') + ' | EG SOFT</h1><h2 style="text-align:center">تقرير إقفال يوم التشغيل ' + escapeHtml(formatBusinessDate(businessDay?.business_date)) + '</h2>' +
       '<div class="meta">بداية اليوم: ' + escapeHtml(businessDay ? dateTime(businessDay.opened_at) : '—') +
       ' | تاريخ إصدار التقرير: ' + escapeHtml(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', dateStyle: 'short', timeStyle: 'short' }).format(new Date())) + '</div>' +
-      '<div class="summary"><div class="box">صافي المبيعات بعد العمولة<b>' + escapeHtml(money(report.totals.all)) + '</b></div><div class="box">عمولات الدليفري<b>' + escapeHtml(money(deliveryCommissionTotal)) + '</b></div><div class="box">إجمالي المبيعات قبل العمولة<b>' + escapeHtml(money(report.totals.all+deliveryCommissionTotal)) +
+      '<div class="summary"><div class="box">صافي المبيعات بعد العمولة<b>' + escapeHtml(money(report.totals.all)) + '</b></div><div class="box">عمولات الدليفري (كل أوردرات اليوم)<b>' + escapeHtml(money(report.salesCommission)) + '</b></div><div class="box">لسه مع الطيارين (من العمولة)<b>' + escapeHtml(money(deliveryCommissionTotal)) + '</b></div><div class="box">إجمالي المبيعات قبل العمولة<b>' + escapeHtml(money(report.totals.all+report.salesCommission)) +
       '</b></div><div class="box">عدد الطلبات<b>' + escapeHtml(report.orderCount) +
       '</b></div><div class="box">المحصل نقدي<b>' + escapeHtml(money(report.totals.cash)) +
       '</b></div><div class="box">المحصل بطاقة / فيزا<b>' + escapeHtml(money(report.totals.visa)) +
@@ -606,7 +606,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         box('صافي المبيعات بعد العمولة', money(report.totals.all)) +
         box('عدد الطلبات', String(report.orderCount)) +
         box('إجمالي الخصومات', money(report.totals.discounts)) +
-        box('عمولات الدليفري', money(deliveryCommissionTotal)) +
+        box('عمولات الدليفري (كل أوردرات اليوم)', money(report.salesCommission)) +
+        box('لسه مع الطيارين (من العمولة)', money(deliveryCommissionTotal)) +
       '</div>' +
       '<h2>المحصل حسب طريقة الدفع</h2><table><tbody>' +
         row('نقدي', money(report.totals.cash)) + row('بطاقة / فيزا', money(report.totals.visa)) +
@@ -1000,7 +1001,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       closed_from: businessDay.opened_at,
       closed_without_backup: closedWithoutBackup,
       auto_closed_orders: autoClosed,
-      delivery_commissions_total: deliveryCommissionTotal,
+      delivery_commissions_total: report.salesCommission,
+      courier_pending_commission: deliveryCommissionTotal,
       cancelled_payments_total: cancelledPaymentsTotal,
       net_sales_after_delivery_commissions: report.totals.all,
       driver_settlements: driverSettlements.map(driver => ({
@@ -1324,7 +1326,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         </div>
         {!historySearched ? <div className="daily-revenue-empty">اختار فترة زمنية واضغط بحث لعرض أيام التشغيل والأوردرات.</div> : <>
           <div className="daily-revenue-total history-report-total">
-            <div><small>صافي مبيعات الفترة بعد خصم عمولات الدليفري</small><strong>{money(historyReport.totals.all-historyDeliveryCommissionTotal)}</strong><span>{historyReport.orderCount} طلب · {historyDays.length} يوم تشغيل</span></div>
+            <div><small>صافي مبيعات الفترة بعد خصم عمولات الدليفري</small><strong>{money(historyReport.totals.all)}</strong><span>{historyReport.orderCount} طلب · {historyDays.length} يوم تشغيل</span></div>
           </div>
           <section className="daily-revenue-cards daily-revenue-purchases">
             <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
@@ -1338,7 +1340,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <article><span><Zap size={18}/> المحصل انستا باي</span><b>{money(historyReport.totals.instapay)}</b></article>
             <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(historyReport.totals.bank)}</b></article>
             {historyReport.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(historyReport.totals.other)}</b></article>}
-            <article><span><Bike size={18}/> عمولات الدليفري</span><b>{money(historyDeliveryCommissionTotal)}</b></article>
+            <article><span><Bike size={18}/> عمولات الدليفري (مخصومة من الفترة)</span><b>{money(historyDeliveryCommissionTotal)}</b></article>
           </section>
           <section className="daily-revenue-cards">
             <article><span><Utensils size={18}/> المتبقي على طاولات الصالة</span><b>{money(historyReport.totals.unpaidDineIn)}</b></article>
