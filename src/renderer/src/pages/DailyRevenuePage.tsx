@@ -211,11 +211,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
 
   useEffect(() => { void load() }, [load])
 
-  const loadPurchases = useCallback(async (from: string, to: string) => {
-    if (!supabase || !from || !to) { setPurchases({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 }); return }
+  // المشتريات بتتحسب على يوم التشغيل (business_day_id) زي الأوردرات، مش على تاريخ المشترى.
+  // القديم اللي مالوش يوم تشغيل بيتحسب بتاريخه عشان مايغيبش.
+  const loadPurchases = useCallback(async (dayIds: string[], from: string, to: string) => {
+    if (!supabase || !dayIds.length) { setPurchases({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 }); return }
     const result = await supabase.from('purchases')
-      .select('id,kind,amount,paid_from_drawer,purchase_date')
-      .gte('purchase_date', from).lte('purchase_date', to)
+      .select('id,kind,amount,paid_from_drawer,purchase_date,business_day_id')
+      .or('business_day_id.in.(' + dayIds.join(',') + '),and(business_day_id.is.null,purchase_date.gte.' + from + ',purchase_date.lte.' + to + ')')
     if (result.error) { setPurchases({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 }); return }
     const rows = (result.data || []) as { kind?: string | null; amount?: number | null; paid_from_drawer?: boolean | null }[]
     let raw = 0
@@ -236,7 +238,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if (historySearched) return
     const from = rangeFrom || businessDay?.business_date
     if (!from) return
-    void loadPurchases(from, rangeTo || from)
+    const dayIds = rangeDays.length ? rangeDays.map(row => row.id) : (businessDay?.id ? [businessDay.id] : [])
+    void loadPurchases(dayIds, from, rangeTo || from)
   }, [businessDay?.business_date, rangeFrom, rangeTo, historySearched, loadPurchases])
 
   // فترات سريعة: شهر / شهرين / سنة. بتحط التاريخ وتعمل البحث، والمشتريات بتمشي على نفس الفترة
@@ -287,7 +290,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setHistoryPayments((paymentsResult.data || []) as Payment[])
     setHistoryItems((itemsResult.data || []) as Item[])
     setHistorySearched(true); setHistoryLoading(false)
-    await loadPurchases(from, to)
+    await loadPurchases(days.map(row => row.id), from, to)
   }
 
   const report = useMemo(() => {

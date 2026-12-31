@@ -424,7 +424,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       }
     }
     const methodLabel = paymentMethodLabels[paymentMethod]
-    const result = await supabase.rpc('add_order_payment', { p_order_id:selected.id, p_amount:due, p_method:paymentMethod, p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2) })
+    const result = await supabase.rpc('add_order_payment', { p_order_id:selected.id, p_amount:due, p_method:paymentMethod, p_device_id: deviceIdNow() || undefined, p_notes:'طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2) })
     if (result.error) {
       const reason = describeDbError(result.error, 'تعذر تنفيذ العملية')
       // خصم الطيار كان اتكتب على الأوردر قبل السداد؛ لو السداد فشل بنرجعه عشان مايتحسبش مرتين.
@@ -490,7 +490,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (update.error) { setError(describeDbError(update.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
     if (due > 0) {
       const methodLabel = paymentMethodLabels[discountPaymentMethod]
-      const payment = await supabase.rpc('add_order_payment', { p_order_id:selected.id, p_amount:due, p_method:discountPaymentMethod, p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2) })
+      const payment = await supabase.rpc('add_order_payment', { p_order_id:selected.id, p_amount:due, p_method:discountPaymentMethod, p_device_id: deviceIdNow() || undefined, p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2) })
       if (payment.error) {
         // الخصم كان اتكتب على الأوردر قبل السداد؛ لو السداد فشل بنرجعه عشان مايتحسبش مرتين.
         const revert = await supabase.from('orders').update({discount:existingDiscount,total:gross,updated_at:new Date().toISOString()}).eq('id',selected.id)
