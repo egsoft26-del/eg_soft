@@ -829,6 +829,11 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     .filter(order => order.status !== 'cancelled' && Number(order.paid_amount || 0) < Number(order.total || 0))
     .reduce((sum, order) => sum + Math.max(0, Number(order.total || 0) - Number(order.paid_amount || 0)), 0) * 100) / 100,
   [driverOrders])
+  // عرض كل نوع في شريط التوزيع بنسبة من أكبر نوع (مش من الإجمالي) عشان الفروق الصغيرة تبان
+  const share = (amount: number) => {
+    const biggest = Math.max(report.totals.dineIn, report.totals.takeaway, report.totals.delivery, 1)
+    return String(Math.max(6, Math.round((Number(amount || 0) / biggest) * 100))) + '%'
+  }
   const expectedCash = () => expectedDrawerCash({ openingFloat: drawer?.openingFloat || 0, cashCollected: report.totals.cash, cashExpenses: purchases.cashOut })
 
   const openCashDrawer = async () => {
@@ -1187,15 +1192,22 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     </nav>
     <main className="daily-revenue-content">
       {activeTab === 'revenue' && <>
-      <section className="daily-revenue-total">
-        <div><small>صافي مبيعات يوم التشغيل بعد خصم عمولات الدليفري</small><strong>{money(report.totals.all)}</strong><span>{report.orderCount} طلب · المدفوع وغير المدفوع · قبل العمولة {money(report.totals.all+report.salesCommission)}</span></div>
-        <div className="daily-revenue-total-icon"><Wallet size={30}/></div>
+      <section className="daily-revenue-total daily-revenue-hero">
+        <div><small>صافي مبيعات يوم التشغيل بعد خصم عمولات الدليفري</small><strong>{money(report.totals.all)}</strong><span>{report.orderCount} طلب · قبل العمولة {money(report.totals.all+report.salesCommission)} · عمولة {money(report.salesCommission)} · خصومات {money(report.totals.discounts)}</span></div>
+        <div className="daily-revenue-hero-cash"><small>في الدرج نقدي</small><strong>{money(report.totals.cash)}</strong><span>المتوقع في الدرج {money(expectedCash())}</span></div>
       </section>
-      <section className="daily-revenue-cards daily-revenue-purchases">
-        <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
-        <article><span><Package size={18}/> مشتريات غير خامات</span><b>{money(purchases.other)}</b></article>
-        <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
-        <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>كل المشتريات بتتخصم من متوقع الدرج</small></article>
+      <section className="daily-revenue-split">
+        <h2><Store size={17}/> توزيع المبيعات على أنواع الطلب</h2>
+        <div className="daily-revenue-split-bar">
+          <span style={{width: share(report.totals.dineIn)}}>{money(report.totals.dineIn)}</span>
+          <span style={{width: share(report.totals.takeaway)}}>{money(report.totals.takeaway)}</span>
+          <span style={{width: share(report.totals.delivery)}}>{money(report.totals.delivery)}</span>
+        </div>
+        <div className="daily-revenue-split-legend">
+          <span><Utensils size={14}/> صالة <b>{money(report.totals.dineIn)}</b></span>
+          <span><ShoppingBag size={14}/> تيك أواي <b>{money(report.totals.takeaway)}</b></span>
+          <span><Bike size={14}/> دليفري <b>{money(report.totals.delivery)}</b></span>
+        </div>
       </section>
       <section className="daily-revenue-cards">
         <article><span><Banknote size={18}/> المحصل نقدي</span><b>{money(report.totals.cash)}</b></article>
@@ -1204,8 +1216,6 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <article><span><Zap size={18}/> المحصل انستا باي</span><b>{money(report.totals.instapay)}</b></article>
         <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(report.totals.bank)}</b></article>
         {report.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(report.totals.other)}</b></article>}
-        <article><span><Bike size={18}/> إجمالي عمولات الدليفري</span><b>{money(deliveryCommissionTotal)}</b></article>
-        <article><span><CreditCard size={18}/> إجمالي الخصومات على الفواتير</span><b>{money(report.totals.discounts)}</b><small>مجموع خصم كل فاتورة في يوم التشغيل ده</small></article>
       </section>
       {drawerCard}
       <section className="daily-revenue-cards">
@@ -1213,6 +1223,20 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <article><span><ShoppingBag size={18}/> المتبقي على التيكاوي</span><b>{money(report.totals.unpaidTakeaway)}</b></article>
         <article><span><Bike size={18}/> المتبقي على الدليفري</span><b>{money(report.totals.unpaidDelivery)}</b></article>
       </section>
+      <details className="daily-revenue-more">
+        <summary>خصومات وعمولات ومشتريات</summary>
+        <section className="daily-revenue-cards">
+          <article><span><CreditCard size={18}/> إجمالي الخصومات على الفواتير</span><b>{money(report.totals.discounts)}</b><small>مجموع خصم كل فاتورة في يوم التشغيل ده</small></article>
+          <article><span><Bike size={18}/> عمولات الدليفري المخصومة</span><b>{money(report.salesCommission)}</b><small>اتخصمت من المبيعات وقت التسليم للطيار</small></article>
+          <article><span><Bike size={18}/> لسه على الطيارين</span><b>{money(deliveryCommissionTotal)}</b><small>عمولات أوردرات لسه ما اتصفّتش</small></article>
+          <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
+          <article><span><Package size={18}/> مشتريات غير خامات</span><b>{money(purchases.other)}</b></article>
+          <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
+          <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>بيتخصم من متوقع الدرج</small></article>
+        </section>
+      </details>
+      <details className="daily-revenue-more">
+        <summary>البارتشنات وخصومات الأجهزة</summary>
       <section className="daily-revenue-grid">
         <article className="daily-revenue-panel">
           <h2><Layers3 size={18}/> قيمة المبيعات حسب البارتشن</h2>
@@ -1237,6 +1261,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <tbody>{deviceDiscounts.rows.map(row => <tr key={row.device}><td>{row.device}</td><td>{money(row.discount)}</td></tr>)}</tbody>
         </table> : <p className="daily-revenue-empty">مفيش خصومات متسجلة في يوم التشغيل ده.</p>}
       </section>
+      </details>
       </>}
       {activeTab === 'closing' && <>
       {drawerCard}
