@@ -2332,3 +2332,10 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .rail-status{width:100%;display:flex;position:sticky;top:-18px;z-index:2;background:#fff;padding:6px 0 8px;box-shadow:0 8px 10px -8px #0f1b2d26}
 .rail-status .connection-status{width:100%;justify-content:center}
 .topbar .connection-status{margin-inline-start:auto;flex:none}
+
+/* تحويل أوردر دليفري من طيار لطيار تاني */
+.delivery-reassign-note{margin:0 0 8px;font-size:11px;color:#65748a;line-height:1.7}
+.delivery-reassign-choices{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.delivery-reassign-choices button{min-height:38px;padding:0 14px;border-radius:8px;border:1px solid #dce4ed;background:#f4f8fc;font:inherit;font-size:12px;color:#26364b;cursor:pointer}
+.delivery-reassign-choices button.active{border-color:#1478d4;color:#1478d4;font-weight:700;background:#eaf3fd}
+.delivery-reassign-choices button:disabled{opacity:.5;cursor:not-allowed}

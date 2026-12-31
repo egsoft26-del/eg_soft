@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Printer, RefreshCw, Save, Server, ShieldAlert, Wifi } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Copy, Database, FolderOpen, HardDriveDownload, Laptop, Printer, RefreshCw, Save, Server, ShieldAlert, Tag, Wifi } from 'lucide-react'
 import { readDeviceConfig } from '../lib/supabase'
 import { clearLocalReceiptPrinter, readLocalReceiptPrinter, saveLocalReceiptPrinter, type LocalReceiptPrinter } from '../lib/devicePrinter'
 import { ensureBranchIdentity, readSyncConfig, readSyncState, registerBranch, saveBranchCode, saveSyncConfig, syncConfigured, syncNow, syncRegistered } from '../lib/branchSync'
 import RestaurantNameCard from '../components/RestaurantNameCard'
+import { myDeviceName, setMyDeviceName } from '../lib/deviceNames'
 import ShopScreensCard from '../components/ShopScreensCard'
 import { formatBusinessDate } from '../lib/businessDay'
 import { ORDER_TONES, DEFAULT_ORDER_TONE, readOrderTone, writeOrderTone, playOrderAlert, type OrderToneId } from '../lib/orderAlert'
@@ -80,6 +81,36 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
   }, [])
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  // اسم الجهاز اللي بيكتبه صاحب المحل: بيفضل هو الاسم المعروض بدل كود الجهاز.
+  const [deviceNameDraft, setDeviceNameDraft] = useState('')
+  const [deviceNameBusy, setDeviceNameBusy] = useState(false)
+  const [deviceNameNote, setDeviceNameNote] = useState('')
+  useEffect(() => {
+    let stopped = false
+    void (async () => {
+      const name = await myDeviceName()
+      if (!stopped) setDeviceNameDraft(name)
+    })()
+    return () => { stopped = true }
+  }, [])
+  const saveDeviceName = async () => {
+    setDeviceNameBusy(true); setDeviceNameNote('')
+    const saved = await setMyDeviceName(deviceNameDraft)
+    setDeviceNameBusy(false)
+    setDeviceNameNote(saved ? 'الاسم اتحفظ: ' + saved : 'اكتب اسم الأول.')
+  }
+  const resetDeviceName = async () => {
+    setDeviceNameBusy(true); setDeviceNameNote('')
+    const saved = await setMyDeviceName(await (async () => {
+      try {
+        const info = await (window as unknown as { egsoft?: { deviceInfo?: () => Promise<{ hostname?: string }> } }).egsoft?.deviceInfo?.()
+        return String(info?.hostname || '').trim()
+      } catch { return '' }
+    })())
+    setDeviceNameBusy(false)
+    setDeviceNameDraft(saved)
+    setDeviceNameNote(saved ? 'رجّعنا الاسم لاسم ويندوز: ' + saved : 'مش قادر أقرا اسم ويندوز.')
+  }
   // طابعة فاتورة العميل على الجهاز ده: بتتحفظ على الجهاز نفسه، مش في قاعدة البيانات المشتركة.
   const [devicePrinter, setDevicePrinter] = useState<LocalReceiptPrinter | null>(() => readLocalReceiptPrinter())
   const [printerName, setPrinterName] = useState(() => readLocalReceiptPrinter()?.name || '')
@@ -431,6 +462,16 @@ export default function DevicesSettingsPage({ onBack, canOpen }: { onBack: () =>
       {alertNote && <small>{alertNote}</small>}
       {triggerNote && <small>{triggerNote}</small>}
       <small>لو مفيش صوت: اتأكد إن إشعارات التطبيق مسموحة في ويندوز، وإن Focus assist (عدم الإزعاج) مقفول، وإن صوت النظام مش مكتوم.</small>
+    </section>
+    <section className="panel devices-card">
+      <h2><Tag size={17}/> اسم الجهاز ده</h2>
+      <p className="devices-hint">الاسم اللي بيكتبه هنا هو اللي بيظهر في الفواتير والتقارير: «الجهاز اللي سدّد». لو سبته فاضي، بنستخدم اسم الجهاز في ويندوز.</p>
+      <div className="devices-field"><label>اسم الجهاز</label><input value={deviceNameDraft} onChange={e => setDeviceNameDraft(e.target.value)} placeholder="مثال: كاشير ١" /></div>
+      <div className="devices-actions">
+        <button type="button" className="primary-btn" onClick={() => void saveDeviceName()} disabled={deviceNameBusy}>{deviceNameBusy ? 'بيتحفظ...' : 'حفظ الاسم'}</button>
+        <button type="button" className="printer-test" onClick={() => void resetDeviceName()}>رجّعه لاسم ويندوز</button>
+      </div>
+      {deviceNameNote && <small>{deviceNameNote}</small>}
     </section>
     <section className="panel devices-card devices-printer-card">
       <h2><Printer size={17}/> طابعة فاتورة العميل على الجهاز ده</h2>

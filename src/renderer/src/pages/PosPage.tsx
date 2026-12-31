@@ -5,6 +5,7 @@ import DeliveryPage from './DeliveryPage'
 import TakeawayPage from './TakeawayPage'
 import { supabase } from '../lib/supabase'
 import { loadCashierNames } from '../lib/cashierNames'
+import { deviceNameMap, nameForDevice } from '../lib/deviceNames'
 import { syncNow } from '../lib/branchSync'
 import { canUsePosTab } from '../lib/posTabs'
 import { printModernReceiptInBackground } from './receiptPrinter'
@@ -75,8 +76,8 @@ const isoBound = (value: string, edge: 'start' | 'end') => {
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
 // سطر الفاتورة في تاب الكل: مكوّن مستقل ومحفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
-const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel, paymentLabel, settledName, onSelect }: {
-  order: PosOrder; selected: boolean; tableLabel: string; paymentLabel: string; settledName: string; onSelect: (invoice: string) => void
+const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel, paymentLabel, settledName, deviceNameFor, onSelect }: {
+  order: PosOrder; selected: boolean; tableLabel: string; paymentLabel: string; settledName: string; deviceNameFor: (id: string) => string; onSelect: (invoice: string) => void
 }) {
   return <tr className={selected ? 'selected-order-row' : ''} onClick={() => onSelect(String(order.invoice))}>
     <td>{new Date(order.created_at).toLocaleDateString('en-CA')}</td>
@@ -86,7 +87,7 @@ const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel,
     <td>{tableLabel}</td>
     <td>{paymentLabel}</td>
     <td>{settledName || '—'}</td>
-    <td>{order.closed_device || '—'}</td>
+    <td>{order.closed_device ? deviceNameFor(order.closed_device) : '—'}</td>
     <td>{order.time}</td>
     <td className={order.status === 'ملغية' ? 'cancelled-amount' : ''}>{order.status === 'ملغية' ? '−' + money(order.total) : money(order.total)}</td>
     <td>{money(order.discount)}</td>
@@ -111,6 +112,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // اسم كاشير التسوية: حساب البرنامج اللي حصّل الفاتورة وقفلها (settled_by_user_id)،
   // وده ممكن يكون غير اللي أنشأ الأوردر. الجهاز اللي قفلها هو closed_by_device_id.
   const [cashierNames, setCashierNames] = useState<Record<string, string>>({})
+  // اسم الجهاز اللي بيكتبه صاحب المحل، بدل ما عمود «الجهاز اللي سدّد» يوري معرّف الجهاز.
+  const [deviceNames, setDeviceNames] = useState<Map<string, string>>(new Map())
   const [wifiSessions, setWifiSessions] = useState<PosWifiSession[]>([])
   const [wifiTiers, setWifiTiers] = useState<PosWifiTier[]>([])
   const [wifiChargingMode, setWifiChargingMode] = useState<WifiChargingMode>('paid')
@@ -811,7 +814,18 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     void load()
     return () => { stopped = true }
   }, [])
+  useEffect(() => {
+    let stopped = false
+    const known = new Map<string, string>()
+    for (const row of hallAccess) if (row.device_id && row.device_name) known.set(row.device_id, row.device_name)
+    void (async () => {
+      const map = await deviceNameMap(known)
+      if (!stopped) setDeviceNames(map)
+    })()
+    return () => { stopped = true }
+  }, [hallAccess])
 
+  const nameOfDevice = useCallback((id: string) => nameForDevice(deviceNames, id), [deviceNames])
   const selectInvoice = useCallback((invoice: string) => setSelectedInvoice(invoice), [])
   // اسم الطاولة لكل سطر بيتحسب مرة واحدة، فالسطر نفسه بياخد نص جاهز ومابيتأثرش بأي تحديث تاني.
   const tableLabelsByOrderId = useMemo(() => {
@@ -1691,11 +1705,11 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               </section>
               <section className="panel all-invoices-panel">
                 <div className="all-invoices-title"><b>فواتير المبيعات</b><small>اضغط على أي سطر لعرض تفاصيل الفاتورة</small></div>
-                <div className="orders-table-wrap" ref={allListRef} onScroll={loadMoreAllRows}><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','كاشير التسوية','جهاز التسوية','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} settledName={cashierNames[o.settled_by || ''] || ''} onSelect={selectInvoice} />)}</tbody></table>{!allVisibleOrders.length && !loadError && <div className="empty-order-items">{lastSyncAt ? 'لا توجد فواتير في المدة المختارة' : 'جارٍ تحميل الفواتير...'}</div>}{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة — باقي الفواتير بتنزل لوحدها وانت بتنزل</span></div>}</div>
+                <div className="orders-table-wrap" ref={allListRef} onScroll={loadMoreAllRows}><table className="orders-table all-invoices-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','النوع','رقم الطاولة','طريقة السداد','كاشير التسوية','جهاز التسوية','وقت الطلب','القيمة المطلوبة مع الضريبة والمصروفات','الخصم','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{allVisibleOrders.map(o=><AllInvoiceRow key={o.id} order={o} selected={selectedInvoice===String(o.invoice)} tableLabel={tableLabelsByOrderId[o.id] || '—'} paymentLabel={paymentMethodLabelsByOrder[o.id] || (o.paid>0 ? 'غير محددة' : '—')} settledName={cashierNames[o.settled_by || ''] || ''} deviceNameFor={nameOfDevice} onSelect={selectInvoice} />)}</tbody></table>{!allVisibleOrders.length && !loadError && <div className="empty-order-items">{lastSyncAt ? 'لا توجد فواتير في المدة المختارة' : 'جارٍ تحميل الفواتير...'}</div>}{allHiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {allVisibleOrders.length} من {allFilteredOrders.length} فاتورة — باقي الفواتير بتنزل لوحدها وانت بتنزل</span></div>}</div>
               </section>
               <div className="all-order-bottom">
                 <section className="panel all-payment-panel"><div className="all-pay-actions"><button className="all-cash" onClick={()=>void collectSelectedOrder('cash')} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> نقدي</button><button onClick={()=>{setPaymentMethod('card');void collectSelectedOrder('card')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><CreditCard/> فيزا</button><button onClick={()=>{setPaymentMethod('wallet');void collectSelectedOrder('wallet')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Smartphone/> محفظة إلكترونية</button><button onClick={()=>{setPaymentMethod('instapay');void collectSelectedOrder('instapay')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Zap/> انستا باي</button><button onClick={()=>{setPaymentMethod('bank_transfer');void collectSelectedOrder('bank_transfer')}} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.pay')}><Landmark/> تحويل بنكي</button><button onClick={()=>void discountSelectedOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.discount')}>% خصم</button><button onClick={()=>void openCancelOrder(selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.cancel')}><Trash2/> إلغاء الأوردر</button><button onClick={()=>void printSelectedAllReceipt()} disabled={!selectedAllOrder || hallBusy || !canOpen('orders.print')}><Printer/> طباعة الفاتورة</button></div></section>
-                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>حصّلها: {(selectedAllOrder && cashierNames[selectedAllOrder.settled_by || '']) || '—'}</span><span>جهاز التسوية: {(selectedAllOrder && selectedAllOrder.closed_device) || '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.variant_name ? item.product_name + ' - ' + item.variant_name : item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
+                <section className="panel all-items-panel"><div className="all-items-scroll"><div className="all-lower-heading"><b>أصناف الفاتورة</b><span>فاتورة {selectedAllOrder ? 'SH'+selectedAllOrder.invoice : '—'}</span><span>كاشير التسوية: {(selectedAllOrder && cashierNames[selectedAllOrder.settled_by || '']) || '—'}</span><span>جهاز التسوية: {(selectedAllOrder && selectedAllOrder.closed_device) ? nameForDevice(deviceNames, selectedAllOrder.closed_device) : '—'}</span><span>{selectedAllOrder?.type || '—'}</span>{selectedAllOrder?.type==='صالة' && <span>{(() => { const table=diningTables.find(t=>t.id===selectedAllOrder.table_id); return table ? `طاولة ${table.number} - ${table.hallName}` : 'بيانات الطاولة غير متاحة' })()}</span>}<span className={selectedAllOrder?.status==='مفتوحة'?'invoice-open':'invoice-closed'}>{selectedAllOrder?.status || '—'}</span></div><div className="all-payment-method-summary"><b>طريقة السداد:</b> <strong>{allPaymentSummary}</strong></div><div className="all-item-head"><span>الصنف</span><span>السعر</span><span>الكمية</span><span>القيمة</span></div>{allItems.map(item=><div className={selectedAllItemId===item.id?'all-item-row selected-order-row':'all-item-row'} key={item.id} onClick={()=>setSelectedAllItemId(item.id)}><span>{item.variant_name ? item.product_name + ' - ' + item.variant_name : item.product_name}</span><span>{money(item.unit_price)}</span><span>{item.quantity}</span><span>{money(item.line_total)}</span></div>)}</div><div className="all-totals"><span>المجموع <b>{money(selectedAllOrder?.subtotal || 0)}</b></span>{Number(selectedAllOrder?.delivery_fee||0)>0 && <span>التوصيل <b>{money(selectedAllOrder?.delivery_fee||0)}</b></span>}<span>الخدمة <b>{money(selectedAllOrder?.service_amount || 0)}</b></span><span>الضريبة <b>{money(selectedAllOrder?.tax_amount || 0)}</b></span><span>الخصم <b>{money(selectedAllOrder?.discount || 0)}</b></span><span>الإجمالي <b>{money(selectedAllOrder?.total || 0)}</b></span><span>المدفوع <b>{money(selectedAllOrder?.paid || 0)}</b></span><span>الباقي <b>{money(Math.max(0,(selectedAllOrder?.total || 0)-(selectedAllOrder?.paid || 0)))}</b></span></div></section>
                 <section className="panel all-movement-panel"><div className="all-movement-actions"><button disabled={!canOpen('orders.edit')} onClick={()=>selectedAllOrder ? onNewOrder(selectedAllOrder.table_id || undefined, selectedAllOrder.id, selectedAllOrder.type==='صالة'?'صالة':selectedAllOrder.type==='تيك أواي'?'تيك أواي':'دليفري') : undefined}><Plus/> إضافة أصناف</button><button onClick={()=>void openItemDialog('delete', selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || selectedAllOrder.paid>0 || !canOpen('orders.edit')}><Trash2/> حذف أصناف</button><button onClick={()=>void mergeSelectedAllOrder()} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><Merge/> دمج طاولات</button><button onClick={()=>void moveSelectedAllOrder()} disabled={!selectedAllOrder?.table_id || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ArrowLeftRight/> نقل طاولة</button><button onClick={()=>void openItemDialog('transfer', selectedAllOrder)} disabled={!selectedAllOrder || selectedAllOrder.status!=='مفتوحة' || !canOpen('orders.transfer')}><ReceiptText/> نقل أصناف</button></div></section>
               </div>
             </div>

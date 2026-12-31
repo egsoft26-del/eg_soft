@@ -25,14 +25,26 @@ export const myDeviceName = async (): Promise<string> => {
 }
 
 // بيسجّل اسم الجهاز ده في القاعدة المشتركة (بيتنادى مرة عند فتح البرنامج).
+// لو صاحب المحل كتب اسم بنفسه، بنسيب اسمه — الاسم اللي بيكتبه هو اللي بيفضل.
 export const registerDeviceName = async (): Promise<void> => {
   const device = await currentDevice()
   if (!device.deviceId) return
+  const saved = await readSharedLink(KEY(device.deviceId))
+  if (saved) return
   const host = await hostName()
   if (!host) return
-  const saved = await readSharedLink(KEY(device.deviceId))
-  if (saved === host) return
   void writeSharedLink(KEY(device.deviceId), host)
+}
+
+// الاسم اللي صاحب المحل بيكتبه للجهاز ده (مثال: «كاشير ١»). بيفضل هو الاسم اللي
+// بيتعرض في كل الشاشات بدل كود الجهاز.
+export const setMyDeviceName = async (name: string): Promise<string> => {
+  const device = await currentDevice()
+  if (!device.deviceId) return ''
+  const clean = String(name || '').trim()
+  if (!clean) return ''
+  await writeSharedLink(KEY(device.deviceId), clean)
+  return clean
 }
 
 // خريطة اسم لكل جهاز: من صالات الأجهزة (الاسم اللي اتسجل مع الصالة)، وبعدها من
