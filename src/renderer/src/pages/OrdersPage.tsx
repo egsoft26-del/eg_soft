@@ -447,23 +447,16 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const kindDue = Math.max(0, Number((kindGross - kindDiscountTotal - Number(selected?.paid_amount || 0)).toFixed(2)))
   const kindReceivedNumber = cashReceived.trim() === '' ? kindDue : Number(cashReceived)
   const kindChange = Number(((Number.isFinite(kindReceivedNumber) ? kindReceivedNumber : 0) - kindDue).toFixed(2))
-  // إلغاء الخصم المسجل: الخصم بيتشال والإجمالي يرجع لقيمة الأصناف + التوصيل + الخدمة + الضريبة.
+  // إلغاء الخصم المسجل: الحساب في القاعدة (clear_order_discount)، والشاشة بتقرا النتيجة.
   const clearKindDiscount = async () => {
     if (!supabase || !selected || busy) return
     if (!await askConfirm('إلغاء الخصم المسجل على الفاتورة؟')) return
     setBusy(true); setError('')
-    const fresh = await supabase.from('orders').select('status,subtotal,delivery_fee,service_amount,tax_amount,paid_amount').eq('id', selected.id).maybeSingle()
-    if (fresh.error) { setError(describeDbError(fresh.error, 'تعذر تنفيذ العملية')); setBusy(false); return }
-    if (!fresh.data || fresh.data.status !== 'open') { setError('الأوردر اتقفل أو اتلغى من مكان تاني، فمفيش خصم اتلغى.'); setBusy(false); await loadOrders(); return }
-    const row = fresh.data as { subtotal?: number | null; delivery_fee?: number | null; service_amount?: number | null; tax_amount?: number | null; paid_amount?: number | null }
-    const gross = Number(((Number(row.subtotal || 0)) + Number(row.delivery_fee || 0) + Number(row.service_amount || 0) + Number(row.tax_amount || 0)).toFixed(2))
-    if (gross < Number(row.paid_amount || 0)) { setError('مينفعش نلغي الخصم: المدفوع أكبر من إجمالي الفاتورة.'); setBusy(false); return }
-    const update = await supabase.from('orders').update({ discount: 0, total: gross, updated_at: new Date().toISOString() }).eq('id', selected.id)
+    const result = await supabase.rpc('clear_order_discount', { p_order_id: selected.id })
+    if (result.error) { setBusy(false); setError(describeDbError(result.error, 'تعذر إلغاء الخصم')); return }
+    const fresh = await supabase.from('orders').select('discount,total').eq('id', selected.id).maybeSingle()
     setBusy(false)
-    if (update.error) { setError(describeDbError(update.error, 'تعذر إلغاء الخصم')); return }
-    // نتأكد إن الخصم اتشال فعلًا قبل ما نقول تم، عشان مايظهرش إنه اتلغى وهو لسه موجود.
-    const check = await supabase.from('orders').select('discount').eq('id', selected.id).maybeSingle()
-    if (check.error || Number((check.data as { discount?: number } | null)?.discount || 0) !== 0) {
+    if (fresh.error || Number((fresh.data as { discount?: number } | null)?.discount || 0) !== 0) {
       setError('الخصم ماتلغاش. جرّب تاني، ولو اتكرر بلّغنا.')
       return
     }
@@ -614,6 +607,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       <div className={cashReceived.trim() !== '' && kindChange < 0 ? 'hall-payment-balance negative' : 'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:kindChange)} ج.م</b></div>
       {errorState && <p className="form-error">{errorState}</p>}
       <div className="pos-dialog-actions">
+        {kindDiscountExisting > 0 && selected?.status === 'open' && <button onClick={() => void clearKindDiscount()} disabled={busy}>إلغاء الخصم المسجل</button>}
         <button onClick={()=>setDiscountDialogOpen(false)} disabled={busy}>إلغاء</button>
         <button className="primary-btn" disabled={busy || !canOpen('orders.discount') || !discountValue.trim()} onClick={() => void confirmKindDiscount()}>تأكيد الخصم والسداد</button>
       </div>
