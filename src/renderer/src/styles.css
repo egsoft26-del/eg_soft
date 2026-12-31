@@ -2339,3 +2339,7 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .delivery-reassign-choices button{min-height:38px;padding:0 14px;border-radius:8px;border:1px solid #dce4ed;background:#f4f8fc;font:inherit;font-size:12px;color:#26364b;cursor:pointer}
 .delivery-reassign-choices button.active{border-color:#1478d4;color:#1478d4;font-weight:700;background:#eaf3fd}
 .delivery-reassign-choices button:disabled{opacity:.5;cursor:not-allowed}
+
+/* فلاتر تابي الدليفري والتيك أواي: كل فلتر باسمه فوقه زي تاب الكل */
+.orders-status-filter .orders-filter-field{display:flex;flex-direction:column;gap:4px;font-size:10px;color:#65748a}
+.orders-status-filter .orders-filter-field select{min-width:120px}
