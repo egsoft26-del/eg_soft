@@ -118,7 +118,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [partitions, setPartitions] = useState<Partition[]>([])
   const [drivers, setDrivers] = useState<DeliveryDriver[]>([])
   const [settlingDriver, setSettlingDriver] = useState<DriverSettlement | null>(null)
-  const [driverPaymentAmounts, setDriverPaymentAmounts] = useState({ wallet: '0', cash: '0', card: '0' })
+  const [driverPaymentAmounts, setDriverPaymentAmounts] = useState({ wallet: '0', cash: '0', card: '0', instapay: '0' })
   const [savingDriverSettlement, setSavingDriverSettlement] = useState(false)
 
   const load = useCallback(async (fromArg?: string, toArg?: string) => {
@@ -642,7 +642,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
 
   const openDriverSettlement = (driver: DriverSettlement) => {
     setSettlingDriver(driver)
-    setDriverPaymentAmounts({ wallet: '0', cash: '0', card: '0' })
+    setDriverPaymentAmounts({ wallet: '0', cash: '0', card: '0', instapay: '0' })
     setError('')
   }
 
@@ -653,9 +653,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const wallet = Number(driverPaymentAmounts.wallet || 0)
     const cash = Number(driverPaymentAmounts.cash || 0)
     const card = Number(driverPaymentAmounts.card || 0)
-    const total = Math.round((wallet + cash + card) * 100) / 100
+    const instapay = Number(driverPaymentAmounts.instapay || 0)
+    const total = Math.round((wallet + cash + card + instapay) * 100) / 100
     const due = Math.round(settlingDriver.openBalance * 100) / 100
-    if ([wallet, cash, card].some(value => !Number.isFinite(value) || value < 0)) {
+    if ([wallet, cash, card, instapay].some(value => !Number.isFinite(value) || value < 0)) {
       setError('راجع مبالغ طرق السداد، لازم تكون أرقام صحيحة ومش سالبة.'); return
     }
     if (total + 0.01 < due) {
@@ -670,7 +671,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       p_driver_id: settlingDriver.id,
       p_wallet_amount: wallet,
       p_cash_amount: cash,
-      p_card_amount: card
+      p_card_amount: card,
+      p_instapay_amount: instapay
     })
     if (result.error) {
       setError('تعذر تصفية حساب الطيار: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
@@ -1352,12 +1354,13 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <label>محفظة <input type="text" inputMode="decimal" value={driverPaymentAmounts.wallet} onChange={event=>setDriverPaymentAmounts(current=>({...current,wallet:normalizeAmountInput(event.target.value)}))}/></label>
             <label>نقدي <input type="text" inputMode="decimal" value={driverPaymentAmounts.cash} onChange={event=>setDriverPaymentAmounts(current=>({...current,cash:normalizeAmountInput(event.target.value)}))}/></label>
             <label>فيزا <input type="text" inputMode="decimal" value={driverPaymentAmounts.card} onChange={event=>setDriverPaymentAmounts(current=>({...current,card:normalizeAmountInput(event.target.value)}))}/></label>
+            <label>انستا باي <input type="text" inputMode="decimal" value={driverPaymentAmounts.instapay} onChange={event=>setDriverPaymentAmounts(current=>({...current,instapay:normalizeAmountInput(event.target.value)}))}/></label>
           </div>
-          <div className="daily-driver-settle-total">إجمالي السداد: {money(Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0))} من {money(settlingDriver.openBalance)}</div>
-          <div className="daily-driver-settle-remaining">{settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)) > 0.009
-            ? <>الباقي: <strong>{money(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)))}</strong></>
-            : settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)) < -0.009
-              ? <>الزيادة عن المطلوب: <strong>{money(Math.abs(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0))))}</strong></>
+          <div className="daily-driver-settle-total">إجمالي السداد: {money(Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0))} من {money(settlingDriver.openBalance)}</div>
+          <div className="daily-driver-settle-remaining">{settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0)) > 0.009
+            ? <>الباقي: <strong>{money(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0)))}</strong></>
+            : settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0)) < -0.009
+              ? <>الزيادة عن المطلوب: <strong>{money(Math.abs(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0))))}</strong></>
               : <strong>المبلغ اكتمل، جاهز للتصفية</strong>}</div>
           <p>تقدر تستخدم طريقة واحدة أو تقسّم المبلغ بين المحفظة والنقدي والفيزا. المبالغ هتتوزع على الأوردرات المفتوحة بالترتيب.</p>
           <div className="daily-driver-settle-actions"><button onClick={()=>void saveDriverSettlement()} disabled={savingDriverSettlement}>{savingDriverSettlement ? 'جارٍ التصفية...' : 'تأكيد التصفية وإقفال الأوردرات'}</button><button onClick={()=>setSettlingDriver(null)} disabled={savingDriverSettlement}>إلغاء</button></div>
