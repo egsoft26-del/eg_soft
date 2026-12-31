@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight, RefreshCw } from 'lucide-react'
+import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight, RefreshCw, Bike } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { loadCashierNames } from '../lib/cashierNames'
 import { deviceNameMap, nameForDevice } from '../lib/deviceNames'
@@ -22,7 +22,12 @@ type OrderItem = { id: string; product_name: string; variant_name: string | null
 const money = (n: number) => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 type PaymentMethod = 'cash' | 'card' | 'wallet' | 'instapay' | 'bank_transfer'
 const paymentMethodLabels: Record<PaymentMethod, string> = { cash: 'نقدي', card: 'فيزا', wallet: 'محفظة إلكترونية', instapay: 'انستا باي', bank_transfer: 'تحويل بنكي' }
-const statusLabel = (status: string) => status === 'paid' ? 'مقفولة' : status === 'cancelled' ? 'ملغية' : 'مفتوحة'
+// حالة السطر: مقفولة / ملغية / «تم التسليم للطيار» (خرج مع طيار والأوردر لسه مفتوح) / مفتوحة.
+const statusLabel = (order: { status: string; order_type?: string; delivery_driver_received?: boolean }) =>
+  order.status === 'paid' ? 'مقفولة'
+    : order.status === 'cancelled' ? 'ملغية'
+    : order.order_type === 'delivery' && order.delivery_driver_received ? 'تم التسليم للطيار'
+    : 'مفتوحة'
 // لو القراءة رجعت نفس البيانات مش بنعيد رسم الجدول، فالصفوف والاختيار بيفضلوا زي ما هما.
 const sameData = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every(value => b.has(value))
@@ -56,7 +61,7 @@ const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery,
     <td>{money(Number(order.total))}</td>
     <td>{money(Number(order.paid_amount))}</td>
     <td>{money(Math.max(0, Number(order.total) - Number(order.paid_amount)))}</td>
-    <td><span className={order.status === 'paid' ? 'status-pill closed' : 'status-pill'}>{statusLabel(order.status)}</span>{isDelivery && order.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {driverName || 'الطيار'}</small>}</td>
+    <td><span className={order.status === 'paid' ? 'status-pill closed' : 'status-pill'}>{statusLabel(order)}</span>{isDelivery && order.delivery_driver_received && <small className="delivery-assigned-pill">خرج مع {driverName || 'الطيار'}</small>}</td>
   </tr>
 })
 
@@ -87,6 +92,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   const [reassignError, setReassignError] = useState('')
   // رسوم التوصيل اللي بتتضاف لحظة تسليم الأوردر للطيار.
   const [handoverFee, setHandoverFee] = useState('')
+  const [handoverDiscount, setHandoverDiscount] = useState('')
+  const [handoverMode, setHandoverMode] = useState<'deliver' | 'switch'>('deliver')
   const [driverDiscountValue, setDriverDiscountValue] = useState('')
   const [driverDiscountKind, setDriverDiscountKind] = useState<'amount'|'percent'>('amount')
   const [selectedDriverId, setSelectedDriverId] = useState('')
@@ -296,7 +303,8 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
   }, [])
   const filtered = useMemo(() => orders.filter(o => {
     if (o.status === 'cancelled' && !ordersWithItems.has(o.id) && Number(o.total) === 0) return false
-    const status = filter === 'الكل' || (filter === 'مفتوحة' ? o.status !== 'paid' && o.status !== 'cancelled' : o.status === 'paid')
+    const label = statusLabel(o)
+    const status = filter === 'الكل' || label === filter
     const term = search.trim()
     const cashierOk = cashierFilter === 'الكل' || (cashierNames[o.settled_by_user_id || ''] || '—') === cashierFilter
     const methodOk = methodFilter === 'الكل' || String(methodByOrder[o.id] || '').split(' + ').includes(methodFilter)
@@ -487,9 +495,18 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     if (!selected || !supabase) return
     if (selected.order_type !== 'delivery') { setReassignError('الأوردر ده مش دليفري.'); return }
     const fee = Number(handoverFee || 0)
+    const discount = Number(handoverDiscount || 0)
     if (!Number.isFinite(fee) || fee < 0) { setReassignError('رسوم التوصيل لازم تكون رقم مش سالب.'); return }
+    if (!Number.isFinite(discount) || discount < 0) { setReassignError('الخصم لازم يكون رقم مش سالب.'); return }
+    if (discount > Number(selected.subtotal || 0) + fee) { setReassignError('الخصم أكبر من قيمة الأوردر.'); return }
     setReassignBusy(driverId); setReassignError('')
-    const result = await supabase.rpc('hand_order_to_courier', { p_order_id: selected.id, p_driver_id: driverId, p_delivery_fee: fee })
+    // تبديل الطيار: الرسوم والخصم زي ما هما. تسليم: الاتنين بيتحفظوا مع بعض.
+    const result = await supabase.rpc('hand_order_to_courier', {
+      p_order_id: selected.id,
+      p_driver_id: driverId,
+      p_delivery_fee: handoverMode === 'switch' ? Number(selected.delivery_fee || 0) : fee,
+      p_discount: handoverMode === 'switch' ? Number(selected.discount || 0) : discount
+    })
     setReassignBusy('')
     if (result.error) { setReassignError(describeDbError(result.error, 'تعذر تسليم الأوردر للطيار')); return }
     setReassignOpen(false)
@@ -511,11 +528,10 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
     <section className="panel orders-panel kind-orders-list">
       <div className="orders-heading"><div><h2>فواتير {kind}</h2></div><div className="orders-heading-tools"><span className="pos-last-updated">آخر تحديث: {timeLabel(lastUpdated)}</span><button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()} disabled={loading}><RefreshCw size={15}/> تحديث</button><div className="filters orders-status-filter">
           {kind === 'دليفري' && <button type="button" className="pos-refresh-btn" disabled={!selected || selected.order_type !== 'delivery' || selected.status === 'paid' || selected.status === 'cancelled' || !canOpen('orders.pay')} title="العميل خد الأوردر بنفسه: سداد نقدي بدون رسوم توصيل" onClick={() => void settleCashAtCounter()}>سداد نقدي</button>}
-          {kind === 'دليفري' && <button type="button" className="primary-btn" disabled={!selected || selected.order_type !== 'delivery' || selected.status === 'paid' || selected.status === 'cancelled' || !canOpen('orders.assign_driver')} title={selected && selected.order_type === 'delivery' ? 'سلّم الأوردر لطيار أو حوّله لطيار تاني' : 'اختار أوردر دليفري من القايمة الأول'} onClick={() => { setReassignError(''); setHandoverFee(String(Number(selected?.delivery_fee || 0))); setReassignOpen(true) }}>تسليم الأوردر للطيار</button>}
           <select value={cashierFilter} onChange={e=>setCashierFilter(e.target.value)} title="كاشير التسوية"><option>الكل</option>{Object.entries(cashierNames).map(([id,name])=><option key={id} value={name||'—'}>{name||'—'}</option>)}</select>
           <select value={methodFilter} onChange={e=>setMethodFilter(e.target.value)} title="طريقة الدفع"><option>الكل</option>{methodChoices.map(method=><option key={method} value={method}>{method}</option>)}</select>
           <select value={discountFilter} onChange={e=>setDiscountFilter(e.target.value)} title="الخصم"><option>الكل</option><option>فيها خصم</option><option>من غير خصم</option></select>
-          <select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option></select>
+          <select value={filter} onChange={e=>setFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option>{kind === 'دليفري' && <option>تم التسليم للطيار</option>}</select>
         </div></div></div>
       {/* رسالة واحدة للتحميل الفاشل مع زرار المحاولة، ورسالة تانية لأخطاء الإجراءات بس. */}
       {loadFailed && <p className="form-error">تعذر تحميل الفواتير. <button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()}>إعادة المحاولة</button></p>}
@@ -539,7 +555,9 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
         <div className="kind-payment-actions">
           <button className="kind-action-square primary-square" disabled={selected.status==='paid' || selected.status==='cancelled' || (remaining<=0 && !canMarkDriverReceived) || busy || (remaining<=0 ? !canOpen('orders.receive_driver') : !canOpen('orders.pay'))} onClick={()=>void collect()}><CreditCard/><span>{busy ? 'جارٍ التحصيل...' : remaining<=0 ? 'استلام الطيار' : 'تحصيل المتبقي'}</span></button>
           <button className="kind-action-square" disabled={selected.status==='cancelled' || busy || !canOpen('orders.discount')} onClick={()=>{setDiscountValue('');setDiscountKind('amount');setDiscountPaymentMethod('cash');setCashReceived('');setError('');setDiscountDialogOpen(true)}}><Percent/><span>خصم الفاتورة</span></button>
-          <button className="kind-action-square" disabled={selected.status==='cancelled' || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button><button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || busy || !canOpen('orders.transfer')} onClick={()=>void openLinesDialog('transfer')}><ArrowLeftRight/><span>نقل أصناف</span></button><button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || Number(selected.paid_amount)>0 || busy || !canOpen('orders.edit')} onClick={()=>void openLinesDialog('delete')}><Trash2/><span>حذف أصناف</span></button>
+          <button className="kind-action-square" disabled={selected.status==='cancelled' || !canOpen('orders.edit')} onClick={()=>onAddItems(selected.id,kind)}><Plus/><span>إضافة أصناف</span></button>{kind === 'دليفري' ? <button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || !selected.delivery_driver_id || busy || !canOpen('orders.assign_driver')} onClick={()=>{ setReassignError(''); setHandoverMode('switch'); setReassignOpen(true) }}><ArrowLeftRight/><span>تبديل الطيار</span></button> : null}
+          {kind === 'دليفري' ? <button className="kind-action-square primary-square" disabled={selected.status==='paid' || selected.status==='cancelled' || selected.delivery_driver_received || busy || !canOpen('orders.assign_driver')} title={selected.delivery_driver_received ? 'الأوردر اتسلّم لطيار بالفعل — استخدم تبديل الطيار' : undefined} onClick={()=>{ setReassignError(''); setHandoverMode('deliver'); setHandoverFee(String(Number(selected.delivery_fee || 0))); setHandoverDiscount(String(Number(selected.discount || 0))); setReassignOpen(true) }}><Bike/><span>تسليم الأوردر للطيار</span></button> : null}
+          <button className="kind-action-square" hidden={kind === 'دليفري'} disabled={selected.status==='paid' || selected.status==='cancelled' || busy || !canOpen('orders.transfer')} onClick={()=>void openLinesDialog('transfer')}><ArrowLeftRight/><span>نقل أصناف</span></button><button className="kind-action-square" disabled={selected.status==='paid' || selected.status==='cancelled' || Number(selected.paid_amount)>0 || busy || !canOpen('orders.edit')} onClick={()=>void openLinesDialog('delete')}><Trash2/><span>حذف أصناف</span></button>
           <button className="kind-action-square" disabled={!canOpen('orders.print')} onClick={()=>void printSelectedReceipt()}><Printer/><span>طباعة الفاتورة</span></button>
           <button className="kind-action-square danger-square" disabled={selected.status==='paid' || selected.status==='cancelled' || busy || !canOpen('orders.cancel')} onClick={()=>{setCancelReason('');setCancelPrepared(false);setError('');setCancelItems([]);setCancelDialogOpen(true);void loadCancelItems(selected.id)}}><Trash2/><span>إلغاء الأوردر</span></button>
         </div>
@@ -576,9 +594,11 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       </div>
     </section></div>}
     {reassignOpen && selected && <div className="pos-dialog-backdrop" role="presentation"><section className="pos-action-dialog" role="dialog" aria-label="تغيير الطيار">
-      <h2>تسليم الأوردر للطيار</h2>
+      <h2>{handoverMode === 'switch' ? 'تبديل الطيار' : 'تسليم الأوردر للطيار'}</h2>
       <p className="delivery-reassign-note">الأوردر {selected.invoice_number ? 'SH' + selected.invoice_number : ''} — {selected.customer_name || 'بدون اسم'}. رسوم التوصيل بتتضاف على الأوردر دلوقتي، ووقت التسليم بيتسجل. لو الأوردر كان مع طيار تاني، الفلوس والعمولة بتمشي معاه للطيار الجديد.</p>
-      <div className="devices-field"><label>رسوم التوصيل</label><input type="text" inputMode="decimal" value={handoverFee} onChange={e => setHandoverFee(normalizeAmountInput(e.target.value))} placeholder="0" /></div>
+      {handoverMode === 'deliver' && <div className="devices-field"><label>رسوم التوصيل</label><input type="text" inputMode="decimal" value={handoverFee} onChange={e => setHandoverFee(normalizeAmountInput(e.target.value))} placeholder="0" /></div>}
+      {handoverMode === 'deliver' && <div className="devices-field"><label>خصم على الأوردر (مش على الطيار)</label><input type="text" inputMode="decimal" value={handoverDiscount} onChange={e => setHandoverDiscount(normalizeAmountInput(e.target.value))} placeholder="0" /></div>}
+      {handoverMode === 'deliver' && <p className="delivery-reassign-note">الخصم بيقلّل اللي بيدفعه العميل واللي بيسلّمه الطيار، وعمولة الطيار زي ما هي. لو عايز تلغي خصم قديم، خلّي الخانة صفر.</p>}
       {reassignError && <p className="form-error">{reassignError}</p>}
       <div className="delivery-reassign-choices">{deliveryDrivers.map(driver => <button key={driver.id} type="button" className={selected.delivery_driver_id === driver.id ? 'active' : ''} disabled={Boolean(reassignBusy)} onClick={() => void handOverToCourier(driver.id)}>{driver.name}{selected.delivery_driver_id === driver.id ? ' (الحالي)' : ''}{reassignBusy === driver.id ? ' ...' : ''}</button>)}</div>
       {!deliveryDrivers.length && <p className="form-error">مفيش طيارين متسجلين في الفرع ده.</p>}

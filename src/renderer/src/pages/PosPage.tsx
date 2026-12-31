@@ -475,7 +475,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       type:o.order_type==='dine_in'?'صالة':o.order_type==='takeaway'?'تيك أواي':'دليفري',
       time:new Date(o.created_at).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       created_at:o.created_at,wifi_amount:Number(o.wifi_amount||0),subtotal:Number(o.subtotal),delivery_fee:Number(o.delivery_fee||0),service_amount:Number(o.service_amount),tax_amount:Number(o.tax_amount),service_enabled:o.service_enabled,service_rate:Number(o.service_rate),tax_enabled:o.tax_enabled,tax_rate:Number(o.tax_rate),total:Number(o.total),paid:Number(o.paid_amount),discount:Number(o.discount),
-      status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':'مفتوحة',
+      status:o.status==='paid'?'مقفولة':o.status==='cancelled'?'ملغية':(o.order_type==='delivery'&&o.delivery_driver_received)?'تم التسليم للطيار':'مفتوحة',
       created_by:String(o.created_by_user_id||''), settled_by:String(o.settled_by_user_id||''), closed_device:String(o.closed_by_device_id||''),
       table_id:o.table_id,delivery_driver_received:Boolean(o.delivery_driver_received),customer_name:o.customer_name,printed_at:o.printed_at,cancel_requested_at:o.cancel_requested_at
     } as PosOrder))
@@ -1697,7 +1697,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
                   <label>كاشير التسوية<select value={cashierFilter} onChange={e=>setCashierFilter(e.target.value)}><option>الكل</option>{Object.entries(cashierNames).map(([id,name])=><option key={id} value={name||'—'}>{name||'—'}</option>)}</select></label>
                   <label>طريقة الدفع<select value={methodFilter} onChange={e=>setMethodFilter(e.target.value)}><option>الكل</option>{paymentMethodChoices.map(method=><option key={method} value={method}>{method}</option>)}</select></label>
                   <label>الخصم<select value={discountFilter} onChange={e=>setDiscountFilter(e.target.value)}><option>الكل</option><option>فيها خصم</option><option>من غير خصم</option></select></label>
-                  <label>الحالة<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option><option>ملغية</option></select></label>
+                  <label>الحالة<select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option>الكل</option><option>مفتوحة</option><option>مقفولة</option><option>تم التسليم للطيار</option><option>ملغية</option></select></label>
                   
                   <button className="primary-btn" onClick={()=>void loadOrders()}>عرض</button>{canOpen('orders.export') && <button className="export-btn" onClick={()=>void exportOrders()} disabled={exportBusy}>{exportBusy ? `بيتصدّر... ${exportProgress}` : 'تصدير'}</button>}
                 </div>

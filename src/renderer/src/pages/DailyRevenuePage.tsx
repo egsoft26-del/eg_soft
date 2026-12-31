@@ -1215,7 +1215,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
             <div className="daily-revenue-row"><span><Utensils size={15}/> الصالة</span><b>{money(report.totals.dineIn)}</b></div>
             <div className="daily-revenue-row"><span><ShoppingBag size={15}/> تيكاوي</span><b>{money(report.totals.takeaway)}</b></div>
             <div className="daily-revenue-row"><span><Bike size={15}/> دليفري</span><b>{money(report.totals.delivery)}</b></div>
-            {cancelledPaymentsTotal > 0 && <div className="daily-revenue-row"><span>مدفوعات أوردرات ملغية (دخلت الدرج)</span><b>{money(cancelledPaymentsTotal)}</b></div>}
+            {cancelledPaymentsTotal > 0 && <div className="daily-revenue-row"><span>مدفوعات أوردرات ملغية (مش محسوبة في الدرج)</span><b>{money(cancelledPaymentsTotal)}</b></div>}
             {report.totals.unknown > 0 && <div className="daily-revenue-row"><span>غير محدد</span><b>{money(report.totals.unknown)}</b></div>}
           </div>
         </article>
