@@ -33,5 +33,8 @@ export const describeDbError = (error: DbErrorLike, fallback: string) => {
   if (/row-level security|permission denied|42501/i.test(message)) return 'مش عندك صلاحية تعمل الحاجة دي.'
   if (/null value in column|not-null|23502/i.test(message)) return 'فيه بيانات مطلوبة ناقصة. كمّلها وجرب تاني.'
   if (/failed to fetch|networkerror|load failed|fetch failed|econnrefused|econnreset|timeout/i.test(message)) return 'مش قادر أوصل لقاعدة البيانات. اتأكد من الشبكة وجرب تاني.'
+  // رسائل القاعدة المكتوبة بالعربي هي شروط عمل مقصودة (تسليم قبل التجهيز، عمولة اتدفعت،
+  // يوم مقفول...) — بتتعرض زي ما هي بدل «تعذر إتمام العملية» اللي مابتقولش حاجة.
+  if (/[\u0600-\u06FF]/.test(message)) return message.trim()
   return fallback
 }
