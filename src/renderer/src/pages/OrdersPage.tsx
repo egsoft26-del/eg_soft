@@ -41,8 +41,8 @@ export const clearOrdersCache = () => { for (const key of Object.keys(ordersCach
 const timeLabel = (value: number | null) => value ? new Date(value).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'
 
 // سطر الفاتورة: مكوّن محفوظ، فالسطر اللي بياناته ماتغيرتش مابيتعادش رسمه مع أي تحديث.
-const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery, driverName, cashierName, deviceName, onSelect }: {
-  order: Order; selected: boolean; isDelivery: boolean; driverName: string; cashierName: string; deviceName: string; onSelect: (id: string) => void
+const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery, showCourier, driverName, cashierName, deviceName, onSelect }: {
+  order: Order; selected: boolean; isDelivery: boolean; showCourier: boolean; driverName: string; cashierName: string; deviceName: string; onSelect: (id: string) => void
 }) {
   // وقت التسليم للطيار: الساعة اللي الأوردر خرج فيها معاه، مش وقت الطلب.
   const handover = order.delivery_driver_received_at
@@ -54,8 +54,8 @@ const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery,
     <td>{order.order_number}</td>
     <td>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</td>
     <td>{order.customer_name || '—'}</td>
-    <td>{driverName || '—'}</td>
-    <td>{handover || '—'}</td>
+    {showCourier && <td>{driverName || '—'}</td>}
+    {showCourier && <td>{handover || '—'}</td>}
     <td>{cashierName || '—'}</td>
     <td>{deviceName || '—'}</td>
     <td>{money(Number(order.total))}</td>
@@ -535,8 +535,11 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
         </div></div></div>
       {/* رسالة واحدة للتحميل الفاشل مع زرار المحاولة، ورسالة تانية لأخطاء الإجراءات بس. */}
       {loadFailed && <p className="form-error">تعذر تحميل الفواتير. <button type="button" className="pos-refresh-btn" onClick={() => void loadOrders()}>إعادة المحاولة</button></p>}
-      <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','الطيار','وقت التسليم للطيار','كاشير التسوية','جهاز التسوية','القيمة المطلوبة','المدفوع','الباقي','الحالة'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
-        {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} cashierName={cashierById[o.settled_by_user_id || ''] || ''} deviceName={o.closed_by_device_id ? nameOfDevice(o.closed_by_device_id) : ''} onSelect={setSelectedId} />)}
+      <div className="orders-table-wrap" ref={listRef} onScroll={loadMoreRows}><table className="orders-table"><thead><tr>{(kind === 'دليفري'
+          ? ['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','الطيار','وقت التسليم للطيار','كاشير التسوية','جهاز التسوية','القيمة المطلوبة','المدفوع','الباقي','الحالة']
+          : ['التاريخ','رقم الفاتورة','رقم الطلب','وقت الطلب','العميل','كاشير التسوية','جهاز التسوية','القيمة المطلوبة','المدفوع','الباقي','الحالة']
+        ).map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>
+        {visibleOrders.map(o=><OrderTableRow key={o.id} order={o} selected={selected?.id===o.id} isDelivery={kind==='دليفري'} showCourier={kind==='دليفري'} driverName={o.delivery_driver_id ? driverNameById[o.delivery_driver_id] || '' : ''} cashierName={cashierById[o.settled_by_user_id || ''] || ''} deviceName={o.closed_by_device_id ? nameOfDevice(o.closed_by_device_id) : ''} onSelect={setSelectedId} />)}
       </tbody></table>{hiddenCount>0 && <div className="orders-load-more"><span>بيتم عرض {visibleOrders.length} من {filtered.length} فاتورة — الباقي بينزل لوحده وانت بتنزل</span></div>}{loading && <div className="empty-order-items">جارٍ تحميل الفواتير...</div>}{!loading && !loadFailed && !filtered.length && <div className="empty-order-items">لا توجد فواتير مسجلة</div>}</div>
     </section>
     <div className="kind-order-bottom">{selected ? (<>
