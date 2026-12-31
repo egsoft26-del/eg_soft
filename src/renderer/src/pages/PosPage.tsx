@@ -14,6 +14,7 @@ import { LiveClock } from '../components/LiveClock'
 import ConnectionStatus from '../components/ConnectionStatus'
 import { CancelOrderDialog, OrderLinesDialog, cancelOrderNow, deleteOrderLines, transferOrderLines, type ActionLine, type Destination, type QueuedLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
+import { askConfirm } from '../lib/dialogs'
 import { normalizeAmountInput } from '../lib/numbers'
 import TableOrderPanel from '../components/TableOrderPanel'
 import { decideTableOrder, releaseTableOrder, startTableOrderPoll, type TableOrder } from '../lib/tableOrders'
@@ -1042,6 +1043,15 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     setHallActionError('')
     setDiscountDialogOpen(true)
   }
+  // إلغاء الخصم المسجل في الصالة: نفس قاعدة القاعدة — بس للأوردر اللي لسه متحسمش.
+  const clearHallDiscount = async () => {
+    if (!supabase || !dialogOrder || hallBusy) return
+    if (!await askConfirm('إلغاء الخصم المسجل على الفاتورة؟')) return
+    setHallBusy(true); setHallActionError('')
+    const result = await supabase.rpc('clear_order_discount', { p_order_id: dialogOrder.id })
+    if (result.error) { setHallBusy(false); setHallActionError(describeDbError(result.error, 'تعذر إلغاء الخصم')); return }
+    setHallBusy(false); setDiscountDialogOpen(false); await loadOrders()
+  }
   const confirmDiscount = async () => {
     const order = dialogOrder
     if (!supabase || !order || hallBusy) return
@@ -1821,7 +1831,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
               <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-discountDialogDue)} ج.م</b>
             </div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
-            <div className="pos-dialog-actions"><button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
+            <div className="pos-dialog-actions">{dialogExistingDiscount > 0 && dialogOrder.status === 'open' && Number(dialogOrder.paid || 0) === 0 && !dialogOrder.delivery_driver_received && <button onClick={() => void clearHallDiscount()} disabled={hallBusy}>إلغاء الخصم المسجل</button>}<button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
           </section>
         </div>
       )}

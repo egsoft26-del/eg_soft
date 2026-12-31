@@ -607,7 +607,7 @@ export default function OrdersPage({ kind, onAddItems, search, canOpen }: { kind
       <div className={cashReceived.trim() !== '' && kindChange < 0 ? 'hall-payment-balance negative' : 'hall-payment-balance'}><span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:kindChange)} ج.م</b></div>
       {errorState && <p className="form-error">{errorState}</p>}
       <div className="pos-dialog-actions">
-        {kindDiscountExisting > 0 && selected?.status === 'open' && <button onClick={() => void clearKindDiscount()} disabled={busy}>إلغاء الخصم المسجل</button>}
+        {kindDiscountExisting > 0 && selected?.status === 'open' && Number(selected?.paid_amount || 0) === 0 && !selected?.delivery_driver_received && !selected?.delivery_driver_id && <button onClick={() => void clearKindDiscount()} disabled={busy}>إلغاء الخصم المسجل</button>}
         <button onClick={()=>setDiscountDialogOpen(false)} disabled={busy}>إلغاء</button>
         <button className="primary-btn" disabled={busy || !canOpen('orders.discount') || !discountValue.trim()} onClick={() => void confirmKindDiscount()}>تأكيد الخصم والسداد</button>
       </div>

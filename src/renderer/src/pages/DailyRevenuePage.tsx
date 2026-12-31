@@ -3,6 +3,7 @@ import { ArrowRight, RefreshCw, Wallet, CreditCard, Banknote, Store, Utensils, B
 import { supabase } from '../lib/supabase'
 import { CancelOrderDialog, cancelOrderNow, currentUserId, type ActionLine } from '../lib/orderActions'
 import { describeDbError } from '../lib/dbErrors'
+import { deviceIdNow } from '../lib/deviceId'
 import { AUTO_CLOSE_DISPOSITION, autoClosePatch, autoClosePayment, blockingCloseOrders, closeBlockMessage, strandedCloseOrders } from '../lib/dayClose'
 import { normalizeAmountInput } from '../lib/numbers'
 import { formatBusinessDate, nextBusinessDate } from '../lib/businessDay'
@@ -672,7 +673,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       p_wallet_amount: wallet,
       p_cash_amount: cash,
       p_card_amount: card,
-      p_instapay_amount: instapay
+      p_instapay_amount: instapay,
+      p_device_id: deviceIdNow() || undefined
     })
     if (result.error) {
       setError('تعذر تصفية حساب الطيار: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
