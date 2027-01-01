@@ -86,7 +86,8 @@ const MIGRATIONS = ['01-shim.sql', '02-schema.sql', '03-data-inserts.sql', '04-c
   '52-discount-cap.sql',
   '53-purchases-business-day.sql',
   '54-no-cancel-with-money.sql',
-  '55-cancel-waste-definer.sql']
+  '55-cancel-waste-definer.sql',
+  '56-move-permissions.sql']
 
 // 5 محاولات بفواصل متزايدة في حدود دقيقة وربع: الشاشة بتفضل على «بنشغّل قاعدة البيانات»
 // لحد ما كل المحاولات تخلص، ومفيش أي ضغطة من الكاشير في النص.
