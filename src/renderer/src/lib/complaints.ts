@@ -61,8 +61,6 @@ export const fetchComplaints = async (
     { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_limit: limit },
     config,
   )
-  // الاحتفاظ 30 يوم متحركة: بنطلب من اللوحة تشيل أي شكوى أقدم من 30 يوم مع كل قراءة.
-  void syncRpc('purge_old_complaints', {}, config).catch(() => null)
   if (!result.ok) return emptyResult(result.message || 'تعذر تحميل الشكاوى.')
   const body = (Array.isArray(result.data) ? result.data[0] : result.data) as Record<string, unknown> | null
   if (!body || body.ok === false) return emptyResult(String(body?.error || 'تعذر تحميل الشكاوى.'))
