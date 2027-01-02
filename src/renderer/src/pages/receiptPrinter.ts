@@ -227,7 +227,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     supabase
       .from('orders')
       .select(
-        'id,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,discount,total,paid_amount,customer_name,customer_phone,customer_address,delivery_driver_id,service_enabled,tax_enabled,service_rate,tax_rate,business_day_id'
+        'id,status,invoice_number,order_number,order_type,created_at,subtotal,delivery_fee,wifi_amount,service_amount,tax_amount,discount,total,paid_amount,customer_name,customer_phone,customer_address,delivery_driver_id,service_enabled,tax_enabled,service_rate,tax_rate,business_day_id'
       )
       .eq('id', orderId)
       .single(),
@@ -336,6 +336,7 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
       customer_address: o.customer_address,
       service_enabled: o.service_enabled !== false,
       tax_enabled: o.tax_enabled !== false,
+      cancelled: o.status === 'cancelled',
     },
     items: (items.data || []).map((item) => ({
       product_name: item.product_name,

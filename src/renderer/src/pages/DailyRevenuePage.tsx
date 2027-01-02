@@ -1339,16 +1339,24 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
           <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>جزء من المشتريات اللي بتتخصم من متوقع الدرج</small></article>
         </section>
-        <div className="daily-revenue-panel-head"><h2><CreditCard size={17}/> الأصناف الملغية في يوم التشغيل</h2><small>كل أوردر ملغي بأصنافه — الإجمالي مش داخل في المبيعات</small></div>
+        <div className="daily-revenue-panel-head"><h2><CreditCard size={17}/> أصناف ملغية</h2><small>كل صنف ملغي برقم أوردره وقيمته وسببه — الإجمالي مش داخل في المبيعات</small></div>
         {cancelledRows.length ? <table className="daily-revenue-table">
-          <thead><tr><th>الأوردر</th><th>النوع</th><th>الوقت</th><th>الأصناف</th><th>القيمة</th></tr></thead>
-          <tbody>{cancelledRows.map(row => <tr key={row.id}>
-            <td>{row.label}{row.reason ? ' · ' + row.reason : ''}</td>
-            <td>{row.kind}</td>
-            <td>{row.time}</td>
-            <td>{row.items.length ? row.items.map((item, index) => <div key={index}>{item.name} × {item.qty} — {money(item.total)}</div>) : '—'}</td>
-            <td>{money(row.total)}</td>
-          </tr>)}</tbody>
+          <thead><tr><th>رقم الأوردر</th><th>الصنف</th><th>الكمية</th><th>القيمة</th><th>السبب</th></tr></thead>
+          <tbody>{cancelledRows.flatMap(row => row.items.length
+            ? row.items.map((item, index) => <tr key={row.id + '-' + index}>
+              <td>{row.label} · {row.kind} · {row.time}</td>
+              <td>{item.name}</td>
+              <td>{item.qty}</td>
+              <td>{money(item.total)}</td>
+              <td>{row.reason || '—'}</td>
+            </tr>)
+            : [<tr key={row.id}>
+              <td>{row.label} · {row.kind} · {row.time}</td>
+              <td>—</td>
+              <td>—</td>
+              <td>{money(row.total)}</td>
+              <td>{row.reason || '—'}</td>
+            </tr>])}</tbody>
         </table> : <p className="daily-revenue-empty">مفيش أصناف أو أوردرات ملغية في يوم التشغيل ده.</p>}
       </details>
       <details className="daily-revenue-more">

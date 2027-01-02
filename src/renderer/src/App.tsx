@@ -28,6 +28,7 @@ import { startMenuPush } from './lib/menuPush'
 import { startLiveSignals } from './lib/liveSignals'
 import { startOrderDetailPoll } from './lib/orderDetails'
 import { setOwnerAccountSignedIn } from './lib/ownerAccount'
+import { installRowKeyboardNav } from './lib/rowKeyboardNav'
 import MenuManagementPage from './pages/MenuManagementPage'
 import AuthPage from './pages/AuthPage'
 import PrinterManagementPage from './pages/PrinterManagementPage'
@@ -189,6 +190,9 @@ export default function App() {
   useEffect(() => {
     void (async () => { const restaurant = await readRestaurant(); if (restaurant) applyWindowTitle(restaurant.name) })()
   }, [])
+
+  // أسهم الكيبورد فوق وتحت بتتنقل بين صفوف أي جدول ظاهر في الشاشة.
+  useEffect(() => installRowKeyboardNav(), [])
 
   // شاشة التشغيل بتاعت التشغيل كله: أول ما قاعدة البيانات تبقى جاهزة ومفيش كلمة سر أول معروضة،
   // بنقول للعملية الرئيسية إن التشغيل خلص، فأي نافذة تتفتح بعد كده ما تعيدش الخطوات.

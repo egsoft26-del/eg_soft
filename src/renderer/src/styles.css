@@ -2417,3 +2417,7 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .admin-shell{height:100vh;max-height:100vh;overflow:hidden}
 .admin-shell>.admin-sidebar{min-height:0;height:100%;overflow-y:auto}
 .admin-shell>.admin-main{min-height:0;height:100%;overflow-y:auto}
+
+/* صف مختار بأسهم الكيبورد */
+tr.kbd-row-selected > td{background:#dbeafe !important}
+tr.kbd-row-selected{outline:2px solid #1478d4;outline-offset:-2px}

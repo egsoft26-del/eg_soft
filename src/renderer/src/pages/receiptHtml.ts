@@ -76,6 +76,8 @@ export type ReceiptOrder = {
   customer_name?: string | null
   customer_phone?: string | null
   customer_address?: string | null
+  /** أوردر ملغي: نفس الفاتورة بالظبط وبيتزود بس «لاغي» في أولها. */
+  cancelled?: boolean
   /** الخدمة والضريبة مفعّلة على الأوردر ولا لأ: السطر بيتطبع بس لو مفعّل وقيمته أكبر من صفر. */
   service_enabled?: boolean
   tax_enabled?: boolean
@@ -239,7 +241,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   const socialAccounts = socialHtml(settings.social_accounts)
 
   const sections: Record<string, string> = {
-    header: `<header class="head"><strong class="shop-name">${esc(settings.place_name || input.restaurantName || 'المطعم')}</strong><div class="receipt-kind">فاتورة كاشير</div>${
+    header: `<header class="head">${o.cancelled ? '<div class="receipt-cancelled">لاغي</div>' : ''}<strong class="shop-name">${esc(settings.place_name || input.restaurantName || 'المطعم')}</strong><div class="receipt-kind">فاتورة كاشير</div>${
       settings.place_number ? `<div>${esc(settings.place_number)}</div>` : ''
     }</header><div class="rule"></div>`,
     // التصميم المعتمد: صندوق الطاولة (أفتح) وجنبه صندوق رقم الطلب (تقيل)، وتحته سطر
@@ -479,6 +481,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     }
     .shop-name { text-transform: uppercase; letter-spacing: 1px; }
     .receipt-kind { font-size: 0.95em; margin-top: 2px; }
+    .receipt-cancelled { font-size: 1.5em; font-weight: 800; letter-spacing: 2px; border: 2px solid #000; padding: 3px 0; margin-bottom: 4px; }
     .ticket-boxes { display: flex; gap: 8px; margin: 8px 0 6px; }
     .ticket-boxes .box { flex: 1; border: 1px solid #000; padding: 6px 4px; text-align: center; }
     .ticket-boxes .box.heavy { border-width: 3px; }
