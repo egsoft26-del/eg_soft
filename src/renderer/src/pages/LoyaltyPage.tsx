@@ -213,54 +213,52 @@ export default function LoyaltyPage({ onBack }: Props) {
         </section>
       </div>}
 
-      {tab === 'settings' && <div className="loyalty-grid">
+      {tab === 'settings' && <div className="loyalty-settings">
+        <p className="loyalty-label loyalty-statsline">{statsLine}</p>
         <section className="loyalty-card">
-          <p className="loyalty-label">{statsLine}</p>
-          <label className="loyalty-label">أقل قيمة أوردر تاخد ختمة (جنيه)</label>
-          <input className="loyalty-input loyalty-small" value={minOrder} inputMode="decimal" onChange={e => setMinOrder(e.target.value)} />
-          <label className="loyalty-label">عدد الختمات اللي تفتح الهدية (2 إلى 20)</label>
-          <input className="loyalty-input loyalty-small" value={stampsPerCard} inputMode="numeric" onChange={e => setStampsPerCard(e.target.value)} />
-          <label className="loyalty-label">نوع الهدية</label>
-          <select className="loyalty-input" value={rewardType} onChange={e => setRewardType(e.target.value as RewardType)}>
-            <option value="freeItem">صنف مجاني</option><option value="freeOrder">طلب مجاني</option><option value="discount">خصم</option>
-          </select>
-          <label className="loyalty-label">الهدية بتغطي لحد (جنيه)</label>
-          <input className="loyalty-input loyalty-small" value={rewardCap} inputMode="decimal" onChange={e => setRewardCap(e.target.value)} />
-          <label className="loyalty-label">نص الهدية اللي الزبون بيشوفه</label>
-          <input className="loyalty-input" value={rewardLabel} onChange={e => setRewardLabel(e.target.value)} />
-          <label className="loyalty-label">أقصى عدد رسايل للكارت في اليوم (1 إلى 3)</label>
-          <input className="loyalty-input loyalty-small" value={maxMessages} inputMode="numeric" onChange={e => setMaxMessages(e.target.value)} />
-          <label className="loyalty-label">صلاحية كود الفاتورة (بالساعات، 1 إلى 720)</label>
-          <input className="loyalty-input loyalty-small" value={validHours} inputMode="numeric" onChange={e => setValidHours(e.target.value)} />
-          <label className="loyalty-label loyalty-check"><input type="checkbox" checked={receiptCodeEnabled} onChange={e => setReceiptCodeEnabled(e.target.checked)} /> طباعة كود النقاط على الفاتورة</label>
+          <h3>القواعد</h3>
+          <div className="loyalty-form-grid">
+            <label className="loyalty-field"><span>أقل قيمة أوردر تاخد ختمة (جنيه)</span><input className="loyalty-input" value={minOrder} inputMode="decimal" onChange={e => setMinOrder(e.target.value)} /></label>
+            <label className="loyalty-field"><span>عدد الختمات اللي تفتح الهدية (2 إلى 20)</span><input className="loyalty-input" value={stampsPerCard} inputMode="numeric" onChange={e => setStampsPerCard(e.target.value)} /></label>
+            <label className="loyalty-field"><span>نوع الهدية</span><select className="loyalty-input" value={rewardType} onChange={e => setRewardType(e.target.value as RewardType)}>
+              <option value="freeItem">صنف مجاني</option><option value="freeOrder">طلب مجاني</option><option value="discount">خصم</option>
+            </select></label>
+            <label className="loyalty-field"><span>الهدية بتغطي لحد (جنيه)</span><input className="loyalty-input" value={rewardCap} inputMode="decimal" onChange={e => setRewardCap(e.target.value)} /></label>
+            <label className="loyalty-field loyalty-field-wide"><span>نص الهدية اللي الزبون بيشوفه</span><input className="loyalty-input" value={rewardLabel} onChange={e => setRewardLabel(e.target.value)} /></label>
+          </div>
+        </section>
+        <section className="loyalty-card">
+          <h3>الكود والفاتورة</h3>
+          <div className="loyalty-form-grid">
+            <label className="loyalty-field"><span>صلاحية كود الفاتورة (بالساعات، 1 إلى 720)</span><input className="loyalty-input" value={validHours} inputMode="numeric" onChange={e => setValidHours(e.target.value)} /></label>
+            <label className="loyalty-field"><span>أقصى عدد رسايل للكارت في اليوم (1 إلى 3)</span><input className="loyalty-input" value={maxMessages} inputMode="numeric" onChange={e => setMaxMessages(e.target.value)} /></label>
+            <label className="loyalty-field loyalty-check"><input type="checkbox" checked={receiptCodeEnabled} onChange={e => setReceiptCodeEnabled(e.target.checked)} /> طباعة كود النقاط على الفاتورة</label>
+          </div>
+        </section>
+        <section className="loyalty-card">
+          <h3>شكل الكارت ونصوصه</h3>
+          <div className="loyalty-form-grid">
+            <label className="loyalty-field"><span>عنوان الكارت</span><input className="loyalty-input" value={cardTitle} onChange={e => setCardTitle(e.target.value)} /></label>
+            <label className="loyalty-field"><span>سطر تحت العنوان</span><input className="loyalty-input" value={cardSubtitle} onChange={e => setCardSubtitle(e.target.value)} /></label>
+            <label className="loyalty-field"><span>لون خلفية الكارت</span><div className="loyalty-color"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardBg) ? cardBg : '#ffffff'} onChange={e => setCardBg(e.target.value)} /><input className="loyalty-input" value={cardBg} onChange={e => setCardBg(e.target.value)} /></div></label>
+            <label className="loyalty-field"><span>لون الكلام</span><div className="loyalty-color"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardFg) ? cardFg : '#263244'} onChange={e => setCardFg(e.target.value)} /><input className="loyalty-input" value={cardFg} onChange={e => setCardFg(e.target.value)} /></div></label>
+            <label className="loyalty-field"><span>لون الختمات والزر</span><div className="loyalty-color"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardAccent) ? cardAccent : '#1478d4'} onChange={e => setCardAccent(e.target.value)} /><input className="loyalty-input" value={cardAccent} onChange={e => setCardAccent(e.target.value)} /></div></label>
+            <label className="loyalty-field"><span>رابط اللوجو</span><input className="loyalty-input" value={cardLogo} onChange={e => setCardLogo(e.target.value)} /></label>
+            <label className="loyalty-field"><span>نص بانر الهدية</span><input className="loyalty-input" value={rewardBanner} onChange={e => setRewardBanner(e.target.value)} /></label>
+            <label className="loyalty-field"><span>كلام صفحة الانضمام</span><input className="loyalty-input" value={joinMessage} onChange={e => setJoinMessage(e.target.value)} /></label>
+            <label className="loyalty-field"><span>عنوان ورقة QR</span><input className="loyalty-input" value={posterTitle} onChange={e => setPosterTitle(e.target.value)} /></label>
+            <label className="loyalty-field"><span>كلام ورقة QR</span><input className="loyalty-input" value={posterText} onChange={e => setPosterText(e.target.value)} /></label>
+          </div>
+        </section>
+        <section className="loyalty-card loyalty-save">
           <div className="loyalty-row">
             <button type="button" className="loyalty-btn primary" onClick={() => void saveSettings()} disabled={busy}>حفظ الإعدادات</button>
             {settingsStatus.text && <span className={settingsStatus.error ? 'loyalty-status error' : 'loyalty-status'}>{settingsStatus.text}</span>}
           </div>
-          <h3>شكل الكارت وكلامه</h3>
-          <label className="loyalty-label">عنوان الكارت</label>
-          <input className="loyalty-input" value={cardTitle} onChange={e => setCardTitle(e.target.value)} />
-          <label className="loyalty-label">سطر تحت العنوان</label>
-          <input className="loyalty-input" value={cardSubtitle} onChange={e => setCardSubtitle(e.target.value)} />
-          <label className="loyalty-label">لون خلفية الكارت</label>
-          <div className="loyalty-row"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardBg) ? cardBg : '#ffffff'} onChange={e => setCardBg(e.target.value)} /><input className="loyalty-input loyalty-small" value={cardBg} onChange={e => setCardBg(e.target.value)} /></div>
-          <label className="loyalty-label">لون الكلام</label>
-          <div className="loyalty-row"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardFg) ? cardFg : '#263244'} onChange={e => setCardFg(e.target.value)} /><input className="loyalty-input loyalty-small" value={cardFg} onChange={e => setCardFg(e.target.value)} /></div>
-          <label className="loyalty-label">لون الختمات والزر</label>
-          <div className="loyalty-row"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardAccent) ? cardAccent : '#1478d4'} onChange={e => setCardAccent(e.target.value)} /><input className="loyalty-input loyalty-small" value={cardAccent} onChange={e => setCardAccent(e.target.value)} /></div>
-          <label className="loyalty-label">رابط اللوجو</label>
-          <input className="loyalty-input" value={cardLogo} onChange={e => setCardLogo(e.target.value)} />
-          <label className="loyalty-label">نص بانر الهدية</label>
-          <input className="loyalty-input" value={rewardBanner} onChange={e => setRewardBanner(e.target.value)} />
-          <label className="loyalty-label">كلام صفحة الانضمام</label>
-          <input className="loyalty-input" value={joinMessage} onChange={e => setJoinMessage(e.target.value)} />
-          <label className="loyalty-label">عنوان ورقة QR</label>
-          <input className="loyalty-input" value={posterTitle} onChange={e => setPosterTitle(e.target.value)} />
-          <label className="loyalty-label">كلام ورقة QR</label>
-          <input className="loyalty-input" value={posterText} onChange={e => setPosterText(e.target.value)} />
           <p className="loyalty-label">تغيير الأرقام مش بيمسح الختمات اللي الزبون كسبها. القاعدة الجديدة بتمشي من الأوردر اللي بعده.</p>
         </section>
       </div>}
+
     </div>
   )
 }
