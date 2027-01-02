@@ -767,6 +767,43 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     else if (result.ok) await showMessage('تم حفظ كشف الطيار PDF بنجاح.')
   }
 
+  // إقفال أوردر مفتوح مانع للإقفال: بيتحصل نقدي زي أي سداد كاش، مش بيتلغى.
+  // الفلوس بتدخل الدرج والأوردر بيبقى مدفوع.
+  const settleBlockedAsCash = async (order: { id: string; label: string }) => {
+    if (!supabase) return ''
+    const fresh = await supabase.from('orders').select('status,total,paid_amount').eq('id', order.id).maybeSingle()
+    if (fresh.error || !fresh.data) return describeDbError(fresh.error, 'تعذر قراءة الأوردر')
+    if (fresh.data.status !== 'open') return ''
+    const due = Math.max(0, Number((Number(fresh.data.total) - Number(fresh.data.paid_amount)).toFixed(2)))
+    if (due > 0) {
+      const pay = await supabase.rpc('add_order_payment', { p_order_id: order.id, p_amount: due, p_method: 'cash', p_device_id: deviceIdNow() || undefined, p_notes: 'إقفال الأوردر نقدي من شاشة إقفال اليوم' })
+      if (pay.error) return describeDbError(pay.error, 'تعذر إقفال الأوردر')
+    }
+    return ''
+  }
+  const closeBlockedOrder = async (order: { id: string; label: string }) => {
+    if (!supabase || cancelBlockedBusy) return
+    setCancelBlockedBusy(true); setError('')
+    try {
+      const problem = await settleBlockedAsCash(order)
+      if (problem) { setError(problem); return }
+      setBlockedOrders(old => { const next = old.filter(item => item.id !== order.id); if (!next.length) setError(''); return next })
+      await load()
+    } finally { setCancelBlockedBusy(false) }
+  }
+  const closeAllBlockedOrders = async () => {
+    if (!supabase || cancelBlockedBusy) return
+    if (!await askConfirm('إقفال كل الأوردرات المفتوحة نقدي؟')) return
+    setCancelBlockedBusy(true); setError('')
+    try {
+      for (const order of blockedOrders.filter(item => !cancelRequestIds.has(item.id))) {
+        const problem = await settleBlockedAsCash(order)
+        if (problem) { setError('وقف عند ' + order.label + ': ' + problem); break }
+        setBlockedOrders(old => old.filter(item => item.id !== order.id))
+      }
+      await load()
+    } finally { setCancelBlockedBusy(false) }
+  }
   const openCancelBlocked = async (order: { id: string; label: string }) => {
     if (!supabase) return
     setCancelBlockedOrder(order); setCancelBlockedItems([]); setCancelBlockedError('')
@@ -1331,9 +1368,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         </div>}
         {blockedOrders.filter(order => !cancelRequestIds.has(order.id)).length > 0 && <div className="close-blocking-orders">
           <b>أوردرات مفتوحة مانعة الإقفال</b>
+          <div className="close-blocking-row"><span>إقفال الكل نقدي: {money(blockedOrders.filter(order => !cancelRequestIds.has(order.id)).reduce((sum, order) => sum + Number(order.total || 0), 0))} ج.م</span><button onClick={() => void closeAllBlockedOrders()} disabled={cancelBlockedBusy || !canOpen('orders.pay')}>إقفال كل الأوردرات نقدي</button></div>
           {blockedOrders.filter(order => !cancelRequestIds.has(order.id)).map(order => <div className="close-blocking-row" key={order.id}>
             <span>{order.label} · {money(order.total)} ج.م</span>
-            <button onClick={() => void openCancelBlocked(order)} disabled={cancelBlockedBusy || !canOpen('orders.cancel')}>إلغاء الأوردر</button>
+            <button onClick={() => void closeBlockedOrder(order)} disabled={cancelBlockedBusy || !canOpen('orders.pay')}>إقفال الأوردر نقدي</button>
           </div>)}
         </div>}
         {cancelBlockedOrder && <CancelOrderDialog
