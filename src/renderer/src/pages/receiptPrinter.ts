@@ -210,20 +210,20 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   // زي ما كان بيحصل قبل كده، فالمحل اللي على جهاز واحد شغال زي ما هو.
   const localPrinter = readLocalReceiptPrinter()
   const [printer, order, items, payments, branch, receiptSettings] = await Promise.all([
-    localPrinter
-      ? Promise.resolve({ data: null as { ip_address: string; port: number; paper_width: number; copies: number } | null, error: null as { message?: string; code?: string; details?: string } | null })
-      : supabase
-          .from('printers')
-          .select('ip_address,port,paper_width,copies')
-          .eq('restaurant_id', restaurant.data.id)
-          .eq('printer_type', 'cashier')
-          .eq('is_active', true)
-          // آخر طابعة اتعدّلت هي اللي تطبع: قبل كده كان بياخد الأقدم، فتغيير عنوان IP مكانش بيسري
-          // والفاتورة تفضل رايحة على العنوان القديم وتفشل.
-          .order('updated_at', { ascending: false })
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+    // طابعة الكاشير المشتركة: منها عنوان الطباعة لو الجهاز مالوش طابعة محلية، ومنها مقاس ورق
+    // الفاتورة للمحل كله (الجهاز المحلي بيستخدم نفس المقاس برضه).
+    supabase
+      .from('printers')
+      .select('ip_address,port,paper_width,copies')
+      .eq('restaurant_id', restaurant.data.id)
+      .eq('printer_type', 'cashier')
+      .eq('is_active', true)
+      // آخر طابعة اتعدّلت هي اللي تطبع: قبل كده كان بياخد الأقدم، فتغيير عنوان IP مكانش بيسري
+      // والفاتورة تفضل رايحة على العنوان القديم وتفشل.
+      .order('updated_at', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
     supabase
       .from('orders')
       .select(
@@ -249,9 +249,11 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
   // القاعدة. الإعداد المحلي على الجهاز بيحدد العنوان والمنفذ والنسخ بس — قبل كده كان
   // بيغيّر المقاس كمان، فجهاز بيطلع فاتورة بخط 15px وجهاز تاني بخط 21px على نفس الورق،
   // والطابعة بتصغّر صورة 512 نقطة لـ384 فالكلام يطلع صغير.
+  // مقاس الورق ملك المحل كله: نفس المقاس على الجهاز الرئيسي والفرعي، عشان الفاتورة تطلع
+  // متطابقة من أي جهاز. مقاس طابعة الجهاز المحلية مش بيدخل في رسم الفاتورة.
   const shopPaperWidth = Number(printer.data?.paper_width) === 58 ? 58 : 80
   const printerEndpoint = localPrinter
-    ? { ip_address: localPrinter.ip_address, port: localPrinter.port, paper_width: printer.data ? shopPaperWidth : localPrinter.paper_width, copies: localPrinter.copies }
+    ? { ip_address: localPrinter.ip_address, port: localPrinter.port, paper_width: shopPaperWidth, copies: localPrinter.copies }
     : printer.data
       ? { ip_address: printer.data.ip_address, port: printer.data.port, paper_width: shopPaperWidth, copies: Number(printer.data.copies) }
       : null

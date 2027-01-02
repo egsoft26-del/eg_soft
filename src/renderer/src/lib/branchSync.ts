@@ -1007,13 +1007,14 @@ const COMPLAINT_LINK_KEY = 'complaint_url'
 
 export const resolveComplaintUrl = async (): Promise<string> => {
   const stored = String(readSyncConfig().complaintUrl || '').trim()
-  if (/^https?:\/\//i.test(stored)) { void writeSharedLink(COMPLAINT_LINK_KEY, stored); return stored }
-  // الرابط المشترك في قاعدة البرنامج: كل الأجهزة بتقرا منه، والفرعي مالوش مفتاح رفع.
+  // الرابط المشترك في قاعدة البرنامج هو المصدر: كل الأجهزة (الرئيسي والفرعي) بتقرا منه
+  // الأول، عشان كود QR على الفاتورة يبقى واحد من أي جهاز حتى لو النسخة المحلية قديمة.
   const shared = await readSharedLink(COMPLAINT_LINK_KEY)
   if (/^https?:\/\//i.test(shared)) {
     if (shared !== stored) saveSyncConfig({ ...readSyncConfig(), complaintUrl: shared })
     return shared
   }
+  if (/^https?:\/\//i.test(stored)) { void writeSharedLink(COMPLAINT_LINK_KEY, stored); return stored }
   if (!isMainDevice()) {
     const fromMain = await fetchMenuLinkFromMain()
     if (fromMain.complaintUrl) {
