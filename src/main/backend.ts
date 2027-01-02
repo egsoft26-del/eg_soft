@@ -1149,7 +1149,13 @@ export const repairLoyaltyTables = async (): Promise<{ ok: boolean; message: str
     const source = join(backendRoot(), 'sql', '61-loyalty.sql')
     if (!existsSync(source)) return { ok: false, message: 'ملف إصلاح الولاء مش موجود في النسخة دي.' }
     const result = await psql('', source, DB.name, [])
-    if (result.code !== 0) return { ok: false, message: result.output.slice(-300) || 'الإصلاح ماحصلش.' }
+    // سجل الإصلاح بيتكتب جانب بيانات المحل، عشان نعرف بالظبط إيه اللي اتنفذ وإيه اللي فشل.
+    const logLine = new Date().toISOString() + ' exit=' + result.code + '\n' + result.output.slice(-4000) + '\n\n'
+    try { appendFileSync(join(dataRoot(), 'loyalty-repair.log'), logLine) } catch { /* السجل مش شرط */ }
+    if (result.code !== 0) {
+      const errorLine = result.output.split(/\r?\n/).find(line => /ERROR|FATAL|خطأ/i.test(line)) || result.output.slice(-300)
+      return { ok: false, message: String(errorLine || 'الإصلاح ماحصلش.').trim() }
+    }
     return { ok: true, message: 'اتعمل الإصلاح.' }
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
