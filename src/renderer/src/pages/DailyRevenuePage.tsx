@@ -21,7 +21,7 @@ import { isMainDevice } from '../lib/deviceRole'
 
 type Props = { onBack: () => void; canOpen: (permission: string) => boolean }
 type Payment = { id: string; order_id: string; payment_method: string; amount: number | string; created_at: string }
-type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string; cancel_review_status?: string | null; cancel_requested_at?: string | null; cancel_reason?: string | null; discount?: number | null }
+type Order = { id: string; order_number?: number | null; invoice_number?: number | null; customer_name?: string | null; customer_address?: string | null; order_type: string; status: string; total: number | string; paid_amount?: number | string; created_at: string; delivery_driver_id: string | null; delivery_driver_received: boolean; delivery_driver_received_at: string | null; delivery_driver_commission_amount: number | string; delivery_fee?: number | string; cancel_review_status?: string | null; cancel_requested_at?: string | null; cancel_reason?: string | null; cancelled_at?: string | null; discount?: number | null }
 type DeliveryDriver = { id: string; name: string; employee_type: string }
 type DriverSettlement = { id: string; name: string; orders: Order[]; total: number; openBalance: number; commissionTotal: number }
 type ArchivedDriverSettlement = { dayDate: string; openedAt: string; driverName: string; total: number; commissionTotal: number; orders: Array<{ order_number: number | null; received_at: string; customer_name: string | null; customer_address: string | null; total: number; commission: number; status: string }> }
@@ -110,6 +110,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   // مشتريات الفترة: خامات (بتحرّك المخزن) وغير خامات (مصروف بس). بتتحسب من الأوامر المستلمة بس.
   const [purchases, setPurchases] = useState<{ raw: number; other: number; total: number; count: number; cashOut: number }>({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 })
   const [cancelledTotal, setCancelledTotal] = useState(0)
+  // قائمة الأصناف الملغية لليوم: كل أوردر ملغي بأصنافه وقيمته، عشان الرقم يتفصّل.
+  const [cancelledRows, setCancelledRows] = useState<Array<{ id: string; label: string; kind: string; reason: string; time: string; total: number; items: Array<{ name: string; qty: number; total: number }> }>>([])
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
   const [historyDrivers, setHistoryDrivers] = useState<DeliveryDriver[]>([])
@@ -171,7 +173,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const dayIds = dayRows.length ? dayRows.map(row => row.id) : [currentDay.id]
     setRangeDays(dayRows.length ? dayRows : [{ id: currentDay.id, business_date: currentDay.business_date }])
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,discount,cancel_review_status,cancel_requested_at,cancel_reason').in('business_day_id', dayIds).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,discount,cancel_review_status,cancel_requested_at,cancel_reason,cancelled_at').in('business_day_id', dayIds).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
@@ -191,16 +193,17 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const cancelledDriverIds = receivedDriverOrders.filter(o => o.status === 'cancelled').map(o => o.id)
     // مدفوعات الأوردرات الملغية بتظهر في سطر لوحدها، عشان الفلوس اللي دخلت الدرج ما تختفيش من التقرير.
     const cancelledOrderIds = allOrders.filter(o => o.status === 'cancelled').map(o => o.id)
-    const [paymentResult, cancelledCommissionResult, cancelledPaymentResult, itemResult, productResult, categoryResult] = await Promise.all([
+    const [paymentResult, cancelledCommissionResult, cancelledPaymentResult, itemResult, cancelledItemResult, productResult, categoryResult] = await Promise.all([
       fetchInChunks<Payment>([...validIds], batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch)),
       fetchInChunks<Payment>(cancelledDriverIds, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch).eq('payment_method', 'driver_commission')),
       fetchInChunks<Payment>(cancelledOrderIds, batch => db.from('order_payments').select('id,order_id,payment_method,amount,created_at').in('order_id', batch).neq('payment_method', 'driver_commission')),
       fetchInChunks<Item>([...validIds], batch => db.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', batch)),
+      fetchInChunks<Item>([...cancelledOrderIds], batch => db.from('order_items').select('order_id,product_id,product_name,variant_name,quantity,unit_price,line_total').in('order_id', batch)),
       supabase.from('products').select('id,category_id'),
       supabase.from('menu_categories').select('id,partition_id')
     ])
-    if (paymentResult.error || cancelledCommissionResult.error || cancelledPaymentResult.error || itemResult.error || productResult.error || categoryResult.error) {
-      setError('تعذر تحميل تفاصيل المبيعات: ' + describeLoadError(paymentResult.error || cancelledCommissionResult.error || itemResult.error || productResult.error || categoryResult.error))
+    if (paymentResult.error || cancelledCommissionResult.error || cancelledPaymentResult.error || itemResult.error || cancelledItemResult.error || productResult.error || categoryResult.error) {
+      setError('تعذر تحميل تفاصيل المبيعات: ' + describeLoadError(paymentResult.error || cancelledCommissionResult.error || cancelledPaymentResult.error || itemResult.error || cancelledItemResult.error || productResult.error || categoryResult.error))
       setLoading(false); return
     }
     setOrders(validOrders)
@@ -208,6 +211,23 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setPayments([...(paymentResult.data || []), ...(cancelledCommissionResult.data || [])] as Payment[])
     setCancelledPaymentsTotal(((cancelledPaymentResult.data || []) as Payment[]).reduce((sum, row) => sum + Number(row.amount || 0), 0))
     setItems((itemResult.data || []) as Item[])
+    // الأصناف الملغية: كل أوردر ملغي ومعاه أصنافه. الأوردر الملغي بالكامل أصنافه كلها ملغية،
+    // والأوردر اللي اتقسم من إلغاء صنف أصنافه هي الأصناف الملغية نفسها.
+    const cancelledItemRows = (cancelledItemResult.data || []) as Item[]
+    const typeLabel: Record<string, string> = { dine_in: 'صالة', takeaway: 'تيك أواي', delivery: 'دليفري' }
+    setCancelledRows(allOrders.filter(o => o.status === 'cancelled').map(o => ({
+      id: o.id,
+      label: orderLabel(o),
+      kind: typeLabel[o.order_type] || o.order_type || '',
+      reason: o.cancel_reason || '',
+      time: timeOnly(o.cancelled_at || o.created_at),
+      total: Math.max(0, Number(o.total || 0)),
+      items: cancelledItemRows.filter(item => item.order_id === o.id).map(item => ({
+        name: (item.product_name || 'صنف') + (item.variant_name ? ' · ' + item.variant_name : ''),
+        qty: Number(item.quantity || 0),
+        total: Number(item.line_total || 0)
+      }))
+    })))
     setProducts((productResult.data || []) as Product[])
     setCategories((categoryResult.data || []) as Category[])
     setPartitions((partitionResult.data || []) as Partition[])
@@ -1319,6 +1339,17 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
           <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>جزء من المشتريات اللي بتتخصم من متوقع الدرج</small></article>
         </section>
+        <div className="daily-revenue-panel-head"><h2><CreditCard size={17}/> الأصناف الملغية في يوم التشغيل</h2><small>كل أوردر ملغي بأصنافه — الإجمالي مش داخل في المبيعات</small></div>
+        {cancelledRows.length ? <table className="daily-revenue-table">
+          <thead><tr><th>الأوردر</th><th>النوع</th><th>الوقت</th><th>الأصناف</th><th>القيمة</th></tr></thead>
+          <tbody>{cancelledRows.map(row => <tr key={row.id}>
+            <td>{row.label}{row.reason ? ' · ' + row.reason : ''}</td>
+            <td>{row.kind}</td>
+            <td>{row.time}</td>
+            <td>{row.items.length ? row.items.map((item, index) => <div key={index}>{item.name} × {item.qty} — {money(item.total)}</div>) : '—'}</td>
+            <td>{money(row.total)}</td>
+          </tr>)}</tbody>
+        </table> : <p className="daily-revenue-empty">مفيش أصناف أو أوردرات ملغية في يوم التشغيل ده.</p>}
       </details>
       <details className="daily-revenue-more">
         <summary>البارتشنات وخصومات الأجهزة</summary>
