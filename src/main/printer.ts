@@ -30,7 +30,7 @@ export async function sendReceiptToPrinter(args: ReceiptPrintArgs, iconPath: str
   // زي ما هي، فبتترسم وتتبعت بنفس المقاس من غير تصغير.
   const width = Number(args.layoutWidth) > 0 ? Number(args.layoutWidth) : (args.paperWidth === 58 ? 384 : 512)
   // عرض الراست: 512 نقطة لورق 80 مم و384 لورق 58 مم (أقل من عرض رأس الطباعة 576/384).
-  const targetWidth = args.paperWidth === 58 ? 384 : 512
+  const targetWidth = args.paperWidth === 58 ? 384 : 576
   // الرسم بيحصل في نافذة offscreen: Electron ما بيعرضهاش على الشاشة خالص، مش نافذة مخفية
   // ممكن تظهر لحظة. مفيش تركيز ومفيش شريط مهام ومفيش فلاش.
   const makeWindow = (contentHeight: number) => new BrowserWindow({

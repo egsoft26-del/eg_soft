@@ -164,15 +164,15 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   // فاتورتين مختلفتين: خط كبير وخط صغير. مقاس الطابعة بقى بيأثر في عرض الورقة بس،
   // مش في شكل الفاتورة.
   const is58 = false
-  const width = 512
-  const pad = Math.round((width * 4) / 80)
+  const width = 576
+  const pad = Math.round((width * 3) / 80)
 
   const paid = Number(o.paid_amount || 0)
   const total = Number(o.total || 0)
 
-  const qtyWidth = is58 ? 34 : 48
-  const unitWidth = is58 ? 62 : 88
-  const totalWidth = is58 ? 72 : 100
+  const qtyWidth = is58 ? 34 : 54
+  const unitWidth = is58 ? 62 : 100
+  const totalWidth = is58 ? 72 : 118
 
   const rows = (input.items || [])
     .map((i) => {
@@ -430,8 +430,10 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
       white-space: nowrap;
       font-family: Consolas, monospace;
       font-variant-numeric: tabular-nums;
-      font-size: 0.92em;
+      font-size: 1.22em;
+      font-weight: 700;
     }
+    td.num { font-size: 1.22em; font-weight: 700; }
     .rule {
       border-top: 1px dashed #000;
       margin: 9px 0;
@@ -445,7 +447,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     th, td {
       padding: 5px 3px;
       vertical-align: top;
-      border-bottom: 1px solid #777;
+      border-bottom: 1px solid #000;
     }
     th {
       font-size: 0.85em;
@@ -469,8 +471,8 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
       border-bottom: none;
       padding-bottom: 2px;
     }
-    .numbers-row td:first-child {
-      border-bottom: 1px solid #777;
+    .numbers-row td {
+      border-bottom: 1px solid #000;
     }
     .totals {
       width: 100%;
@@ -479,7 +481,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
       margin-top: 9px;
     }
     .grand {
-      font-size: 1.25em;
+      font-size: 1.45em;
       font-weight: bold;
       border-top: 2px solid #000;
       margin-top: 7px;
