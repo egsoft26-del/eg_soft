@@ -77,10 +77,10 @@ test('كود الـQR بيتطبع على الفاتورة مهما كان مق�
 test('فاتورة العميل بتترسم بعرض واحد، ومقاس الطابعة بيصغّر الصورة بس', () => {
   const printer = read('src/main/printer.ts')
   assert.match(printer, /const width = Number\(args\.layoutWidth\) > 0/, 'الرسم مش بياخد عرض الورقة من اللي بنى الورقة')
-  assert.match(printer, /const targetWidth = args\.paperWidth === 58 \? 384 : 512/, 'مفيش تصغير لعرض ورق 58 مم')
+  assert.match(printer, /const targetWidth = args\.paperWidth === 58 \? 384 : 576/, 'مفيش تصغير لعرض ورق 58 مم')
   assert.match(printer, /resize\(\{ width: targetWidth/, 'الصورة مش بتتصغّر لعرض الطابعة')
   const receipt = read('src/renderer/src/pages/receiptPrinter.ts')
-  assert.match(receipt, /layoutWidth: 512/, 'فاتورة العميل مش بتترسم بعرض 80 مم على كل الأجهزة')
+  assert.match(receipt, /layoutWidth: 576/, 'فاتورة العميل مش بتترسم بعرض رأس الطباعة 576 نقطة على كل الأجهزة')
   const index = read('src/main/index.ts')
   assert.match(index, /layoutWidth: args\.layoutWidth/, 'عرض الرسم مابيوصلش لطابور الطباعة')
 })
