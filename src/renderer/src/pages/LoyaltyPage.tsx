@@ -75,7 +75,11 @@ export default function LoyaltyPage({ onBack }: Props) {
       setCardLogo(nextSettings.card_logo_url); setRewardBanner(nextSettings.reward_banner_text)
       setJoinMessage(nextSettings.join_message); setPosterTitle(nextSettings.qr_poster_title); setPosterText(nextSettings.qr_poster_text)
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : String(error)
+      // الجداول لسه ما اتعملتش: نقولها بصراحة بدل رسالة قاعدة بيانات مبهمة.
+      setLoadError(/loyalty_settings|loyalty_members|does not exist|42P01|schema cache/i.test(message)
+        ? 'جداول كارت الولاء لسه ما اتعملتش على قاعدة البيانات. شغّل ملف loyalty-local.sql مرة واحدة، وبعدين اضغط تحديث.'
+        : message)
     } finally { setLoading(false) }
   }, [])
 
