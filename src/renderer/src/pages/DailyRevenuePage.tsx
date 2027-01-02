@@ -109,6 +109,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [historySearched, setHistorySearched] = useState(false)
   // مشتريات الفترة: خامات (بتحرّك المخزن) وغير خامات (مصروف بس). بتتحسب من الأوامر المستلمة بس.
   const [purchases, setPurchases] = useState<{ raw: number; other: number; total: number; count: number; cashOut: number }>({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 })
+  const [cancelledTotal, setCancelledTotal] = useState(0)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
   const [historyDrivers, setHistoryDrivers] = useState<DeliveryDriver[]>([])
@@ -179,6 +180,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     }
     const allOrders = (orderResult.data || []) as Order[]
     const validOrders = allOrders.filter(o => o.status !== 'cancelled')
+    // إجمالي الملغي لليوم: مجموع الأوردرات والأصناف الملغية، بره رقم المبيعات.
+    setCancelledTotal(Number(allOrders.filter(o => o.status === 'cancelled').reduce((sum, o) => sum + Math.max(0, Number(o.total || 0)), 0).toFixed(2)))
     const receivedDriverOrders = allOrders.filter(o => o.order_type === 'delivery' && o.delivery_driver_received && o.delivery_driver_id)
     const driverIds = [...new Set(receivedDriverOrders.map(o => o.delivery_driver_id as string))]
     const driverResult = driverIds.length ? await supabase.from('employees').select('id,name,employee_type').in('id', driverIds) : { data: [], error: null }
@@ -1308,6 +1311,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <summary>خصومات وعمولات ومشتريات</summary>
         <section className="daily-revenue-cards">
           <article><span><CreditCard size={18}/> إجمالي الخصومات على الفواتير</span><b>{money(report.totals.discounts)}</b><small>مجموع خصم كل فاتورة في يوم التشغيل ده</small></article>
+          <article><span><CreditCard size={18}/> إجمالي الملغي</span><b>{money(cancelledTotal)}</b><small>مجموع الأصناف والأوردرات الملغية في يوم التشغيل ده، مش داخل في المبيعات</small></article>
           <article><span><Bike size={18}/> عمولات الدليفري المخصومة</span><b>{money(report.salesCommission)}</b><small>اتخصمت من المبيعات وقت التسليم للطيار</small></article>
           <article><span><Bike size={18}/> لسه على الطيارين</span><b>{money(deliveryCommissionTotal)}</b><small>عمولات أوردرات لسه ما اتصفّتش</small></article>
           <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>

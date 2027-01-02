@@ -85,6 +85,10 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
   if (!supabase) return { error: 'قاعدة البيانات غير متصلة' }
   const orderState = await readOpenOrder(orderId)
   if (orderState.error) return { error: orderState.error }
+  // الأصناف اللي بتتشال من أوردر لسه فيه أصناف تانية بتتقسم على أوردر مستقل ملغي،
+  // عشان يبان إن فيه حاجة اتلغت. لو الأوردر كله بيتلغي، مش محتاجين أوردر جديد.
+  const sourceRow = await supabase.from('orders').select('*').eq('id', orderId).maybeSingle()
+  const removedLines: Array<{ line: QueuedLine['line']; quantity: number }> = []
   for (const row of rows) {
     // سطور الواي فاي مالهاش كمية يدوية: بتتقفل مع الجلسة، وحذفها هنا هيرجّعها التايمر تاني.
     if (row.line.wifi_session_id) return { error: wifiLineLockMessage }
@@ -105,6 +109,7 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
       releasedLines.add(key)
     }
     const remaining = Number((currentQuantity - quantity).toFixed(3))
+    removedLines.push({ line: row.line, quantity })
     const result = remaining === 0
       ? await supabase.from('order_items').delete().eq('id', row.line.id)
       : await supabase.from('order_items').update({
@@ -114,6 +119,30 @@ export async function deleteOrderLines(orderId: string, rows: QueuedLine[]): Pro
           tax_amount: Number((remaining * row.line.unit_price * Number(row.line.tax_rate || 0) / 100).toFixed(2))
         }).eq('id', row.line.id)
     if (result.error) return { error: describeDbError(result.error, 'تعذر تعديل أصناف الأوردر.') }
+  }
+  // بعد الحذف: لو الأوردر لسه فيه أصناف، الأصناف المحذوفة بتتحفظ في أوردر ملغي مستقل.
+  const leftItems = await supabase.from('order_items').select('id').eq('order_id', orderId).limit(1)
+  if (!leftItems.error && (leftItems.data || []).length > 0 && removedLines.length && sourceRow.data) {
+    const src = sourceRow.data as Record<string, unknown>
+    const linesTotal = Number(removedLines.reduce((sum, item) => sum + Number(item.line.unit_price || 0) * item.quantity, 0).toFixed(2))
+    const now = new Date().toISOString()
+    const split = await supabase.from('orders').insert({
+      restaurant_id: src.restaurant_id, branch_id: src.branch_id, business_day_id: src.business_day_id,
+      order_type: src.order_type, status: 'cancelled', device_id: src.device_id,
+      table_id: src.table_id, customer_name: src.customer_name, customer_phone: src.customer_phone, customer_address: src.customer_address,
+      subtotal: linesTotal, total: linesTotal, paid_amount: 0, discount: 0, service_amount: 0, tax_amount: 0, delivery_fee: 0,
+      cancel_reason: 'أصناف ملغية من أوردر SH' + String(src.invoice_number ?? ''), cancelled_at: now, updated_at: now
+    }).select('id').single()
+    if (!split.error && split.data?.id) {
+      const copied = removedLines.map((item, index) => ({
+        order_id: split.data.id, product_id: item.line.product_id, variant_id: item.line.variant_id || null,
+        product_name: item.line.product_name, variant_name: item.line.variant_name || null,
+        quantity: item.quantity, unit_price: Number(item.line.unit_price || 0),
+        line_total: Number((Number(item.line.unit_price || 0) * item.quantity).toFixed(2)),
+        notes: item.line.notes || null, sort_order: index
+      }))
+      await supabase.from('order_items').insert(copied)
+    }
   }
   const outcome = await recalcOrderTotals(orderId)
   if (!outcome.error) clearReleased(orderId)
