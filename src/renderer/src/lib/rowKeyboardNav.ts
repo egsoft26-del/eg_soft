@@ -66,9 +66,12 @@ export const installRowKeyboardNav = () => {
       return
     }
     event.preventDefault()
+    const previous = index
     if (index < 0) index = event.key === 'ArrowDown' ? 0 : rows.length - 1
     else index = Math.max(0, Math.min(rows.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
     selectRow(rows[index])
+    // الصف المختار بيتفتح على طول زي الكليك عليه: تفاصيل الأوردر في الشاشة تتحدث مع حركة السهم.
+    if (index !== previous) rows[index].click()
   }
 
   document.addEventListener('pointerdown', onPointer, true)
