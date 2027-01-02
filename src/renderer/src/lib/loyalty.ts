@@ -94,15 +94,16 @@ const fail = (error: { message?: string } | null, what: string): string => error
 export const normalizeSettings = (row: Record<string, unknown> | null | undefined): LoyaltySettings => {
   const r = row || {}
   const type = String(r.reward_type ?? 'freeItem')
+  const numOr = (value: unknown, fallback: number) => { const n = Number(value); return Number.isFinite(n) ? n : fallback }
   return {
     id: 1,
-    min_order_egp: Math.max(0, Number(r.min_order_egp ?? DEFAULT_SETTINGS.min_order_egp)),
-    stamps_per_card: clamp(Math.round(Number(r.stamps_per_card ?? DEFAULT_SETTINGS.stamps_per_card)), 2, 20),
+    min_order_egp: Math.max(0, numOr(r.min_order_egp, DEFAULT_SETTINGS.min_order_egp)),
+    stamps_per_card: clamp(Math.round(numOr(r.stamps_per_card, DEFAULT_SETTINGS.stamps_per_card)), 2, 20),
     reward_type: (type === 'freeOrder' || type === 'discount' ? type : 'freeItem') as RewardType,
-    reward_cap_egp: Math.max(0, Number(r.reward_cap_egp ?? DEFAULT_SETTINGS.reward_cap_egp)),
+    reward_cap_egp: Math.max(0, numOr(r.reward_cap_egp, DEFAULT_SETTINGS.reward_cap_egp)),
     reward_label: (r.reward_label as string | null) ?? null,
-    max_messages_per_day: clamp(Math.round(Number(r.max_messages_per_day ?? DEFAULT_SETTINGS.max_messages_per_day)), 1, 3),
-    claim_code_valid_hours: clamp(Math.round(Number(r.claim_code_valid_hours ?? DEFAULT_SETTINGS.claim_code_valid_hours)), 1, 720),
+    max_messages_per_day: clamp(Math.round(numOr(r.max_messages_per_day, DEFAULT_SETTINGS.max_messages_per_day)), 1, 3),
+    claim_code_valid_hours: clamp(Math.round(numOr(r.claim_code_valid_hours, DEFAULT_SETTINGS.claim_code_valid_hours)), 1, 720),
     receipt_code_enabled: r.receipt_code_enabled !== false,
     card_title: text(r.card_title, DEFAULT_SETTINGS.card_title),
     card_subtitle: text(r.card_subtitle, DEFAULT_SETTINGS.card_subtitle),
@@ -126,9 +127,14 @@ const MEMBER_COLS = 'id,code,name,stamps,total_spend,visits,reward_pending,redem
 
 export const loadSettings = async (): Promise<LoyaltySettings> => {
   if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
-  const result = await supabase.from('loyalty_settings').select(SETTINGS_COLS).eq('id', 1).maybeSingle()
-  if (result.error) throw new Error(fail(result.error, 'تعذر قراءة إعدادات الولاء'))
-  return normalizeSettings(result.data as Record<string, unknown> | null)
+  // limit(1) بدل maybeSingle: لو الصف اتكرر لأي سبب القراءة تفضل شغالة بدل ما ترمي خطأ.
+  const result = await supabase.from('loyalty_settings').select(SETTINGS_COLS).eq('id', 1).order('id').limit(1)
+  if (result.error) {
+    console.error('[loyalty] loadSettings', JSON.stringify(result.error))
+    throw new Error(fail(result.error, 'تعذر قراءة إعدادات الولاء'))
+  }
+  const row = ((result.data || []) as Record<string, unknown>[])[0]
+  return normalizeSettings(row)
 }
 
 export const rewardText = (settings: LoyaltySettings): string => {
@@ -148,7 +154,10 @@ export const updateSettings = async (next: Partial<LoyaltySettings>): Promise<Lo
     reward_label: next.reward_label !== undefined ? trim(next.reward_label, 120) : current.reward_label,
   })
   const written = await supabase.from('loyalty_settings').upsert({ ...merged, id: 1, updated_at: new Date().toISOString() }, { onConflict: 'id' })
-  if (written.error) throw new Error(fail(written.error, 'تعذر حفظ إعدادات الولاء'))
+  if (written.error) {
+    console.error('[loyalty] saveSettings', JSON.stringify(written.error))
+    throw new Error(fail(written.error, 'تعذر حفظ إعدادات الولاء'))
+  }
   await enqueue('settings', '1', { ...merged, updated_at: new Date().toISOString() })
   return merged
 }
