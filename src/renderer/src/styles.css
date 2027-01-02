@@ -2386,3 +2386,16 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .menu-contacts-inline input{height:26px;width:96px;border:1px solid #e3e9f0;border-radius:6px;padding:0 6px;font:inherit;font-size:10px;min-width:0}
 .menu-contacts-inline button{height:26px;background:#1478d4;color:#fff;border-radius:6px;padding:0 8px;font-size:10px}
 .menu-contacts-inline button:disabled{opacity:.5}
+
+/* شريط إضافة وحدة جديدة جوه سطر عنوان خامات الوصفة، وحفظ الوصفة ثابت تحت */
+.menu-recipe-head-actions{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.menu-recipe-new-unit{display:inline-flex;align-items:center;gap:6px;margin:0}
+.menu-recipe-new-unit input{height:30px;width:150px;border:1px solid #e3e9f0;border-radius:7px;padding:0 8px;font-size:11px}
+.menu-recipe-new-unit button{height:30px;background:#1478d4;color:#fff;border-radius:7px;padding:0 10px;font-size:11px}
+.menu-recipe-page-editor .menu-form-actions{position:sticky;bottom:0;background:#fff;padding-top:8px;z-index:2}
+
+/* سطر خامة الوصفة: كل خانة في عمودها، والملاحظة ما تغطيش اسم الخامة */
+.menu-recipe-line{grid-template-columns:minmax(220px,1.6fr) minmax(90px,.7fr) 70px minmax(140px,1fr) 30px;gap:8px}
+.menu-recipe-line>*{min-width:0;box-sizing:border-box}
+.menu-recipe-line input,.menu-recipe-line select{width:100%}
+.menu-recipe-page-editor{overflow-y:auto;max-height:100%}

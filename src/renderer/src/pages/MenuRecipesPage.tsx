@@ -103,7 +103,7 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
     {availableVariants.length>0&&<div className="menu-field"><label>اختيار المنتج (اختياري)</label><select value={variantId} onChange={e=>setVariantId(e.target.value)}><option value="">وصفة المنتج الأساسية</option>{availableVariants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></div>}
     <div className="menu-field"><label>اسم الوصفة</label><input value={recipeName} onChange={e=>setRecipeName(e.target.value)} placeholder="اختياري — اسم المنتج تلقائياً"/></div>
    </div>
-   <div className="menu-recipe-lines-head"><b>خامات الوصفة</b><button onClick={()=>setLines(x=>[...x,blank()])}><Plus size={14}/> إضافة خامة</button></div>
+   <div className="menu-recipe-lines-head"><b>خامات الوصفة</b><span className="menu-recipe-head-actions"><div className="menu-recipe-new-unit"><input value={newUnit} onChange={e=>setNewUnit(e.target.value)} placeholder="وحدة جديدة (مثال: بورشن)"/><button type="button" onClick={()=>void addUnit(newUnit).then(r=>{ if(r.ok) setNewUnit(''); else setError(r.message||'') })}>إضافة وحدة</button></div><button onClick={()=>setLines(x=>[...x,blank()])}><Plus size={14}/> إضافة خامة</button></span></div>
    {lines.map((l,i)=><div className="menu-recipe-line" key={i}>
     <select value={l.inventory_item_id} onChange={e=>{const material=materials.find(m=>m.id===e.target.value);setLines(x=>x.map((v,n)=>n===i?{...v,inventory_item_id:e.target.value,unit:v.unit||'جرام'}:v))}}><option value="">اختر خامة من المخزن</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name} — {m.base_unit}</option>)}</select>
     <select aria-label="وحدة استخدام الخامة في الوصفة" value={l.unit} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,unit:e.target.value}:v))}>{unitList.map(u=><option key={u} value={u}>{u}</option>)}</select>
@@ -111,7 +111,6 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
     <input value={l.notes} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,notes:e.target.value}:v))} placeholder="ملاحظة (اختياري)"/>
     <button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))} disabled={lines.length===1}><Trash2 size={14}/></button>
    </div>)}
-   <div className="menu-recipe-new-unit"><input value={newUnit} onChange={e=>setNewUnit(e.target.value)} placeholder="وحدة جديدة (مثال: بورشن)"/><button type="button" onClick={()=>void addUnit(newUnit).then(r=>{ if(r.ok) setNewUnit(''); else setError(r.message||'') })}>إضافة وحدة</button></div>
    {!materials.length&&<div className="menu-alert">مفيش خامات متاحة للوصفات. ضيف الخامة من المخزن وعلّم عليها «تستخدم في الوصفات»، أو ضيفها من تاب خامات المنيو.</div>}
    <div className="menu-form-actions"><button className="menu-cancel" onClick={reset}>تفريغ</button><button className="menu-save" onClick={()=>void save()} disabled={busy||!canOpen('menu.recipes.manage')||!productId||!materials.length}>{busy?'جاري الحفظ...':editing?'حفظ التعديلات':'حفظ الوصفة'}</button></div>
   </section>
