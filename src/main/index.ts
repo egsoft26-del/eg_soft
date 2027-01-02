@@ -4,7 +4,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady, repairLoyaltyTables } from './backend'
+import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady, repairLoyaltyTables, startPostgrestWatchdog } from './backend'
 import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, saveRemoteBackup, setBackupFolder } from './backup'
 import { runCloseFlow } from './closeBackup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
@@ -916,7 +916,7 @@ app.whenReady().then(async () => {
   writeDeviceRoleMarker(dataRootChoice.root, readBackendConfig().managed ? 'main' : 'sub')
   // لو الجهاز ده بيدير قاعدة البيانات بنفسه، بنشغّلها قبل ما النافذة تفتح.
   if (readBackendConfig().managed) {
-    void startBackend().then(() => { void cleanupPreviewDatabases() })
+    void startBackend().then(() => { void cleanupPreviewDatabases(); startPostgrestWatchdog() })
     // جدار الحماية: قاعدة دخول على الشبكة المحلية عشان الأجهزة الفرعية توصل للمنفذ 8000.
     // مرة واحدة في كل تشغيل، ولو القاعدة موجودة مفيش أي طلب صلاحية ولا رسالة.
     void applyFirewallRules(true)

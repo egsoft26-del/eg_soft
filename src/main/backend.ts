@@ -48,6 +48,8 @@ export type BackendState = { phase: BackendPhase; step: string; progress: number
   // شاشة التشغيل خلصت في التشغيل ده: أول نافذة بتخلصها بتعلّم التشغيل كله، فالنوافذ اللي
   // تتفتح بعدها ما بتعيدش خطوات التشغيل ولا تطلب كلمة سر المالك تاني (launchGate.ts).
   startupGateDone?: boolean
+  // حالة حارس خدمة الاتصال: شغالة ولا وقعت وبتتصلح
+  postgrestWatch?: string
   // عنوان الشبكة اللي الأجهزة الفرعية بتوصل منه، وحالته: بيتحسب بعد كل تشغيل وعشان شاشة الجهاز تعرضه.
   lanUrl?: string; lanReachable?: boolean; firewall?: string; firewallAllowed?: boolean; gatewayMode?: string; hostname?: string; shopId?: string; addressUrl?: string; addressFallback?: string }
 
@@ -1146,6 +1148,11 @@ export const replaceDatabaseFromDump = async (file: string): Promise<{ ok: boole
 // زر «إصلاح» في تاب كارت الولاء: بيعيد تشغيل ملف إصلاح جداول الولاء على قاعدة الجهاز.
 export const repairLoyaltyTables = async (): Promise<{ ok: boolean; message: string }> => {
   try {
+    // لو خدمة الاتصال وقعت، بنشغّلها الأول قبل الإصلاح.
+    if (!await portOpen(PORTS.postgrest)) {
+      startDaemon('postgrest', join(backendRoot(), 'bin', 'postgrest.exe'), [join(dataRoot(), 'postgrest.conf')])
+      await waitForPort(PORTS.postgrest, 20000)
+    }
     const source = join(backendRoot(), 'sql', '61-loyalty.sql')
     if (!existsSync(source)) return { ok: false, message: 'ملف إصلاح الولاء مش موجود في النسخة دي.' }
     const result = await psql('', source, DB.name, [])
@@ -1160,6 +1167,29 @@ export const repairLoyaltyTables = async (): Promise<{ ok: boolean; message: str
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
   }
+}
+
+// حارس خدمة الاتصال (PostgREST): لو الخدمة وقعت بعد التشغيل، البوابة بترجع خطأ «تعذر الوصول
+// لخدمة قاعدة البيانات». الحارس بيشوف المنفذ كل نص دقيقة ويشغّلها تاني لو وقعت.
+let postgrestWatch: ReturnType<typeof setInterval> | null = null
+export const startPostgrestWatchdog = () => {
+  if (postgrestWatch) return
+  postgrestWatch = setInterval(() => {
+    void (async () => {
+      if (state.phase !== 'ready') return
+      if (await portOpen(PORTS.postgrest)) return
+      log('postgrest stopped answering, starting it again')
+      try {
+        startDaemon('postgrest', join(backendRoot(), 'bin', 'postgrest.exe'), [join(dataRoot(), 'postgrest.conf')])
+        const back = await waitForPort(PORTS.postgrest, 20000)
+        log(back ? 'postgrest is back on ' + PORTS.postgrest : 'postgrest did not come back: ' + daemonTail('postgrest'))
+        setState({ postgrestWatch: back ? 'back' : 'down' })
+      } catch (error) {
+        log('postgrest watchdog failed: ' + errorMessage(error))
+      }
+    })()
+  }, 30000)
+  postgrestWatch.unref?.()
 }
 
 export const verifyDatabaseReady = async (): Promise<{ ok: boolean; message: string }> => {
