@@ -322,6 +322,14 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
             <button className="menu-side-select" onClick={() => setActiveCategory(c.id)}><Tags size={14}/><span>{c.name}</span></button>
             <button title="تعديل" onClick={() => editCategory(c)} disabled={!canOpen('menu.categories.manage')}><Pencil size={13}/></button><button title="حذف" onClick={() => void deleteCategory(c)} disabled={!canOpen('menu.categories.manage')}><Trash2 size={13}/></button>
           </div>)}
+          {/* أقسام محفوظة في بارتشنات تانية: بتظهر هنا كمان عشان أي قسم محفوظ يكون ظاهر ومتاح للتعديل أو الحذف */}
+          {categories.filter(c => c.partition_id !== activePartition).length > 0 && <div className="menu-side-other">
+            <div className="menu-side-heading"><span>أقسام في بارتشنات تانية</span></div>
+            {categories.filter(c => c.partition_id !== activePartition).map(c => <div key={c.id} data-category-id={c.id} className="menu-side-item">
+              <button className="menu-side-select" onClick={() => { setActivePartition(c.partition_id); setActiveCategory(c.id) }}><Tags size={14}/><span>{c.name} <small>({partitions.find(p => p.id === c.partition_id)?.name || '—'})</small></span></button>
+              <button title="تعديل" onClick={() => editCategory(c)} disabled={!canOpen('menu.categories.manage')}><Pencil size={13}/></button><button title="حذف" onClick={() => void deleteCategory(c)} disabled={!canOpen('menu.categories.manage')}><Trash2 size={13}/></button>
+            </div>)}
+          </div>}
           {categoryEditorOpen ? <div className="menu-inline-editor">
             <input value={categoryName} onChange={e => setCategoryName(e.target.value)} placeholder="اسم القسم"/>
             <select value={categoryPartition} onChange={e => setCategoryPartition(e.target.value)}><option value="">اختر البارتشن</option>{partitions.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>

@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { normalizeAmountInput } from '../lib/numbers'
 import { askConfirm } from '../lib/dialogs'
+import { addUnit, useUnits } from '../lib/units'
 
 type Product={id:string;name:string;category_id:string;is_active:boolean}
 type Variant={id:string;product_id:string;name:string;is_active:boolean}
@@ -11,7 +12,10 @@ type Material={id:string;name:string;base_unit:string;is_active:boolean}
 type Recipe={id:string;name:string|null;product_id:string;variant_id:string|null;is_active:boolean}
 type RecipeItem={id:string;recipe_id:string;inventory_item_id:string;quantity:number;unit:string;notes:string|null;sort_order:number}
 type Line={inventory_item_id:string;quantity:string;unit:string;notes:string}
-const units=['كيلو','جرام','لتر','مل','قطعة','عبوة','كرتونة','علبة','زجاجة','كيس','ربطة','صندوق']
+// الوحدات الأساسية للتحويل ثابتة (كيلو<->جرام، لتر<->مل)، ووحدات الخامات اللي المستخدم
+// ضافها بنفسه (كيس، علبة، بورشن...) بتظهر معاها في اختيار وحدة الوصفة.
+const baseUnits=['كيلو','جرام','لتر','مل','قطعة','عبوة','كرتونة','علبة','زجاجة','كيس','ربطة','صندوق']
+
 const blank=():Line=>({inventory_item_id:'',quantity:'',unit:'جرام',notes:''})
 
 export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: string) => boolean }){
@@ -28,6 +32,8 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
  const [recipeName,setRecipeName]=useState('')
  const [lines,setLines]=useState<Line[]>([blank()])
  const [search,setSearch]=useState('')
+ const unitList=useUnits()
+ const [newUnit,setNewUnit]=useState('')
  const [busy,setBusy]=useState(false)
  const [error,setError]=useState('')
  const [notice,setNotice]=useState('')
@@ -100,11 +106,12 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
    <div className="menu-recipe-lines-head"><b>خامات الوصفة</b><button onClick={()=>setLines(x=>[...x,blank()])}><Plus size={14}/> إضافة خامة</button></div>
    {lines.map((l,i)=><div className="menu-recipe-line" key={i}>
     <select value={l.inventory_item_id} onChange={e=>{const material=materials.find(m=>m.id===e.target.value);setLines(x=>x.map((v,n)=>n===i?{...v,inventory_item_id:e.target.value,unit:material?.base_unit||v.unit}:v))}}><option value="">اختر خامة من المخزن</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name} — {m.base_unit}</option>)}</select>
-    <select aria-label="وحدة استخدام الخامة في الوصفة" value={l.unit} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,unit:e.target.value}:v))}>{units.map(u=><option key={u} value={u}>{u}</option>)}</select>
+    <select aria-label="وحدة استخدام الخامة في الوصفة" value={l.unit} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,unit:e.target.value}:v))}>{unitList.map(u=><option key={u} value={u}>{u}</option>)}</select>
     <input type="text" inputMode="decimal" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:normalizeAmountInput(e.target.value)}:v))} placeholder="الكمية"/>
     <input value={l.notes} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,notes:e.target.value}:v))} placeholder="ملاحظة (اختياري)"/>
     <button onClick={()=>setLines(x=>x.filter((_,n)=>n!==i))} disabled={lines.length===1}><Trash2 size={14}/></button>
    </div>)}
+   <div className="menu-recipe-new-unit"><input value={newUnit} onChange={e=>setNewUnit(e.target.value)} placeholder="وحدة جديدة (مثال: بورشن)"/><button type="button" onClick={()=>void addUnit(newUnit).then(r=>{ if(r.ok) setNewUnit(''); else setError(r.message||'') })}>إضافة وحدة</button></div>
    {!materials.length&&<div className="menu-alert">مفيش خامات متاحة للوصفات. ضيف الخامة من المخزن وعلّم عليها «تستخدم في الوصفات»، أو ضيفها من تاب خامات المنيو.</div>}
    <div className="menu-form-actions"><button className="menu-cancel" onClick={reset}>تفريغ</button><button className="menu-save" onClick={()=>void save()} disabled={busy||!canOpen('menu.recipes.manage')||!productId||!materials.length}>{busy?'جاري الحفظ...':editing?'حفظ التعديلات':'حفظ الوصفة'}</button></div>
   </section>

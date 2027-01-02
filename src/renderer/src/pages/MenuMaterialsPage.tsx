@@ -4,10 +4,11 @@ import { Plus, Pencil, Trash2, RefreshCw, X, Printer } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
 import { askConfirm } from '../lib/dialogs'
+import { addUnit, useUnits } from '../lib/units'
 
 type Material = { id: string; name: string; base_unit: string; is_active: boolean; used_in_recipes: boolean }
 type MergeLog = { id: string; merged_name: string; kept_name: string; recipe_lines: number; created_at: string }
-const units=['كيلو','جرام','لتر','مل','قطعة','عبوة','كرتونة','علبة','زجاجة','كيس','ربطة','صندوق']
+
 
 // خامات المنيو مابقتش قايمة تانية: دي نفس خامات المخزن، بس اللي معلّم عليها
 // «تستخدم في الوصفات». أي خامة تتضاف من هنا بتتضاف في المخزن برصيد صفر
@@ -18,6 +19,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const [merges,setMerges]=useState<MergeLog[]>([])
   const [search,setSearch]=useState('')
   const [name,setName]=useState('')
+  const units=useUnits()
   const [unit,setUnit]=useState('جرام')
   const [customUnit,setCustomUnit]=useState('')
   const [editing,setEditing]=useState<string|null>(null)
@@ -78,6 +80,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
   const save=async()=>{
     if(!supabase||!name.trim())return
     const selectedUnit=(unit==='custom'?customUnit:unit).trim()
+    if (selectedUnit && !units.includes(selectedUnit)) await addUnit(selectedUnit)
     if(!selectedUnit){setError('اختار وحدة القياس أو اكتب وحدة جديدة.');return}
     const cleanName=name.trim()
     const clash=inventoryNames.find(x=>x.id!==editing&&x.name.trim().toLowerCase()===cleanName.toLowerCase())

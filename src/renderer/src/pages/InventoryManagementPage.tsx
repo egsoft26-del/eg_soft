@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { loadUnits } from '../lib/units'
 import { formatDateValue, formatDateTimeValue } from '../lib/businessDay'
 import { ArrowRight, Plus, Pencil, Power, Search, Printer, Package, ClipboardList, RefreshCw, X, Trash2, CheckCircle2, Eye, ChefHat, Wallet } from 'lucide-react'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
@@ -249,6 +250,7 @@ export default function InventoryManagementPage({ onBack, canOpen }: Props) {
       else setError('تعذر إضافة وحدة القياس: ' + describeDbError(result.error, 'تعذر تنفيذ العملية'))
     } else {
       setUnits(current => [...current, result.data].sort((a, b) => a.name.localeCompare(b.name, 'ar')))
+      void loadUnits()
       setItemUnit(result.data.name)
       setNewUnitName('')
       setNewUnitOpen(false)
