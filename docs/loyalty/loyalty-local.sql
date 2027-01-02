@@ -17,12 +17,33 @@ create table if not exists public.loyalty_settings (
   max_messages_per_day    integer not null default 3,
   claim_code_valid_hours  integer not null default 72,
   receipt_code_enabled    boolean not null default true,
+  -- شكل الكارت وكلامه: بيتعدل من تاب «كارت الولاء» > الإعدادات، مش محتاج بناء جديد
+  card_title              text not null default 'كارت الولاء',
+  card_subtitle           text not null default 'ختمة على كل أوردر، والهدية لما الكارت يكمل',
+  card_bg_color           text not null default '#ffffff',
+  card_fg_color           text not null default '#263244',
+  card_accent_color       text not null default '#1478d4',
+  card_logo_url           text not null default '',
+  reward_banner_text      text not null default 'عندك هدية',
+  join_message            text not null default 'اعمل كارت الولاء وخد ختمة على كل أوردر',
+  qr_poster_title         text not null default 'كارت الولاء',
+  qr_poster_text          text not null default 'امسح الكود واعمل كارتك',
   updated_at              timestamp with time zone not null default now(),
   constraint loyalty_settings_single_row check (id = 1)
 );
 insert into public.loyalty_settings (id) values (1) on conflict (id) do nothing;
 alter table public.loyalty_settings add column if not exists receipt_code_enabled boolean not null default true;
 alter table public.loyalty_settings add column if not exists claim_code_valid_hours integer not null default 72;
+alter table public.loyalty_settings add column if not exists card_title text not null default 'كارت الولاء';
+alter table public.loyalty_settings add column if not exists card_subtitle text not null default 'ختمة على كل أوردر، والهدية لما الكارت يكمل';
+alter table public.loyalty_settings add column if not exists card_bg_color text not null default '#ffffff';
+alter table public.loyalty_settings add column if not exists card_fg_color text not null default '#263244';
+alter table public.loyalty_settings add column if not exists card_accent_color text not null default '#1478d4';
+alter table public.loyalty_settings add column if not exists card_logo_url text not null default '';
+alter table public.loyalty_settings add column if not exists reward_banner_text text not null default 'عندك هدية';
+alter table public.loyalty_settings add column if not exists join_message text not null default 'اعمل كارت الولاء وخد ختمة على كل أوردر';
+alter table public.loyalty_settings add column if not exists qr_poster_title text not null default 'كارت الولاء';
+alter table public.loyalty_settings add column if not exists qr_poster_text text not null default 'امسح الكود واعمل كارتك';
 
 create table if not exists public.loyalty_claim_codes (
   code                 varchar(8) primary key,

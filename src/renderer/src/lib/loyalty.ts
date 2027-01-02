@@ -21,6 +21,17 @@ export type LoyaltySettings = {
   max_messages_per_day: number
   claim_code_valid_hours: number
   receipt_code_enabled: boolean
+  // شكل الكارت وكلامه — كله من الإعدادات ومتخزن في قاعدة البيانات
+  card_title: string
+  card_subtitle: string
+  card_bg_color: string
+  card_fg_color: string
+  card_accent_color: string
+  card_logo_url: string
+  reward_banner_text: string
+  join_message: string
+  qr_poster_title: string
+  qr_poster_text: string
 }
 
 export type LoyaltyMember = {
@@ -51,7 +62,11 @@ export type ClaimCode = { code: string; order_id: string; amount: number; expire
 
 export const DEFAULT_SETTINGS: LoyaltySettings = {
   id: 1, min_order_egp: 50, stamps_per_card: 10, reward_type: 'freeItem', reward_cap_egp: 40,
-  reward_label: 'مشروب مجاني لحد 40 جنيه', max_messages_per_day: 3, claim_code_valid_hours: 72, receipt_code_enabled: true
+  reward_label: 'مشروب مجاني لحد 40 جنيه', max_messages_per_day: 3, claim_code_valid_hours: 72, receipt_code_enabled: true,
+  card_title: 'كارت الولاء', card_subtitle: 'ختمة على كل أوردر، والهدية لما الكارت يكمل',
+  card_bg_color: '#ffffff', card_fg_color: '#263244', card_accent_color: '#1478d4', card_logo_url: '',
+  reward_banner_text: 'عندك هدية', join_message: 'اعمل كارت الولاء وخد ختمة على كل أوردر',
+  qr_poster_title: 'كارت الولاء', qr_poster_text: 'امسح الكود واعمل كارتك'
 }
 
 export const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -89,10 +104,24 @@ export const normalizeSettings = (row: Record<string, unknown> | null | undefine
     max_messages_per_day: clamp(Math.round(Number(r.max_messages_per_day ?? DEFAULT_SETTINGS.max_messages_per_day)), 1, 3),
     claim_code_valid_hours: clamp(Math.round(Number(r.claim_code_valid_hours ?? DEFAULT_SETTINGS.claim_code_valid_hours)), 1, 720),
     receipt_code_enabled: r.receipt_code_enabled !== false,
+    card_title: text(r.card_title, DEFAULT_SETTINGS.card_title),
+    card_subtitle: text(r.card_subtitle, DEFAULT_SETTINGS.card_subtitle),
+    card_bg_color: text(r.card_bg_color, DEFAULT_SETTINGS.card_bg_color),
+    card_fg_color: text(r.card_fg_color, DEFAULT_SETTINGS.card_fg_color),
+    card_accent_color: text(r.card_accent_color, DEFAULT_SETTINGS.card_accent_color),
+    card_logo_url: text(r.card_logo_url, ''),
+    reward_banner_text: text(r.reward_banner_text, DEFAULT_SETTINGS.reward_banner_text),
+    join_message: text(r.join_message, DEFAULT_SETTINGS.join_message),
+    qr_poster_title: text(r.qr_poster_title, DEFAULT_SETTINGS.qr_poster_title),
+    qr_poster_text: text(r.qr_poster_text, DEFAULT_SETTINGS.qr_poster_text),
   }
 }
+const text = (value: unknown, fallback: string): string => {
+  const s = String(value ?? '').trim()
+  return s ? s : fallback
+}
 
-const SETTINGS_COLS = 'id,min_order_egp,stamps_per_card,reward_type,reward_cap_egp,reward_label,max_messages_per_day,claim_code_valid_hours,receipt_code_enabled'
+const SETTINGS_COLS = 'id,min_order_egp,stamps_per_card,reward_type,reward_cap_egp,reward_label,max_messages_per_day,claim_code_valid_hours,receipt_code_enabled,card_title,card_subtitle,card_bg_color,card_fg_color,card_accent_color,card_logo_url,reward_banner_text,join_message,qr_poster_title,qr_poster_text'
 const MEMBER_COLS = 'id,code,name,stamps,total_spend,visits,reward_pending,redemptions,created_at,last_visit_at,last_message'
 
 export const loadSettings = async (): Promise<LoyaltySettings> => {

@@ -43,6 +43,16 @@ export default function LoyaltyPage({ onBack }: Props) {
   const [maxMessages, setMaxMessages] = useState('')
   const [validHours, setValidHours] = useState('')
   const [receiptCodeEnabled, setReceiptCodeEnabled] = useState(true)
+  const [cardTitle, setCardTitle] = useState('')
+  const [cardSubtitle, setCardSubtitle] = useState('')
+  const [cardBg, setCardBg] = useState('')
+  const [cardFg, setCardFg] = useState('')
+  const [cardAccent, setCardAccent] = useState('')
+  const [cardLogo, setCardLogo] = useState('')
+  const [rewardBanner, setRewardBanner] = useState('')
+  const [joinMessage, setJoinMessage] = useState('')
+  const [posterTitle, setPosterTitle] = useState('')
+  const [posterText, setPosterText] = useState('')
   const [settingsStatus, setSettingsStatus] = useState<{ text: string; error: boolean }>({ text: '', error: false })
 
   const refresh = useCallback(async () => {
@@ -60,6 +70,10 @@ export default function LoyaltyPage({ onBack }: Props) {
       setMaxMessages(String(nextSettings.max_messages_per_day))
       setValidHours(String(nextSettings.claim_code_valid_hours))
       setReceiptCodeEnabled(nextSettings.receipt_code_enabled)
+      setCardTitle(nextSettings.card_title); setCardSubtitle(nextSettings.card_subtitle)
+      setCardBg(nextSettings.card_bg_color); setCardFg(nextSettings.card_fg_color); setCardAccent(nextSettings.card_accent_color)
+      setCardLogo(nextSettings.card_logo_url); setRewardBanner(nextSettings.reward_banner_text)
+      setJoinMessage(nextSettings.join_message); setPosterTitle(nextSettings.qr_poster_title); setPosterText(nextSettings.qr_poster_text)
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : String(error))
     } finally { setLoading(false) }
@@ -110,7 +124,10 @@ export default function LoyaltyPage({ onBack }: Props) {
       await updateSettings({
         min_order_egp: parseAmount(minOrder), stamps_per_card: parseAmount(stampsPerCard), reward_type: rewardType,
         reward_cap_egp: parseAmount(rewardCap), reward_label: rewardLabel, max_messages_per_day: parseAmount(maxMessages),
-        claim_code_valid_hours: parseAmount(validHours), receipt_code_enabled: receiptCodeEnabled
+        claim_code_valid_hours: parseAmount(validHours), receipt_code_enabled: receiptCodeEnabled,
+        card_title: cardTitle, card_subtitle: cardSubtitle, card_bg_color: cardBg, card_fg_color: cardFg,
+        card_accent_color: cardAccent, card_logo_url: cardLogo, reward_banner_text: rewardBanner,
+        join_message: joinMessage, qr_poster_title: posterTitle, qr_poster_text: posterText
       })
       setSettingsStatus({ text: 'اتحفظت', error: false })
       void refresh()
@@ -220,6 +237,27 @@ export default function LoyaltyPage({ onBack }: Props) {
             <button type="button" className="loyalty-btn primary" onClick={() => void saveSettings()} disabled={busy}>حفظ الإعدادات</button>
             {settingsStatus.text && <span className={settingsStatus.error ? 'loyalty-status error' : 'loyalty-status'}>{settingsStatus.text}</span>}
           </div>
+          <h3>شكل الكارت وكلامه</h3>
+          <label className="loyalty-label">عنوان الكارت</label>
+          <input className="loyalty-input" value={cardTitle} onChange={e => setCardTitle(e.target.value)} />
+          <label className="loyalty-label">سطر تحت العنوان</label>
+          <input className="loyalty-input" value={cardSubtitle} onChange={e => setCardSubtitle(e.target.value)} />
+          <label className="loyalty-label">لون خلفية الكارت</label>
+          <div className="loyalty-row"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardBg) ? cardBg : '#ffffff'} onChange={e => setCardBg(e.target.value)} /><input className="loyalty-input loyalty-small" value={cardBg} onChange={e => setCardBg(e.target.value)} /></div>
+          <label className="loyalty-label">لون الكلام</label>
+          <div className="loyalty-row"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardFg) ? cardFg : '#263244'} onChange={e => setCardFg(e.target.value)} /><input className="loyalty-input loyalty-small" value={cardFg} onChange={e => setCardFg(e.target.value)} /></div>
+          <label className="loyalty-label">لون الختمات والزر</label>
+          <div className="loyalty-row"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardAccent) ? cardAccent : '#1478d4'} onChange={e => setCardAccent(e.target.value)} /><input className="loyalty-input loyalty-small" value={cardAccent} onChange={e => setCardAccent(e.target.value)} /></div>
+          <label className="loyalty-label">رابط اللوجو</label>
+          <input className="loyalty-input" value={cardLogo} onChange={e => setCardLogo(e.target.value)} />
+          <label className="loyalty-label">نص بانر الهدية</label>
+          <input className="loyalty-input" value={rewardBanner} onChange={e => setRewardBanner(e.target.value)} />
+          <label className="loyalty-label">كلام صفحة الانضمام</label>
+          <input className="loyalty-input" value={joinMessage} onChange={e => setJoinMessage(e.target.value)} />
+          <label className="loyalty-label">عنوان ورقة QR</label>
+          <input className="loyalty-input" value={posterTitle} onChange={e => setPosterTitle(e.target.value)} />
+          <label className="loyalty-label">كلام ورقة QR</label>
+          <input className="loyalty-input" value={posterText} onChange={e => setPosterText(e.target.value)} />
           <p className="loyalty-label">تغيير الأرقام مش بيمسح الختمات اللي الزبون كسبها. القاعدة الجديدة بتمشي من الأوردر اللي بعده.</p>
         </section>
       </div>}
