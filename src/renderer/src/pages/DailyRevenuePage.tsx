@@ -170,7 +170,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const dayIds = dayRows.length ? dayRows.map(row => row.id) : [currentDay.id]
     setRangeDays(dayRows.length ? dayRows : [{ id: currentDay.id, business_date: currentDay.business_date }])
     const [orderResult, partitionResult] = await Promise.all([
-      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,cancel_review_status,cancel_requested_at,cancel_reason').in('business_day_id', dayIds).order('created_at'),
+      supabase.from('orders').select('id,order_number,invoice_number,customer_name,customer_address,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee,discount,cancel_review_status,cancel_requested_at,cancel_reason').in('business_day_id', dayIds).order('created_at'),
       supabase.from('menu_partitions').select('id,name,is_active,sort_order').order('sort_order').order('name'),
     ])
     if (orderResult.error || partitionResult.error) {
