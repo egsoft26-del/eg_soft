@@ -139,6 +139,14 @@ jobs:
       # The database layer is the part that has never run on a real machine, and
       # every install failure so far came from it. This actually starts it on
       # Windows and fails the build if any of it does not work.
+      # فحص دخان لقاعدة الولاء: جداولها بتتعمل، والإعدادات بتتقرا وتتحفظ وترجع.
+      - name: Loyalty database smoke test
+        shell: pwsh
+        run: |
+          $env:LOYALTY_BACKEND = "dist\win-unpacked\resources\backend"
+          node scripts/loyalty-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { throw "loyalty smoke failed" }
+
       - name: Prove the database layer runs on Windows
         shell: pwsh
         run: |
