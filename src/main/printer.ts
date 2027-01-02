@@ -30,16 +30,26 @@ export async function sendReceiptToPrinter(args: ReceiptPrintArgs, iconPath: str
   // زي ما هي، فبتترسم وتتبعت بنفس المقاس من غير تصغير.
   const width = Number(args.layoutWidth) > 0 ? Number(args.layoutWidth) : (args.paperWidth === 58 ? 384 : 512)
   const targetWidth = args.paperWidth === 58 ? 384 : 512
-  const printWindow = new BrowserWindow({
-    show: false, width, height: 1200, useContentSize: true, icon: iconPath,
+  // نافذة الرسم مخفية تماماً ومش بتاخد تركيز ولا بتظهر في شريط المهام: الفاتورة بتروح
+  // للطابعة على طول من غير أي نافذة أو فلاش على الشاشة.
+  const makeWindow = (contentHeight: number) => new BrowserWindow({
+    show: false, focusable: false, skipTaskbar: true, width, height: contentHeight, useContentSize: true, icon: iconPath,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
+  let printWindow = makeWindow(1200)
   try {
     await printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(args.html))
-    const height = await printWindow.webContents.executeJavaScript('Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 200)')
-    printWindow.setContentSize(width, Math.min(12000, Math.ceil(height + 8)))
+    const measured = Number(await printWindow.webContents.executeJavaScript('Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 200)')) || 200
+    const fullHeight = Math.min(12000, Math.ceil(measured + 8))
+    // مقاس النافذة بيتحدد قبل التحميل، مش بتغيير مقاس نافذة ظاهرة: بعض نسخ ويندوز بتظهر
+    // النافذة المخفية لو اتغيّر مقاسها بعد التحميل، فبنعمل نافذة جديدة بالمقاس الصح.
+    if (fullHeight > 1200) {
+      printWindow.destroy()
+      printWindow = makeWindow(fullHeight)
+      await printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(args.html))
+    }
     await new Promise(resolve => setTimeout(resolve, 250))
-    const capturedImage = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: Math.min(12000, Math.ceil(height + 8)) })
+    const capturedImage = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: fullHeight })
     // Normalize the captured bitmap to the printer's exact dot width. Electron may
     // capture at a different device scale factor, which can make the right edge clip.
     const image = capturedImage.resize({ width: targetWidth, quality: 'best' })
