@@ -44,7 +44,7 @@ console.log('ok tables exist')
 let res = query('select count(*) from public.loyalty_settings')
 if (res.out !== '1') fail('settings row count = ' + res.out, res.err)
 res = query('select min_order_egp, stamps_per_card, reward_type from public.loyalty_settings where id = 1')
-if (!/^50\|10\|freeItem$/.test(res.out)) fail('settings defaults wrong: ' + res.out, res.err)
+if (!/^50(\.00)?\|10\|freeItem$/.test(res.out)) fail('settings defaults wrong: ' + res.out, res.err)
 console.log('ok settings defaults')
 
 // 3) حفظ ثم قراءة
