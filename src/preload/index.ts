@@ -113,6 +113,7 @@ contextBridge.exposeInMainWorld('egsoft', {
   testPrinter: (args: PrinterTestArgs): Promise<PrinterTestResult> => ipcRenderer.invoke('egsoft:printer-test', args),
   printReceipt: (args: ReceiptPrintArgs): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print-receipt', args),
   printDocument: (html: string): Promise<PrintResult> => ipcRenderer.invoke('egsoft:print', html),
+  repairLoyalty: (): Promise<{ ok: boolean; message?: string }> => ipcRenderer.invoke('egsoft:repair-loyalty'),
   // عنوان النافذة بياخد اسم المطعم من الشاشة، فالتغيير بيبان على طول من غير إعادة تشغيل.
   setRestaurantName: (name: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('egsoft:set-restaurant-name', name),
   exportPdf: (html: string, fileName: string, options?: { title?: string; folder?: 'documents' | 'downloads' }): Promise<PdfResult> => ipcRenderer.invoke('egsoft:export-pdf', html, fileName, options),
@@ -198,6 +199,7 @@ export type EgsoftBridge = {
   testPrinter: (args: PrinterTestArgs) => Promise<PrinterTestResult>
   printReceipt: (args: ReceiptPrintArgs) => Promise<PrintResult>
   printDocument: (html: string) => Promise<PrintResult>
+  repairLoyalty: () => Promise<{ ok: boolean; message?: string }>
   setRestaurantName: (name: string) => Promise<{ ok: boolean }>
   exportPdf: (html: string, fileName: string, options?: { title?: string; folder?: 'documents' | 'downloads' }) => Promise<PdfResult>,
   exportExcel: (workbook: string, fileName: string) => Promise<PdfResult>

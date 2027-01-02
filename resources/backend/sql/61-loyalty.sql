@@ -113,13 +113,46 @@ declare t text;
 begin
   foreach t in array array['loyalty_settings','loyalty_claim_codes','loyalty_members','loyalty_messages','loyalty_redemptions','loyalty_offers','loyalty_sync_queue'] loop
     execute format('alter table public.%I enable row level security', t);
+    -- سياسة «المستخدمين النشطين» بتتحط بس لو الدالة موجودة؛ لو قاعدة قديمة مش فيها الدالة
+    -- الملف ما يفشلش كله وتضيع الجداول.
     execute format('drop policy if exists "active app users only" on public.%I', t);
-    execute format('create policy "active app users only" on public.%I as restrictive to authenticated using (public.is_active_app_user()) with check (public.is_active_app_user())', t);
+    if exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'is_active_app_user') then
+      execute format('create policy "active app users only" on public.%I as restrictive to authenticated using (public.is_active_app_user()) with check (public.is_active_app_user())', t);
+    end if;
     execute format('drop policy if exists "authenticated loyalty access" on public.%I', t);
     execute format('create policy "authenticated loyalty access" on public.%I to authenticated using (true) with check (true)', t);
-    execute format('grant select, insert, update, delete on table public.%I to egsoft_api', t);
+    if exists (select 1 from pg_roles where rolname = 'egsoft_api') then
+      execute format('grant select, insert, update, delete on table public.%I to egsoft_api', t);
+    end if;
     execute format('grant all on table public.%I to authenticated', t);
   end loop;
+end $$;
+
+-- إصلاح أي انحراف في الجداول اللي اتعملت بنسخة أقدم: الأعمدة الناقصة فوق بتتضاف،
+-- والإعدادات بترجع صف واحد مظبوط بقيم افتراضية لأي خانة فاضية.
+do $$
+begin
+  delete from public.loyalty_settings where id <> 1;
+  insert into public.loyalty_settings (id) values (1) on conflict (id) do nothing;
+  update public.loyalty_settings set
+    min_order_egp = coalesce(min_order_egp, 50),
+    stamps_per_card = least(20, greatest(2, coalesce(stamps_per_card, 10))),
+    reward_type = coalesce(nullif(reward_type, ''), 'freeItem'),
+    reward_cap_egp = coalesce(reward_cap_egp, 40),
+    max_messages_per_day = least(3, greatest(1, coalesce(max_messages_per_day, 3))),
+    claim_code_valid_hours = least(720, greatest(1, coalesce(claim_code_valid_hours, 72))),
+    receipt_code_enabled = coalesce(receipt_code_enabled, true),
+    card_title = coalesce(nullif(card_title, ''), 'كارت الولاء'),
+    card_subtitle = coalesce(nullif(card_subtitle, ''), 'ختمة على كل أوردر، والهدية لما الكارت يكمل'),
+    card_bg_color = coalesce(nullif(card_bg_color, ''), '#ffffff'),
+    card_fg_color = coalesce(nullif(card_fg_color, ''), '#263244'),
+    card_accent_color = coalesce(nullif(card_accent_color, ''), '#1478d4'),
+    card_logo_url = coalesce(card_logo_url, ''),
+    reward_banner_text = coalesce(nullif(reward_banner_text, ''), 'عندك هدية'),
+    join_message = coalesce(nullif(join_message, ''), 'اعمل كارت الولاء وخد ختمة على كل أوردر'),
+    qr_poster_title = coalesce(nullif(qr_poster_title, ''), 'كارت الولاء'),
+    qr_poster_text = coalesce(nullif(qr_poster_text, ''), 'امسح الكود واعمل كارتك')
+  where id = 1;
 end $$;
 
 commit;

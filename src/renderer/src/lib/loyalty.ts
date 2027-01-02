@@ -89,7 +89,14 @@ const trim = (value: string | null | undefined, max: number): string | null => {
   if (!text) return null
   return text.length <= max ? text : text.slice(0, max)
 }
-const fail = (error: { message?: string } | null, what: string): string => error ? describeDbError(error, what) : ''
+const fail = (error: { message?: string; details?: string; hint?: string; code?: string } | null, what: string): string => error ? describeDbError(error, what) : ''
+// الخطأ بياخد نص قاعدة البيانات الخام معاه، عشان الشاشة تعرضه في سطر صغير.
+const dbError = (error: { message?: string; details?: string; hint?: string; code?: string } | null, what: string): Error => {
+  const raw = error ? [error.message, error.code, error.details, error.hint].filter(Boolean).join(' | ') : ''
+  const wrapped = new Error(fail(error, what)) as Error & { raw?: string }
+  wrapped.raw = raw
+  return wrapped
+}
 
 export const normalizeSettings = (row: Record<string, unknown> | null | undefined): LoyaltySettings => {
   const r = row || {}
@@ -131,7 +138,7 @@ export const loadSettings = async (): Promise<LoyaltySettings> => {
   const result = await supabase.from('loyalty_settings').select(SETTINGS_COLS).eq('id', 1).order('id').limit(1)
   if (result.error) {
     console.error('[loyalty] loadSettings', JSON.stringify(result.error))
-    throw new Error(fail(result.error, 'تعذر قراءة إعدادات الولاء'))
+    throw dbError(result.error, 'تعذر قراءة إعدادات الولاء')
   }
   const row = ((result.data || []) as Record<string, unknown>[])[0]
   return normalizeSettings(row)
@@ -165,7 +172,7 @@ export const updateSettings = async (next: Partial<LoyaltySettings>): Promise<Lo
 export const listMembers = async (take = 200): Promise<LoyaltyMember[]> => {
   if (!supabase) throw new Error('قاعدة البيانات غير متصلة')
   const result = await supabase.from('loyalty_members').select(MEMBER_COLS).order('last_visit_at', { ascending: false, nullsFirst: false }).order('created_at', { ascending: false }).limit(take)
-  if (result.error) throw new Error(fail(result.error, 'تعذر قراءة أعضاء الولاء'))
+  if (result.error) throw dbError(result.error, 'تعذر قراءة أعضاء الولاء')
   return (result.data || []) as LoyaltyMember[]
 }
 
@@ -174,7 +181,7 @@ export const findMember = async (codeInput: string | null | undefined): Promise<
   const code = normalizeCode(codeInput)
   if (!code) return null
   const result = await supabase.from('loyalty_members').select(MEMBER_COLS).eq('code', code).maybeSingle()
-  if (result.error) throw new Error(fail(result.error, 'تعذر قراءة الكارت'))
+  if (result.error) throw dbError(result.error, 'تعذر قراءة الكارت')
   return (result.data as LoyaltyMember | null) || null
 }
 

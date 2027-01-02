@@ -24,6 +24,8 @@ export default function LoyaltyPage({ onBack }: Props) {
   const [offers, setOffers] = useState<LoyaltyOffer[]>([])
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
+  const [loadDetail, setLoadDetail] = useState('')
+  const [repairing, setRepairing] = useState(false)
 
   const [code, setCode] = useState('')
   const [member, setMember] = useState<LoyaltyMember | null>(null)
@@ -56,7 +58,7 @@ export default function LoyaltyPage({ onBack }: Props) {
   const [settingsStatus, setSettingsStatus] = useState<{ text: string; error: boolean }>({ text: '', error: false })
 
   const refresh = useCallback(async () => {
-    setLoading(true); setLoadError('')
+    setLoading(true); setLoadError(''); setLoadDetail('')
     try {
       const [nextSettings, nextMembers, nextOffers] = await Promise.all([loadSettings(), listMembers(200), recentOffers(20)])
       setSettings(nextSettings)
@@ -78,12 +80,23 @@ export default function LoyaltyPage({ onBack }: Props) {
       const message = error instanceof Error ? error.message : String(error)
       // الجداول لسه ما اتعملتش: نقولها بصراحة بدل رسالة قاعدة بيانات مبهمة.
       setLoadError(/loyalty_settings|loyalty_members|does not exist|42P01|schema cache/i.test(message)
-        ? 'جداول كارت الولاء لسه ما اتعملتش على قاعدة البيانات. شغّل ملف loyalty-local.sql مرة واحدة، وبعدين اضغط تحديث.'
+        ? 'جداول كارت الولاء لسه ما اتعملتش على قاعدة البيانات. اضغط «إصلاح» وبعدين تحديث.'
         : message)
+      setLoadDetail(String((error as Error & { raw?: string })?.raw || ''))
     } finally { setLoading(false) }
   }, [])
 
   useEffect(() => { void refresh() }, [refresh])
+
+  const repair = async () => {
+    setRepairing(true)
+    try {
+      const result = await window.egsoft?.repairLoyalty?.()
+      if (result && !result.ok) setLoadDetail(String(result.message || ''))
+    } catch (error) { setLoadDetail(error instanceof Error ? error.message : String(error)) }
+    finally { setRepairing(false) }
+    await refresh()
+  }
 
   const openCard = async () => {
     if (!code.trim()) return
@@ -156,7 +169,11 @@ export default function LoyaltyPage({ onBack }: Props) {
         <div className="loyalty-title"><h2><IdCard size={20}/> كارت الولاء</h2><small>{hint}</small></div>
         <button type="button" className="loyalty-refresh" onClick={() => void refresh()} disabled={loading}><RefreshCw size={15}/> {loading ? 'جارٍ التحديث...' : 'تحديث'}</button>
       </header>
-      {loadError && <p className="loyalty-error">{loadError}</p>}
+      {loadError && <div className="loyalty-error-box">
+        <p className="loyalty-error">{loadError}</p>
+        {loadDetail && <p className="loyalty-error-detail" dir="ltr">{loadDetail}</p>}
+        <button type="button" className="loyalty-btn" disabled={repairing} onClick={() => void repair()}>{repairing ? '…' : 'إصلاح'}</button>
+      </div>}
       <nav className="loyalty-tabs">
         <button type="button" className={tab === 'cashier' ? 'active' : ''} onClick={() => setTab('cashier')}>الكاشير</button>
         <button type="button" className={tab === 'offers' ? 'active' : ''} onClick={() => setTab('offers')}>العروض</button>

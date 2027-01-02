@@ -600,7 +600,11 @@ const prepareDatabase = async (remainingMs: number) => {
     log('applied ' + file)
   }
 
-  if (failedMigrations.length) log('migrations failed this start: ' + failedMigrations.join(', '))
+  if (failedMigrations.length) {
+    log('migrations failed this start: ' + failedMigrations.join(', '))
+    // فشل ترحيل لازم يبان: بيتسجل في الحالة كمان عشان يظهر في الشاشة مش في السجل بس.
+    setState({ detail: 'ترحيلات فشلت: ' + failedMigrations.join(', ') })
+  }
 
   // ملف SQL موجود في المجلد ومش في القائمة = جدول أو عمود مش هيتعمل أبدًا. ده اللي
   // خلّى جدول الروابط المشتركة (35) ما يوصلش لجهاز صاحب المحل، فبنقوله في السجل.
@@ -1137,6 +1141,19 @@ export const replaceDatabaseFromDump = async (file: string): Promise<{ ok: boole
   ])
   if (restored.code !== 0) return { ok: false, message: 'النسخة ما اترجعتش: ' + restored.output.slice(-300) }
   return { ok: true, message: '' }
+}
+
+// زر «إصلاح» في تاب كارت الولاء: بيعيد تشغيل ملف إصلاح جداول الولاء على قاعدة الجهاز.
+export const repairLoyaltyTables = async (): Promise<{ ok: boolean; message: string }> => {
+  try {
+    const source = join(backendRoot(), 'sql', '61-loyalty.sql')
+    if (!existsSync(source)) return { ok: false, message: 'ملف إصلاح الولاء مش موجود في النسخة دي.' }
+    const result = await psql('', source, DB.name, [])
+    if (result.code !== 0) return { ok: false, message: result.output.slice(-300) || 'الإصلاح ماحصلش.' }
+    return { ok: true, message: 'اتعمل الإصلاح.' }
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
 }
 
 export const verifyDatabaseReady = async (): Promise<{ ok: boolean; message: string }> => {

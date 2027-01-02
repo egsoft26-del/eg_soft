@@ -4,7 +4,7 @@ import { isIP, Socket } from 'node:net'
 import { join } from 'node:path'
 import { hostname, networkInterfaces } from 'node:os'
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady } from './backend'
+import { backendState, dataRootPath, detachBackend, factoryResetLocalData, finishLaunchStartup, markOwnerPasswordChanged, refreshOwnerPasswordState, replaceDatabaseFromDump, resetOwnerPasswordFromFile, shopNameFromDatabase, startBackend, stopClientsForRestore, verifyDatabaseReady, repairLoyaltyTables } from './backend'
 import { backupStatus, backupsDir, readBackupFolder, runDailyBackup, runExitBackup, saveRemoteBackup, setBackupFolder } from './backup'
 import { runCloseFlow } from './closeBackup'
 import { cleanupPreviewDatabases, closeBackupPreview, listBackupFiles, openBackupPreview, readBackupPreviewDay } from './backupPreview'
@@ -208,6 +208,8 @@ const getPrintQueue = () => {
   }
   return printQueue
 }
+
+ipcMain.handle('egsoft:repair-loyalty', async () => repairLoyaltyTables())
 
 ipcMain.handle('egsoft:print-receipt', async (_event, args: ReceiptPrintRequest) => {
   const problem = receiptPrintArgsProblem(args)
