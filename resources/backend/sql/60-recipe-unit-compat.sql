@@ -18,12 +18,12 @@ begin
   if r = s then return q; end if;
   r_kind := case when r in ('جرام','جم','غرام','g','gram','grams','جرامات') then 'g'
                  when r in ('كيلو','كجم','كيلوجرام','كيلوغرام','كيلوغرامات','kg','kilo','kilogram','kilograms') then 'kg'
-                 when r in ('مل','مليلتر','ملل','ملي','ml','milliliter','milliliters') then 'ml'
+                 when r in ('مل','مللي','مليلتر','ملل','ملي','ml','milliliter','milliliters') then 'ml'
                  when r in ('لتر','لترات','l','liter','liters','litre','litres') then 'l'
                  else null end;
   s_kind := case when s in ('جرام','جم','غرام','g','gram','grams','جرامات') then 'g'
                  when s in ('كيلو','كجم','كيلوجرام','كيلوغرام','كيلوغرامات','kg','kilo','kilogram','kilograms') then 'kg'
-                 when s in ('مل','مليلتر','ملل','ملي','ml','milliliter','milliliters') then 'ml'
+                 when s in ('مل','مللي','مليلتر','ملل','ملي','ml','milliliter','milliliters') then 'ml'
                  when s in ('لتر','لترات','l','liter','liters','litre','litres') then 'l'
                  else null end;
   if r_kind = 'g' and s_kind = 'kg' then return q/1000; end if;

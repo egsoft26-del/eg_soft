@@ -105,7 +105,7 @@ export default function MenuRecipesPage({ canOpen }: { canOpen: (permission: str
    </div>
    <div className="menu-recipe-lines-head"><b>خامات الوصفة</b><button onClick={()=>setLines(x=>[...x,blank()])}><Plus size={14}/> إضافة خامة</button></div>
    {lines.map((l,i)=><div className="menu-recipe-line" key={i}>
-    <select value={l.inventory_item_id} onChange={e=>{const material=materials.find(m=>m.id===e.target.value);setLines(x=>x.map((v,n)=>n===i?{...v,inventory_item_id:e.target.value,unit:material?.base_unit||v.unit}:v))}}><option value="">اختر خامة من المخزن</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name} — {m.base_unit}</option>)}</select>
+    <select value={l.inventory_item_id} onChange={e=>{const material=materials.find(m=>m.id===e.target.value);setLines(x=>x.map((v,n)=>n===i?{...v,inventory_item_id:e.target.value,unit:v.unit||'جرام'}:v))}}><option value="">اختر خامة من المخزن</option>{materials.map(m=><option key={m.id} value={m.id}>{m.name} — {m.base_unit}</option>)}</select>
     <select aria-label="وحدة استخدام الخامة في الوصفة" value={l.unit} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,unit:e.target.value}:v))}>{unitList.map(u=><option key={u} value={u}>{u}</option>)}</select>
     <input type="text" inputMode="decimal" value={l.quantity} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,quantity:normalizeAmountInput(e.target.value)}:v))} placeholder="الكمية"/>
     <input value={l.notes} onChange={e=>setLines(x=>x.map((v,n)=>n===i?{...v,notes:e.target.value}:v))} placeholder="ملاحظة (اختياري)"/>
