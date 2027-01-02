@@ -2399,3 +2399,11 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .menu-recipe-line>*{min-width:0;box-sizing:border-box}
 .menu-recipe-line input,.menu-recipe-line select{width:100%}
 .menu-recipe-page-editor{overflow-y:auto;max-height:100%}
+
+/* شاشة الوصفات: العمودين بياخدوا ارتفاع الصفحة الثابتة، ونموذج الوصفة بيسكرول جوه نفسه
+   وزرار الحفظ ثابت تحت ما يختفيش أبدًا. */
+.menu-workspace-content>.menu-recipes-layout{height:100%;min-height:0;align-items:stretch;overflow:hidden}
+.menu-workspace-content>.menu-recipes-layout>.menu-recipe-page-editor{display:flex;flex-direction:column;min-height:0;overflow-y:auto}
+.menu-workspace-content>.menu-recipes-layout>.menu-v2-products{min-height:0;overflow-y:auto}
+.menu-recipe-line{display:grid;grid-template-columns:minmax(150px,1.4fr) minmax(78px,.6fr) 64px minmax(110px,1fr) 30px;gap:7px}
+.menu-recipe-line select,.menu-recipe-line input{width:100%;min-width:0}
