@@ -1447,9 +1447,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         </section></div>}
         <div className="daily-driver-archive">
           <h2><History size={17}/> أرشيف إقفالات الطيارين</h2>
+          <small className="daily-revenue-note">البحث بيوم التشغيل زي باقي التقارير، مش بتاريخ الجهاز.</small>
           <div className="revenue-history-filters">
-            <label>من تاريخ <input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
-            <label>إلى تاريخ <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
+            <label>من يوم تشغيل <input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
+            <label>إلى يوم تشغيل <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
             <label>الطيار <select value={archiveDriverFilter} onChange={event=>setArchiveDriverFilter(event.target.value)}><option value="الكل">الكل</option>{historyDrivers.map(driver => <option key={driver.id} value={driver.name}>{driver.name}</option>)}</select></label>
             <button onClick={()=>void searchHistory()} disabled={historyLoading}><Search size={15}/>{historyLoading ? 'جارٍ البحث...' : 'بحث في الكشوف السابقة'}</button>
           </div>
