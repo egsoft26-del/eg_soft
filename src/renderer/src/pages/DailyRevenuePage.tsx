@@ -1299,7 +1299,6 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
         <article><span><Landmark size={18}/> المحصل تحويل بنكي</span><b>{money(report.totals.bank)}</b></article>
         {report.totals.other > 0 && <article><span><CircleDollarSign size={18}/> المحصل طرق أخرى</span><b>{money(report.totals.other)}</b></article>}
       </section>
-      {drawerCard}
       <section className="daily-revenue-cards">
         <article><span><Utensils size={18}/> المتبقي على طاولات الصالة</span><b>{money(report.totals.unpaidDineIn)}</b></article>
         <article><span><ShoppingBag size={18}/> المتبقي على التيكاوي</span><b>{money(report.totals.unpaidTakeaway)}</b></article>
@@ -1346,7 +1345,6 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
       </details>
       </>}
       {activeTab === 'closing' && <>
-      {drawerCard}
       <section className="daily-revenue-panel daily-revenue-close-panel">
         <h2><LockKeyhole size={18}/> إقفال يوم التشغيل</h2>
         <p>يوم التشغيل الحالي: {formatBusinessDate(businessDay?.business_date)} · بداية اليوم: {businessDay ? dateTime(businessDay.opened_at) : 'جارٍ التحميل'}</p>
