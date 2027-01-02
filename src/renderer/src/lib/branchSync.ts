@@ -1359,6 +1359,12 @@ export const startBranchSync = () => {
     })
   })
 
+  // طابور الولاء: بيتصرّف مع نفس دورة الرفع، من غير ما يستنى الشبكة في أي شاشة.
+  timers.push(window.setInterval(() => {
+    if (stopped) return
+    safe(() => import('./loyalty').then(m => m.drainLoyaltySyncQueue()))
+  }, MINUTE))
+
   const onOnline = () => { if (!stopped) safe(() => syncNow('online')) }
   const onClose = (event: Event) => {
     if (stopped) return
