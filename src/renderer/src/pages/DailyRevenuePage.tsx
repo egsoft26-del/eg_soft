@@ -291,11 +291,10 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setHistoryDays(days); setHistoryOrders(validOrders); setHistoryCommissionOrders([...validOrders, ...cancelledReceived])
     setHistoryPayments((paymentsResult.data || []) as Payment[])
     setHistoryItems((itemsResult.data || []) as Item[])
-    const historyDriverIds = [...new Set(((ordersResult.data || []) as Order[]).filter(order => order.order_type === 'delivery' && order.delivery_driver_id).map(order => order.delivery_driver_id as string))]
-    if (historyDriverIds.length) {
-      const historyDriverResult = await supabase.from('employees').select('id,name,employee_type').in('id', historyDriverIds)
-      setHistoryDrivers(historyDriverResult.error ? [] : ((historyDriverResult.data || []) as DeliveryDriver[]))
-    } else setHistoryDrivers([])
+    // قايمة الطيارين في الفلتر بتيجي من إدارة الموظفين: الطيارين الداخليين والخارجيين كلهم،
+    // مش بس اللي عليهم أوردرات في الفترة، عشان يقدر يختار أي طيار.
+    const historyDriverResult = await supabase.from('employees').select('id,name,employee_type').in('employee_type', ['driver', 'external_driver']).order('name')
+    setHistoryDrivers(historyDriverResult.error ? [] : ((historyDriverResult.data || []) as DeliveryDriver[]))
     setArchiveDriverFilter('الكل')
     setHistorySearched(true); setHistoryLoading(false)
     await loadPurchases(days.map(row => row.id), from, to)
