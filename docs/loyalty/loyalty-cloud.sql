@@ -50,6 +50,7 @@ create table if not exists public.loyalty_settings_cloud (
   card_fg_color          text not null default '#263244',
   card_accent_color      text not null default '#1478d4',
   card_logo_url          text not null default '',
+  card_bg_image          text not null default '',
   reward_banner_text     text not null default 'عندك هدية',
   join_message           text not null default 'اعمل كارت الولاء وخد ختمة على كل أوردر',
   qr_poster_title        text not null default 'كارت الولاء',

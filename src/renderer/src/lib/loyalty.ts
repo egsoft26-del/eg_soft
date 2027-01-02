@@ -28,6 +28,7 @@ export type LoyaltySettings = {
   card_fg_color: string
   card_accent_color: string
   card_logo_url: string
+  card_bg_image: string
   reward_banner_text: string
   join_message: string
   qr_poster_title: string
@@ -64,7 +65,7 @@ export const DEFAULT_SETTINGS: LoyaltySettings = {
   id: 1, min_order_egp: 50, stamps_per_card: 10, reward_type: 'freeItem', reward_cap_egp: 40,
   reward_label: 'مشروب مجاني لحد 40 جنيه', max_messages_per_day: 3, claim_code_valid_hours: 72, receipt_code_enabled: true,
   card_title: 'كارت الولاء', card_subtitle: 'ختمة على كل أوردر، والهدية لما الكارت يكمل',
-  card_bg_color: '#ffffff', card_fg_color: '#263244', card_accent_color: '#1478d4', card_logo_url: '',
+  card_bg_color: '#ffffff', card_fg_color: '#263244', card_accent_color: '#1478d4', card_logo_url: '', card_bg_image: '',
   reward_banner_text: 'عندك هدية', join_message: 'اعمل كارت الولاء وخد ختمة على كل أوردر',
   qr_poster_title: 'كارت الولاء', qr_poster_text: 'امسح الكود واعمل كارتك'
 }
@@ -118,6 +119,7 @@ export const normalizeSettings = (row: Record<string, unknown> | null | undefine
     card_fg_color: text(r.card_fg_color, DEFAULT_SETTINGS.card_fg_color),
     card_accent_color: text(r.card_accent_color, DEFAULT_SETTINGS.card_accent_color),
     card_logo_url: text(r.card_logo_url, ''),
+    card_bg_image: text(r.card_bg_image, ''),
     reward_banner_text: text(r.reward_banner_text, DEFAULT_SETTINGS.reward_banner_text),
     join_message: text(r.join_message, DEFAULT_SETTINGS.join_message),
     qr_poster_title: text(r.qr_poster_title, DEFAULT_SETTINGS.qr_poster_title),
@@ -129,7 +131,7 @@ const text = (value: unknown, fallback: string): string => {
   return s ? s : fallback
 }
 
-const SETTINGS_COLS = 'id,min_order_egp,stamps_per_card,reward_type,reward_cap_egp,reward_label,max_messages_per_day,claim_code_valid_hours,receipt_code_enabled,card_title,card_subtitle,card_bg_color,card_fg_color,card_accent_color,card_logo_url,reward_banner_text,join_message,qr_poster_title,qr_poster_text'
+const SETTINGS_COLS = 'id,min_order_egp,stamps_per_card,reward_type,reward_cap_egp,reward_label,max_messages_per_day,claim_code_valid_hours,receipt_code_enabled,card_title,card_subtitle,card_bg_color,card_fg_color,card_accent_color,card_logo_url,card_bg_image,reward_banner_text,join_message,qr_poster_title,qr_poster_text'
 const MEMBER_COLS = 'id,code,name,stamps,total_spend,visits,reward_pending,redemptions,created_at,last_visit_at,last_message'
 
 export const loadSettings = async (): Promise<LoyaltySettings> => {

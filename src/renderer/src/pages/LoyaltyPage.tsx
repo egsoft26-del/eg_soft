@@ -51,6 +51,8 @@ export default function LoyaltyPage({ onBack }: Props) {
   const [cardFg, setCardFg] = useState('')
   const [cardAccent, setCardAccent] = useState('')
   const [cardLogo, setCardLogo] = useState('')
+  const [cardBgImage, setCardBgImage] = useState('')
+  const [imageBusy, setImageBusy] = useState(false)
   const [rewardBanner, setRewardBanner] = useState('')
   const [joinMessage, setJoinMessage] = useState('')
   const [posterTitle, setPosterTitle] = useState('')
@@ -74,7 +76,7 @@ export default function LoyaltyPage({ onBack }: Props) {
       setReceiptCodeEnabled(nextSettings.receipt_code_enabled)
       setCardTitle(nextSettings.card_title); setCardSubtitle(nextSettings.card_subtitle)
       setCardBg(nextSettings.card_bg_color); setCardFg(nextSettings.card_fg_color); setCardAccent(nextSettings.card_accent_color)
-      setCardLogo(nextSettings.card_logo_url); setRewardBanner(nextSettings.reward_banner_text)
+      setCardLogo(nextSettings.card_logo_url); setCardBgImage(nextSettings.card_bg_image); setRewardBanner(nextSettings.reward_banner_text)
       setJoinMessage(nextSettings.join_message); setPosterTitle(nextSettings.qr_poster_title); setPosterText(nextSettings.qr_poster_text)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -87,6 +89,37 @@ export default function LoyaltyPage({ onBack }: Props) {
   }, [])
 
   useEffect(() => { void refresh() }, [refresh])
+
+  // صورة خلفية الكارت: بتتصغّر لـ 900 بكسل عرض وبتتحفظ JPEG جوه الإعدادات (نص data URL)
+  // عشان ترفع مع الإعدادات وتظهر على صفحة الزبون من غير أي ملف على الجهاز.
+  const pickCardImage = async (file: File | null) => {
+    if (!file) return
+    setImageBusy(true)
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('تعذر قراءة الصورة'))
+        reader.readAsDataURL(file)
+      })
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image()
+        image.onload = () => resolve(image)
+        image.onerror = () => reject(new Error('الصورة مش مقروءة'))
+        image.src = dataUrl
+      })
+      const maxWidth = 900
+      const scale = Math.min(1, maxWidth / (img.width || maxWidth))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round((img.width || maxWidth) * scale)
+      canvas.height = Math.round((img.height || maxWidth) * scale)
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('تعذر تجهيز الصورة')
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+      setCardBgImage(canvas.toDataURL('image/jpeg', 0.85))
+    } catch (error) { setSettingsStatus({ text: error instanceof Error ? error.message : String(error), error: true }) }
+    finally { setImageBusy(false) }
+  }
 
   const repair = async () => {
     setRepairing(true)
@@ -143,7 +176,7 @@ export default function LoyaltyPage({ onBack }: Props) {
         reward_cap_egp: parseAmount(rewardCap), reward_label: rewardLabel, max_messages_per_day: parseAmount(maxMessages),
         claim_code_valid_hours: parseAmount(validHours), receipt_code_enabled: receiptCodeEnabled,
         card_title: cardTitle, card_subtitle: cardSubtitle, card_bg_color: cardBg, card_fg_color: cardFg,
-        card_accent_color: cardAccent, card_logo_url: cardLogo, reward_banner_text: rewardBanner,
+        card_accent_color: cardAccent, card_logo_url: cardLogo, card_bg_image: cardBgImage, reward_banner_text: rewardBanner,
         join_message: joinMessage, qr_poster_title: posterTitle, qr_poster_text: posterText
       })
       setSettingsStatus({ text: 'اتحفظت', error: false })
@@ -265,6 +298,15 @@ export default function LoyaltyPage({ onBack }: Props) {
             <label className="loyalty-field"><span>لون الكلام</span><div className="loyalty-color"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardFg) ? cardFg : '#263244'} onChange={e => setCardFg(e.target.value)} /><input className="loyalty-input" value={cardFg} onChange={e => setCardFg(e.target.value)} /></div></label>
             <label className="loyalty-field"><span>لون الختمات والزر</span><div className="loyalty-color"><input type="color" value={/^#[0-9a-fA-F]{6}$/.test(cardAccent) ? cardAccent : '#1478d4'} onChange={e => setCardAccent(e.target.value)} /><input className="loyalty-input" value={cardAccent} onChange={e => setCardAccent(e.target.value)} /></div></label>
             <label className="loyalty-field"><span>رابط اللوجو</span><input className="loyalty-input" value={cardLogo} onChange={e => setCardLogo(e.target.value)} /></label>
+            <div className="loyalty-field loyalty-field-wide">
+              <span>صورة خلفية الكارت (بدل الألوان)</span>
+              <div className="loyalty-row">
+                <input type="file" accept="image/*" onChange={e => void pickCardImage(e.target.files?.[0] || null)} disabled={imageBusy} />
+                {cardBgImage && <button type="button" className="loyalty-btn" onClick={() => setCardBgImage('')}>شيل الصورة</button>}
+              </div>
+              {imageBusy && <small className="loyalty-label">جارٍ تجهيز الصورة...</small>}
+              {cardBgImage && <div className="loyalty-bg-preview" style={{ backgroundImage: `url(${cardBgImage})`, color: cardFg }}><b>{cardTitle || 'كارت الولاء'}</b><span dir="ltr">AB2C-4DEF</span><em style={{ color: cardAccent }}>●●●●●○○○○○</em></div>}
+            </div>
             <label className="loyalty-field"><span>نص بانر الهدية</span><input className="loyalty-input" value={rewardBanner} onChange={e => setRewardBanner(e.target.value)} /></label>
             <label className="loyalty-field"><span>كلام صفحة الانضمام</span><input className="loyalty-input" value={joinMessage} onChange={e => setJoinMessage(e.target.value)} /></label>
             <label className="loyalty-field"><span>عنوان ورقة QR</span><input className="loyalty-input" value={posterTitle} onChange={e => setPosterTitle(e.target.value)} /></label>

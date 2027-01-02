@@ -24,6 +24,7 @@ create table if not exists public.loyalty_settings (
   card_fg_color           text not null default '#263244',
   card_accent_color       text not null default '#1478d4',
   card_logo_url           text not null default '',
+  card_bg_image           text not null default '',
   reward_banner_text      text not null default 'عندك هدية',
   join_message            text not null default 'اعمل كارت الولاء وخد ختمة على كل أوردر',
   qr_poster_title         text not null default 'كارت الولاء',
@@ -40,6 +41,7 @@ alter table public.loyalty_settings add column if not exists card_bg_color text 
 alter table public.loyalty_settings add column if not exists card_fg_color text not null default '#263244';
 alter table public.loyalty_settings add column if not exists card_accent_color text not null default '#1478d4';
 alter table public.loyalty_settings add column if not exists card_logo_url text not null default '';
+alter table public.loyalty_settings add column if not exists card_bg_image text not null default '';
 alter table public.loyalty_settings add column if not exists reward_banner_text text not null default 'عندك هدية';
 alter table public.loyalty_settings add column if not exists join_message text not null default 'اعمل كارت الولاء وخد ختمة على كل أوردر';
 alter table public.loyalty_settings add column if not exists qr_poster_title text not null default 'كارت الولاء';
@@ -148,6 +150,7 @@ begin
     card_fg_color = coalesce(nullif(card_fg_color, ''), '#263244'),
     card_accent_color = coalesce(nullif(card_accent_color, ''), '#1478d4'),
     card_logo_url = coalesce(card_logo_url, ''),
+    card_bg_image = coalesce(card_bg_image, ''),
     reward_banner_text = coalesce(nullif(reward_banner_text, ''), 'عندك هدية'),
     join_message = coalesce(nullif(join_message, ''), 'اعمل كارت الولاء وخد ختمة على كل أوردر'),
     qr_poster_title = coalesce(nullif(qr_poster_title, ''), 'كارت الولاء'),
