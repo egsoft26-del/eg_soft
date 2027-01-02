@@ -1039,7 +1039,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const discountLockedReason = (order: PosOrder | null | undefined): string => {
     if (!order) return ''
     if (order.status === 'cancelled') return 'الأوردر ملغي.'
-    if (order.status !== 'open' || Number(order.paid || 0) > 0) return 'الأوردر اتحسم، فمفيش خصم يتضاف أو يتلغى.'
+    if ((order.status !== 'مفتوحة' && order.status !== 'open') || Number(order.paid || 0) > 0) return 'الأوردر اتحسم، فمفيش خصم يتضاف أو يتلغى.'
     if (order.delivery_driver_received) return 'الأوردر اتسلم للطيار، فالخصم بقى نهائي.'
     return ''
   }
@@ -1804,7 +1804,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             {dialogExistingDiscount > 0 && <div className="pos-dialog-change"><span>خصم مسجل على الفاتورة</span><b>{money(dialogExistingDiscount)} ج.م</b></div>}
             <div className="pos-dialog-change"><span>إجمالي الخصم بعد الإضافة</span><b>{money(dialogTotalDiscount)} ج.م</b></div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
-            <div className="pos-dialog-actions">{dialogExistingDiscount > 0 && dialogOrder.status === 'open' && Number(dialogOrder.paid || 0) === 0 && !dialogOrder.delivery_driver_received && <button onClick={() => void clearHallDiscount()} disabled={hallBusy}>إلغاء الخصم المسجل</button>}<button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>حفظ الخصم</button></div>
+            <div className="pos-dialog-actions">{dialogExistingDiscount > 0 && (dialogOrder.status === 'مفتوحة' || dialogOrder.status === 'open') && Number(dialogOrder.paid || 0) === 0 && !dialogOrder.delivery_driver_received && <button onClick={() => void clearHallDiscount()} disabled={hallBusy}>إلغاء الخصم المسجل</button>}<button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>حفظ الخصم</button></div>
           </section>
         </div>
       )}
