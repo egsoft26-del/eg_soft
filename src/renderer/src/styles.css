@@ -2377,3 +2377,12 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .menu-admin-page.menu-admin-v2 .menu-side-section{overflow-y:auto;min-height:0;border-bottom:none;padding:0 6px 0 0}
 .menu-admin-page.menu-admin-v2 .menu-v2-main{overflow-y:auto;min-height:0}
 @media(max-width:850px){.menu-admin-page.menu-admin-v2{height:auto;max-height:none;overflow:visible}.menu-admin-page.menu-admin-v2 .menu-structure{grid-template-rows:auto auto auto;height:auto}.menu-admin-page.menu-admin-v2 .menu-side-section{overflow:visible}}
+
+/* شاشة المنيو: الصفحة ثابتة مهما كان حجم النافذة، مفيش أي سكرول للصفحة نفسها. */
+.menu-workspace{height:100vh;max-height:100vh;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box}
+.menu-workspace>.menu-workspace-content{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.menu-workspace>.menu-workspace-content>.menu-admin-page.menu-admin-v2{flex:1;min-height:0;height:auto;max-height:none;overflow:hidden}
+.menu-contacts-inline{display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid #e7edf3;border-radius:9px;padding:4px 7px;font-size:10px;color:#5b6879}
+.menu-contacts-inline input{height:26px;width:96px;border:1px solid #e3e9f0;border-radius:6px;padding:0 6px;font:inherit;font-size:10px;min-width:0}
+.menu-contacts-inline button{height:26px;background:#1478d4;color:#fff;border-radius:6px;padding:0 8px;font-size:10px}
+.menu-contacts-inline button:disabled{opacity:.5}

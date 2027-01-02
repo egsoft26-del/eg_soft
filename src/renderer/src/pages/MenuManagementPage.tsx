@@ -128,7 +128,14 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
       setNotice(editingPartition ? 'تم تعديل البارتشن' : 'تمت إضافة البارتشن')
       resetPartition(); markMenuDirty(); await load()
       // البارتشن الجديد بيتحدد على طول عشان يبان في الشاشة من غير ما تخرج وترجع.
-      if (!editingPartition) { const id = String((result.data as { id?: string } | null)?.id || ''); if (id) { setActivePartition(id); setActiveCategory('all') } }
+      if (!editingPartition) {
+        const id = String((result.data as { id?: string } | null)?.id || '')
+        if (id) {
+          setActivePartition(id); setActiveCategory('all')
+          // البارتشن الجديد بيتحدد وبينزل عليه الشريط الجانبي عشان يبان على طول.
+          window.setTimeout(() => { document.querySelector('[data-partition-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' }) }, 60)
+        }
+      }
     }
     setBusy(false)
   }
@@ -188,7 +195,13 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     else {
       setNotice(editingCategory ? 'تم تعديل القسم' : 'تمت إضافة القسم')
       resetCategory(); markMenuDirty(); await load()
-      if (!editingCategory) { const id = String((result.data as { id?: string } | null)?.id || ''); if (id) setActiveCategory(id) }
+      if (!editingCategory) {
+        const id = String((result.data as { id?: string } | null)?.id || '')
+        if (id) {
+          setActiveCategory(id)
+          window.setTimeout(() => { document.querySelector('[data-category-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' }) }, 60)
+        }
+      }
     }
     setBusy(false)
   }
@@ -295,7 +308,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
         <div className="menu-structure-title"><FolderTree size={17}/><b>هيكل المنيو</b></div>
         <div className="menu-side-section">
           <div className="menu-side-heading"><span>البارتشنات</span><button onClick={openNewPartition} disabled={!canOpen('menu.partitions.manage')} title="بارتشن جديد"><Plus size={15}/></button></div>
-          {partitions.map(p => <div key={p.id} className={'menu-side-item ' + (activePartition === p.id ? 'selected' : '')}>
+          {partitions.map(p => <div key={p.id} data-partition-id={p.id} className={'menu-side-item ' + (activePartition === p.id ? 'selected' : '')}>
             <button className="menu-side-select" onClick={() => { setActivePartition(p.id); setActiveCategory('all') }}><Layers3 size={15}/><span>{p.name}</span></button>
             <button title="تعديل" onClick={() => editPartition(p)} disabled={!canOpen('menu.partitions.manage')}><Pencil size={13}/></button><button title="حذف" onClick={() => void deletePartition(p)} disabled={!canOpen('menu.partitions.manage')}><Trash2 size={13}/></button>
           </div>)}
@@ -305,7 +318,7 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
         <div className="menu-side-section">
           <div className="menu-side-heading"><span>الأقسام داخل البارتشن</span><button onClick={openNewCategory} disabled={!activePartition} title="قسم جديد"><Plus size={15}/></button></div>
           <button className={'menu-side-category ' + (activeCategory === 'all' ? 'selected' : '')} onClick={() => setActiveCategory('all')}>كل أقسام البارتشن</button>
-          {partitionCategories.map(c => <div key={c.id} className={'menu-side-item ' + (activeCategory === c.id ? 'selected' : '')}>
+          {partitionCategories.map(c => <div key={c.id} data-category-id={c.id} className={'menu-side-item ' + (activeCategory === c.id ? 'selected' : '')}>
             <button className="menu-side-select" onClick={() => setActiveCategory(c.id)}><Tags size={14}/><span>{c.name}</span></button>
             <button title="تعديل" onClick={() => editCategory(c)} disabled={!canOpen('menu.categories.manage')}><Pencil size={13}/></button><button title="حذف" onClick={() => void deleteCategory(c)} disabled={!canOpen('menu.categories.manage')}><Trash2 size={13}/></button>
           </div>)}
@@ -487,6 +500,13 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
           title={menuLink.url ? 'طباعة كود QR لصفحة المنيو' : 'بيجيب رابط صفحة المنيو من الموقع ويطبع الكود'}
         ><QrCode size={16}/> {qrBusy ? 'بيتجهّز...' : 'طباعة كود QR للمنيو'}</button>
         <button className="menu-refresh" onClick={() => setReloadKey(x => x + 1)}><RefreshCw size={16}/> تحديث العرض</button>
+        {/* أرقام المطعم للعملاء: إدخال صغير على السطر جنب الأزرار، مش بلوك كبير واخد نص الشاشة. */}
+        <span className="menu-contacts-inline" title="بتظهر في صفحة طلب المنيو لو الكاشير ما ردش على طلب دليفري أو تيك أواي في 5 دقايق">
+          <Phone size={14}/>
+          <input value={contactMobile} onChange={event => setContactMobile(event.target.value)} placeholder="موبايل" inputMode="tel" dir="ltr" maxLength={20} aria-label="موبايل"/>
+          <input value={contactLandline} onChange={event => setContactLandline(event.target.value)} placeholder="أرضي" inputMode="tel" dir="ltr" maxLength={20} aria-label="أرضي"/>
+          <button onClick={() => void saveContacts()} disabled={contactBusy || !contactRestaurantId}>{contactBusy ? '...' : 'حفظ الأرقام'}</button>
+        </span>
       </div>
     </header>
     {!menuLink.url && <div className="menu-hint-line">رابط صفحة المنيو لسه ماوصلش للجهاز ده. الزرار بيجوزه من الموقع لوحده، ولو فيه خطوة واقفة بيقولك هي إيه.</div>}
@@ -499,22 +519,8 @@ export default function MenuManagementPage({ onBack, canOpen }: Props) {
       <button className={tab === 'charges' ? 'active' : ''} onClick={() => setTab('charges')}><Calculator size={15}/> الخدمة والضريبة</button>
       <button className={tab === 'wifi' ? 'active' : ''} onClick={() => setTab('wifi')}><Wifi size={15}/> خدمة الواي فاي</button>
     </nav>
-    <section className="menu-contacts">
-      <div className="menu-contacts-title">
-        <Phone size={15}/>
-        <div>
-          <b>أرقام المطعم للعملاء</b>
-          <small>بتظهر في صفحة طلب المنيو لو الكاشير ما ردش على طلب دليفري أو تيك أواي في 5 دقايق.</small>
-        </div>
-      </div>
-      <div className="menu-contacts-fields">
-        <label>موبايل<input value={contactMobile} onChange={event => setContactMobile(event.target.value)} placeholder="01xxxxxxxxx" inputMode="tel" dir="ltr" maxLength={20}/></label>
-        <label>أرضي<input value={contactLandline} onChange={event => setContactLandline(event.target.value)} placeholder="اختياري" inputMode="tel" dir="ltr" maxLength={20}/></label>
-        <button onClick={() => void saveContacts()} disabled={contactBusy || !contactRestaurantId}>{contactBusy ? 'بيتحفظ...' : 'حفظ الأرقام'}</button>
-      </div>
-      {contactError ? <div className="menu-contacts-error">{contactError}</div> : null}
-      {contactNote ? <div className="menu-contacts-note">{contactNote}</div> : null}
-    </section>
+    {contactError ? <div className="menu-hint-line menu-hint-error" role="alert">{contactError}</div> : null}
+    {contactNote ? <div className="menu-hint-line">{contactNote}</div> : null}
     <div className="menu-workspace-content">
       {tab === 'menu' ? <MenuCatalogPage key={reloadKey} onBack={onBack} canOpen={canOpen}/> : tab === 'materials' ? <MenuMaterialsPage key={reloadKey} canOpen={canOpen}/> : tab === 'recipes' ? <MenuRecipesPage key={reloadKey} canOpen={canOpen}/> : tab === 'charges' ? <MenuChargesPage key={reloadKey} canOpen={canOpen}/> : canOpen('wifi.view') ? <WiFiManagementPage key={reloadKey} canOpen={canOpen}/> : <div className="access-denied" dir="rtl">شاشة الواي فاي مش ضمن صلاحياتك.</div>}
     </div>
