@@ -330,6 +330,6 @@ export const claimLink = (complaintUrl: string | null | undefined, menuUrl: stri
   if (!/^https?:\/\//i.test(source)) return ''
   try {
     const origin = new URL(source).origin
-    return origin + '/#/p'
+    return origin + '/p'
   } catch { return '' }
 }
