@@ -121,6 +121,10 @@ jobs:
 
       # فاتورة العميل لازم تطلع زي بعضها من كل جهاز: تصميم واحد مهما كان مقاس طابعة الجهاز،
       # وكود الـQR بيتجاب على أي جهاز مش على الرئيسي بس.
+      # فحص دخان للفاتورة الكاملة: الإجمالي والـQR وكود النقاط موجودين، والكود فوق الـQR.
+      - name: Customer receipt smoke test
+        run: node --experimental-strip-types --import ./scripts/harness/register-renderer-harness.mjs --test scripts/receipt-smoke.test.mjs
+
       - name: Check the customer receipt prints the same on every device
         run: node --experimental-strip-types --test scripts/receipt-parity.test.mjs
 

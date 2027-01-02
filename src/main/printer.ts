@@ -37,25 +37,30 @@ export async function sendReceiptToPrinter(args: ReceiptPrintArgs, iconPath: str
     webPreferences: { offscreen: true, contextIsolation: true, nodeIntegration: false, sandbox: true }
   })
   let printWindow = makeWindow(1200)
-  let latest: Electron.NativeImage | null = null
-  printWindow.webContents.on('paint', (_event, _dirty, image) => { latest = image })
-  const waitForPaint = async (timeoutMs = 1500) => {
-    const started = Date.now()
-    while (!latest && Date.now() - started < timeoutMs) await new Promise(resolve => setTimeout(resolve, 30))
+  const waitLayout = async () => {
+    // بنستنى الخطوط والصور والرسم يخلص قبل ما نقيس الطول: القياس بدري كان بيقص آخر الفاتورة
+    // (المجموع والكود والـQR).
+    try {
+      await printWindow.webContents.executeJavaScript(
+        'document.fonts && document.fonts.ready ? document.fonts.ready.then(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))) : new Promise(r => setTimeout(() => r(true), 150))'
+      )
+    } catch { /* لو السكربت فشل نكمل بالانتظار العادي */ }
+  }
+  const measure = async () => {
+    const value = Number(await printWindow.webContents.executeJavaScript('Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 200)')) || 200
+    return Math.min(12000, Math.ceil(value + 8))
   }
   try {
     await printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(args.html))
-    const measured = Number(await printWindow.webContents.executeJavaScript('Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, 200)')) || 200
-    const fullHeight = Math.min(12000, Math.ceil(measured + 8))
-    if (fullHeight > 1200) {
-      printWindow.destroy()
-      printWindow = makeWindow(fullHeight)
-      printWindow.webContents.on('paint', (_event, _dirty, image) => { latest = image })
-      await printWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(args.html))
-    }
-    await new Promise(resolve => setTimeout(resolve, 250))
-    await waitForPaint()
-    const capturedImage = latest || await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: fullHeight })
+    await waitLayout()
+    let fullHeight = await measure()
+    // نقيس تاني بعد الرسم، ونكبّر النافذة المخفية للمقاس النهائي (offscreen ما بتظهرش أبدًا).
+    await new Promise(resolve => setTimeout(resolve, 200))
+    fullHeight = await measure()
+    printWindow.setContentSize(width, fullHeight)
+    await new Promise(resolve => setTimeout(resolve, 200))
+    fullHeight = await measure()
+    const capturedImage = await printWindow.webContents.capturePage({ x: 0, y: 0, width, height: fullHeight })
     // Normalize the captured bitmap to the printer's exact dot width. Electron may
     // capture at a different device scale factor, which can make the right edge clip.
     const image = capturedImage.resize({ width: targetWidth, quality: 'best' })
