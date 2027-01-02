@@ -861,7 +861,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
           </div>) : <small className="empty-cart-note">لم تتم إضافة أصناف بعد</small>}
         </div>
         <div className="keypad-value-strip"><span>قيمة الطلب</span><b>{(fullOrderTotal + (type === 'دليفري' ? deliveryFee : 0)).toFixed(2)} ج.م</b></div>
-        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || (!selected.length && !wifiSession) || (type === 'دليفري' && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
+        {saveError && <p className="form-error">{saveError}</p>}<button className="save-order-btn reference-save-order" onClick={()=>void saveOrder()} disabled={saving || !canOpen(existingOrderId ? 'orders.edit' : 'orders.create') || (!selected.length && !wifiSession) || (type === 'دليفري' && !existingOrderId && !deliveryCustomerReady)}><Save/> {saving ? 'جارٍ الحفظ...' : 'حفظ الطلب'}</button>
       </aside>
 
       <main className="product-area panel reference-product-area">

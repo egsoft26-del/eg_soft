@@ -921,7 +921,9 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   // إجمالي الأوردر بقى بيشمل سطور الواي فاي، فمفيش حاجة تتضاف عليه هنا.
   const discountGross = dialogOrder ? Number(dialogOrder.total || 0) : 0
   const dialogExistingDiscount = Number(dialogOrder?.discount || 0)
-  const dialogEnteredDiscount = Number((discountKind === 'percent' ? Number(dialogOrder?.subtotal || 0) * Number(discountValue || 0) / 100 : Number(discountValue || 0)).toFixed(2))
+  // النسبة بتتحسب على إجمالي الأوردر قبل الخصم (شامل الخدمة والضريبة والتوصيل)، مش على الأصناف بس.
+  const dialogGrossBeforeDiscount = Number((discountGross + dialogExistingDiscount).toFixed(2))
+  const dialogEnteredDiscount = Number((discountKind === 'percent' ? dialogGrossBeforeDiscount * Number(discountValue || 0) / 100 : Number(discountValue || 0)).toFixed(2))
   // الخصم الجديد بيضاف على المسجل على الأوردر، مش بيستبدله.
   const dialogTotalDiscount = Number((dialogExistingDiscount + dialogEnteredDiscount).toFixed(2))
   const discountPreview = dialogEnteredDiscount
@@ -1062,6 +1064,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (result.error) { setHallBusy(false); setHallActionError(describeDbError(result.error, 'تعذر إلغاء الخصم')); return }
     setHallBusy(false); setDiscountDialogOpen(false); await loadOrders()
   }
+  // الخصم بيتحفظ على الأوردر لوحده من غير أي سداد: السداد إجراء تاني خالص.
+  // الخصم نهائي بعد السداد أو بعد تسليم الأوردر للطيار، وبيتشال بس والأوردر لسه متحسمش.
   const confirmDiscount = async () => {
     const order = dialogOrder
     if (!supabase || !order || hallBusy) return
@@ -1069,10 +1073,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     if (!Number.isFinite(value) || value < 0 || (discountKind === 'percent' && value > 100)) { setHallActionError('قيمة الخصم غير صحيحة'); return }
     setHallBusy(true); setHallActionError('')
     try {
-    // الخصم والسداد معناهم إن الجلسة خلصت: بنقفل الواي فاي الأول عشان الأرقام تثبت.
-    const closed = await closeWifi(order.id)
-    if (closed.error) setHallActionError('الواي فاي: ' + closed.error + ' — الخصم والسداد هيكملوا بالإجمالي الحالي.')
-    // بنقرا الخصم والمدفوع والإجمالي والحالة من جديد بعد قفل الواي فاي.
+    // بنقرا الخصم والمدفوع والإجمالي والحالة من جديد قبل الكتابة.
     const freshOrder = await supabase.from('orders').select('status,discount,paid_amount,total,subtotal').eq('id', order.id).maybeSingle()
     if (freshOrder.error) { setHallActionError('تعذر التحقق من الأوردر قبل الخصم: ' + describeDbError(freshOrder.error, 'تعذر تنفيذ العملية')); return }
     if (!freshOrder.data || freshOrder.data.status !== 'open') {
@@ -1083,40 +1084,16 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     const existingDiscount = Number(freshOrder.data.discount || 0)
     const paidAmount = Number(freshOrder.data.paid_amount || 0)
     const gross = Number(freshOrder.data.total || 0)
-    const enteredDiscount = Number((discountKind === 'percent' ? Number(freshOrder.data.subtotal || 0) * value / 100 : value).toFixed(2))
+    const enteredDiscount = Number((discountKind === 'percent' ? (gross + existingDiscount) * value / 100 : value).toFixed(2))
     const discount = Number((existingDiscount + enteredDiscount).toFixed(2))
     if (discount > gross) { setHallActionError('الخصم أكبر من إجمالي الفاتورة (' + money(gross) + ' ج.م)'); return }
     const total = Number((gross-discount).toFixed(2))
     if (total < paidAmount) { setHallActionError('الخصم لا يمكن أن يجعل الإجمالي أقل من المبلغ المدفوع'); return }
-    const due = Math.max(0, Number((total-paidAmount).toFixed(2)))
-    const received = cashReceived.trim()==='' ? due : Number(cashReceived)
-    if (!Number.isFinite(received) || received < due || received < 0) { setHallActionError('المبلغ المستلم أقل من المطلوب أو غير صحيح'); return }
-    const change = Number((received-due).toFixed(2))
-    const update = await supabase.from('orders').update({discount,total,status:due===0?'paid':undefined,updated_at:new Date().toISOString()}).eq('id',order.id)
+    const update = await supabase.from('orders').update({discount,total,updated_at:new Date().toISOString()}).eq('id',order.id)
     if (update.error) { setHallActionError(describeDbError(update.error, 'تعذر تنفيذ العملية')); return }
-    // خصم غطّى الفاتورة كلها: مفيش سداد، فالسداد مش هيسجّل الجهاز. بنسجّله هنا
-    // عشان الفاتورة تتحسب على الجهاز اللي قفلها زي أي فاتورة تانية.
-    if (due === 0 && deviceIdRef.current) {
-      const stamp = await supabase.rpc('mark_order_closed_by_device', { p_order_id: order.id, p_device_id: deviceIdRef.current })
-      if (stamp.error) setHallActionError('الخصم اتسجل، لكن تعذر تسجيل الجهاز على الفاتورة: ' + describeDbError(stamp.error, 'تعذر تنفيذ العملية'))
-    }
-    if (due > 0) {
-      const methodLabel = paymentMethodLabels[hallPaymentMethod]
-      const payment = await supabase.rpc('add_order_payment',{p_order_id:order.id,p_amount:due,p_method:hallPaymentMethod,p_device_id: deviceIdRef.current || undefined,p_notes:'خصم الفاتورة؛ طريقة الدفع: '+methodLabel+'؛ المبلغ المستلم: '+received.toFixed(2)+'؛ الباقي للعميل: '+change.toFixed(2)})
-      if (payment.error) {
-        // الخصم كان اتكتب على الأوردر قبل السداد؛ لو السداد فشل بنرجعه عشان مايتحسبش مرتين لو الكاشير جرب تاني.
-        const revert = await supabase.from('orders').update({discount:existingDiscount,total:gross,updated_at:new Date().toISOString()}).eq('id',order.id)
-        const reason = describeDbError(payment.error, 'تعذر تنفيذ العملية')
-        setHallActionError(revert.error
-          ? 'تم تسجيل الخصم على الأوردر لكن السداد فشل: ' + reason + ' — راجع الفاتورة قبل ما تحاول تاني.'
-          : 'السداد فشل (' + reason + ') فاتلغى الخصم والأوردر زي ما كان. جرب تاني.')
-        return
-      }
-    }
     setDiscountDialogOpen(false)
     setDialogOrderId('')
     setCashReceived('')
-    if (order.table_id && order.id === selectedHallOrder?.id) setSelectedTable('')
     } finally {
       await loadOrders()
       await loadDining()
@@ -1817,7 +1794,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
       {discountDialogOpen && dialogOrder && (
         <div className="pos-dialog-backdrop" role="presentation">
           <section className="pos-action-dialog hall-payment-dialog discount-payment-dialog" role="dialog" aria-modal="true" aria-labelledby="discount-dialog-title">
-            <h2 id="discount-dialog-title">الخصم والسداد</h2>
+            <h2 id="discount-dialog-title">الخصم</h2>
             <p className="payment-dialog-invoice">فاتورة SH{dialogOrder.invoice}</p>
             <div className="discount-kind-options">
               <button type="button" className={discountKind==='percent'?'selected':''} onClick={()=>setDiscountKind('percent')} disabled={hallBusy}>نسبة مئوية %</button>
@@ -1826,22 +1803,8 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
             <label className="discount-value-field">قيمة الخصم<input type="text" inputMode="decimal" value={discountValue} onChange={e=>setDiscountValue(normalizeAmountInput(e.target.value))} placeholder={discountKind==='percent'?'مثال: 10':'مثال: 50'} disabled={hallBusy}/></label>
             {dialogExistingDiscount > 0 && <div className="pos-dialog-change"><span>خصم مسجل على الفاتورة</span><b>{money(dialogExistingDiscount)} ج.م</b></div>}
             <div className="pos-dialog-change"><span>إجمالي الخصم بعد الإضافة</span><b>{money(dialogTotalDiscount)} ج.م</b></div>
-            <div className="hall-payment-methods">
-              <button type="button" className={hallPaymentMethod==='cash'?'selected':''} onClick={()=>setHallPaymentMethod('cash')} disabled={hallBusy}><Banknote/><b>نقدي</b></button>
-              <button type="button" className={hallPaymentMethod==='card'?'selected':''} onClick={()=>setHallPaymentMethod('card')} disabled={hallBusy}><CreditCard/><b>فيزا</b></button>
-              <button type="button" className={hallPaymentMethod==='wallet'?'selected':''} onClick={()=>setHallPaymentMethod('wallet')} disabled={hallBusy}><Smartphone/><b>محفظة إلكترونية</b></button>
-              <button type="button" className={hallPaymentMethod==='instapay'?'selected':''} onClick={()=>setHallPaymentMethod('instapay')} disabled={hallBusy}><Zap/><b>انستا باي</b></button>
-              <button type="button" className={hallPaymentMethod==='bank_transfer'?'selected':''} onClick={()=>setHallPaymentMethod('bank_transfer')} disabled={hallBusy}><Landmark/><b>تحويل بنكي</b></button>
-            </div>
-            <div className="hall-payment-fields">
-              <label>المبلغ المطلوب سداده<input value={discountDialogDue.toFixed(2)} readOnly/></label>
-              <label>المبلغ الذي دفعه العميل<input type="text" inputMode="decimal" value={cashReceived} onChange={e=>setCashReceived(normalizeAmountInput(e.target.value))} placeholder="اتركه فارغًا للسداد بالضبط" disabled={hallBusy}/></label>
-            </div>
-            <div className={cashReceived.trim()!=='' && Number(cashReceived)-discountDialogDue<0?'hall-payment-balance negative':'hall-payment-balance'}>
-              <span>الباقي / الزيادة</span><b>{money(cashReceived.trim()===''?0:Number(cashReceived)-discountDialogDue)} ج.م</b>
-            </div>
             {hallActionError && <p className="dining-pos-error">{hallActionError}</p>}
-            <div className="pos-dialog-actions">{dialogExistingDiscount > 0 && dialogOrder.status === 'open' && Number(dialogOrder.paid || 0) === 0 && !dialogOrder.delivery_driver_received && <button onClick={() => void clearHallDiscount()} disabled={hallBusy}>إلغاء الخصم المسجل</button>}<button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>تأكيد الخصم والسداد</button></div>
+            <div className="pos-dialog-actions">{dialogExistingDiscount > 0 && dialogOrder.status === 'open' && Number(dialogOrder.paid || 0) === 0 && !dialogOrder.delivery_driver_received && <button onClick={() => void clearHallDiscount()} disabled={hallBusy}>إلغاء الخصم المسجل</button>}<button onClick={()=>setDiscountDialogOpen(false)} disabled={hallBusy}>إلغاء</button><button className="primary-btn" onClick={()=>void confirmDiscount()} disabled={hallBusy || !canOpen('orders.discount') || !discountValue.trim()}>حفظ الخصم</button></div>
           </section>
         </div>
       )}
