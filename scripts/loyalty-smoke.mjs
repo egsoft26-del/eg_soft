@@ -13,13 +13,13 @@ const pgCtl = join(pgBin, 'pg_ctl.exe')
 if (!existsSync(psql)) { console.error('psql not found at ' + psql); process.exit(1) }
 const root = mkdtempSync(join(tmpdir(), 'loy-smoke-'))
 const data = join(root, 'data')
-const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8' })
+const run = (cmd, args, quiet = false) => spawnSync(cmd, args, { encoding: 'utf8', stdio: quiet ? 'ignore' : 'pipe' })
 const fail = (message, out) => { console.error('FAIL: ' + message); if (out) console.error(String(out).slice(-2000)); process.exit(1) }
 
 let r = run(initdb, ['-D', data, '-U', 'postgres', '-A', 'trust', '-E', 'UTF8', '--no-locale'])
 if (r.status !== 0) fail('initdb', r.stderr || r.stdout)
-r = run(pgCtl, ['-D', data, '-o', '-p 5599', '-l', join(root, 'pg.log'), '-w', 'start'])
-if (r.status !== 0) fail('postgres start', r.stderr || r.stdout)
+r = run(pgCtl, ['-D', data, '-o', '-p 5599', '-l', join(root, 'pg.log'), '-w', 'start'], true)
+if (r.status !== 0) fail('postgres start')
 
 const sqlDir = join(backend, 'sql')
 const files = readdirSync(sqlDir).filter(f => /^\d/.test(f) && f.endsWith('.sql')).sort()
@@ -61,5 +61,5 @@ res = query("select count(*) from public.loyalty_claim_codes where order_id = 'o
 if (res.out !== '1') fail('claim code missing', res.err)
 console.log('ok claim code')
 
-run(pgCtl, ['-D', data, '-m', 'immediate', 'stop'])
+run(pgCtl, ['-D', data, '-m', 'immediate', 'stop'], true)
 console.log('LOYALTY SMOKE OK')
