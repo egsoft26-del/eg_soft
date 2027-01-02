@@ -105,9 +105,10 @@ export const closeDrawer = (record: DrawerRecord, options: { by?: string; counte
   })
 }
 
-// المتوقع في الدرج = العهدة + المحصل نقدي. المصروفات النقدية بتتخصم لو اتحسبت على الشاشة.
-export const expectedDrawerCash = (input: { openingFloat: number; cashCollected: number; cashExpenses?: number }) =>
-  round2(Math.max(0, (Number(input.openingFloat) || 0) + (Number(input.cashCollected) || 0) - (Number(input.cashExpenses) || 0)))
+// المتوقع في الدرج = إجمالي مبيعات اليوم ناقص المشتريات. مفيش عهدة افتتاحية في الحساب:
+// الدرج بيتفضّى آخر اليوم وبيبدأ اليوم اللي بعده فاضي.
+export const expectedDrawerCash = (input: { sales: number; purchases: number }) =>
+  round2(Number(input.sales) || 0) - round2(Number(input.purchases) || 0)
 
 // الحمولة اللي بتتبعت في p_drawer. أي حقل مش معانا ما بيتبعتش خالص، لأن الدالة على اللوحة
 // بتسيب القيمة القديمة زي ما هي لما الحقل ييجي فاضي.

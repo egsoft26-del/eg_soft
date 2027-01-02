@@ -914,7 +914,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const biggest = Math.max(report.totals.dineIn, report.totals.takeaway, report.totals.delivery, 1)
     return String(Math.max(6, Math.round((Number(amount || 0) / biggest) * 100))) + '%'
   }
-  const expectedCash = () => expectedDrawerCash({ openingFloat: drawer?.openingFloat || 0, cashCollected: report.totals.cash, cashExpenses: purchases.cashOut })
+  const expectedCash = () => expectedDrawerCash({ sales: report.totals.all, purchases: purchases.total })
 
   const openCashDrawer = async () => {
     if (!businessDay || drawerBusy) return
@@ -1313,7 +1313,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <article><span><Package size={18}/> مشتريات خامات</span><b>{money(purchases.raw)}</b></article>
           <article><span><Package size={18}/> مشتريات غير خامات</span><b>{money(purchases.other)}</b></article>
           <article><span><Package size={18}/> إجمالي المشتريات</span><b>{money(purchases.total)}</b><small>{purchases.count} سجل مشتريات</small></article>
-          <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>بيتخصم من متوقع الدرج</small></article>
+          <article><span><Banknote size={18}/> مصروف من الدرج</span><b>{money(purchases.cashOut)}</b><small>جزء من المشتريات اللي بتتخصم من متوقع الدرج</small></article>
         </section>
       </details>
       <details className="daily-revenue-more">
