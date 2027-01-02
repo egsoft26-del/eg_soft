@@ -2412,3 +2412,8 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .menu-workspace-content>*{min-height:0;max-height:100%;overflow-y:auto}
 .menu-workspace-content>.menu-recipes-layout{overflow:hidden}
 .menu-workspace-content>.menu-recipes-layout>*{min-height:0;overflow-y:auto}
+
+/* لوحة الإدارة: الصفحة ثابتة، الشريط الجانبي والمحتوى بيسكرولوا جوه نفسهم */
+.admin-shell{height:100vh;max-height:100vh;overflow:hidden}
+.admin-shell>.admin-sidebar{min-height:0;height:100%;overflow-y:auto}
+.admin-shell>.admin-main{min-height:0;height:100%;overflow-y:auto}
