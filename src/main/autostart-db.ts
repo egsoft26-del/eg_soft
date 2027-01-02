@@ -41,7 +41,7 @@ const userAccount = () => {
 
 // بوستجريس نفسه هو اللي بيشتغل في المهمة، مش pg_ctl: العملية بتفضل قايمة طول ما الجهاز شغال،
 // والمهمة بتعيد تشغيلها لو وقعت. الإعدادات (المنفذ واللوج) بتتقرا من postgresql.conf.
-const taskXml = (postgres: string, dataDir: string) => {
+const taskXml = (postgres: string, dataDir: string, conhost: string) => {
   const account = escapeXml(userAccount())
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
@@ -82,8 +82,10 @@ const taskXml = (postgres: string, dataDir: string) => {
     '  </Settings>',
     '  <Actions Context="Author">',
     '    <Exec>',
-    '      <Command>' + escapeXml(postgres) + '</Command>',
-    '      <Arguments>-D &quot;' + escapeXml(dataDir) + '&quot;</Arguments>',
+    // conhost --headless: بوستجريس بيتشغّل من غير أي نافذة كونسول. من غيرها ويندوز بيفتح
+    // نافذة سودة ساعة الدخول وفيها سطور تشغيل القاعدة، وده اللي كان بيبان للمستخدم.
+    '      <Command>' + escapeXml(conhost) + '</Command>',
+    '      <Arguments>--headless &quot;' + escapeXml(postgres) + '&quot; -D &quot;' + escapeXml(dataDir) + '&quot;</Arguments>',
     '    </Exec>',
     '  </Actions>',
     '</Task>'
@@ -105,13 +107,14 @@ export const registerDatabaseAutostart = async (): Promise<{ ok: boolean; create
   if (!existsSync(postgres)) return { ok: false, created: false, message: 'postgres is missing' }
   if (!existsSync(join(dataDir, 'PG_VERSION'))) return { ok: false, created: false, message: 'the data folder is not ready' }
 
-  const fingerprint = postgres + '|' + dataDir
+  const fingerprint = postgres + '|' + dataDir + '|hidden-v1'
   if (readMarker().trim() === fingerprint && await taskExists()) return { ok: true, created: false }
 
+  const conhost = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'conhost.exe')
   const xmlFile = join(dataRoot(), 'db-autostart.xml')
   try {
     mkdirSync(dataRoot(), { recursive: true })
-    writeFileSync(xmlFile, '\ufeff' + taskXml(postgres, dataDir), 'utf16le')
+    writeFileSync(xmlFile, '\ufeff' + taskXml(postgres, dataDir, conhost), 'utf16le')
   } catch (error) {
     log('could not write the task file: ' + String(error))
     return { ok: false, created: false, message: String(error) }
@@ -122,7 +125,7 @@ export const registerDatabaseAutostart = async (): Promise<{ ok: boolean; create
     log('task scheduler refused the task file: ' + fromXml.output.trim() + ' - falling back to a plain logon task')
     // بديل بسيط: مهمة عادية وقت الدخول. بتشتغل برضه، بس ممكن نظام الويندوز يقفلها لو قعدت
     // شغالة أكتر من المدة الافتراضية، والبرنامج بيرجع يشغّل القاعدة لو لقاها واقفة.
-    const plain = await run('schtasks', ['/Create', '/TN', TASK_NAME, '/SC', 'ONLOGON', '/TR', '"' + postgres + '" -D "' + dataDir + '"', '/RL', 'LIMITED', '/F'])
+    const plain = await run('schtasks', ['/Create', '/TN', TASK_NAME, '/SC', 'ONLOGON', '/TR', '"' + conhost + '" --headless "' + postgres + '" -D "' + dataDir + '"', '/RL', 'LIMITED', '/F'])
     if (plain.code !== 0) {
       log('could not create the logon task: ' + plain.output.trim())
       return { ok: false, created: false, message: plain.output.trim() }
