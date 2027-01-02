@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase'
+import { formatBusinessDate, formatDateValue } from '../lib/businessDay'
 import { recalcWifiLinesForOrder } from '../lib/wifiSlices'
 import { describeDbError } from '../lib/dbErrors'
 import { readLocalReceiptPrinter } from '../lib/devicePrinter'
@@ -112,7 +113,7 @@ export async function printAssignedOrderItems(orderId: string, orderItemIds: str
       const day = await supabase.from('business_days').select('business_date').eq('id', orderResult.data.business_day_id).maybeSingle()
       dayDate = String(day.data?.business_date || '').slice(0, 10)
     }
-    const deviceStamp = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).replace(/-/g, '/') +
+    const deviceStamp = formatDateValue(new Date()) +
       ' - ' + new Date().toLocaleTimeString('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' })
     const itemCount = printerItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
     const html = `<!doctype html>
@@ -161,7 +162,7 @@ html,body{margin:0;padding:0;width:${width}px;min-width:${width}px;max-width:${w
     ${tableLabel ? '<div class="box light"><span>الطاولة</span><b>' + esc(String(tableLabel).replace(/[^0-9]/g, '') || tableLabel) + '</b></div>' : ''}
     <div class="box heavy"><span>رقم الطلب</span><b>${esc(orderResult.data.order_number)}</b></div>
   </div>
-  ${dayDate ? '<div class="sales-check">تاريخ فحص البيع (يوم العمل): ' + esc(dayDate.replace(/-/g, '/')) + '</div>' : ''}
+  ${dayDate ? '<div class="sales-check">تاريخ فحص البيع (يوم العمل): ' + esc(formatBusinessDate(dayDate)) + '</div>' : ''}
   <div class="meta"><span class="label">نوع الطلب</span><b class="value">${typeLabel}</b></div>
   ${orderResult.data.customer_name ? '<div class="meta"><span class="label">العميل</span><b class="value">' + esc(orderResult.data.customer_name) + '</b></div>' : ''}
   <div class="rule"></div>

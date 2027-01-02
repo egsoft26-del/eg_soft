@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { formatDateTimeValue } from '../lib/businessDay'
 import { ChefHat, Plus, Pencil, Trash2, X, Play, CheckCircle2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
@@ -237,7 +238,7 @@ export default function PreparedItemsPanel({ items, recipes, lines, batches, mov
               <td><b>{item.name}</b>{row.recipe.notes && <small>{row.recipe.notes}</small>}</td>
               <td>{describeRecipe(toRecipeLines(recipeLines), items, Number(row.recipe.output_quantity), item.base_unit)}</td>
               <td><strong className={item.quantity <= 0 ? 'low' : ''}>{formatQuantity(item.quantity)}</strong> {item.base_unit}</td>
-              <td>{lastBatch ? new Date(lastBatch.created_at).toLocaleString('ar-EG') : 'لسه مااتحضّرتش'}</td>
+              <td>{lastBatch ? formatDateTimeValue(lastBatch.created_at) : 'لسه مااتحضّرتش'}</td>
               <td className="inventory-row-actions">
                 <button className="inventory-secondary" disabled={!canManage || saving} onClick={() => { setPrepItemId(item.id); setPrepBatches('1'); setPrepNotes(''); setError(''); setNotice(''); setEditorOpen(false) }}><Play size={14}/> تحضير دفعة</button>
                 <button title="تعديل الوصفة" disabled={!canManage} onClick={() => startEdit(item.id)}><Pencil size={15}/></button>
@@ -258,7 +259,7 @@ export default function PreparedItemsPanel({ items, recipes, lines, batches, mov
           const batchMovements = movements.filter(movement => movement.reference_id === batch.id)
           return <article className="inventory-order-card" key={batch.id}>
             <div className="inventory-order-card-head">
-              <div><b>{item?.name || 'صنف غير متاح'}</b><small>{new Date(batch.created_at).toLocaleString('ar-EG')} · {batchMovements.length} حركة مخزن</small></div>
+              <div><b>{item?.name || 'صنف غير متاح'}</b><small>{formatDateTimeValue(batch.created_at)} · {batchMovements.length} حركة مخزن</small></div>
               <span className="inventory-status on">+{formatQuantity(batch.output_quantity)} {item?.base_unit || ''}</span>
             </div>
             <div className="inventory-order-card-foot">

@@ -33,3 +33,24 @@ export const formatBusinessDate = (value?: string | null) => {
   const [year, month, day] = value.slice(0, 10).split('-')
   return year && month && day ? day + '/' + month + '/' + year : value
 }
+
+// صيغة التاريخ الوحيدة في التطبيق: يوم/شهر/سنة (dd/mm/yyyy)، ووقت 24 ساعة بتوقيت القاهرة.
+const cairoParts = (date: Date) => {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date)
+  const pick = (type: string) => parts.find(part => part.type === type)?.value || ''
+  return { year: pick('year'), month: pick('month'), day: pick('day') }
+}
+export const formatDateValue = (value?: string | Date | null) => {
+  if (!value) return '—'
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  const { year, month, day } = cairoParts(date)
+  return day + '/' + month + '/' + year
+}
+export const formatDateTimeValue = (value?: string | Date | null) => {
+  if (!value) return '—'
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  const time = new Intl.DateTimeFormat('en-GB', { timeZone: CAIRO_TIME_ZONE, hour: '2-digit', minute: '2-digit', hour12: false }).format(date)
+  return formatDateValue(date) + ' ' + time
+}

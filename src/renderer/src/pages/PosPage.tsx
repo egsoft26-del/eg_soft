@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid, ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark, UserRound, ChevronDown, Filter, CalendarDays } from 'lucide-react'
 import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
@@ -81,7 +82,7 @@ const AllInvoiceRow = memo(function AllInvoiceRow({ order, selected, tableLabel,
   order: PosOrder; selected: boolean; tableLabel: string; paymentLabel: string; settledName: string; deviceNameFor: (id: string) => string; onSelect: (invoice: string) => void
 }) {
   return <tr className={selected ? 'selected-order-row' : ''} onClick={() => onSelect(String(order.invoice))}>
-    <td>{new Date(order.created_at).toLocaleDateString('en-CA')}</td>
+    <td>{formatDateValue(order.created_at)}</td>
     <td>{'SH' + order.invoice}</td>
     <td>{order.order}</td>
     <td>{order.type}</td>

@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { CreditCard, Banknote, Smartphone, Printer, UserRound, Phone, MapPin, Percent, Plus, Trash2, Zap, Landmark, ArrowLeftRight, RefreshCw, Bike } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { loadCashierNames } from '../lib/cashierNames'
@@ -50,7 +51,7 @@ const OrderTableRow = memo(function OrderTableRow({ order, selected, isDelivery,
     ? new Date(order.delivery_driver_received_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
     : ''
   return <tr onClick={() => onSelect(order.id)} className={selected ? 'selected-order-row' : ''}>
-    <td>{new Date(order.created_at).toLocaleDateString('en-CA')}</td>
+    <td>{formatDateValue(order.created_at)}</td>
     <td>{'SH' + order.invoice_number}</td>
     <td>{order.order_number}</td>
     <td>{new Date(order.created_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</td>

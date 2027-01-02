@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { ArrowRight, Users, UserPlus, Save, Pencil, UserX, UserCheck, CalendarDays, Trash2 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
@@ -362,7 +363,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
       {reportError&&<p className="employees-alert error">{reportError}</p>}
       {reportLoading?<p className="employees-empty">جارٍ تحميل سجل الشهر...</p>:!reportMonthRecord?<p className="employees-empty">لا يوجد سجل شهري لهذا الموظف في الشهر المحدد.</p>:reportRows.length===0?<p className="employees-empty">السجل الشهري موجود، ولم تُسجل حركات يومية حتى الآن.</p>:
       <div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>الحضور</th><th>الانصراف</th><th>ساعات العمل / الحالة</th><th>الأوفر</th><th>العجز</th><th>تعديل</th></tr></thead><tbody>
-        {reportRows.map(row=><tr key={row.id}><td>{new Date(row.work_date+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):(row.status==='absent'?'غياب':row.status==='missing_checkout'?'غياب تسجيل انصراف':row.status==='missing_checkin'?'غياب تسجيل حضور':'لم ينصرف')}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
+        {reportRows.map(row=><tr key={row.id}><td>{formatDateValue(row.work_date+'T12:00:00')}</td><td>{attendanceTime(row.check_in_at)}</td><td>{attendanceTime(row.check_out_at)}</td><td>{row.check_out_at?duration(Number(row.actual_minutes||0)):(row.status==='absent'?'غياب':row.status==='missing_checkout'?'غياب تسجيل انصراف':row.status==='missing_checkin'?'غياب تسجيل حضور':'لم ينصرف')}</td><td>{duration(Number(row.overtime_minutes||0))}</td><td>{duration(Number(row.shortage_minutes||0))}</td><td><button onClick={()=>editAttendance(row)}>تعديل</button></td></tr>)}
       </tbody></table></div>}
       {editingAttendance&&<div className="employees-form-panel">
         <div className="employees-form-title"><h3>تعديل حركة يوم {editingAttendance.work_date}</h3><button onClick={()=>setEditingAttendance(null)}>إلغاء</button></div>
@@ -387,7 +388,7 @@ export default function EmployeesManagementPage({ onBack, canOpen }: Props) {
         </div>
         <div className="employees-form-actions"><button className="employees-save" onClick={()=>void addDeduction()} disabled={deductionSaving||!canOpen('employees.salary.edit')}>{deductionSaving?'جارٍ الحفظ...':(deductionForm.direction==='incentive'?'تسجيل الحافز':'تسجيل الخصم')}</button></div>
         {deductions.length>0&&<div className="employees-table-wrap"><table className="employees-table"><thead><tr><th>التاريخ</th><th>التعديل</th><th>النوع</th><th>القيمة</th><th>السبب</th><th>حذف</th></tr></thead><tbody>
-          {deductions.map(row=><tr key={row.id}><td>{new Date(row.created_at).toLocaleDateString('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo'})}</td><td>{row.direction==='incentive'?'حافز':'خصم'}</td><td>{row.kind==='money'?'مبلغ':'وقت'}</td><td>{row.kind==='money'?Number(row.amount).toFixed(2)+' ج.م':Number(row.days)+' يوم'+(salarySummary?` (${(Number(row.days)*salarySummary.day_value).toFixed(2)} ج.م)`:'' )}</td><td>{row.reason||'—'}</td><td><button onClick={()=>void removeDeduction(row)} disabled={!canOpen('employees.salary.edit')}>حذف</button></td></tr>)}
+          {deductions.map(row=><tr key={row.id}><td>{formatDateValue(row.created_at)}</td><td>{row.direction==='incentive'?'حافز':'خصم'}</td><td>{row.kind==='money'?'مبلغ':'وقت'}</td><td>{row.kind==='money'?Number(row.amount).toFixed(2)+' ج.م':Number(row.days)+' يوم'+(salarySummary?` (${(Number(row.days)*salarySummary.day_value).toFixed(2)} ج.م)`:'' )}</td><td>{row.reason||'—'}</td><td><button onClick={()=>void removeDeduction(row)} disabled={!canOpen('employees.salary.edit')}>حذف</button></td></tr>)}
         </tbody></table></div>}
         {!deductions.length&&<p className="employees-empty">مفيش خصومات أو حوافز مسجلة على الشهر ده.</p>}
       </div>

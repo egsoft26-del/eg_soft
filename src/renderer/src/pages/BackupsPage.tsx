@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { ArrowRight, Banknote, Bike, CircleDollarSign, CreditCard, DatabaseBackup, Eye, FolderOpen, Landmark, Layers3, LockKeyhole, RefreshCw, Search, ShieldCheck, ShoppingBag, TriangleAlert, Trash2, Utensils, Wallet, X, Zap, Clock3, RotateCcw } from 'lucide-react'
 import { formatBusinessDate } from '../lib/businessDay'
 import { paymentKind } from '../lib/paymentKinds'
@@ -34,7 +35,7 @@ const dateTime = (value: string) => {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'long', year: 'numeric' }).format(date)
+  return formatDateValue(date)
 }
 const clock = (value: string) => {
   if (!value) return '—'

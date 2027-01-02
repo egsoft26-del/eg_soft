@@ -1,4 +1,5 @@
 import { barcodeSvg } from '../lib/barcode'
+import { formatBusinessDate, formatDateValue } from '../lib/businessDay'
 import { qrSvg, qrSvgResult } from '../lib/qr'
 
 // بناء HTML لفاتورة العميل.
@@ -246,7 +247,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     order: `<section><div class="ticket-boxes">${
       input.tableLabel ? `<div class="box light"><span>الطاولة</span><b>${esc(input.tableLabel.replace(/[^0-9]/g, '') || input.tableLabel)}</b></div>` : ''
     }<div class="box heavy"><span>رقم الطلب</span><b>${esc(o.order_number)}</b></div></div>${
-      input.businessDate ? `<div class="sales-check">تاريخ فحص البيع (يوم العمل): ${esc(String(input.businessDate).slice(0, 10).replace(/-/g, '/'))}</div>` : ''
+      input.businessDate ? `<div class="sales-check">تاريخ فحص البيع (يوم العمل): ${esc(formatBusinessDate(String(input.businessDate)))}</div>` : ''
     }${meta('نوع الطلب', orderTypeLabel(o.order_type))}${
       o.order_type === 'delivery' && input.driver?.name ? meta('اسم الطيار', input.driver.name) : ''
     }${o.order_type === 'delivery' && input.driver?.phone ? meta('رقم الطيار', input.driver.phone) : ''}${
@@ -317,7 +318,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
           : `<div class="small">${esc(settings.barcode_value)}</div>`
         : ''
     }<div class="printed-at">${esc(
-      new Date().toLocaleDateString('en-CA', { timeZone: CAIRO_TZ }).replace(/-/g, '/')
+      formatDateValue(new Date())
     )} - ${esc(
       new Date().toLocaleTimeString('ar-EG', { timeZone: CAIRO_TZ, hour: '2-digit', minute: '2-digit' })
     )}</div></footer>`,

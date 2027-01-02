@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { ArrowRight, Search, Plus, Minus, Save, ShoppingBasket, UserRound, Phone, MapPin, Pencil, Trash2, Wifi } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { currentDeviceId } from '../lib/deviceId'
@@ -904,7 +905,7 @@ export default function NewOrderPage({ onBack, initialType = 'دليفري', ini
       <aside className="order-side panel reference-order-side">
         <section className="reference-side-section">
           <div className="reference-section-head"><b>بيانات الفاتورة</b><small>فاتورة جديدة</small></div>
-          <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{new Date().toLocaleDateString('en-CA')}</b><span>نوع الطلب</span><b>{type}</b></div>
+          <div className="invoice-info-grid"><span>رقم الفاتورة</span><b>تلقائي</b><span>التاريخ</span><b>{formatDateValue(new Date())}</b><span>نوع الطلب</span><b>{type}</b></div>
 
           <div className="reference-type-switch">{['صالة','تيك أواي','دليفري'].map(t=><button key={t} className={type===t?'active':''} disabled={!!existingOrderId} onClick={()=>{if(t!==type&&!existingOrderId){setDeliveryFee(0);setDeliveryFeeDraft('0');setDeliveryFeeConfirmed(false)}setType(t as 'صالة' | 'تيك أواي' | 'دليفري');if(t==='دليفري'&&!deliveryCustomerReady&&!existingOrderId)setShowDeliveryCustomerModal(true)}}>{t}</button>)}</div>
         </section>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { CalendarDays, ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react'
 import { LICENCE_WARN_DAYS, UNKNOWN_LICENCE, startLicenceWatch, subscribeLicence, type LicenceState } from '../lib/licence'
 
@@ -11,7 +12,7 @@ const dateLabel = (iso: string) => {
   if (!iso) return '—'
   const date = new Date(iso + 'T12:00:00')
   if (Number.isNaN(date.getTime())) return iso
-  try { return date.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long', year: 'numeric' }) } catch { return iso }
+  try { return formatDateValue(date) } catch { return iso }
 }
 
 // عدد أيام الفترة نفسها، شامل أول يوم وآخر يوم.

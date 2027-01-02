@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { formatDateTimeValue } from '../lib/businessDay'
 import { Plus, Pencil, Trash2, RefreshCw, X, Printer } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
@@ -139,7 +140,7 @@ export default function MenuMaterialsPage({ canOpen }: { canOpen: (permission: s
     </tbody></table></div>:<div className="menu-empty">مفيش خامات متاحة للوصفات. أضف الخامة من هنا (بتتضاف في المخزن برصيد صفر) أو من تاب المخزن وعلّم عليها «تستخدم في الوصفات».</div>}
     {printPurchases && <div className="inventory-print-only" dir="rtl">
       <h2>قايمة المشتريات — آخر 90 يوم</h2>
-      <p>تاريخ الطباعة: {new Date().toLocaleString('ar-EG')}</p>
+      <p>تاريخ الطباعة: {formatDateTimeValue(new Date())}</p>
       <table className="inventory-table"><thead><tr><th>التاريخ</th><th>النوع</th><th>البند</th><th>الكمية</th><th>الوحدة</th><th>سعر الوحدة</th><th>القيمة</th></tr></thead><tbody>
         {purchaseRows.flatMap(order => (order.purchase_order_items || []).map((line, index) => <tr key={order.id + '-' + index}>
           <td>{index === 0 ? order.order_date : ''}</td>

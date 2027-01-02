@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { CheckCircle2, Save, Plus, Trash2, Eye, Loader2, RefreshCw } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
@@ -192,7 +193,7 @@ export default function ReceiptDesignSettings({ canOpen }: { canOpen: (permissio
         <div className="receipt-live-paper" dir="rtl">
           {customer.layout_sections.filter(s=>s.enabled).map(s=><div key={s.id} style={{fontSize:s.font_size,textAlign:s.align,fontWeight:s.bold?'bold':'normal'}}>
             {s.id==='header'&&<div><b>{customer.place_name||'اسم المطعم'}</b>{customer.place_number&&<div>{customer.place_number}</div>}{customer.branch_name&&<div>{customer.branch_name}</div>}{customer.address&&<div>{customer.address}</div>}{customer.phone&&<div>{customer.phone}</div>}{customer.tax_number&&<div>الرقم الضريبي: {customer.tax_number}</div>}</div>}
-            {s.id==='order'&&<div className="receipt-live-meta"><div>نوع الطلب <b>صالة</b></div><div>رقم الفاتورة <b>TEST-001</b></div><div>التاريخ <b>{new Date().toLocaleDateString('ar-EG')}</b></div><div>الوقت <b>{new Date().toLocaleTimeString('ar-EG')}</b></div></div>}
+            {s.id==='order'&&<div className="receipt-live-meta"><div>نوع الطلب <b>صالة</b></div><div>رقم الفاتورة <b>TEST-001</b></div><div>التاريخ <b>{formatDateValue(new Date())}</b></div><div>الوقت <b>{new Date().toLocaleTimeString('ar-EG')}</b></div></div>}
             {s.id==='items'&&<table><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody><tr><td>فطيرة كرسبي</td><td>1</td><td>85.00</td><td>85.00</td></tr><tr><td>مشروب</td><td>2</td><td>15.00</td><td>30.00</td></tr></tbody></table>}
             {s.id==='totals'&&<div className="receipt-live-meta"><div>المجموع <b>115.00</b></div><div>الخصم <b>0.00</b></div><div className="receipt-live-grand">الإجمالي <b>115.00 ج.م</b></div></div>}
             {s.id==='payment'&&<div className="receipt-live-meta"><div>طريقة الدفع <b>كاش</b></div><div>المدفوع <b>115.00</b></div><div>الباقي <b>0.00</b></div></div>}

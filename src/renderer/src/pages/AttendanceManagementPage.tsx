@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { formatDateValue } from '../lib/businessDay'
 import { ArrowRight, Fingerprint, LogIn, UserRound, CheckCircle2, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { describeDbError } from '../lib/dbErrors'
@@ -11,7 +12,7 @@ type ActiveAttendance={id:string;check_in_at:string;work_date:string;employee:{n
 type Preview={employee_name:string;work_date:string;action:string;action_at:string;previous_work_date?:string|null;missingCheckin:boolean}
 const time=(value:string|null)=>value?new Intl.DateTimeFormat('ar-EG-u-nu-latn',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit',hour12:true}).format(new Date(value)):'—'
 const duration=(minutes:number|null|undefined)=>{const n=Number(minutes||0);return Math.floor(n/60)+' س '+(n%60)+' د'}
-const dateLabel=(value:string)=>new Date(value+'T12:00:00').toLocaleDateString('ar-EG-u-nu-latn')
+const dateLabel=(value:string)=>formatDateValue(value+'T12:00:00')
 
 const actionLabel=(action:string)=>{
   if(action==='check_in')return 'تسجيل حضور'
