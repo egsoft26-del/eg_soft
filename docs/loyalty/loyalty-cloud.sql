@@ -146,6 +146,23 @@ end $$;
 revoke all on function public.claim_loyalty_code(text, text, text) from public;
 grant execute on function public.claim_loyalty_code(text, text, text) to anon;
 
+-- كارت جديد من QR الكاونتر: من غير أي ختمة. مفيش رقم موبايل ولا إيميل.
+create or replace function public.join_loyalty_card(p_name text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare m public.loyalty_members; v_code text; attempt integer := 0;
+begin
+  loop
+    attempt := attempt + 1; v_code := public.loyalty_random_code(8);
+    begin
+      insert into public.loyalty_members (code, name, created_at) values (v_code, nullif(trim(coalesce(p_name, '')), ''), now()) returning * into m;
+      exit;
+    exception when unique_violation then if attempt >= 5 then raise; end if; end;
+  end loop;
+  return jsonb_build_object('ok', true, 'member', to_jsonb(m));
+end $$;
+revoke all on function public.join_loyalty_card(text) from public;
+grant execute on function public.join_loyalty_card(text) to anon;
+
 -- تسليم الهدية من الكاشير، بحرس: كارت مش مفتوح ما يتسلمش مرتين
 create or replace function public.redeem_loyalty_reward(p_code text)
 returns jsonb
