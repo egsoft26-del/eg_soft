@@ -111,6 +111,8 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   const [purchases, setPurchases] = useState<{ raw: number; other: number; total: number; count: number; cashOut: number }>({ raw: 0, other: 0, total: 0, count: 0, cashOut: 0 })
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyDays, setHistoryDays] = useState<BusinessDay[]>([])
+  const [historyDrivers, setHistoryDrivers] = useState<DeliveryDriver[]>([])
+  const [archiveDriverFilter, setArchiveDriverFilter] = useState('الكل')
   const [historyOrders, setHistoryOrders] = useState<Order[]>([])
   const [historyCommissionOrders, setHistoryCommissionOrders] = useState<Order[]>([])
   const [historyPayments, setHistoryPayments] = useState<Payment[]>([])
@@ -273,7 +275,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     // المدة الطويلة ممكن تكون فيها مئات الأيام، والقائمة بتتبعت على دفعات عشان رابط الطلب ما يتخطاش.
     const ordersResult = await fetchInChunks<Order>(dayIds, async batch => {
       const rows = await db.from('orders')
-        .select('id,order_number,invoice_number,customer_name,order_type,status,total,created_at,delivery_driver_received,delivery_driver_commission_amount,delivery_fee')
+        .select('id,business_day_id,order_number,invoice_number,customer_name,order_type,status,total,paid_amount,created_at,delivery_driver_id,delivery_driver_received,delivery_driver_received_at,delivery_driver_commission_amount,delivery_fee')
         .in('business_day_id', batch).order('created_at', { ascending: true })
       return { data: (rows.data || []) as Order[], error: rows.error }
     })
@@ -289,6 +291,12 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     setHistoryDays(days); setHistoryOrders(validOrders); setHistoryCommissionOrders([...validOrders, ...cancelledReceived])
     setHistoryPayments((paymentsResult.data || []) as Payment[])
     setHistoryItems((itemsResult.data || []) as Item[])
+    const historyDriverIds = [...new Set(((ordersResult.data || []) as Order[]).filter(order => order.order_type === 'delivery' && order.delivery_driver_id).map(order => order.delivery_driver_id as string))]
+    if (historyDriverIds.length) {
+      const historyDriverResult = await supabase.from('employees').select('id,name,employee_type').in('id', historyDriverIds)
+      setHistoryDrivers(historyDriverResult.error ? [] : ((historyDriverResult.data || []) as DeliveryDriver[]))
+    } else setHistoryDrivers([])
+    setArchiveDriverFilter('الكل')
     setHistorySearched(true); setHistoryLoading(false)
     await loadPurchases(days.map(row => row.id), from, to)
   }
@@ -396,17 +404,42 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
   // العمولة بتتحسب على نفس الأوردرات اللي دخلت في المبيعات: الأوردر الملغي بعد استلام الطيار مش من ضمن المبيعات، فكوميشنها مش بيتخصم.
   const deliveryCommissionTotal = driverSettlements.reduce((sum, driver) => sum + driver.orders.filter(order => order.status !== 'cancelled').reduce((total, order) => total + Math.max(0, Number(order.delivery_driver_commission_amount || 0)), 0), 0)
 
-  const archivedDriverSettlements = useMemo<ArchivedDriverSettlement[]>(() => historyDays.flatMap(day => {
-    const raw = day.closing_report?.driver_settlements
-    if (!Array.isArray(raw)) return []
-    return raw.map((entry: any) => ({
-      dayDate: day.business_date, openedAt: day.opened_at, driverName: String(entry.driver_name || 'طيار'),
-      total: Number(entry.total || 0), commissionTotal: Number(entry.commission_total || 0), orders: Array.isArray(entry.orders) ? entry.orders.map((order: any) => ({
-        order_number: order.order_number ?? null, received_at: String(order.received_at || day.opened_at),
-        customer_name: order.customer_name ?? null, customer_address: order.customer_address ?? null, total: Number(order.total || 0), commission: Number(order.commission || 0), status: String(order.status || 'open')
-      })) : []
-    }))
-  }), [historyDays])
+  // أرشيف إقفالات الطيارين: بيتحسب من الأوردرات نفسها، مش من كشوف إقفال اليوم،
+  // فأي تصفية اتعملت النهاردة (واليوم لسه مفتوح) بتبان في الأرشيف على طول.
+  const archivedDriverSettlements = useMemo<ArchivedDriverSettlement[]>(() => {
+    const driverName = new Map(historyDrivers.map(driver => [driver.id, driver.name]))
+    const dayByOrder = new Map(historyDays.map(day => [day.id, day]))
+    const entries = new Map<string, ArchivedDriverSettlement>()
+    for (const order of historyOrders as Array<Order & { business_day_id?: string | null }>) {
+      if (order.order_type !== 'delivery' || !order.delivery_driver_received || !order.delivery_driver_id) continue
+      const settled = order.status === 'cancelled' || Number(order.paid_amount || 0) >= Number(order.total || 0) - 0.009
+      if (!settled) continue
+      const day = order.business_day_id ? dayByOrder.get(order.business_day_id) : undefined
+      const dayDate = day?.business_date || String(order.created_at || '').slice(0, 10)
+      const key = dayDate + '|' + order.delivery_driver_id
+      const name = driverName.get(order.delivery_driver_id) || 'طيار'
+      const entry = entries.get(key) || { dayDate, openedAt: day?.opened_at || String(order.created_at || ''), driverName: name, total: 0, commissionTotal: 0, orders: [] }
+      const total = Math.max(0, Number(order.total || 0))
+      const commission = Math.max(0, Number(order.delivery_driver_commission_amount || 0))
+      entry.total = Number((entry.total + total).toFixed(2))
+      entry.commissionTotal = Number((entry.commissionTotal + commission).toFixed(2))
+      entry.orders.push({
+        order_number: order.order_number ?? null, received_at: String(order.delivery_driver_received_at || order.created_at || ''),
+        customer_name: order.customer_name ?? null, customer_address: order.customer_address ?? null,
+        total, commission, status: String(order.status || 'open')
+      })
+      entries.set(key, entry)
+    }
+    return [...entries.values()]
+      .filter(entry => archiveDriverFilter === 'الكل' || entry.driverName === archiveDriverFilter)
+      .sort((a, b) => b.dayDate.localeCompare(a.dayDate) || a.driverName.localeCompare(b.driverName, 'ar'))
+  }, [historyDays, historyOrders, historyDrivers, archiveDriverFilter])
+
+  const archiveDriverTotals = useMemo(() => ({
+    orders: archivedDriverSettlements.reduce((sum, entry) => sum + entry.orders.length, 0),
+    total: Number(archivedDriverSettlements.reduce((sum, entry) => sum + entry.total, 0).toFixed(2)),
+    commission: Number(archivedDriverSettlements.reduce((sum, entry) => sum + entry.commissionTotal, 0).toFixed(2))
+  }), [archivedDriverSettlements])
 
   const historyReport = useMemo(() => {
     const totals: Totals = { all: 0, discounts: 0, cash: 0, visa: 0, wallet: 0, instapay: 0, bank: 0, other: 0, dineIn: 0, takeaway: 0, delivery: 0, unknown: 0, unpaidDineIn: 0, unpaidTakeaway: 0, unpaidDelivery: 0, unpaidTotal: 0 }
@@ -671,9 +704,11 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     if ([wallet, cash, card, instapay].some(value => !Number.isFinite(value) || value < 0)) {
       setError('راجع مبالغ طرق السداد، لازم تكون أرقام صحيحة ومش سالبة.'); return
     }
-    if (Math.round(total * 100) !== Math.round(due * 100)) {
-      setError('التصفية كلها مرة واحدة: المستحق على ' + settlingDriver.name + ' ' + money(due) + ' بالظبط، والمُدخل ' + money(total) + '. عدّل المبالغ.'); return
+    // المستحق لازم يتغطى بالكامل. لو الطيار سلّم أكتر، الزيادة بترجع له (الباقي) والتصفية بتكمل.
+    if (Math.round(total * 100) < Math.round(due * 100)) {
+      setError('المُدخل أقل من المستحق على ' + settlingDriver.name + ': المستحق ' + money(due) + ' والمُدخل ' + money(total) + '. كمّل المبلغ الناقص.'); return
     }
+    const change = Math.round((total - due) * 100) / 100
     if (!await askConfirm('تأكيد تصفية حساب ' + settlingDriver.name + ' وإقفال كل الأوردرات المفتوحة؟')) return
     settlingRef.current = true
     setSavingDriverSettlement(true); setError('')
@@ -694,7 +729,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
     const closedCount = Number((result.data as { orders_closed?: number } | null)?.orders_closed || 0)
     setSettlingDriver(null)
     await load()
-    await showMessage('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.')
+    await showMessage('تمت تصفية حساب الطيار وإقفال ' + closedCount + ' أوردر بنجاح.' + (change > 0.009 ? ' الباقي اللي يترجع للطيار: ' + money(change) + '.' : ''))
     } finally {
       settlingRef.current = false
       setSavingDriverSettlement(false)
@@ -1405,7 +1440,7 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="daily-driver-settle-remaining">{settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0)) > 0.009
             ? <>الباقي: <strong>{money(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0)))}</strong></>
             : settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0)) < -0.009
-              ? <>الزيادة عن المطلوب: <strong>{money(Math.abs(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0))))}</strong></>
+              ? <>الباقي اللي يترجع للطيار: <strong>{money(Math.abs(settlingDriver.openBalance - (Number(driverPaymentAmounts.wallet || 0)+Number(driverPaymentAmounts.cash || 0)+Number(driverPaymentAmounts.card || 0)+Number(driverPaymentAmounts.instapay || 0))))}</strong></>
               : <strong>المبلغ اكتمل، جاهز للتصفية</strong>}</div>
           <p>تقدر تستخدم طريقة واحدة أو تقسّم المبلغ بين المحفظة والنقدي والفيزا. المبالغ هتتوزع على الأوردرات المفتوحة بالترتيب.</p>
           <div className="daily-driver-settle-actions"><button onClick={()=>void saveDriverSettlement()} disabled={savingDriverSettlement}>{savingDriverSettlement ? 'جارٍ التصفية...' : 'تأكيد التصفية وإقفال الأوردرات'}</button><button onClick={()=>setSettlingDriver(null)} disabled={savingDriverSettlement}>إلغاء</button></div>
@@ -1415,15 +1450,16 @@ export default function DailyRevenuePage({ onBack, canOpen }: Props) {
           <div className="revenue-history-filters">
             <label>من تاريخ <input type="date" value={fromDate} onChange={event=>setFromDate(event.target.value)}/></label>
             <label>إلى تاريخ <input type="date" value={toDate} onChange={event=>setToDate(event.target.value)}/></label>
+            <label>الطيار <select value={archiveDriverFilter} onChange={event=>setArchiveDriverFilter(event.target.value)}><option value="الكل">الكل</option>{historyDrivers.map(driver => <option key={driver.id} value={driver.name}>{driver.name}</option>)}</select></label>
             <button onClick={()=>void searchHistory()} disabled={historyLoading}><Search size={15}/>{historyLoading ? 'جارٍ البحث...' : 'بحث في الكشوف السابقة'}</button>
           </div>
-          {historySearched ? archivedDriverSettlements.length ? archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayDate + '-' + entry.driverName + '-' + index}>
+          {historySearched ? archivedDriverSettlements.length ? <><div className="daily-driver-archive-totals"><span>عدد الأوردرات: <strong>{archiveDriverTotals.orders}</strong></span><span>إجمالي الفلوس: <strong>{money(archiveDriverTotals.total)}</strong></span><span>إجمالي العمولة: <strong>{money(archiveDriverTotals.commission)}</strong></span></div>{archivedDriverSettlements.map((entry,index) => <article className="daily-driver-card" key={entry.dayDate + '-' + entry.driverName + '-' + index}>
             <header><strong>{entry.driverName}</strong><span>يوم تشغيل {formatBusinessDate(entry.dayDate)} · {dateTime(entry.openedAt)}</span></header>
-            <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th></tr></thead><tbody>
-              {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td></tr>)}
+            <div className="daily-driver-table-wrap"><table><thead><tr><th>رقم الأوردر</th><th>ساعة الاستلام</th><th>العميل</th><th>العنوان</th><th>القيمة</th><th>العمولة</th></tr></thead><tbody>
+              {entry.orders.map((order,index2)=><tr key={index2}><td>#{order.order_number ?? '—'}{order.status === 'cancelled' ? ' · ملغي' : ''}</td><td>{timeOnly(order.received_at)}</td><td>{order.customer_name || '—'}</td><td>{order.customer_address || '—'}</td><td>{money(order.total)}</td><td>{money(order.commission)}</td></tr>)}
             </tbody></table></div>
-            <footer><strong>إجمالي الطيار: {money(entry.total)} ج.م</strong><div className="history-print-toolbar"><button onClick={()=>void printArchivedDriverSettlement(entry)}><Printer size={15}/> طباعة الكشف</button><button onClick={()=>void exportArchivedDriverSettlementPdf(entry)}><FileDown size={15}/> تصدير PDF</button></div></footer>
-          </article>) : <div className="daily-revenue-empty">مفيش كشوف طيارين محفوظة في الفترة دي.</div> : <div className="daily-revenue-empty">اختار فترة واضغط بحث لعرض كشوف الطيارين السابقة.</div>}
+            <footer><strong>إجمالي الطيار: {money(entry.total)} · العمولة: {money(entry.commissionTotal)}</strong><div className="history-print-toolbar"><button onClick={()=>void printArchivedDriverSettlement(entry)}><Printer size={15}/> طباعة الكشف</button><button onClick={()=>void exportArchivedDriverSettlementPdf(entry)}><FileDown size={15}/> تصدير PDF</button></div></footer>
+          </article>)}</> : <div className="daily-revenue-empty">مفيش كشوف طيارين محفوظة في الفترة دي.</div> : <div className="daily-revenue-empty">اختار فترة واضغط بحث لعرض كشوف الطيارين السابقة.</div>}
         </div>
       </section>}
       {activeTab === 'device' && <section className="daily-revenue-panel">
