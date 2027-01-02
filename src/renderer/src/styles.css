@@ -2366,3 +2366,14 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 .daily-revenue-more>summary:before{content:'▾';color:#1478d4;margin-left:8px;display:inline-block}
 .daily-revenue-more[open]>summary:before{content:'▴'}
 .daily-revenue-more .daily-revenue-cards{margin:10px 0 0}
+
+/* شاشة هيكل المنيو: الصفحة نفسها ثابتة بدون سكرول. الشريط الجانبي نصين فوق بعض:
+   فوق هيكل المنيو (البارتشنات) وتحت الأقسام اللي جوه البارتشن، وكل نص بيعمل سكرول
+   جوه نفسه لما تطول قايمته. */
+.menu-admin-page.menu-admin-v2{height:100vh;max-height:100vh;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box}
+.menu-admin-page.menu-admin-v2>.menu-v2-layout{flex:1;min-height:0;align-items:stretch;overflow:hidden}
+.menu-admin-page.menu-admin-v2 .menu-structure{position:static;top:auto;max-height:none;overflow:hidden;display:grid;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) minmax(0,1fr);gap:10px;align-content:stretch;min-height:0;height:100%}
+.menu-admin-page.menu-admin-v2 .menu-structure-title{grid-column:1/-1}
+.menu-admin-page.menu-admin-v2 .menu-side-section{overflow-y:auto;min-height:0;border-bottom:none;padding:0 6px 0 0}
+.menu-admin-page.menu-admin-v2 .menu-v2-main{overflow-y:auto;min-height:0}
+@media(max-width:850px){.menu-admin-page.menu-admin-v2{height:auto;max-height:none;overflow:visible}.menu-admin-page.menu-admin-v2 .menu-structure{grid-template-rows:auto auto auto;height:auto}.menu-admin-page.menu-admin-v2 .menu-side-section{overflow:visible}}

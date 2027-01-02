@@ -122,9 +122,14 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const payload = { name: partitionName.trim() }
     const result = editingPartition
       ? await db.from('menu_partitions').update(payload).eq('id', editingPartition)
-      : await db.from('menu_partitions').insert({ ...payload, restaurant_id: restaurantId, sort_order: partitions.length })
+      : await db.from('menu_partitions').insert({ ...payload, restaurant_id: restaurantId, sort_order: partitions.length }).select('id').single()
     if (result.error) setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
-    else { setNotice(editingPartition ? 'تم تعديل البارتشن' : 'تمت إضافة البارتشن'); resetPartition(); markMenuDirty(); await load() }
+    else {
+      setNotice(editingPartition ? 'تم تعديل البارتشن' : 'تمت إضافة البارتشن')
+      resetPartition(); markMenuDirty(); await load()
+      // البارتشن الجديد بيتحدد على طول عشان يبان في الشاشة من غير ما تخرج وترجع.
+      if (!editingPartition) { const id = String((result.data as { id?: string } | null)?.id || ''); if (id) { setActivePartition(id); setActiveCategory('all') } }
+    }
     setBusy(false)
   }
   const editPartition = (p: Partition) => { setEditingPartition(p.id); setPartitionName(p.name); setPartitionEditorOpen(true) }
@@ -178,9 +183,13 @@ function MenuCatalogPage({ onBack, canOpen }: Props) {
     const payload = { name, partition_id: categoryPartition }
     const result = editingCategory
       ? await db.from('menu_categories').update(payload).eq('id', editingCategory)
-      : await db.from('menu_categories').insert({ ...payload, restaurant_id: restaurantId, sort_order: categories.length })
+      : await db.from('menu_categories').insert({ ...payload, restaurant_id: restaurantId, sort_order: categories.length }).select('id').single()
     if (result.error) setError(describeDbError(result.error, 'تعذر تنفيذ العملية'))
-    else { setNotice(editingCategory ? 'تم تعديل القسم' : 'تمت إضافة القسم'); resetCategory(); markMenuDirty(); await load() }
+    else {
+      setNotice(editingCategory ? 'تم تعديل القسم' : 'تمت إضافة القسم')
+      resetCategory(); markMenuDirty(); await load()
+      if (!editingCategory) { const id = String((result.data as { id?: string } | null)?.id || ''); if (id) setActiveCategory(id) }
+    }
     setBusy(false)
   }
   const editCategory = (c: Category) => { setEditingCategory(c.id); setCategoryName(c.name); setCategoryPartition(c.partition_id); setCategoryEditorOpen(true) }
