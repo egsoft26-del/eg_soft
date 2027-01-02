@@ -314,7 +314,15 @@ export const drainLoyaltySyncQueue = async (batch = 50): Promise<number> => {
     for (const row of pending.data as Array<{ id: string; kind: string; key: string; payload: Record<string, unknown> }>) {
       try {
         const pushed = await syncRpc('ingest_loyalty_item', { p_branch_id: config.branchId, p_ingest_key: config.ingestKey, p_kind: row.kind, p_key: row.key, p_payload: row.payload }, config)
-        if (!pushed.ok) throw new Error(pushed.message || 'رفض من اللوحة')
+        if (!pushed.ok) {
+          const missing = pushed.status === 404 || /does not exist|not find/i.test(pushed.message || '')
+          if (missing) {
+            // الدالة لسه ما اتعملتش على مشروع المالك: الطابور يستسلم بهدوء بدل ما يعيد المحاولة للأبد.
+            await supabase.from('loyalty_sync_queue').update({ attempts: 10, last_error: 'ingest_loyalty_item missing on owner project' }).eq('id', row.id)
+            continue
+          }
+          throw new Error(pushed.message || 'رفض من اللوحة')
+        }
         await supabase.from('loyalty_sync_queue').update({ sent_at: new Date().toISOString() }).eq('id', row.id)
         sent++
       } catch (error) {

@@ -29,6 +29,7 @@ export async function sendReceiptToPrinter(args: ReceiptPrintArgs, iconPath: str
   // بطابعتين مختلفتين بيطلعوا نفس الفاتورة بالظبط. أوراق التحضير بتيجي بعرض طابعتها
   // زي ما هي، فبتترسم وتتبعت بنفس المقاس من غير تصغير.
   const width = Number(args.layoutWidth) > 0 ? Number(args.layoutWidth) : (args.paperWidth === 58 ? 384 : 512)
+  // عرض الراست: 512 نقطة لورق 80 مم و384 لورق 58 مم (أقل من عرض رأس الطباعة 576/384).
   const targetWidth = args.paperWidth === 58 ? 384 : 512
   // الرسم بيحصل في نافذة offscreen: Electron ما بيعرضهاش على الشاشة خالص، مش نافذة مخفية
   // ممكن تظهر لحظة. مفيش تركيز ومفيش شريط مهام ومفيش فلاش.
@@ -80,10 +81,22 @@ export async function sendReceiptToPrinter(args: ReceiptPrintArgs, iconPath: str
         }
       }
     }
+    // قص السطور البيضاء من آخر الصورة: الصفحة ممكن تتقاس أطول من المحتوى، وكل سطر أبيض
+    // زي أي سطر تاني في الحجم على الطابعة. الراست بيتبعت 1-بت أبيض وأسود بعرض رأس الطباعة.
+    let usedRows = size.height
+    while (usedRows > 0) {
+      let any = false
+      for (let i = 0; i < bytesPerRow; i++) if (raster[(usedRows - 1) * bytesPerRow + i] !== 0) { any = true; break }
+      if (any) break
+      usedRows--
+    }
+    usedRows = Math.max(1, usedRows)
+    const trimmed = raster.subarray(0, usedRows * bytesPerRow)
     const xL = bytesPerRow & 0xff, xH = (bytesPerRow >> 8) & 0xff
-    const yL = size.height & 0xff, yH = (size.height >> 8) & 0xff
+    const yL = usedRows & 0xff, yH = (usedRows >> 8) & 0xff
     const command = Buffer.from([0x1b,0x40,0x1d,0x76,0x30,0x00,xL,xH,yL,yH])
-    const job = Buffer.concat([command,raster,Buffer.from([0x0a,0x0a,0x0a,0x1d,0x56,0x00])])
+    const job = Buffer.concat([command,trimmed,Buffer.from([0x0a,0x0a,0x0a,0x1d,0x56,0x00])])
+    console.log('[print] raster ' + size.width + 'x' + usedRows + ' (page ' + size.height + ') 1-bit = ' + job.length + ' bytes')
     return await new Promise<PrinterSendResult>((resolve) => {
       const socket = new Socket()
       let settled = false
