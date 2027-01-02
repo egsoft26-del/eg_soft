@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { formatDateValue } from '../lib/businessDay'
+import { formatBusinessDate, formatDateValue } from '../lib/businessDay'
 import { Plus, Search, Clock3, RefreshCw, ClipboardList, LayoutGrid, ReceiptText, Printer, CreditCard, Banknote, Smartphone, Trash2, Merge, ArrowLeftRight, Zap, Landmark, UserRound, ChevronDown, Filter, CalendarDays } from 'lucide-react'
 import type { PosSection } from '../App'
 import DeliveryPage from './DeliveryPage'
@@ -148,6 +148,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
   const [branchName, setBranchName] = useState('')
   // null = لسه مابنعرفش. الفشل مايتحولش لـ«مقفولة» أبدًا.
   const [shiftOpen, setShiftOpen] = useState<boolean | null>(null)
+  const [businessDayDate, setBusinessDayDate] = useState('')
   // لما عدد الأوردرات المقفولة يعدي الصفحة، بنقول للمستخدم بدل ما نخبي أوردرات من غير ما يعرف.
   const [historyTruncated, setHistoryTruncated] = useState(false)
   // رسالة واحدة لأي فشل في التحميل، بدل ما الشاشة تفضل كاتبة «جارٍ التحميل» للأبد.
@@ -335,7 +336,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     }
     const branchLabel = String(branch.data.name || '')
     setBranchName(previous => previous === branchLabel ? previous : branchLabel)
-    const openDay = await supabase.from('business_days').select('id').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
+    const openDay = await supabase.from('business_days').select('id,business_date').eq('branch_id', branch.data.id).eq('status', 'open').order('opened_at', { ascending: false }).limit(1).maybeSingle()
     // تاب الكل بيقرا التاريخ، مش محتاج يوم تشغيل مفتوح، ففشل قراءة اليوم مايوقفش قايمته.
     const wantsHistory = orderQueryRef.current.section === 'all'
     // لو قراءة يوم التشغيل نفسها فشلت، مالناش نعلن «مفيش وردية».
@@ -346,6 +347,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
     } else {
       const dayIsOpen = Boolean(openDay.data?.id)
       setShiftOpen(previous => previous === dayIsOpen ? previous : dayIsOpen)
+      setBusinessDayDate(String((openDay.data as { business_date?: string } | null)?.business_date || ''))
       setLoadError('')
     }
     // يوم التشغيل بتاع البصمة السريعة. يوم جديد = بصمة جديدة من الأول.
@@ -1621,7 +1623,7 @@ export default function PosPage({ section, onSectionChange, onNewOrder, onBackTo
         <div className={shiftOpen === true ? 'shift' : shiftOpen === false ? 'shift closed' : 'shift unknown'}><span className={shiftOpen === true ? 'live-dot' : shiftOpen === false ? 'live-dot closed' : 'live-dot unknown'}/> {shiftOpen === true ? 'الوردية مفتوحة' : shiftOpen === false ? 'مفيش وردية مفتوحة' : 'جارٍ التحقق من الوردية'}</div>
         {/* الشريط الجانبي بيظهر في شاشة الصالة بس، فباقي الشاشات بتعرض حالة الاتصال في شريط العنوان */}
         {section !== 'hall' && <ConnectionStatus/>}
-        <div className="clock"><LiveClock/></div>
+        <div className="clock"><span className="business-day-date" title="يوم التشغيل الحالي">{businessDayDate ? formatBusinessDate(businessDayDate) : ''}</span><LiveClock/></div>
       </header>
 
       <main className="workspace pos-fixed-workspace">
