@@ -2421,3 +2421,42 @@ body.pos-strip-dragging *{cursor:row-resize!important;user-select:none!important
 /* صف مختار بأسهم الكيبورد */
 tr.kbd-row-selected > td{background:#dbeafe !important}
 tr.kbd-row-selected{outline:2px solid #1478d4;outline-offset:-2px}
+
+/* كارت الولاء */
+.loyalty-page{padding:18px 22px;min-height:100vh;background:#f4f6f9;color:#263244;overflow-y:auto}
+.loyalty-head{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.loyalty-back{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #e9edf3;border-radius:9px;padding:8px 12px;color:#687386;font-size:12px}
+.loyalty-title{flex:1}.loyalty-title h2{margin:0;font-size:18px;display:flex;align-items:center;gap:8px}.loyalty-title small{color:#8992a1;font-size:11px}
+.loyalty-refresh{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #e9edf3;border-radius:9px;padding:8px 12px;color:#687386;font-size:12px}
+.loyalty-tabs{display:flex;gap:6px;margin-bottom:12px}
+.loyalty-tabs button{padding:9px 18px;border-radius:9px;background:#fff;border:1px solid #e9edf3;color:#687386;font-size:12px;display:flex;align-items:center;gap:6px}
+.loyalty-tabs button.active{background:#1478d4;border-color:#1478d4;color:#fff;font-weight:700}
+.loyalty-grid{display:flex;flex-direction:column;gap:12px}
+.loyalty-card{background:#fff;border:1px solid #e9edf3;border-radius:14px;padding:16px;box-shadow:0 2px 9px #25385808}
+.loyalty-card h3{margin:0 0 10px;font-size:14px}
+.loyalty-label{display:block;color:#687386;font-size:11px;margin:8px 0 4px}
+.loyalty-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.loyalty-input{border:1px solid #e9edf3;border-radius:9px;padding:9px 11px;font-size:13px;color:#263244;background:#fff;outline:0}
+.loyalty-input:focus{border-color:#9bc9f1}
+.loyalty-code{width:220px;font-family:Consolas,monospace;font-size:16px;letter-spacing:1px;text-transform:uppercase}
+.loyalty-small{width:140px}
+.loyalty-textarea{width:100%;min-height:70px;resize:vertical}
+.loyalty-btn{padding:9px 16px;border-radius:9px;background:#fff;border:1px solid #e9edf3;color:#4d5869;font-size:12px;display:inline-flex;align-items:center;gap:6px}
+.loyalty-btn.primary{background:#1478d4;border-color:#1478d4;color:#fff;font-weight:700}
+.loyalty-btn:disabled{opacity:.45;cursor:not-allowed}
+.loyalty-status{font-size:12px;color:#1f7a5c;margin:6px 0 0}
+.loyalty-status.error{color:#c0392b}
+.loyalty-error{color:#c0392b;font-size:12px}
+.loyalty-member-name{display:block;font-size:17px}
+.loyalty-member-code{display:block;font-family:Consolas,monospace;font-size:15px;color:#687386;direction:ltr;text-align:right}
+.loyalty-stamps{font-size:26px;color:#1478d4;letter-spacing:3px;margin:10px 0 6px;direction:ltr;text-align:right}
+.loyalty-reward{background:#eaf8f1;color:#1f7a5c;border-radius:10px;padding:10px;font-weight:700;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.loyalty-stats{display:flex;gap:18px;font-size:12px;color:#687386}.loyalty-stats b{color:#263244}
+.loyalty-table{width:100%;border-collapse:collapse;font-size:12px}
+.loyalty-table th{background:#f8f9fb;color:#8992a1;font-weight:600;padding:10px;text-align:center}
+.loyalty-table td{padding:10px;border-bottom:1px solid #f0f2f5;text-align:center}
+.loyalty-offers{list-style:none;margin:0;padding:0}
+.loyalty-offers li{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #f0f2f5;font-size:12px}
+.loyalty-offers small{color:#8992a1;white-space:nowrap}
+.loyalty-empty{color:#8992a1;font-size:12px;margin:0}
+.loyalty-check{display:flex;align-items:center;gap:8px;color:#263244;font-size:12px;margin:10px 0}

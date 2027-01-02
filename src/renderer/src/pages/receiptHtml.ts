@@ -104,6 +104,10 @@ export type CustomerReceiptInput = {
   taxRate?: number
   /** جملة التذييل المختارة من الدورة. */
   footerLine?: string
+  /** كود النقاط المطبوع على الفاتورة (كود فاتورة واحد لكل أوردر). */
+  claimCode?: string
+  /** رابط قصير يفتح خانة الكود في صفحة الولاء. */
+  claimLink?: string
 }
 
 const money = (n: number) =>
@@ -327,10 +331,17 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
   }
 
   const fontScale = is58 ? 1.3 : 1.6
+  // كود النقاط: سطرين تحت الإجمالي وفوق كود الشكاوى، بنفس ستايل نص الفاتورة، من غير صندوق.
+  const claimHtml = input.claimCode
+    ? `<section class="claim-block"><div>كود النقاط: ${esc(input.claimCode)}</div>${
+        input.claimLink ? `<div>افتح ${esc(input.claimLink)} واكتب الكود</div>` : ''
+      }</section>`
+    : ''
   const renderedSections = layout
     .filter((section) => section.enabled && sections[section.id])
     .map(
       (section) =>
+        (section.id === 'footer' ? claimHtml : '') +
         `<div style="font-size:${Math.round(
           Math.max(8, Math.min(24, Number(section.font_size) || 12)) * fontScale
         )}px;text-align:${section.align};font-weight:${section.bold ? '900' : '700'}">${
@@ -481,6 +492,7 @@ export function buildCustomerReceiptHtml(input: CustomerReceiptInput): string {
     }
     .shop-name { text-transform: uppercase; letter-spacing: 1px; }
     .receipt-kind { font-size: 0.95em; margin-top: 2px; }
+    .claim-block { margin: 6px 0 2px; direction: rtl; }
     .receipt-cancelled { font-size: 1.5em; font-weight: 800; letter-spacing: 2px; border: 2px solid #000; padding: 3px 0; margin-bottom: 4px; }
     .ticket-boxes { display: flex; gap: 8px; margin: 8px 0 6px; }
     .ticket-boxes .box { flex: 1; border: 1px solid #000; padding: 6px 4px; text-align: center; }

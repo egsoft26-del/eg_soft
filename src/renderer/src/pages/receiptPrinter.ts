@@ -4,6 +4,7 @@ import { recalcWifiLinesForOrder } from '../lib/wifiSlices'
 import { describeDbError } from '../lib/dbErrors'
 import { readLocalReceiptPrinter } from '../lib/devicePrinter'
 import { readSyncConfig, resolveComplaintUrl } from '../lib/branchSync'
+import { claimLink } from '../lib/loyalty'
 import { buildCustomerReceiptHtml, type CustomerReceiptSettings } from './receiptHtml'
 import { printHeaderName } from '../lib/restaurantName'
 
@@ -312,8 +313,22 @@ export async function printModernReceipt(orderId: string, tableLabel?: string) {
     businessDate = String(day.data?.business_date || '').slice(0, 10)
   }
 
+  // كود النقاط: لو الأوردر فوق الحد وكود النقاط مفعّل في إعدادات الولاء، بنطلب كود الأوردر
+  // (نفس الكود بيرجع في إعادة الطباعة، ما بيتولدش كود تاني).
+  let claimCode = ''
+  try {
+    const { loadSettings, issueClaimCode } = await import('../lib/loyalty')
+    const loyaltySettings = await loadSettings()
+    if (loyaltySettings.receipt_code_enabled && Number(o.total) >= loyaltySettings.min_order_egp) {
+      const issued = await issueClaimCode(orderId, Number(o.total))
+      claimCode = issued?.code || ''
+    }
+  } catch (error) { console.warn('[loyalty] claim code not issued', error) }
+
   const html = buildCustomerReceiptHtml({
     paperWidth: Number(printerEndpoint.paper_width),
+    claimCode,
+    claimLink: claimCode ? claimLink(complaintUrl, readSyncConfig().menuUrl) : '',
     businessDate,
     serviceRate: Number(o.service_rate || 0),
     taxRate: Number(o.tax_rate || 0),
